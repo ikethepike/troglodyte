@@ -164,6 +164,7 @@ uniform vec2 uCamOff;
 uniform float uFlash, uDread, uDamage, uFade, uExposure, uCold, uWet, uLantern, uBoilAmp;
 uniform float uInk, uColorMix;
 uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
+uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
 varying vec2 vUv;
 
@@ -244,6 +245,15 @@ void main(){
   vec3 col = sceneColor(uv, mist, smA, zr, wp);
   float d0 = linZ(zr);
   bool sky = zr > 0.99999;
+  // shafts: with the sun low and in front of you, the air between you and it is lit wherever the way to
+  // the sun is open sky, and dark behind every trunk and crown: light standing in bars through the woods,
+  // strongest in damp air and close round the sun
+  if (uShaft.z > 0.003) {
+    vec2 dv = uShaft.xy - uv; float acc = 0.0, j = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233)) + bt) * 43758.5453);
+    for (int i = 0; i < 14; i++) { vec2 p = uv + dv * ((float(i) + j) / 14.0) * 0.92; acc += step(0.99999, texture2D(tDepth, clamp(p, 0.002, 0.998)).x); }
+    float rr = length(dv * vec2(uShaft.w, 1.0));
+    col += uShaftCol * (acc / 14.0) * exp(-rr * 1.7) * uShaft.z * (sky ? 0.35 : 1.0);
+  }
 
   // tone, from the eye's adapted level (lum and adapt passes): brightness is taken in stops about the
   // scene's average. The average lands on the key - a little lower when the scene really is dark (a
@@ -423,7 +433,7 @@ export class InkPost {
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
       // scenes than that land lower), contrast (0..0.5), hatch amount
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
-      uFogD: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
+      uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
     };
     const U = this.uniforms;
@@ -508,6 +518,16 @@ export class InkPost {
     U.uFar.value = camera.far;
     U.uFogD.value = scene.fog?.density || 0;
     camera.updateMatrixWorld();
+    { // where the sun stands on the screen (shafts): only in front of you, fading out as it leaves the picture
+      const sd = this.sunDir, k = this.shaft || 0, v = this._sv || (this._sv = new THREE.Vector3());
+      let z = 0;
+      if (sd && k > 0.003) {
+        v.copy(sd).transformDirection(camera.matrixWorldInverse);
+        if (v.z < -0.15) { v.copy(sd).multiplyScalar(1000).add(camera.position).project(camera); z = k * Math.min(1, (-0.15 - v.copy(sd).transformDirection(camera.matrixWorldInverse).z) * 3); v.copy(sd).multiplyScalar(1000).add(camera.position).project(camera);
+          const ox = Math.max(0, Math.abs(v.x) - 1), oy = Math.max(0, Math.abs(v.y) - 1); z *= Math.max(0, 1 - Math.hypot(ox, oy) * 1.5); U.uShaft.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, z, camera.aspect); }
+      }
+      U.uShaft.value.z = z;
+    }
     U.uInvProj.value.copy(camera.projectionMatrixInverse);
     U.uCamWorld.value.copy(camera.matrixWorld);
     r.info.autoReset = false;

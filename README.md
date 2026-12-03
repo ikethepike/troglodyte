@@ -414,7 +414,7 @@ Three things stand between a place and the sun, and all three are drawn and all 
 - **The clouds.** One drifting field, in metres at its own height, moving with the wind. The sky draws it and the ground under a cloud is in its shadow, so on a fair-weather day shadows cross the far ridges and come on over you.
 - **What stands near you.** Trees, rocks, cabins and fences cast real shadows from a map kept round the eye (off on Low quality). Beyond its reach the shade of the canopy overhead carries on, by how thick the woods are there; leaf-off, both thin to a lattice of twigs.
 
-The sky has its weather in it: clouds lit on their sunward side and shaded beneath, a glow where the sun went down and the earth's shadow rising opposite, stars that twinkle and a Milky Way on a dark night, the moon in its true phase rising about fifty minutes later each night and giving light by how full it is. A day ahead of a front, mares' tails comb out far up and a ring stands round the sun or moon.
+The sky has its weather in it: clouds lit on their sunward side and shaded beneath, a glow where the sun went down and the earth's shadow rising opposite, stars that twinkle and a Milky Way on a dark night, the moon in its true phase rising about fifty minutes later each night and giving light by how full it is. A day ahead of a front, mares' tails comb out far up and a ring stands round the sun or moon. When rain is still in the air and the sun breaks through behind you, low, there is a rainbow. With a low sun in front of you in damp air, the light stands in the air between the trunks.
 
 ### The far range (`src/render/farland.js`)
 

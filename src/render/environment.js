@@ -714,6 +714,12 @@ export class Environment {
       this.sun.intensity = (0.03 + 0.42 * this.moonLight) * (1 + W.cloud * 0.25);
     }
     G.uSunDirW.value.copy(L); G.uSunUp.value = this.dayFactor;
+    // shafts of light (post.js): a low sun, not behind cloud, in air with some damp or smoke in it
+    if (this.game.post) {
+      const P = this.game.post, sunUp = this.dayFactor > 0.5;
+      P.sunDir = L; P.shaft = sunUp ? (1 - smoothstep(0.28, 0.72, L.y)) * (1 - this.weather.cloud * 0.9) * (1 - this.weather.rain) * (0.5 + 0.5 * Math.min(1, (this.syn?.humid ?? 0.3) + this.weather.fog * 3)) * (this.underground ? 0 : 1) : 0;
+      P.uniforms.uShaftCol.value.copy(this.sun.color).multiplyScalar(2.2 * this.sun.intensity);
+    }
     this.placeLight();
     this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir);
     this.skyU.uSunCol.value.copy(sunCol);
