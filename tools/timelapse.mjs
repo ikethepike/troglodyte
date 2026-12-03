@@ -1,9 +1,9 @@
 // One fixed view through the year: seasons, a flood, a drought, snow at night — composed into a
 // contact sheet.   SEED=4242 VIEW=bend|mill|beaver|start OUT=dir node tools/timelapse.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 import fs from 'fs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 4242, VIEW = process.env.VIEW || 'bend';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);

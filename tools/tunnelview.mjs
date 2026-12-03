@@ -1,9 +1,9 @@
 // Photograph the railroad's tunnels: each portal from 26 m down its approach cutting, from 14 m inside
 // the bore looking out, and from the hill above it. Reports the cover over the bore and the face height.
 //   SEED=2002 OUT=dir node tools/tunnelview.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 2002;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

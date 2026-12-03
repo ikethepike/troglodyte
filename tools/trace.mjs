@@ -1,8 +1,8 @@
 // capture a Chrome trace while walking and list the longest slices
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 import fs from 'fs';
 const OUT = process.env.OUT || '/tmp/trace.json';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit']);
 const page = await browser.newPage({ viewport: { width: 1512, height: 900 }, deviceScaleFactor: 2 });
 await page.goto(`http://localhost:5199/?seed=${process.env.SEED || 4242}&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed && window.game.chunks.loadedFraction() > 0.9, null, { timeout: 90000 });

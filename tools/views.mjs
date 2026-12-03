@@ -1,9 +1,9 @@
 // Screenshot a set of eye-level forest views for a given seed and season.
 // URL=http://localhost:5199/ OUT=dir SEED=1234 SEASON=summer node tools/views.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 4242, SEASON = process.env.SEASON || 'summer';
 const TIME = +(process.env.TIME || 0.42);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error') logs.push('console: ' + m.text()); });

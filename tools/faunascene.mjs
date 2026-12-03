@@ -1,6 +1,6 @@
 // Several animals posed together for a picture, in the game's own look: SCENE picks one.
 //   SCENE=herd SEASON=summer TIME=0.75 OUT=dir node tools/faunascene.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
 const SCENES = {
   // [what, state, right, forward (m from the spot), yaw offset]; camera: [right, up, back]
@@ -13,7 +13,7 @@ const SCENES = {
   flight: { cast: [['buck', 'flee', 0, 0, 1.7], ['doe', 'flee', -3, 2, 1.5], ['fawn', 'flee', 2, 3, 1.8]], cam: [0, 1.2, 6] },
 };
 const S = SCENES[E.SCENE || 'herd'];
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 1280), height: +(E.H || 720) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

@@ -6,9 +6,9 @@
 //            a point) that isn't the stream's head or a fall's lip
 // Reports counts and the worst spots by stream size; OUT=dir photographs a few from above.
 //   SEEDS="9009 1001" node tools/flowaudit.mjs   (SEASON=summer, N=4 photos)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEEDS = (E.SEEDS || '9009').split(/\s+/), OUT = E.OUT, N = +(E.N || 4);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));

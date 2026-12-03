@@ -3,7 +3,7 @@
 // railroad, autumn and winter. Each shot is set up off-camera (the world streams in), then flown on a
 // spline while the page is recorded; afterwards ffmpeg cuts out the waits and joins the shots.
 //   SEED=9009 OUT=dir node tools/film.mjs   → dir/holler-systems.mp4
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 const E = process.env, SEED = E.SEED || 9009, OUT = E.OUT || '.', W = 1280, H = 720;
@@ -246,7 +246,7 @@ const SHOTS = {
 };
 
 // ---------------------------------------------------------------- record
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const segs = [];
 // [group, season, seed]: the tunnel is filmed on a world whose line needs one
 const groups = [['summer', 'summer'], ['fire', 'summer'], ['places', 'summer'], ['history', 'summer'], ['tunnel', 'summer', 2002], ['autumn', 'autumn'], ['winter', 'winter']];

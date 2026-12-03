@@ -1,8 +1,8 @@
 // River form: an aerial view over the tightest bend of a big river, a view from its point bar,
 // and sinuosity / bar statistics.   SEED=4242 OUT=dir node tools/riverview.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 4242;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${process.env.SEASON || 'summer'}`);

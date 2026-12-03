@@ -5,11 +5,11 @@
 // peak dBFS), clipped samples, clicks (sample jumps far above their surroundings), how much of the energy
 // is harsh top end (above 5 kHz), an mp3 to listen to and a spectrogram to look at.
 //   OUT=dir node tools/audiotest.mjs        (ONLY=storm,catalog; TAG=_before)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 const E = process.env, OUT = E.OUT, TAG = E.TAG || '';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=metal'] });
+const browser = await launch(['--autoplay-policy=no-user-gesture-required']);
 const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text().slice(0, 300)); });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=9009&season=summer`);

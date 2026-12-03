@@ -2,9 +2,9 @@
 // moved about the world (the start, each homeplace and coal camp, beaver ponds, then random points) until
 // a loaded chunk holds one; the camera then stands DIST m off it at eye height (or UP m above) looking at it.
 //   TYPES=rub,claws,oldstump SEED=9009 SEASON=autumn OUT=dir node tools/findview.mjs   (N=2 shots of each)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, TYPES = (E.TYPES || 'rub').split(','), N = +(E.N || 1);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 600) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text().slice(0, 300)); });

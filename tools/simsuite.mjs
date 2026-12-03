@@ -1,9 +1,9 @@
 // Simulation suite: runs each season's weather + hydrology forward several days (no rendering)
 // and flags results that break physical sense.
 //   DAYS=6 SEED=777 node tools/simsuite.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const DAYS = +(process.env.DAYS || 5), SEED = process.env.SEED || 777;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal'] });
+const browser = await launch();
 const RULES = {
   // [season]: checks on the aggregate
   summer: (a) => [['no frost in summer valleys', a.tMin > 2], ['summer afternoons warm (>22°C)', a.tMax > 22], ['no ice in summer', a.iceMax < 0.1], ['no snow cover in summer', a.snowMax < 0.01]],

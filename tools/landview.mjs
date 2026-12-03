@@ -2,9 +2,9 @@
 // big river runs deepest below its valley sides), shoal (the big river's ledge rapids). Reports how
 // steep and how high the drawn ground stands at each.
 //   SEED=9009 KIND=cliff N=3 OUT=dir TAG=before node tools/landview.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, KIND = E.KIND || 'cliff', N = +(E.N || 3), TAG = E.TAG || '';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 if (E.HIDE) await page.addInitScript((h) => { window.__HIDE = h; }, E.HIDE);

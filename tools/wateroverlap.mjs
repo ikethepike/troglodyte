@@ -4,9 +4,9 @@
 // folded over itself on a tight bend) stand above the ground within 30 cm of each other. By cause, with
 // the worst spots; OUT=dir photographs a few at eye height.
 //   SEEDS="9009 1001" node tools/wateroverlap.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEEDS = (E.SEEDS || '9009').split(' ');
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));

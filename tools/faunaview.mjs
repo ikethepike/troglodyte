@@ -1,9 +1,9 @@
 // The animals, posed in a clearing and photographed up close: AI is stopped and each animal is held in a
 // state (walking, grazing, alert, running...) with its own animation running, so what is drawn is what the
 // game draws.   SEED=9009 OUT=dir node tools/faunaview.mjs    (TIME=0.45, SEASON=summer, ONLY=deer,bear)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 600) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text()); });

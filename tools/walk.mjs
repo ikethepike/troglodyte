@@ -1,7 +1,7 @@
 // walk forward through the forest for a while and report how often the camera ends up inside foliage
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));

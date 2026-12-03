@@ -12,9 +12,9 @@
 //             they join (two channels side by side)
 // Also: streams that end in nothing (no stream, lake or world edge) and streams that cross mid-course.
 //   SEED=9009 node tools/confaudit.mjs        (LIST=1 prints every mouth)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);

@@ -1,7 +1,7 @@
 // node evalpage.mjs SEED 'code' — loads a world, starts, evals code, prints JSON
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const [seed, code] = process.argv.slice(2);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 await page.goto(`http://localhost:5199/?seed=${seed}`);

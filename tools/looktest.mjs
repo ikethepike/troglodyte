@@ -4,10 +4,10 @@
 // (5th/50th/95th/99th percentile of 0-255 and how many of 16 value bands hold over 1% of it) and the
 // adapted level.   SEED=9009 OUT=dir node tools/looktest.mjs   (ONLY=storm,night; SEASON=summer; W/H; PORT=5199;
 // EVAL='game.post.uniforms.uHatch.value = 0' runs in the page first; TAG=x suffixes the file names)
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 import { execFileSync } from 'child_process';
 const E = process.env, SEED = E.SEED || 9009, OUT = E.OUT;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 540) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error' || /GL_INVALID|WebGL/.test(m.text())) logs.push('CONSOLE: ' + m.text().slice(0, 400)); });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

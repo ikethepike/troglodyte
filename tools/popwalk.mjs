@@ -7,9 +7,9 @@
 //   detail   chunks getting or dropping their ground detail this step
 // FRAMES=1 also saves a frame each step (OUT=dir) to look at.
 //   SEED=9009 STEPS=60 node tools/popwalk.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, STEPS = +(E.STEPS || 60), STEP = +(E.STEP || 1.4);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

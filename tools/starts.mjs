@@ -1,6 +1,6 @@
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const logs = [];
 for (const seed of (process.env.SEEDS || '101,2024,55555,8080,424242').split(',')) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });

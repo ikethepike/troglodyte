@@ -2,9 +2,9 @@
 // spawned round the player, who walks at them), and every frame each foot bone's height over the drawn
 // ground is measured while the foot is planted (stance phase). Reports how far feet float or sink, by
 // animal and gait, and how steep the ground was.   SEED=9009 SEASONS=summer,autumn node tools/faunafeet.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const season of (E.SEASONS || 'summer,autumn,winter,spring').split(',')) {
   const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));

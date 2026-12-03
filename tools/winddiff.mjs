@@ -1,5 +1,5 @@
-import { chromium } from 'playwright';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+import { launch } from './_launch.mjs';
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 await page.goto(`http://localhost:5199/?seed=4242&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });

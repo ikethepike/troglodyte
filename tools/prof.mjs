@@ -1,8 +1,8 @@
 // Per-subsystem CPU timing while walking through the forest.
 // URL=http://localhost:5199/ SEED=4242 SEASON=summer node tools/prof.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const SEED = process.env.SEED || 4242, SEASON = process.env.SEASON || 'summer';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit']);
 const page = await browser.newPage({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) }, deviceScaleFactor: +(process.env.DPR || 1) });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));

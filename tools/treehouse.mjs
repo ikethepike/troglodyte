@@ -1,9 +1,9 @@
 // Trees growing through walls: visits every building in a world, lets its chunks load, and lists tree
 // trunks standing inside a building's footprint (box colliders and interiors), by site.
 //   SEEDS="9009 1001" node tools/treehouse.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const seeds = (process.env.SEEDS || '9009').split(/\s+/);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const seed of seeds) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));

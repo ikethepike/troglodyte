@@ -3,9 +3,9 @@
 // settings, reads the hardware GPU timer around the smoke pass alone, and the whole frame with the
 // smoke on and off. Resolution scaling is held at 1 so the numbers compare.
 //   W=1280 H=720 SEED=9009 node tools/smokeprof.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit'] });
+const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit']);
 const page = await browser.newPage({ viewport: { width: +(E.W || 1280), height: +(E.H || 720) }, deviceScaleFactor: 1 });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);

@@ -1,8 +1,8 @@
 // Screenshots of the map's debug layers.  SEED=4242 LAYERS="2 1 4" OUT=dir node tools/maplayers.mjs
 // 1 geology · 2 drainage · 3 moisture · 4 fuel · 5 forest · 6 temperature · 7 reveal all
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 4242, LAYERS = (process.env.LAYERS || '2').split(/\s+/);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 1000 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}`);

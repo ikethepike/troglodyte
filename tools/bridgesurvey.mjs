@@ -1,9 +1,9 @@
 // Every place a road, the railroad or a path meets water, and what carries it over: the stream's width,
 // the bed's height over normal water and over a big flood, the span, and what is built there.
 //   SEEDS=9009,1001 node tools/bridgesurvey.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEEDS = (E.SEEDS || '9009,1001,2002,3003,4004,5005').split(',');
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   page.on('pageerror', (e) => console.log('PAGEERROR: ' + e.message));

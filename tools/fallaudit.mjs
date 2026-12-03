@@ -10,9 +10,9 @@
 // OUT=dir also photographs each fall from downstream, from the side and from above the lip, at normal
 // flow and in flood (and frozen with WINTER=1).
 //   SEED=9009 OUT=dir node tools/fallaudit.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEEDS = (E.SEEDS || E.SEED || '9009').split(' ');
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));

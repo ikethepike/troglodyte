@@ -2,9 +2,9 @@
 // banks, roads, homeplaces — face a random way, and photograph what they'd see. Logs, per spot, where
 // the player stands against the drawn ground and the water, to catch what a person would notice.
 //   SEED=9009 N=8 SEASON=autumn TIME=0.4 OUT=dir node tools/spotcheck.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 9009, N = +(process.env.N || 8);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text()); });

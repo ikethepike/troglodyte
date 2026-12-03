@@ -1,8 +1,8 @@
 // Photograph a place: a camera at eye height DIST m away (from BEARING degrees), looking at X,Z.
 //   SEED=9009 X=1483 Z=1757 DIST=12 BEARING=0 TIME=0.45 OUT=dir NAME=shed node tools/lookat.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, X = +E.X, Z = +E.Z, D = +(E.DIST || 12), B = +(E.BEARING || 0) * Math.PI / 180;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

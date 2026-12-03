@@ -1,9 +1,9 @@
 // Floating or buried buildings: for every walkable floor that isn't a creek crossing (house and
 // porch floors, decks, platforms), the gap between it and the drawn ground under its corners.
 //   SEEDS="9009 1001" node tools/houses.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const seeds = (process.env.SEEDS || '9009').split(/\s+/);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 for (const seed of seeds) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   await page.goto(`http://localhost:5199/?seed=${seed}`);

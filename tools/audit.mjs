@@ -1,8 +1,8 @@
 // Runs game.audit() across several worlds and prints a pass/warn/fail table.
 //   SEEDS="1 2 3" node tools/audit.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const seeds = (process.env.SEEDS || '1001 2002 3003 4004 5005').split(/\s+/).filter(Boolean);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const tally = {};
 for (const seed of seeds) {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });

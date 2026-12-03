@@ -1,5 +1,5 @@
-import { chromium } from 'playwright';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal'] });
+import { launch } from './_launch.mjs';
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));

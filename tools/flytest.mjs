@@ -4,9 +4,9 @@
 // clearance seen), and a second finger held (it must come to a hover). The steering is a floating
 // stick: the finger lands, then slides from there. Then the desktop: V, W, C straight down into the ground, V to land.
 //   SEED=9009 OUT=dir node tools/flytest.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, OUT = E.OUT;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const logs = [];
 // ---- phone
 {

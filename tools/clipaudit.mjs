@@ -5,9 +5,9 @@
 //   onFace       ground plants and shrubs on ground steeper than ~50° (standing out of a cliff face)
 //   overlaps     trunks through rocks, logs through trunks or rocks, rocks through rocks (2D footprints)
 // with examples, by kind.   SEED=9009 SPOTS=6 node tools/clipaudit.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, SPOTS = +(E.SPOTS || 6);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);

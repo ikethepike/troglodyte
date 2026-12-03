@@ -2,9 +2,9 @@
 // the point it looks at; WG and game are in scope). AB=water also takes the same frame with the water
 // hidden, to see what is drawn water and what is ground.
 //   SEED=9009 CAM='const s=WG.W().sites[0]; return {x:s.x+20,y:s.h+12,z:s.z,lx:s.x,ly:s.h,lz:s.z}' OUT=dir NAME=x node tools/camshot.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 540) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}${E.NOAGE ? '&noage' : ''}`);

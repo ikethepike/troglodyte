@@ -1,8 +1,8 @@
 // Photograph stream mouths: for each stream index in RIS, a camera 40° up from the side, looking at
 // where it ends (trees hidden), and one from straight above.   SEED=9009 RIS=13,75 OUT=dir node tools/confview.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009, RIS = E.RIS.split(',').map(Number), D = +(E.DIST || 34);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);

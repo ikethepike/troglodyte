@@ -2,9 +2,9 @@
 // toward each rock near the player; compares where the ray meets the drawn rock with where it meets a
 // collider. Positive gap = an invisible wall that far out from the rock; negative = you can push into it.
 //   SEED=9009 SPOTS=4 node tools/rockfit.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const SEED = process.env.SEED || 9009, SPOTS = +(process.env.SPOTS || 4), TREES = process.env.TREES === '1';
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}`);

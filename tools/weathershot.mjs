@@ -1,9 +1,9 @@
 // One view under a chosen sky: weather kind, time of day, season, torch lit or not; prints the HUD
 // line, so the label can be checked against what is falling.
 //   SEED=9009 KIND=storm TIME=0.15 SEASON=autumn TEMP=-2 TORCH=1 OUT=dir node tools/weathershot.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const E = process.env, OUT = E.OUT, SEED = E.SEED || 9009;
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'autumn'}`);

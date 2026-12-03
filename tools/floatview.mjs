@@ -2,9 +2,9 @@
 // levee, out past the bank, beside the next meander loop) and look toward the river at eye height,
 // at normal flow and in flood. Also reports how many water samples float there (debug.waterMismatch).
 //   SEED=9009 OUT=dir N=3 node tools/floatview.mjs
-import { chromium } from 'playwright';
+import { launch } from './_launch.mjs';
 const OUT = process.env.OUT, SEED = process.env.SEED || 9009, N = +(process.env.N || 3);
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.goto(`http://localhost:5199/?seed=${SEED}&season=${process.env.SEASON || 'autumn'}`);
