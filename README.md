@@ -606,6 +606,8 @@ The animals are not scattered around you at random. The whole map carries a popu
 
 `tools/ecotest.mjs` measures all of this with the clock stepped by hand (where the animals stand against what the map offers, hunts won and lost, a carcass through ten days, nights slept with and without a fire or a bag, stones, the alarm, a fire front through a herd, the save). `tools/ecoview.mjs` photographs what lies dead; the coyote and raccoon are in `tools/faunaview.mjs`.
 
+**What you leave about is found.** Meat on a drying rack with no fire under it, fish in a trap: while you are off somewhere, or asleep, a bear pulls the rack's hanging down, a raccoon works along it strip by strip in the night, and a trap is a larder to whatever fishes the creek. You come back to the sign of who it was. A fire kept burning by the rack keeps them off it. The oaks' mast goes by the turning year: each autumn is its own.
+
 ### Wildfire (`src/game/wildfire.js`)
 
 A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on the 8 m grid.

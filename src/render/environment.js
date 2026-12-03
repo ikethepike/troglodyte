@@ -299,7 +299,8 @@ export class Environment {
   // fall of the leaf, and bare twigs till spring.
   setSeason(name, frac = 0.5) { this.year = SEASON_NAMES.indexOf(name) + frac; this.season = null; this.turnYear(0); }
   turnYear(dt) {
-    const y = this.year = (this.year + dt / (DAY_SECONDS * SEASON_DAYS)) % 4;
+    const y0 = this.year, y = this.year = (this.year + dt / (DAY_SECONDS * SEASON_DAYS)) % 4;
+    if (dt > 0 && y < y0) this.yearN = (this.yearN || 0) + 1; // (a new spring: the count the oaks' mast goes by)
     const p = (y + 3.5) % 4, a = Math.floor(p), t = smoothstep(0, 1, p - a), A = SEASONS[SEASON_NAMES[a]], B = SEASONS[SEASON_NAMES[(a + 1) % 4]], S = this.S;
     for (const k of ['mean', 'amp', 'daylight', 'rainBias', 'snowLikely', 'dry']) S[k] = lerp(A[k], B[k], t);
     G.uLeafTint.value.set(lerp(A.leaf[0], B.leaf[0], t), lerp(A.leaf[1], B.leaf[1], t), lerp(A.leaf[2], B.leaf[2], t));

@@ -940,7 +940,7 @@ class Game {
     for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k);
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
-      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
+      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
     };
     d.hands = this.forage.toJSON();
@@ -957,7 +957,7 @@ class Game {
     for (const [k, n] of d.inv) this.inv.add(k, n);
     d.worn.forEach((k) => this.worn.add(k));
     Object.assign(P.stats, d.stats); P.stats.health = Math.max(P.stats.health, 30); P.stats.warmth = Math.max(P.stats.warmth, 40);
-    this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5);
+    this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
     this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];

@@ -81,7 +81,7 @@ export class Ecology {
   }
   // a hard-mast year: the oaks bear heavily about one autumn in four and fail about one in three, the same
   // year over the whole country, and everything that eats acorns lives by it
-  mast(year = Math.floor((this.game.env.day - 1) / 120)) {
+  mast(year = this.game.env.yearN || 0) {
     const r = mulberry32(((this.game.seed | 0) * 31 + year * 7919 + 11) | 0)();
     return r < 0.3 ? 0.1 : r < 0.74 ? 0.5 : 1;
   }
@@ -166,6 +166,7 @@ export class Ecology {
     if (this.row >= EN) this.row = 0;
     this.scars();
     this.smell(el);
+    this.stores(el);
     const N = this.groups.length;
     for (let q = 0; q < 6 && N; q++) {
       const G = this.groups[this.gi = (this.gi + 1) % N], gdt = Math.min(90, g.time - (G.at ?? g.time));
@@ -410,6 +411,29 @@ export class Ecology {
     if (o.kind === 'carcass') this.butcher(o.c);
     else if (o.kind === 'bearbag') this.takeBag();
     else if (o.kind === 'hangbag') this.hang(o);
+  }
+
+  // ---- what you leave about: meat on a rack with no fire under it, fish in a trap. While you are off
+  // somewhere (or asleep) the woods find them: a bear pulls the whole rack's hanging down, a raccoon works
+  // along it strip by strip in the night, and a trap is a larder to a raccoon, a mink or a heron.
+  // A fire kept burning by the rack keeps them off it, as it does off you.
+  stores(el) {
+    const g = this.game, F = g.forage; if (!F) return;
+    const S = this.S, P = g.player.pos, days = el / DAY_SECONDS;
+    for (const r of F.racks) {
+      const dP = hyp(r.x, r.z, P.x, P.z);
+      if (r.robbed && dP < 9 && !g.sleeping) { g.toast(r.robbed === 'bear' ? 'The rack is down and the strips are gone. Bear sign all round it.' : 'Hand-prints in the ash, and less on the rack than you hung there. Raccoon.'); r.robbed = null; g.learn?.('scent'); }
+      if (!r.items.length || F.rackFire(r) || (dP < 35 && !g.sleeping)) continue;
+      const raw = r.items.reduce((a, it) => a + (it.prog < 1 ? 1 : 0.4), 0), s = Math.min(1, 0.35 + raw * 0.15);
+      const B = S.season !== 'winter' ? this.nearest('bear', r.x, r.z, 650, true) : null;
+      if (B && Math.random() < 1.1 * s * days) { r.items.length = 0; r.robbed = 'bear'; F.drawRack(r); B.fed = Math.min(1, (B.fed || 0) + 0.3); continue; }
+      if (S.night && S.season !== 'winter' && Math.random() < 1.6 * s * days) { r.items.splice(0, 1 + (Math.random() < 0.5 ? 1 : 0)); r.robbed = r.robbed || 'coon'; F.drawRack(r); }
+    }
+    for (const t of F.traps) {
+      const dP = hyp(t.x, t.z, P.x, P.z);
+      if (t.robbed && dP < 9 && !g.sleeping) { g.toast('Scales on the bank stones and small wet prints. Something has been fishing your trap for you.'); t.robbed = false; }
+      if (t.fish > 0 && (dP > 45 || g.sleeping) && Math.random() < (S.night ? 0.9 : 0.35) * days) { t.fish--; t.robbed = true; }
+    }
   }
 
   // ---- thieves
