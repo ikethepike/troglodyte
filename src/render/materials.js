@@ -14,6 +14,7 @@ export const G = {
   uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
   uFlood: { value: 0 },
   uFlash: { value: 0 },
+  uSkyCol: { value: new THREE.Color(0.4, 0.4, 0.42) }, // the sky's colour, as still water reflects it
   uAmb: { value: 1 },          // the light about, 0 (a cave, a black night) .. ~1 (noon): for unlit shaders
   uTorchP: { value: new THREE.Vector4() }, // the torch: where (xyz) and whether lit (w)
   uSnow: { value: 0 },        // ground snow cover 0..1
@@ -267,6 +268,7 @@ export function makeWaterMaterial() {
     sh.uniforms.uIce = G.uIce;
     sh.uniforms.uSnow = G.uSnow;
     sh.uniforms.uDrought = G.uDrought;
+    sh.uniforms.uSkyCol = G.uSkyCol;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
@@ -287,7 +289,7 @@ export function makeWaterMaterial() {
         // the water can't get over the bank to here at this stage: keep the sheet under the ground
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow;\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol;\n' + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
@@ -326,9 +328,12 @@ export function makeWaterMaterial() {
         // and the sky on it, at a low angle
         #ifndef FLAT_SHADED
         float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 4.0);
-        #ifdef USE_FOG
-        diffuseColor.rgb = mix(diffuseColor.rgb, fogColor * 0.9, fres * 0.18 * (1.0 - clamp(white, 0.0, 1.0))); // (gently: in this ink, the sky is the colour of the paper the land is drawn on)
-        #endif
+        // water shows the sky: some of it even looking straight down, most of it at a low angle (where the
+        // water is shallow the bed shows through more); it's what tells water from wet ground at a glance
+        float refl = (0.22 + 0.6 * fres) * (1.0 - shallow * 0.45) * (1.0 - clamp(white, 0.0, 1.0));
+        // (the reflection is light the water sends back, not lit again by the sun: it goes in as emitted light)
+        diffuseColor.rgb *= 1.0 - refl;
+        totalEmissiveRadiance += uSkyCol * refl * 0.9 * (0.85 + 0.3 * streak);
         #endif
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), clamp(flood * 0.55, 0.0, 0.6));
         // ice on still and slow water: grey, cracked, dusted with snow; fast water stays open
@@ -342,7 +347,7 @@ export function makeWaterMaterial() {
           diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
         }`);
   };
-  m.customProgramCacheKey = () => 'water10';
+  m.customProgramCacheKey = () => 'water11';
   return m;
 }
 

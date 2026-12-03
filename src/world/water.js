@@ -81,7 +81,10 @@ export function buildWater(scene) {
       const t = tile((a.verts[SIDE].x + b.verts[SIDE].x) / 2, (a.verts[SIDE].z + b.verts[SIDE].z) / 2);
       const base = t.n;
       for (const c of [a, b]) for (const v of c.verts) {
-        t.pos.push(v.x, c.lvl, v.z);
+        // (a small creek's water is drawn a little proud: the drawn ground is a lattice 1.67 m apart, and
+        // across a channel narrower than that it can sit a few centimetres over the water, breaking it up)
+        const lift = 0.12 * (1 - smoothstep(1.5, 3, v.cw));
+        t.pos.push(v.x, c.lvl + lift, v.z);
         // "across" in units of the main channel width so foam hugs the real banks
         t.flow.push(c.along * 0.3, v.f, c.ff);
         t.flow2.push(c.speed, Math.min(1, c.steep * 4));
@@ -113,7 +116,8 @@ export function buildWater(scene) {
       for (const [px, pz] of [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]]) {
         t.pos.push(px, L.level, pz);
         t.flow.push(px * 0.3, 0.5, 0.7);
-        t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.8, 0); t.acr.push(0, 1e3); t.stain.push(0); t.src.push(-1 - W.lakes.indexOf(L), 0);
+        // (along x, 'across' z: still water's ripples need two axes, or they draw as stripes)
+        t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.8, 0); t.acr.push(pz, 1e3); t.stain.push(0); t.src.push(-1 - W.lakes.indexOf(L), 0);
       }
       t.idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       t.n += 4;
@@ -123,10 +127,10 @@ export function buildWater(scene) {
   for (const Q of W.quarries || []) {
     if (Q.level === null) continue;
     const t = tile(Q.x, Q.z), b = t.n, n = 28, R = Q.r + 4;
-    t.pos.push(Q.x, Q.level, Q.z); t.flow.push(0, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(0, 1e3); t.stain.push(0); t.src.push(-1000, 0);
+    t.pos.push(Q.x, Q.level, Q.z); t.flow.push(Q.x * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z, 1e3); t.stain.push(0); t.src.push(-1000, 0);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283;
-      t.pos.push(Q.x + Math.cos(a) * R, Q.level, Q.z + Math.sin(a) * R); t.flow.push(i, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(0, 1e3); t.stain.push(0); t.src.push(-1000, 0);
+      t.pos.push(Q.x + Math.cos(a) * R, Q.level, Q.z + Math.sin(a) * R); t.flow.push((Q.x + Math.cos(a) * R) * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z + Math.sin(a) * R, 1e3); t.stain.push(0); t.src.push(-1000, 0);
     }
     for (let i = 0; i < n; i++) t.idx.push(b, b + 1 + ((i + 1) % n), b + 1 + i);
     t.n += n + 1;

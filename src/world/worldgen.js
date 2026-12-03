@@ -568,6 +568,7 @@ export function sample(x, z, out) {
   }
   const m = bil(W.moist, x, z), tp = bil(W.tpi, x, z);
   const r = riverQuery(x, z, true), amd0 = r.d < 3 ? r.amd || 0 : 0;
+  const rLvl0 = r.d < 1e8 ? r.lvl : 1e9, rD0 = r.d; // (kept: the query object is reused below)
   const nearW = r.d < 30 ? smoothstep(4, 30, r.d) : 1;
   h += (1.1 * nD(x * 0.09, z * 0.09) + 0.4 * nD(x * 0.27, z * 0.27) + 1.8 * nC(x * 0.03, z * 0.03)) * nearW;
   let wet = 0, riverD = r.d, bar = 0, pond = 0, bedrock = 0;
@@ -586,9 +587,13 @@ export function sample(x, z, out) {
       // where the nearest reach changes over
       // (a creek drowned at its mouth by a pond, backed up to the pond's level, cuts the pond's shore too: its
       // water stands at the pond's own level, so nothing drains through)
-      const okA = !r.pool && (!rq2.pool || r.lvl >= rq2.lvl - 0.05), okB = !rq2.pool && (!r.pool || rq2.lvl >= r.lvl - 0.05);
+      // (a stream lower than a pond beside it - the creek below its dam, whose pond's wide reach is the next
+      // nearest for a long way down - still cuts its own channel through the pond's shore, short of the
+      // pond's water itself: otherwise the shore's height buried the creek under dry ground for tens of metres)
+      const okA = !r.pool, okB = !rq2.pool;
       if (okA || okB) {
-        const cA = okA ? 1 - smoothstep(Math.max(r.w, WMIN), Math.max(r.w, WMIN) + 1.5, r.d + r.w) : 0, cB = okB ? 1 - smoothstep(Math.max(rq2.w, WMIN), Math.max(rq2.w, WMIN) + 1.5, rq2.d + rq2.w) : 0;
+        const below = (a, b) => (b.pool && a.lvl < b.lvl - 0.05 ? smoothstep(0, 2, b.d) : 1);
+        const cA = okA ? (1 - smoothstep(Math.max(r.w, WMIN), Math.max(r.w, WMIN) + 1.5, r.d + r.w)) * below(r, rq2) : 0, cB = okB ? (1 - smoothstep(Math.max(rq2.w, WMIN), Math.max(rq2.w, WMIN) + 1.5, rq2.d + rq2.w)) * below(rq2, r) : 0;
         if (cA > 0 && hA0 < hA) hA = lerp(hA, hA0, cA);
         if (cB > 0 && hB < hA) hA = lerp(hA, hB, cB);
       }
@@ -684,7 +689,11 @@ export function sample(x, z, out) {
       const lev = W.lakes[near].level;
       // the shore: kept above the water outside, the bed kept under it inside, blended across a
       // narrow band so the ground never steps (the lake sheet meets it on the shore)
-      const hIn = Math.min(h, lev - 0.25 - (lk - 0.5) * 3), hOut = Math.max(h, lev + 0.2 + (0.5 - lk) * 0.8);
+      let hOut = Math.max(h, lev + 0.2 + (0.5 - lk) * 0.8);
+      const hIn = Math.min(h, lev - 0.25 - (lk - 0.5) * 3);
+      // (except in a stream's own channel - the lake's outlet, a creek running along the shore at about the
+      // lake's level: there the shore was burying the stream under dry ground for tens of metres)
+      if (rLvl0 < 1e8) hOut = lerp(hOut, h, 1 - smoothstep(-0.3, 1.2, rD0));
       h = lerp(hOut, hIn, smoothstep(0.42, 0.58, lk));
       if (lk > 0.5) lid = near;
     }

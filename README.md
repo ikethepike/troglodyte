@@ -32,7 +32,7 @@ npm run build    # static build in dist/
 
 **Fly Through** on the title screen, or V in the game, lets a camera loose in the world.
 - **Desktop:** WASD flies where you look, Space and C rise and sink, Shift goes faster, and V lands you where you are.
-- **Phone or tablet:** hold a finger on the screen and you fly toward the point under it. The view turns after it, harder the further the finger is from the centre, and the speed builds while you hold. The ☰ button opens the menu with its settings.
+- **Phone or tablet:** put a finger down and hold it to fly. Where it lands is the centre of a floating stick (a ring shows it); slide from there to steer, gently near the centre and harder further out, eased so the view never jerks. Speed builds while you hold, slower near the ground and quicker high up. A second finger brings you to a hover to look about. The ☰ button opens the menu with its settings.
 - **Limits:** the camera never goes into the ground (the highest ground around it, so a steep bank doesn't clip the view) or under water. It stays inside the map and below 450 m over the ground.
 - **While you fly** hunger, cold and the random events wait, and the survival HUD steps aside.
 - **On a touch screen** the game starts on light settings. Walking needs a keyboard, so the title offers flying only.
@@ -398,6 +398,12 @@ The big river is too fast and deep to wade except at its fords and riffles (abou
 - **No channels side by side.** On gentle ground steepest descent can carry two flow lines down a cell apart for a hundred metres, as two channels with a sliver of land between them. Wherever two streams' flow lines come into neighbouring cells, the smaller joins the other right there, and the stream it joins carries its water from that point on.
 - **Both channels cut through.** Where two streams meet at about one level, the ground is the lower of the two channels' shapes, so half of one stream's bank never stands as a bar across the other's mouth.
 - **The drawn ground holds a small creek.** The terrain mesh is a lattice 1.67 m apart, wider than a small creek. Every channel is cut at least 1.2 m either side of its line, shallowing to its edges, so the drawn bank never lies over the water. Before this, the drawn ground covered the water at about 30% of points along creeks under a metre wide; now at about 2%.
+- **The water runs on, unbroken** (`tools/flowaudit.mjs`). The ground along a stream's centre line used to stand over its water for about 650 m per world, so creeks vanished into dry ground and came out again as pointed slivers. It is now about 175 m, most of it where a road's fill carries over a creek on a culvert. Three causes were fixed:
+  - **A lake's shore** kept the ground 0.2 m or more above the lake, burying its outlet and any creek running along it. A stream's own channel is now exempt.
+  - **Below a dam,** the pond's wide reach is the next-nearest water for a long way down, and its shore height was blended over the creek. A stream lower than a pond beside it now cuts its own channel, short of the pond's water.
+  - **A small creek's water** is drawn up to 12 cm proud, so the mesh lattice's interpolation across a channel narrower than itself doesn't sit just over it.
+- **Still water has two axes.** Ponds, lakes and quarries used to give their ripples one coordinate, so the ripples drew as parallel stripes.
+- **Water shows the sky:** about a fifth of the sky's colour seen from straight above, most of it at a low angle (less over the shallows, where the bed shows). It is added as reflected light, not lit again by the sun, and it is what tells water from wet ground at a glance.
 - **Every mouth opens into the water it joins.** A creek's line can end on its receiver's edge, with that river's bank or the gravel bar at the mouth standing between the two waters. Its line is carried on into the receiver's channel, to within 45% of the receiver's width from its centre line.
   - A creek below the water it joins is backed up to that level. A creek still above it, with no fall, cuts its last stretch down toward it at a steep creek's grade. Either change applies to the whole stretch or not at all, so water never steps uphill.
   - A creek whose mouth a millpond or beaver pond drowns becomes an arm of the pond, at the pond's level, as far up its valley as the pool reaches. It can cut the pond's shore, since its water stands at the pond's own level.
@@ -560,6 +566,25 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
   - World generation and chunk streaming run in Web Workers.
   - Adaptive resolution is driven by a hardware GPU timer query.
 
+### Sound (`src/game/audio.js`)
+
+Everything is synthesised in WebAudio; there are no samples.
+- **The mix.** Three buses (ambience, effects, music) run through a 35 Hz high-pass (nothing below what speakers play), a soft cut above 7.5 kHz, a glue compressor, a limiter and a soft clip, so nothing clips however much happens at once.
+- **Timing.** Every sound is scheduled on the audio clock (an `at` offset), never with timers, so calls stay tight and the engine can be rendered offline.
+- **Noise and echo.** White, pink and brown noise beds are 8 s long with their ends cross-faded, so the loop has no seam. The reverb is a hollow's echo: a short gap, then a tail that loses its highs as it dies.
+- **Weather.**
+  - Wind is a low roar, a moving whoosh that whistles across the open, and leaves that roar in a canopy, all gusting on their own.
+  - Rain is a soft pink wash rolled off below the hiss, a low drumming in a downpour, and single drops on leaves, litter or the shingles overhead.
+  - Thunder is a crack when it's close, then a roll of overlapping rumbles off the ridges, arriving after the flash at the speed of sound.
+- **Water** is a body, a wash and a babble of bubbles (short sines rising in pitch as they close) where it runs over stones. Drips in a cave fall into a pool.
+- **Fire** is a soft roar under crackles and the odd popping knot.
+- **Creatures.**
+  - Birds sing shaped notes with a touch of second harmonic: chickadee, wood thrush, cardinal, vireo, warbler; at night, the whip-poor-will, barred owl and peepers.
+  - Crickets chirp in their own rhythms and pitches.
+  - Voices (crow, bear, frogs, coyotes, the holler) are a buzz through the formants of a throat with breath under it. No raw sawtooth or square wave reaches the speakers.
+- **The banjo** is Karplus-Strong with a softer pluck, a drum-head resonance, and buffers faded at their ends (no click when a note's buffer runs out).
+- `tools/audiotest.mjs` records the engine through fixed scenes (dawn woods, creek, storm, summer night, campfire, cave, music) and a catalogue of every one-off sound. It measures loudness, peak, clipped samples, clicks, and how much energy is harsh top end, and writes an mp3 and a spectrogram of each.
+
 ### Debug and simulation tooling (`src/game/debug.js`, `tools/`)
 
 - **F4 inspector:** live state at your feet, from every system:
@@ -628,6 +653,7 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
 - `wateroverlap.mjs`: every water surface rasterised as drawn, measuring where two stand within 30 cm of each other above the ground (a folded ribbon, a confluence, a lake), with the worst spots photographed
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
 - `flytest.mjs`: free flight as a phone (390×844, touch events): the title, Fly Through, a finger held off-centre (the view must turn toward it), a finger held low to dive at the ground (reports the lowest clearance), and the menu button. Then as a desktop: V, W with Shift, C straight down, Space, and V to land
+- `flowaudit.mjs`: does the water run continuously? Along every stream it checks the drawn water sheet the way the shader draws it: stretches where the ground stands over the water on the centre line, and sections pinched to a point. Shoals, and spots under a bigger stream's or a lake's water, don't count. Reports by stream size with the worst spots, and photographs them from above (`OUT=`)
 - `looktest.mjs`: the look under every light: noon in the woods and the open, dusk, night with and without a moon, the torch, fog, storms by day and night, a cold storm late in a long session, a deer close by, a lightning flash. Each is photographed once the eye has adjusted, and the tool prints the frame's brightness spread (percentiles and how many of 16 value bands are used) and the adapted levels (`ONLY=`, `SEASON=`, `EVAL=` code to run first, `TAG=`)
 - `faunaview.mjs`: each animal held in a pose (walk, graze, alert, flee, bedded, rearing, strut, flight, sitting up, climbing) with its own animation running, photographed up close. `CLEAN=1` turns the ink down to judge colour, `SEQ=n` takes a frame sequence of a gait, and `BIRDS=1` / `BIRDCLOSE=1` shoots the birds
 - `faunascene.mjs`: several animals posed together in the game's own look (`SCENE=herd|rut|bear|strut|small|flight`)

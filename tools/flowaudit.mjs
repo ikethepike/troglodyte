@@ -29,7 +29,8 @@ for (const SEED of SEEDS) {
       for (let base = 0; base + RR * 2 <= n; base += RR * 2) {
         const ri = src[base * 2], ia = src[base * 2 + 1], ib = src[(base + RR) * 2 + 1];
         if (ri < 0) break; // (lakes and quarries follow the river ribbons in a tile)
-        const ca = (base + SIDE) * 3, cb = (base + RR + SIDE) * 3;
+        if (!(ri >= 0) || g.attributes.aAcross.array[(base + SIDE) * 2 + 1] > 900) break;
+        const ca = (base + SIDE) * 3, cb = (base + RR + SIDE) * 3, lift = 0;
         const ax = pos[ca], az = pos[ca + 2], ay = pos[ca + 1], bx = pos[cb], bz = pos[cb + 2], by = pos[cb + 1];
         const L = Math.hypot(bx - ax, bz - az), cw = g.attributes.aAcross.array[(base + SIDE) * 2 + 1];
         // centre line: dry ground standing over the water
@@ -37,7 +38,7 @@ for (const SEED of SEEDS) {
           const t = L ? s / L : 0, x = ax + (bx - ax) * t, z = az + (bz - az) * t, wy = ay + (by - ay) * t, gy = game.groundY(x, z);
           if (gy > wy + 0.05) {
             // (not a shoal's ledge ribs, which are meant to break the surface; not where other water stands - a bigger stream or a lake - over the spot)
-            const rq = WG.riverQuery ? WG.riverQuery(x, z) : null; if (rq && rq.shoal > 0.05) continue;
+            const rq = WG.riverRaw(x, z); if (rq && rq.shoal > 0.05) continue;
             const wa = game.waterAt(x, z); if (wa && wa.level > gy + 0.02) continue;
             gaps.push({ ri, i: ia, x, z, over: gy - wy, w: cw });
           }

@@ -214,7 +214,17 @@ class Game {
     document.getElementById('btnFly').onclick = () => this.startFly();
     document.getElementById('flyMenu').onclick = () => { if (this.state === 'playing' && !this.ui.mode) this.ui.openPause(); };
     // free flight by touch: a finger held on the screen flies toward the point under it
-    const tp = (e) => { const t = e.touches[0]; this.flyTouch = t ? { nx: (t.clientX / innerWidth) * 2 - 1, ny: 1 - (t.clientY / innerHeight) * 2 } : null; };
+    // a floating stick: where the finger first lands is the centre, and how far and which way it has moved
+    // from there steers; a second finger held down slows you to a hover to look about
+    const stick = document.getElementById('flystick'), knob = stick.firstElementChild;
+    const tp = (e) => {
+      const t = e.touches[0];
+      if (!t) { this.flyTouch = null; stick.classList.remove('on'); return; }
+      if (!this.flyTouch || this.flyTouch.id !== t.identifier) { this.flyTouch = { id: t.identifier, ax: t.clientX, ay: t.clientY, x: t.clientX, y: t.clientY }; stick.style.left = t.clientX + 'px'; stick.style.top = t.clientY + 'px'; stick.classList.add('on'); }
+      const T = this.flyTouch; T.x = t.clientX; T.y = t.clientY; T.two = e.touches.length > 1;
+      const R = 70, dx = T.x - T.ax, dy = T.y - T.ay, l = Math.hypot(dx, dy), k = l > R ? R / l : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+    };
     canvas.addEventListener('touchstart', (e) => { e.preventDefault(); tp(e); if (this.state === 'playing' && !this.ui.mode && !this.fly) this.setFly(true); }, { passive: false });
     canvas.addEventListener('touchmove', (e) => { e.preventDefault(); tp(e); }, { passive: false });
     canvas.addEventListener('touchend', tp);
@@ -244,7 +254,7 @@ class Game {
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
-      this.toast(this.isTouch ? 'Hold a finger on the screen to fly toward it.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. V to walk again.', true);
+      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. V to walk again.', true);
     } else if (!on && this.fly) {
       const f = this.fly; this.fly = null; this.godMode = f.god;
       document.body.classList.remove('flying');
@@ -259,16 +269,22 @@ class Game {
     let speed = 11;
     const T = this.flyTouch;
     if (T) {
-      // the view turns toward the finger, harder the further it is from the centre, and you fly along
-      // the line through it
-      const ax = Math.sign(T.nx) * Math.max(0, Math.abs(T.nx) - 0.06), ay = Math.sign(T.ny) * Math.max(0, Math.abs(T.ny) - 0.06);
-      P.yaw -= ax * 1.5 * dt; P.yawAcc -= ax * 1.5 * dt;
-      P.pitch = clamp(P.pitch + ay * 1.1 * dt, -1.35, 1.35);
-      want.set(T.nx, T.ny, 0.5).unproject(cam).sub(cam.position).normalize();
-      F.hold = Math.min(4, F.hold + dt);
-      speed = 7 + F.hold * 5;
+      // the stick: past a small dead zone, the turn builds with the throw (small moves are gentle, a full
+      // throw turns hard), eased so the view never jerks; you fly where the view looks
+      const R = 70, dz = 0.12, curve = (v) => Math.sign(v) * Math.pow(Math.max(0, Math.min(1, Math.abs(v)) - dz) / (1 - dz), 1.7);
+      const sx = curve((T.x - T.ax) / R), sy = curve(-(T.y - T.ay) / R);
+      F.yawRate = (F.yawRate || 0) + (sx * 1.0 - (F.yawRate || 0)) * (1 - Math.exp(-dt * 6));
+      F.pitchRate = (F.pitchRate || 0) + (sy * 0.7 - (F.pitchRate || 0)) * (1 - Math.exp(-dt * 6));
+      P.yaw -= F.yawRate * dt; P.yawAcc -= F.yawRate * dt;
+      P.pitch = clamp(P.pitch + F.pitchRate * dt, -1.3, 1.3);
+      want.copy(fwd);
+      // speed builds gently while you hold on; slower close to the ground and quicker high up, so the land
+      // moves across the screen at about the same pace; a second finger brings you to a hover
+      F.hold = Math.min(5, F.hold + dt);
+      const clear = Math.max(1, F.p.y - this.groundY(F.p.x, F.p.z));
+      speed = T.two ? 0 : (4 + F.hold * 2) * clamp(0.5 + clear / 20, 0.5, 3.5);
     } else {
-      F.hold = 0;
+      F.hold = 0; F.yawRate = 0; F.pitchRate = 0;
       const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
       const f = (inp.key('KeyW') || inp.key('ArrowUp') ? 1 : 0) - (inp.key('KeyS') || inp.key('ArrowDown') ? 1 : 0);
       const r = (inp.key('KeyD') || inp.key('ArrowRight') ? 1 : 0) - (inp.key('KeyA') || inp.key('ArrowLeft') ? 1 : 0);
@@ -277,7 +293,7 @@ class Game {
       if (want.lengthSq() > 1) want.normalize();
       if (inp.key('ShiftLeft') || inp.key('ShiftRight')) speed *= 3.5;
     }
-    F.v.lerp(want.multiplyScalar(speed), 1 - Math.exp(-dt * 3));
+    F.v.lerp(want.multiplyScalar(speed), 1 - Math.exp(-dt * (T ? 2 : 3)));
     F.p.addScaledVector(F.v, dt);
     // never into the ground (the highest of it about the camera, so a steep bank doesn't clip the
     // view) or under the water; inside the map, and not off into the sky

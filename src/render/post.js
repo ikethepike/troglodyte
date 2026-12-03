@@ -100,10 +100,11 @@ void main(){
   for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) {
     float l = texture2D(tLum, (b * vec2(8.0, 6.0) + vec2(float(x), float(y)) + 0.5) / vec2(64.0, 36.0)).r;
     sl += log(max(l, 1e-4));
-    float c = min(l, cap) / cap; c *= c; c *= c; s8 += c * c;
+    float c = min(l, cap); c *= c; c *= c; s8 += c * c;
   }
-  // (the 8th powers taken relative to the cap, so they fit a half-float target - phones can't all draw to full float)
-  gl_FragColor = vec4(sl / 48.0, s8 / 48.0, 0.0, 1.0);
+  // (each block's power mean stored as a brightness - its 8th root - so it fits a half-float target: the
+  // powers themselves would underflow it, and phones can't all draw to full float)
+  gl_FragColor = vec4(sl / 48.0, pow(s8 / 48.0, 0.125), 0.0, 1.0);
 }
 `;
 const ADAPT_FRAG = /* glsl */`
@@ -113,10 +114,9 @@ uniform float uRate;
 varying vec2 vUv;
 void main(){
   float sl = 0.0, s8 = 0.0;
-  for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) { vec2 v = texture2D(tBlock, (vec2(float(x), float(y)) + 0.5) / vec2(8.0, 6.0)).rg; sl += v.x; s8 += v.y; }
+  for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) { vec2 v = texture2D(tBlock, (vec2(float(x), float(y)) + 0.5) / vec2(8.0, 6.0)).rg; sl += v.x; float c = v.y; c *= c; c *= c; s8 += c * c; }
   vec2 prev = texture2D(tPrev, vec2(0.5)).rg;
-  float cap = exp(prev.r) * 24.0;
-  vec2 cur = vec2(sl / 48.0, log(max(pow(s8 / 48.0, 0.125) * cap, 1e-4)));
+  vec2 cur = vec2(sl / 48.0, log(max(pow(s8 / 48.0, 0.125), 1e-4)));
   // the eye closes down to light faster than it opens up to the dark
   float r = cur.x > prev.x ? min(1.0, uRate * 2.5) : uRate;
   gl_FragColor = vec4(mix(prev, cur, r), 0.0, 1.0);
@@ -219,7 +219,10 @@ float strokes(vec2 q, vec2 qx, vec2 qy, float ang, float S, float th, float seed
 // that on screen they come out about px pixels apart (two octaves blended)
 float hatchW(vec3 Q, vec3 Qx, vec3 Qy, vec3 N, float ang, float px, float th, float seed){
   vec3 w = abs(N); w *= w; w *= w; w /= dot(w, vec3(1.0));
-  float foot = max(length(Qx), length(Qy));
+  // (the smaller of the pixel's two footprints: on ground seen at a low angle the long one runs into the
+  // distance, and spacing the strokes by it drew a few huge bands; by the short one they stay fine, and
+  // where they crowd together going away they melt into their tone)
+  float foot = min(length(Qx), length(Qy));
   float lvl = log2(max(foot * px, 1e-5)), l0 = floor(lvl), fr = lvl - l0;
   float S1 = exp2(l0), S2 = S1 * 2.0, h = 0.0;
   if (w.y > 0.06) h += w.y * mix(strokes(Q.xz, Qx.xz, Qy.xz, ang, S1, th, seed), strokes(Q.xz, Qx.xz, Qy.xz, ang, S2, th, seed), fr);

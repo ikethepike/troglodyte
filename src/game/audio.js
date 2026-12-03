@@ -1,4 +1,15 @@
-// Fully procedural WebAudio: weather, river, fire, critters, creatures and a Karplus-Strong banjo.
+// Fully procedural WebAudio: weather, water, fire, the living woods, creatures and a Karplus-Strong banjo.
+//
+// The mix: three buses (ambience, effects, music) into a gentle glue compressor and a brick-wall limiter,
+// so nothing clips however much happens at once. Everything is scheduled on the audio clock (an `at`
+// offset in seconds), never with timers: calls stay tight, and a tool can render it all offline.
+// Noise beds loop seamlessly (their ends are cross-faded), and the reverb's tail darkens as it decays.
+// Raw sawtooth and square waves never reach the speakers unfiltered: voices go through formant filters.
+//   tools/audiotest.mjs records it and measures it.
+
+const TAU = Math.PI * 2;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Audio {
   constructor() {
@@ -9,161 +20,231 @@ export class Audio {
     this.birdT = 3;
     this.hootT = 15;
     this.heartT = 0;
+    this.cricketT = [];
+    this.dropT = 0; this.babbleT = 0; this.crackT = 0;
   }
 
-  init() {
+  init(ctxIn) {
     if (this.ready) return;
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    const ctx = this.ctx = new AC();
-    this.master = ctx.createGain();
-    this.master.gain.value = 0.85;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16; comp.ratio.value = 4;
-    this.master.connect(comp).connect(ctx.destination);
+    if (!ctxIn && !AC) return;
+    const ctx = this.ctx = ctxIn || new AC();
+    const sr = ctx.sampleRate;
+    // ---- the mix
+    this.master = ctx.createGain(); this.master.gain.value = 0.85;
+    const tame = ctx.createBiquadFilter(); tame.type = 'highshelf'; tame.frequency.value = 7500; tame.gain.value = -3; // (procedural noise is bright: take the edge off the top)
+    const glue = ctx.createDynamicsCompressor(); glue.threshold.value = -20; glue.knee.value = 10; glue.ratio.value = 2.5; glue.attack.value = 0.012; glue.release.value = 0.35;
+    const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -4; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.12;
+    const trim = ctx.createGain(); trim.gain.value = 1.4; // (make-up after the glue)
+    // (and last a soft clip: the limiter is a compressor and lets the front of a sudden peak through)
+    const soft = ctx.createWaveShaper(); const cv = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 1.5; cv[i] = Math.tanh(x) / Math.tanh(1.5); } soft.curve = cv; soft.oversample = '2x';
+    const preClip = ctx.createGain(); preClip.gain.value = 1 / 1.5;
+    const sub = ctx.createBiquadFilter(); sub.type = 'highpass'; sub.frequency.value = 35; sub.Q.value = 0.6; // (nothing under the speakers' floor: it only made the compressor pump)
+    this.master.connect(sub).connect(tame).connect(glue).connect(trim).connect(limit).connect(preClip).connect(soft).connect(ctx.destination);
+    this.amb = ctx.createGain(); this.amb.connect(this.master);
     this.sfx = ctx.createGain(); this.sfx.connect(this.master);
-    this.music = ctx.createGain(); this.music.gain.value = 0.5; this.music.connect(this.master);
-    // reverb (synthetic impulse) for the holler
-    this.verb = ctx.createConvolver();
-    const len = ctx.sampleRate * 2.6, ir = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
-    this.verb.buffer = ir;
-    this.verbGain = ctx.createGain(); this.verbGain.gain.value = 0.35;
-    this.verb.connect(this.verbGain).connect(this.master);
+    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.master);
 
-    const nb = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
-    const nd = nb.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-    this.noise = nb;
-    const bb = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
-    const bd = bb.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < bd.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; bd[i] = last * 3.5; }
-    this.brown = bb;
+    // ---- noise, white, pink and brown, 8 s each, their ends cross-faded so the loop has no seam
+    const N = sr * 8, X = Math.floor(sr * 0.25);
+    const make = (gen) => {
+      const raw = new Float32Array(N + X); gen(raw);
+      let peak = 0; for (const v of raw) peak = Math.max(peak, Math.abs(v));
+      const b = ctx.createBuffer(1, N, sr), d = b.getChannelData(0);
+      for (let i = 0; i < N; i++) d[i] = raw[i] / peak * 0.9;
+      for (let i = 0; i < X; i++) { const t = i / X; d[i] = (raw[i] * Math.sqrt(t) + raw[N + i] * Math.sqrt(1 - t)) / peak * 0.9; }
+      return b;
+    };
+    this.noise = make((a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; });
+    this.pink = make((a) => { let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0; for (let i = 0; i < a.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852; b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898; a[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926; } });
+    this.brown = make((a) => { let y = 0, dc = 0; for (let i = 0; i < a.length; i++) { y = (y + 0.02 * (Math.random() * 2 - 1)) * 0.998; dc += (y - dc) * 0.0005; a[i] = y - dc; } });
+
+    // ---- the reverb: a hollow's echo. Noise whose brightness falls away as it decays (the air and the
+    // leaves soak up the highs first), a short gap before it, the two sides different
+    const len = Math.floor(sr * 2.4), pre = Math.floor(sr * 0.014), ir = ctx.createBuffer(2, len, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c); let y = 0, e = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / sr, k = 0.55 * Math.exp(-t * 2.2) + 0.05;
+        y += k * ((Math.random() * 2 - 1) - y);
+        const amp = Math.exp(-t * 6.9 / 2.2);
+        d[i] = y * amp; e += d[i] * d[i];
+      }
+      const n = 0.6 / Math.sqrt(e); for (let i = 0; i < len; i++) d[i] *= n; // (unit-ish energy: the send sets how much echo)
+    }
+    this.verb = ctx.createConvolver(); this.verb.normalize = false; this.verb.buffer = ir;
+    this.verbGain = ctx.createGain(); this.verbGain.gain.value = 0.3;
+    const vhp = ctx.createBiquadFilter(); vhp.type = 'highpass'; vhp.frequency.value = 160; // (no mud in the tail)
+    this.verb.connect(vhp).connect(this.verbGain).connect(this.master);
 
     const loop = (buf, ...nodes) => {
-      const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true;
-      let n = s;
-      for (const x of nodes) { n.connect(x); n = x; }
-      s.start(ctx.currentTime + Math.random());
+      const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = buf.duration;
+      let n = s; for (const x of nodes) { n.connect(x); n = x; }
+      s.start(ctx.currentTime, Math.random() * buf.duration);
       return n;
     };
-    // rain
-    this.rainG = ctx.createGain(); this.rainG.gain.value = 0;
-    const rh = ctx.createBiquadFilter(); rh.type = 'highpass'; rh.frequency.value = 500;
-    const rl = ctx.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 7000;
-    loop(this.noise, rh, rl, this.rainG).connect(this.master);
-    // wind
-    this.windG = ctx.createGain(); this.windG.gain.value = 0;
-    this.windF = ctx.createBiquadFilter(); this.windF.type = 'bandpass'; this.windF.frequency.value = 400; this.windF.Q.value = 0.8;
-    loop(this.brown, this.windF, this.windG).connect(this.master);
-    // river
-    this.riverG = ctx.createGain(); this.riverG.gain.value = 0;
-    const rv = ctx.createBiquadFilter(); rv.type = 'bandpass'; rv.frequency.value = 900; rv.Q.value = 0.6;
-    const rv2 = ctx.createBiquadFilter(); rv2.type = 'lowshelf'; rv2.frequency.value = 300; rv2.gain.value = 8;
-    loop(this.noise, rv, rv2, this.riverG).connect(this.master);
-    // fire bed
-    this.fireG = ctx.createGain(); this.fireG.gain.value = 0;
-    const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 500;
-    loop(this.brown, fl, this.fireG).connect(this.master);
-    this.fireG2 = ctx.createGain(); this.fireG2.gain.value = 0;
-    const fr = ctx.createBiquadFilter(); fr.type = 'lowpass'; fr.frequency.value = 900;
-    loop(this.brown, fr, this.fireG2).connect(this.master);
-    // crickets: AM'd high sine
-    this.crG = ctx.createGain(); this.crG.gain.value = 0;
-    const co = ctx.createOscillator(); co.frequency.value = 4300;
-    const am = ctx.createGain(); am.gain.value = 0;
-    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 26;
-    const lfo2 = ctx.createOscillator(); lfo2.frequency.value = 1.4;
-    const lg = ctx.createGain(); lg.gain.value = 0.5; lfo.connect(lg).connect(am.gain);
-    const lg2 = ctx.createGain(); lg2.gain.value = 0.5; lfo2.connect(lg2).connect(am.gain);
-    co.connect(am).connect(this.crG).connect(this.master);
-    co.start(); lfo.start(); lfo2.start();
-    // dread drone
-    this.droneG = ctx.createGain(); this.droneG.gain.value = 0;
-    const dl = ctx.createBiquadFilter(); dl.type = 'lowpass'; dl.frequency.value = 260;
-    for (const f of [55, 58.3, 82.4]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(dl); o.start(); }
-    dl.connect(this.droneG).connect(this.master);
-    // wisp hum
-    this.wispG = ctx.createGain(); this.wispG.gain.value = 0;
-    for (const f of [880, 1318.5, 1760 * 1.003]) { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(this.wispG); o.start(); }
+    const flt = (type, f, q = 0.7, g = 0) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g; return b; };
+    const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    this.flt = flt; this.gainNode = gain;
+
+    // ---- wind: a low roar, a moving whoosh, and the leaves (where there are leaves)
+    this.windLow = gain(); loop(this.brown, flt('lowpass', 320, 0.5), this.windLow).connect(this.amb);
+    this.windF = flt('bandpass', 500, 0.6); this.windG = gain(); loop(this.pink, this.windF, this.windG).connect(this.amb);
+    this.leafG = gain(); loop(this.pink, flt('highpass', 1800, 0.5), flt('lowpass', 6500, 0.5), this.leafG).connect(this.amb);
+    // ---- rain: a soft wash (pink, rolled off well below the hiss), a low drumming in a downpour, and
+    // drops (grains: update)
+    this.rainG = gain(); loop(this.pink, flt('highpass', 350, 0.5), flt('lowpass', 4200, 0.6), flt('lowpass', 6000, 0.5), this.rainG).connect(this.amb);
+    this.rainLow = gain(); loop(this.brown, flt('lowpass', 220, 0.6), this.rainLow).connect(this.amb);
+    // ---- running water: the body, the wash, and the babble (bubbles: update)
+    this.riverG = gain(); loop(this.brown, flt('lowpass', 520, 0.6), this.riverG).connect(this.amb);
+    this.riverMid = gain(); loop(this.pink, flt('bandpass', 1100, 0.6), flt('lowpass', 3500, 0.5), this.riverMid).connect(this.amb);
+    // ---- fire: a soft roar under the crackle (grains: update); and the wildfire's
+    this.fireG = gain(); loop(this.brown, flt('lowpass', 380, 0.6), this.fireG).connect(this.amb);
+    this.fireG2 = gain(); loop(this.brown, flt('lowpass', 700, 0.5), this.fireG2).connect(this.amb);
+    this.fireG2b = gain(); loop(this.pink, flt('bandpass', 900, 0.5), this.fireG2b).connect(this.amb);
+    // ---- night insects: their own bus (the chirps are scheduled: update)
+    this.crG = gain(); this.crG.connect(this.amb);
+    // ---- dread: a low beating pair under filtered rumble, not a buzzing chord
+    this.droneG = gain();
+    for (const [f, g] of [[55, 0.5], [55.6, 0.5], [82.4, 0.25]]) { const o = ctx.createOscillator(); o.frequency.value = f; const og = gain(g); o.connect(og).connect(this.droneG); o.start(); }
+    loop(this.brown, flt('lowpass', 140, 0.8), gain(0.6)).connect(this.droneG);
+    this.droneG.connect(this.amb);
+    // ---- the wisp's hum
+    this.wispG = gain();
+    for (const f of [880, 1318.5, 1760 * 1.003]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(this.wispG); o.start(); }
     this.wispG.connect(this.verb);
     this.ready = true;
   }
 
   resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
   get t() { return this.ctx.currentTime; }
-
   set(param, v, k = 0.3) { param.setTargetAtTime(v, this.t, k); }
 
   // ------------------------------------------------- helpers
   pan(pos, from, yaw) {
-    if (!pos || !from) return { p: 0, g: 1 };
+    if (!pos || !from) return { p: 0, g: 1, d: 0 };
     const dx = pos.x - from.x, dz = pos.z - from.z;
     const d = Math.hypot(dx, dz) || 1;
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
     const p = Math.max(-1, Math.min(1, (dx * rx + dz * rz) / d));
-    return { p, g: Math.min(1, 9 / (d + 3)), d };
+    return { p: p * 0.85, g: Math.min(1, 9 / (d + 3)), d };
   }
-  out(gainV, panV = 0, verb = 0.2) {
-    const g = this.ctx.createGain(); g.gain.value = gainV;
-    const p = this.ctx.createStereoPanner(); p.pan.value = panV;
-    g.connect(p); p.connect(this.sfx);
-    if (verb) { const v = this.ctx.createGain(); v.gain.value = verb; p.connect(v).connect(this.verb); }
+  // an output for one sound: its level, where it sits left-right, how much echo, and how far off (the
+  // air takes the highs from a far sound first)
+  out(gainV, panV = 0, verb = 0.2, dist = 0) {
+    const ctx = this.ctx;
+    const g = ctx.createGain(); g.gain.value = gainV;
+    const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, panV));
+    let head = p;
+    if (dist > 6) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(900, 16000 / (1 + dist / 30)); lp.Q.value = 0.5; g.connect(lp).connect(p); } else g.connect(p);
+    head.connect(this.sfx);
+    if (verb) { const v = ctx.createGain(); v.gain.value = verb; head.connect(v).connect(this.verb); }
     return g;
   }
-  burst(dur, f, q, gain, type = 'bandpass', dest = null, buf = null) {
-    const ctx = this.ctx, t = this.t;
+  at(t) { return this.t + 0.005 + t; }
+  // a burst of filtered noise: (dur, centre, Q, level, filter type, where to, which noise, starting when)
+  burst(dur, f, q, gain, type = 'bandpass', dest = null, buf = null, at = 0, attack = 0.004) {
+    const ctx = this.ctx, t = this.at(at);
     const s = ctx.createBufferSource(); s.buffer = buf || this.noise;
-    s.playbackRate.value = 0.8 + Math.random() * 0.4;
-    const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
+    s.playbackRate.value = rnd(0.85, 1.15);
+    const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(flt).connect(g).connect(dest || this.sfx);
-    s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
-    return { flt, g, s };
+    const tau = Math.max(0.002, (dur - attack) / 5);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setTargetAtTime(0, t + attack, tau);
+    s.connect(fl).connect(g).connect(dest || this.sfx);
+    s.start(t, Math.random() * 7); s.stop(t + attack + tau * 9 + 0.01); // (stopped only once it has died away: no click)
+    return { flt: fl, g, s };
   }
-  tone(f0, f1, dur, type = 'sine', gain = 0.2, dest = null, attack = 0.01) {
-    const ctx = this.ctx, t = this.t;
+  // a pitched sound: (from, to, dur, wave, level, where to, attack, starting when, vibrato depth). Saw and
+  // square are rolled off above their first few harmonics, so they buzz less like a chip
+  tone(f0, f1, dur, type = 'sine', gain = 0.2, dest = null, attack = 0.01, at = 0, vib = 0) {
+    const ctx = this.ctx, t = this.at(at);
     const o = ctx.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    if (vib) { const l = ctx.createOscillator(); l.frequency.value = rnd(5, 7); const lg = ctx.createGain(); lg.gain.value = f0 * vib; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + dur * 3 + 0.2); }
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(dest || this.sfx);
-    o.start(t); o.stop(t + dur + 0.05);
+    const d0 = t + attack + (dur - attack) * 0.3, tau = Math.max(0.004, (dur - attack) / 5), end = d0 + tau * 9 + 0.01;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setTargetAtTime(0, d0, tau);
+    let head = o;
+    if (type === 'sawtooth' || type === 'square') { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(9000, Math.max(f0, f1) * 4); lp.Q.value = 0.4; o.connect(lp); head = lp; }
+    head.connect(g).connect(dest || this.sfx);
+    o.start(t); o.stop(end);
     return o;
+  }
+  // a bird's note: a sine following a pitch path [[t, Hz], ...] (seconds from its start), a soft attack and
+  // decay, a touch of its second harmonic so it isn't a test tone
+  chirp(path, gain, dest, at = 0, h2 = 0.12) {
+    const ctx = this.ctx, t = this.at(at), dur = path[path.length - 1][0];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + Math.min(0.012, dur * 0.2));
+    g.gain.setValueAtTime(gain, t + dur * 0.6); g.gain.linearRampToValueAtTime(0, t + dur);
+    g.connect(dest || this.sfx);
+    for (const [mul, lv] of [[1, 1], [2, h2]]) {
+      if (!lv) continue;
+      const o = ctx.createOscillator(), og = ctx.createGain(); og.gain.value = lv;
+      o.frequency.setValueAtTime(path[0][1] * mul, t);
+      for (const [tt, f] of path.slice(1)) o.frequency.linearRampToValueAtTime(f * mul, t + tt);
+      o.connect(og).connect(g); o.start(t); o.stop(t + dur + 0.02);
+    }
+  }
+  // a voice: a buzz (sawtooth) through the formants of a throat - growls, roars, caws, hollers - with
+  // its pitch wandering, and breath under it
+  voice({ f0, f1, dur, formants, gain, dest, at = 0, jitter = 0.03, breath = 0.3, attack = 0.04 }) {
+    const ctx = this.ctx, t = this.at(at);
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const l = ctx.createOscillator(); l.frequency.value = rnd(9, 17); const lg = ctx.createGain(); lg.gain.value = f0 * jitter; l.connect(lg).connect(o.frequency);
+    const tau = dur * 0.16, end = t + dur * 0.6 + tau * 9;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setTargetAtTime(0, t + dur * 0.6, tau);
+    const sum = ctx.createGain(); sum.gain.value = 1;
+    for (const [f, q, lv] of formants) { const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; const bg = ctx.createGain(); bg.gain.value = lv; o.connect(b).connect(bg).connect(sum); }
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 0.5;
+    sum.connect(lp).connect(g).connect(dest || this.sfx);
+    o.start(t); l.start(t); o.stop(end); l.stop(end);
+    if (breath) this.burst(dur * 0.9, formants[0][0] * 1.5, 0.7, gain * breath, 'bandpass', dest, this.pink, at, attack);
+  }
+  // a bubble: a short sine whose pitch rises as it closes (the sound of water: babble, drips, gulps)
+  bubble(f, gain, dest, at = 0, dur = 0.05) {
+    const ctx = this.ctx, t = this.at(at);
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * rnd(1.4, 2.2), t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.003); g.gain.setTargetAtTime(0, t + 0.004, dur / 3);
+    o.connect(g).connect(dest || this.sfx); o.start(t); o.stop(t + dur * 2 + 0.02);
   }
 
   // ------------------------------------------------- banjo (Karplus-Strong)
   ks(freq) {
     const key = Math.round(freq * 10);
     if (this.ksCache.has(key)) return this.ksCache.get(key);
-    const sr = this.ctx.sampleRate, len = Math.floor(sr * 2.2);
+    const sr = this.ctx.sampleRate, len = Math.floor(sr * 3);
     const buf = this.ctx.createBuffer(1, len, sr);
     const d = buf.getChannelData(0);
     const N = Math.floor(sr / freq);
     const ring = new Float32Array(N);
-    for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+    // (a softer pluck: the excitation smoothed, a finger not a pick)
+    let s = 0; for (let i = 0; i < N; i++) { s += 0.5 * ((Math.random() * 2 - 1) - s); ring[i] = s; }
     let idx = 0;
+    const fadeAt = len - sr * 0.4;
     for (let i = 0; i < len; i++) {
       const a = ring[idx], b = ring[(idx + 1) % N];
-      const v = (a + b) * 0.5 * 0.996;
-      ring[idx] = v;
-      d[i] = a * (i < 40 ? i / 40 : 1);
+      ring[idx] = (a + b) * 0.5 * 0.9965;
+      d[i] = a * (i < 60 ? i / 60 : 1) * (i > fadeAt ? (len - i) / (len - fadeAt) : 1); // (faded out at its end: no click when the buffer runs out)
       idx = (idx + 1) % N;
     }
     this.ksCache.set(key, buf);
     return buf;
   }
   pluck(freq, when, gain = 0.25, dest = null, detune = 0) {
-    const s = this.ctx.createBufferSource();
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource();
     s.buffer = this.ks(freq);
     s.detune.value = detune;
-    const g = this.ctx.createGain(); g.gain.value = gain;
-    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
-    s.connect(hp).connect(g).connect(dest || this.music);
-    const v = this.ctx.createGain(); v.gain.value = 0.25; g.connect(v).connect(this.verb);
-    s.start(when);
+    const g = ctx.createGain(); g.gain.value = gain;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 140;
+    const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 420; body.Q.value = 1.2; body.gain.value = 4; // (the drum head)
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4800; lp.Q.value = 0.5;
+    s.connect(hp).connect(body).connect(lp).connect(g).connect(dest || this.music);
+    const v = ctx.createGain(); v.gain.value = 0.22; g.connect(v).connect(this.verb);
+    s.start(Math.max(when, ctx.currentTime));
   }
   phrase(night) {
     const D = 293.66;
@@ -173,7 +254,7 @@ export class Audio {
       const n = 3 + Math.floor(Math.random() * 4);
       for (let i = 0; i < n; i++) {
         const s = scale[Math.floor(Math.random() * scale.length)];
-        this.pluck(D * Math.pow(2, s / 12) * (Math.random() < 0.3 ? 0.5 : 1), t0 + i * (0.7 + Math.random() * 0.9), 0.16, null, (Math.random() - 0.5) * 40);
+        this.pluck(D * Math.pow(2, s / 12) * (Math.random() < 0.3 ? 0.5 : 1), t0 + i * (0.7 + Math.random() * 0.9), 0.16, null, (Math.random() - 0.5) * 30);
       }
     } else {
       // clawhammer-ish roll: melody note, then the drone 5th string
@@ -182,10 +263,10 @@ export class Audio {
       let deg = 0;
       for (let b = 0; b < bars; b++) {
         deg = Math.max(0, Math.min(scale.length - 1, deg + Math.floor(Math.random() * 5) - 2));
-        const base = t0 + b * tempo * 4;
-        this.pluck(D * Math.pow(2, scale[deg] / 12), base, 0.24);
-        this.pluck(D * Math.pow(2, scale[Math.max(0, deg - 2)] / 12) * 0.5, base + tempo * 2, 0.15);
-        this.pluck(D * 1.5 * 2, base + tempo * 3, 0.09);
+        const base = t0 + b * tempo * 4 + (Math.random() - 0.5) * 0.015; // (a player's hand, not a sequencer)
+        this.pluck(D * Math.pow(2, scale[deg] / 12), base, 0.22);
+        this.pluck(D * Math.pow(2, scale[Math.max(0, deg - 2)] / 12) * 0.5, base + tempo * 2, 0.13);
+        this.pluck(D * 1.5 * 2, base + tempo * 3, 0.07);
       }
     }
   }
@@ -193,214 +274,340 @@ export class Audio {
   // ------------------------------------------------- per-frame ambience
   update(dt, s) {
     if (!this.ready) return;
-    const k = 0.4;
-    const indoor = s.indoor ? 0.35 : 1;
-    this.set(this.rainG.gain, s.rain * 0.32 * indoor, 1);
-    // wind roars in a thick canopy and only hisses across the open
-    this.set(this.windG.gain, (0.03 + s.wind * 0.22) * (s.underground ? 0.2 : 1) * (0.55 + (s.canopy ?? 0.6) * 0.7) * (s.indoor ? 0.5 : 1), 1);
-    // rain drumming on the shingles overhead
-    if (s.indoor && !s.underground && s.rain > 0.2 && Math.random() < dt * s.rain * 40) this.burst(0.03, 1800 + Math.random() * 2500, 2, 0.05 + s.rain * 0.05, 'bandpass');
-    this.windF.frequency.setTargetAtTime(300 + s.wind * 500 + Math.sin(this.t * 0.3) * 150, this.t, 0.8);
-    this.set(this.riverG.gain, Math.max(0, 1 - s.riverDist / 40) * (0.28 + s.flood * 0.25), k);
-    this.set(this.fireG.gain, Math.max(0, 1 - s.fireDist / 9) * 0.35, k);
-    // night insects sing only when it's warm enough: crickets from late spring, katydids in late summer
+    const k = 0.4, now = this.t;
+    const indoor = s.indoor ? 0.35 : 1, under = s.underground;
+    const canopy = s.canopy ?? 0.6, wind = s.wind || 0;
+    // wind: a slow gusting of its own on top of the weather's (the woods breathe)
+    this.gustP = (this.gustP || 0) + dt * rnd(0.15, 0.35);
+    const gust = 0.75 + 0.25 * Math.sin(this.gustP) * Math.sin(this.gustP * 0.37 + 1.3);
+    const wv = (0.02 + wind * 0.2) * gust * (under ? 0.15 : 1) * (s.indoor ? 0.45 : 1);
+    this.set(this.windLow.gain, wv * (0.25 + wind * 0.15), 0.8);
+    this.set(this.windG.gain, wv * (0.35 + (1 - canopy) * 0.5), 0.8); // (it whistles across the open)
+    this.set(this.leafG.gain, wv * canopy * 0.55 * (s.season === 'winter' ? 0.25 : 1), 0.6); // (and roars in a canopy in leaf)
+    this.windF.frequency.setTargetAtTime(380 + wind * 420 + Math.sin(now * 0.31) * 120 + gust * 80, now, 0.8);
+    // rain
+    const rain = s.rain || 0;
+    this.set(this.rainG.gain, rain * 0.11 * indoor * (under ? 0 : 1), 1);
+    this.set(this.rainLow.gain, rain * rain * 0.04 * (under ? 0 : 1), 1);
+    if (rain > 0.03 && !under) {
+      // drops: on leaves near you, on the litter, on your hat
+      this.dropT -= dt * rain * (s.indoor ? 25 : 60);
+      while (this.dropT < 0) {
+        this.dropT += rnd(0.3, 1.7);
+        const o = this.out(1, rnd(-0.9, 0.9), 0.05);
+        if (s.indoor) this.burst(0.03, rnd(1500, 3500), 2.5, rnd(0.03, 0.07), 'bandpass', o, null, rnd(0, 0.05)); // (on the shingles overhead)
+        else this.burst(rnd(0.012, 0.03), rnd(2000, 6500), rnd(2, 5), rnd(0.02, 0.06) * (0.6 + rain * 0.6), 'bandpass', o, null, rnd(0, 0.05), 0.001);
+      }
+    }
+    // running water
+    const near = Math.max(0, 1 - s.riverDist / 40), flood = s.flood || 0;
+    this.set(this.riverG.gain, near * near * (0.08 + flood * 0.1), k);
+    this.set(this.riverMid.gain, near * near * (0.04 + flood * 0.04), k);
+    if (near > 0.25 && !under) {
+      // the babble: bubbles bursting where the water runs over stones
+      this.babbleT -= dt * (8 + near * 30);
+      while (this.babbleT < 0) {
+        this.babbleT += rnd(0.3, 1.7);
+        this.bubble(rnd(280, 900) * (1 - flood * 0.3), rnd(0.01, 0.035) * near * near, this.out(1, rnd(-0.7, 0.7), 0.15), rnd(0, 0.06), rnd(0.03, 0.07));
+      }
+    }
+    // a fire close by: its glow and its crackle, and now and then a knot that pops
+    const fn = Math.max(0, 1 - s.fireDist / 9);
+    this.set(this.fireG.gain, fn * fn * 0.09, k);
+    if (s.fireDist < 7) {
+      this.crackT -= dt * (6 + fn * 14);
+      while (this.crackT < 0) {
+        this.crackT += rnd(0.2, 1.8);
+        const o = this.out(1, rnd(-0.4, 0.4), 0.1), a = rnd(0, 0.05);
+        if (Math.random() < 0.07) { this.burst(0.06, 900, 0.8, 0.18 * fn, 'lowpass', o, this.brown, a, 0.001); this.burst(0.02, 3200, 1, 0.12 * fn, 'bandpass', o, null, a, 0.0005); }
+        else this.burst(rnd(0.004, 0.015), rnd(2500, 7000), rnd(0.8, 2), rnd(0.03, 0.12) * fn, 'highpass', o, null, a, 0.0005);
+      }
+    }
+    if (s.torch && Math.random() < dt * 2.5) this.burst(0.01, rnd(3000, 6000), 1.5, 0.025, 'highpass', null, null, 0, 0.0005);
+    // night insects: crickets when it's warm enough, each its own chirp rhythm and pitch, scheduled ahead
     const warm = Math.max(0, Math.min(1, ((s.temp ?? 15) - 10) / 8));
     const insectSeason = s.season === 'summer' ? 1 : s.season === 'autumn' ? 0.6 : s.season === 'spring' ? 0.25 : 0;
-    this.set(this.crG.gain, s.night && !s.underground && s.rain < 0.4 ? 0.014 * warm * insectSeason : 0, 2);
-    this.set(this.droneG.gain, Math.max(0, (s.dread - 35) / 65) * 0.09 + (s.underground ? 0.03 : 0), 1.5);
-    if (s.fireDist < 6 && Math.random() < dt * 8) this.burst(0.05, 2500 + Math.random() * 3000, 2, 0.12 * (1 - s.fireDist / 6), 'bandpass');
-    if (s.torch && Math.random() < dt * 3) this.burst(0.04, 3000 + Math.random() * 2000, 3, 0.03, 'bandpass');
+    const crk = s.night && !under && rain < 0.4 ? warm * insectSeason : 0;
+    this.set(this.crG.gain, crk * 0.05, 2);
+    if (crk > 0.02) {
+      if (!this.cricketT.length) for (let i = 0; i < 4; i++) { const g = this.ctx.createGain(); g.gain.value = rnd(0.4, 1); const pn = this.ctx.createStereoPanner(); pn.pan.value = rnd(-0.9, 0.9); g.connect(pn).connect(this.crG); this.cricketT.push({ t: now + rnd(0, 1), f: rnd(3900, 4700), per: rnd(0.42, 0.8), n: 2 + Math.floor(rnd(0, 3)), p: g }); }
+      for (const c of this.cricketT) while (c.t < now + 0.3) {
+        // a chirp: a few quick pulses of the wing's file
+        for (let j = 0; j < c.n; j++) {
+          const t = c.t + j * 0.028, ctx = this.ctx, o = ctx.createOscillator(); o.frequency.value = c.f;
+          const g = ctx.createGain(); g.gain.setValueAtTime(0, Math.max(now, t)); g.gain.linearRampToValueAtTime(0.5, Math.max(now, t) + 0.006); g.gain.linearRampToValueAtTime(0, Math.max(now, t) + 0.02);
+          o.connect(g).connect(c.p); o.start(Math.max(now, t)); o.stop(Math.max(now, t) + 0.03);
+        }
+        c.t += c.per * rnd(0.95, 1.05);
+      }
+    } else this.cricketT.length = 0;
+    this.set(this.droneG.gain, Math.max(0, (s.dread - 35) / 65) * 0.08 + (under ? 0.02 : 0), 1.5);
     // music
     this.musicT -= dt;
-    if (this.musicT < 0 && !s.underground) {
+    if (this.musicT < 0 && !under) {
       this.musicT = s.night ? 35 + Math.random() * 40 : 28 + Math.random() * 40;
       if (!(s.night && s.dread > 70)) this.phrase(s.night);
     }
     // ---- the living woods, by season and hour
-    const hr = s.hour ?? 12, season = s.season || 'summer', quiet = s.underground || s.rain > 0.3;
+    const hr = s.hour ?? 12, season = s.season || 'summer', quiet = under || rain > 0.3;
     const dawn = Math.exp(-Math.pow((hr - 6.3) / 1.2, 2));
-    const birdRate = season === 'winter' ? 0.12 : (season === 'spring' ? 1 : season === 'summer' ? 0.7 : 0.35) * (0.25 + dawn * 2.5 + (hr > 17 && hr < 19.5 ? 0.6 : 0)) * (0.4 + (s.canopy ?? 0.6));
+    const birdRate = season === 'winter' ? 0.12 : (season === 'spring' ? 1 : season === 'summer' ? 0.7 : 0.35) * (0.25 + dawn * 2.5 + (hr > 17 && hr < 19.5 ? 0.6 : 0)) * (0.4 + canopy);
     this.birdT -= dt * birdRate;
-    if (this.birdT < 0 && !s.night && !quiet) {
-      this.birdT = 2 + Math.random() * 6;
-      const p = (Math.random() - 0.5) * 1.6, o = this.out(0.04, p, 0.4), r = Math.random();
-      if (season === 'winter' && r < 0.6) { // chickadee: fee-bee
-        this.tone(3900, 3880, 0.25, 'sine', 1, o); setTimeout(() => this.tone(3400, 3380, 0.3, 'sine', 1, o), 330);
-      } else if (r < 0.35) { // wood thrush: a fluted phrase and a trill
-        const f = 1600 + Math.random() * 500;
-        [0, 120, 260].forEach((d, i) => setTimeout(() => this.tone(f * [1, 1.25, 1.5][i], f * [1.05, 1.3, 1.4][i], 0.14, 'sine', 1, o), d));
-        setTimeout(() => { for (let i = 0; i < 6; i++) setTimeout(() => this.tone(3200 + Math.random() * 600, 3000, 0.03, 'sine', 0.6, o), i * 30); }, 420);
-      } else { // a warbler or vireo
-        const f = 2200 + Math.random() * 1800;
-        for (let i = 0; i < 2 + Math.floor(Math.random() * 4); i++) setTimeout(() => this.tone(f, f * (0.7 + Math.random() * 0.6), 0.12, 'sine', 1, o), i * 140);
-      }
-    }
-    // cicadas: a swelling drone through hot summer afternoons
+    if (this.birdT < 0 && !s.night && !quiet) { this.birdT = 2 + Math.random() * 6; this.bird(season); }
+    // cicadas: a swelling, pulsing drone through hot summer afternoons
     this.cicadaT = (this.cicadaT ?? 10) - dt;
     if (this.cicadaT < 0 && season === 'summer' && !s.night && (s.temp ?? 20) > 23 && !quiet) {
       this.cicadaT = 14 + Math.random() * 20;
-      const o = this.out(0.02, (Math.random() - 0.5) * 1.4, 0.7);
-      this.burst(6 + Math.random() * 3, 5200, 6, 0.5, 'bandpass', o);
+      const o = this.out(0.03, rnd(-0.7, 0.7), 0.5, rnd(15, 40)), dur = rnd(5, 8), ctx = this.ctx, t = this.at(0);
+      const src = ctx.createBufferSource(); src.buffer = this.noise; const b = this.flt('bandpass', rnd(4800, 5600), 8);
+      const am = ctx.createGain(); am.gain.value = 0.5; const l = ctx.createOscillator(); l.frequency.value = rnd(80, 120); const lg = ctx.createGain(); lg.gain.value = 0.5; l.connect(lg).connect(am.gain);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + dur * 0.35); g.gain.setValueAtTime(1, t + dur * 0.6); g.gain.linearRampToValueAtTime(0, t + dur);
+      src.connect(b).connect(am).connect(g).connect(o); src.start(t, rnd(0, 7)); l.start(t); src.stop(t + dur); l.stop(t + dur);
     }
-    // night: spring peepers by the water, katydids in late summer, owls, whip-poor-wills, coyotes
+    // night: spring peepers by the water, green frogs and bullfrogs, katydids, owls, whip-poor-wills, coyotes
     this.hootT -= dt;
-    if (this.hootT < 0 && s.night && !s.underground) {
-      this.hootT = 10 + Math.random() * 22;
-      const o = this.out(0.06, (Math.random() - 0.5) * 1.6, 0.6), r = Math.random();
-      const near = (s.still ?? 999) < 260, loud = near ? 1 - (s.still / 260) * 0.7 : 0;
-      if (near && season === 'summer' && (s.temp ?? 10) > 12 && r < 0.55) {
-        // a pond in summer: green frogs plucking like a loose banjo string, and a bullfrog's jug-o-rum
-        for (let i = 0; i < 5; i++) setTimeout(() => this.tone(260 + Math.random() * 40, 180, 0.12, 'triangle', 0.5 * loud, this.out(0.05 * loud, (Math.random() - 0.5) * 1.6, 0.5)), i * 600 + Math.random() * 400);
-        if (Math.random() < 0.6) [0, 0.45, 0.9].forEach((d) => setTimeout(() => this.tone(95, 70, 0.35, 'sawtooth', 0.25 * loud, this.out(0.06 * loud, (Math.random() - 0.5), 0.8)), 2500 + d * 1000));
-      } else if (season === 'spring' && (near || (s.water ?? 99) < 120) && (s.temp ?? 5) > 4 && r < (near ? 0.85 : 0.5)) { // peepers: a chorus of high peeps
-        const n = near ? 60 : 30, v = near ? 0.03 + loud * 0.05 : 0.03;
-        for (let i = 0; i < n; i++) setTimeout(() => this.tone(2900 + Math.random() * 300, 3150, 0.08, 'sine', 0.35, this.out(v, (Math.random() - 0.5) * 1.8, 0.5)), i * (near ? 60 : 110) + Math.random() * 80);
-      } else if ((season === 'summer' || season === 'autumn') && (s.temp ?? 10) > 14 && r < 0.4) { // katydids: ka-ty-did, ka-ty-didn't
-        for (let k = 0; k < 4; k++) for (let i = 0; i < 3; i++) setTimeout(() => this.burst(0.05, 4200, 3, 0.4, 'bandpass', o), k * 700 + i * 120);
-      } else if ((season === 'spring' || season === 'summer') && r < 0.65) { // whip-poor-will
-        [0, 0.9, 1.8].forEach((d) => setTimeout(() => { this.tone(1400, 1900, 0.12, 'sine', 1, o); setTimeout(() => this.tone(1200, 2200, 0.25, 'sine', 1, o), 140); }, d * 1000));
-      } else if (r < 0.88) { // barred owl: who-cooks-for-you, who-cooks-for-you-all
-        [0, 0.28, 0.56, 0.84, 1.35, 1.63, 1.91, 2.19, 2.5].forEach((d, i) => setTimeout(() => this.tone(i % 4 === 3 ? 300 : 360, i % 4 === 3 ? 240 : 330, i === 8 ? 0.6 : 0.22, 'sine', 1, o, 0.04), d * 1000));
-      } else { // coyotes, far off: yips rising into a howl
-        const oc = this.out(0.035, (Math.random() - 0.5) * 2, 1.4);
-        for (let i = 0; i < 7; i++) setTimeout(() => this.tone(700 + Math.random() * 500, 1100 + Math.random() * 400, 0.12, 'sawtooth', 0.4, oc, 0.02), i * 170);
-        setTimeout(() => this.tone(600, 1250, 1.6, 'sine', 0.8, oc, 0.3), 1300);
-      }
-    }
-    // in a cave: water dripping somewhere in the dark
-    if (s.underground && Math.random() < dt * 0.9) { const o = this.out(0.05, (Math.random() - 0.5) * 1.6, 1.6); this.tone(1800 + Math.random() * 900, 900, 0.07, 'sine', 0.6, o, 0.002); }
-    // heartbeat when frightened
+    if (this.hootT < 0 && s.night && !under) { this.hootT = 10 + Math.random() * 22; this.nightCall(s, season); }
+    // in a cave: water dripping somewhere in the dark, into a pool
+    if (under && Math.random() < dt * 0.9) this.bubble(rnd(1100, 2400), 0.08, this.out(1, rnd(-0.8, 0.8), 1.6), 0, rnd(0.03, 0.06));
+    // the heart, when frightened
     if (s.dread > 55 || s.health < 30) {
       this.heartT -= dt;
       if (this.heartT < 0) {
         this.heartT = Math.max(0.4, 1.1 - s.dread / 140);
-        this.tone(70, 40, 0.14, 'sine', 0.5); setTimeout(() => this.tone(60, 35, 0.12, 'sine', 0.35), 180);
+        this.tone(62, 42, 0.16, 'sine', 0.5, null, 0.01); this.tone(55, 38, 0.14, 'sine', 0.35, null, 0.01, 0.18);
       }
+    }
+  }
+
+  bird(season) {
+    const o = this.out(0.045, rnd(-0.8, 0.8), 0.35, rnd(10, 45)), r = Math.random();
+    if (season === 'winter' && r < 0.6) {
+      // chickadee: fee-bee, the second a whole step down
+      this.chirp([[0, 3950], [0.22, 3900]], 1, o); this.chirp([[0, 3500], [0.28, 3450]], 1, o, 0.32);
+    } else if (r < 0.3) {
+      // wood thrush: ee-o-lay, fluted, then a buzzy trill
+      const f = rnd(1600, 2000);
+      this.chirp([[0, f], [0.1, f * 1.04]], 0.8, o, 0, 0.25);
+      this.chirp([[0, f * 1.26], [0.12, f * 1.3]], 0.9, o, 0.14, 0.25);
+      this.chirp([[0, f * 1.5], [0.08, f * 1.45], [0.16, f * 1.5]], 0.8, o, 0.3, 0.25);
+      for (let i = 0; i < 7; i++) this.chirp([[0, rnd(3200, 3800)], [0.025, rnd(2900, 3300)]], 0.45, o, 0.5 + i * 0.03, 0);
+    } else if (r < 0.55) {
+      // cardinal: cheer-cheer, slurred down, then quick whistles
+      const n = 2 + Math.floor(rnd(0, 3));
+      for (let i = 0; i < n; i++) this.chirp([[0, 3800], [0.2, 2000]], 1, o, i * 0.32, 0.08);
+      for (let i = 0; i < 4; i++) this.chirp([[0, 2600], [0.07, 3400]], 0.8, o, n * 0.32 + 0.1 + i * 0.12, 0.08);
+    } else if (r < 0.8) {
+      // red-eyed vireo: a short phrase asked and answered, over and over
+      const f = rnd(2400, 3200);
+      for (let i = 0; i < 3; i++) { const up = i % 2 === 0; this.chirp(up ? [[0, f], [0.06, f * 1.25], [0.12, f * 1.1]] : [[0, f * 1.2], [0.1, f * 0.85]], 0.9, o, i * 0.45); }
+    } else {
+      // a warbler: a trill that speeds and rises
+      const f = rnd(4500, 6000);
+      for (let i = 0; i < 9; i++) this.chirp([[0, f + i * 60], [0.03, f * 0.85 + i * 60]], 0.6, o, i * (0.07 - i * 0.003), 0.05);
+    }
+  }
+  nightCall(s, season) {
+    const r = Math.random();
+    const near = (s.still ?? 999) < 260, loud = near ? 1 - (s.still / 260) * 0.7 : 0;
+    if (near && season === 'summer' && (s.temp ?? 10) > 12 && r < 0.55) {
+      // a pond in summer: green frogs plucking like a loose banjo string, and a bullfrog's jug-o-rum
+      for (let i = 0; i < 5; i++) {
+        const o = this.out(0.09 * loud, rnd(-0.8, 0.8), 0.4, rnd(10, 30)), a = i * 0.6 + rnd(0, 0.4);
+        this.voice({ f0: rnd(190, 230), f1: 160, dur: 0.12, formants: [[400, 3, 1], [900, 4, 0.5]], gain: 0.5, dest: o, at: a, jitter: 0.01, breath: 0.1, attack: 0.004 });
+      }
+      if (Math.random() < 0.6) { const o = this.out(0.12 * loud, rnd(-0.5, 0.5), 0.6, 20); for (let i = 0; i < 3; i++) this.voice({ f0: 95, f1: 80, dur: 0.38, formants: [[220, 2.5, 1], [500, 3, 0.4]], gain: 0.7, dest: o, at: 2.5 + i * 0.5, jitter: 0.06, breath: 0.15 }); }
+    } else if (season === 'spring' && (near || (s.water ?? 99) < 120) && (s.temp ?? 5) > 4 && r < (near ? 0.85 : 0.5)) {
+      // spring peepers: a chorus of high rising peeps
+      const n = near ? 50 : 26, v = near ? 0.035 + loud * 0.04 : 0.03;
+      const outs = [0, 1, 2, 3].map(() => this.out(v, rnd(-0.9, 0.9), 0.4, rnd(10, 40)));
+      for (let i = 0; i < n; i++) this.chirp([[0, rnd(2750, 2950)], [0.07, rnd(3100, 3300)]], 0.6, pick(outs), i * (near ? 0.06 : 0.11) + rnd(0, 0.08), 0.05);
+    } else if ((season === 'summer' || season === 'autumn') && (s.temp ?? 10) > 14 && r < 0.4) {
+      // katydids: ka-ty-did, ka-ty-didn't - rasping pulses
+      const o = this.out(0.07, rnd(-0.8, 0.8), 0.3, rnd(10, 30));
+      for (let k = 0; k < 4; k++) for (let i = 0; i < 3; i++) this.burst(0.045, rnd(3800, 4400), 4, 0.5, 'bandpass', o, null, k * 0.7 + i * 0.12, 0.003);
+    } else if ((season === 'spring' || season === 'summer') && r < 0.65) {
+      // whip-poor-will: whip-poor-WILL, three times
+      const o = this.out(0.06, rnd(-0.8, 0.8), 0.6, rnd(30, 90));
+      for (let i = 0; i < 3; i++) { const a = i * 0.95; this.chirp([[0, 1500], [0.08, 2000]], 1, o, a, 0.15); this.chirp([[0, 1350], [0.1, 1150]], 0.7, o, a + 0.12, 0.15); this.chirp([[0, 1300], [0.08, 1350], [0.2, 2300]], 1, o, a + 0.26, 0.15); }
+    } else if (r < 0.88) {
+      // barred owl: who-cooks-for-you, who-cooks-for-you-all: breathy hoots, the last one drawn out and falling
+      const o = this.out(0.09, rnd(-0.8, 0.8), 0.7, rnd(30, 90));
+      const T = [0, 0.28, 0.56, 0.84, 1.35, 1.63, 1.91, 2.19, 2.5];
+      T.forEach((d, i) => {
+        const last = i === 8, f = i % 4 === 3 ? 300 : 360;
+        this.chirp([[0, f * 0.95], [0.04, f], [last ? 0.6 : 0.2, last ? f * 0.75 : f * 0.92]], 1, o, d, 0.2);
+        this.burst(last ? 0.5 : 0.18, f * 2, 1.5, 0.12, 'bandpass', o, this.pink, d, 0.03);
+      });
+    } else {
+      // coyotes, far off: yips rising into a howl, with a waver
+      const o = this.out(0.05, rnd(-1, 1), 1.2, rnd(150, 400));
+      for (let i = 0; i < 7; i++) this.voice({ f0: rnd(650, 950), f1: rnd(1000, 1300), dur: 0.12, formants: [[900, 4, 1], [1800, 5, 0.4]], gain: 0.5, dest: o, at: i * 0.17, jitter: 0.02, breath: 0.2, attack: 0.01 });
+      this.tone(620, 1200, 1.7, 'sine', 0.6, o, 0.25, 1.3, 0.02);
     }
   }
 
   // ------------------------------------------------- one-shots
   step(kind, sprint) {
     if (!this.ready) return;
-    const v = sprint ? 1.3 : 1;
-    if (kind === 'water') this.burst(0.25, 900, 0.8, 0.22 * v, 'bandpass');
-    else if (kind === 'wood') { this.burst(0.09, 300, 2, 0.3 * v, 'bandpass'); this.tone(120, 80, 0.08, 'triangle', 0.12); }
-    else if (kind === 'snow') { this.burst(0.18, 700, 0.6, 0.16 * v, 'lowpass', null, this.brown); for (let i = 0; i < 3; i++) setTimeout(() => this.burst(0.03, 3500 + Math.random() * 2000, 2, 0.05 * v, 'bandpass'), i * 35); }
-    else if (kind === 'ice') { this.tone(260, 200, 0.05, 'triangle', 0.1 * v); this.burst(0.04, 2400, 3, 0.08 * v, 'bandpass'); }
-    else if (kind === 'rock') { this.burst(0.05, 2200, 2, 0.1 * v, 'bandpass'); this.burst(0.08, 500, 1, 0.08 * v, 'lowpass'); }
-    else this.burst(0.12, 1600 + Math.random() * 1500, 0.8, 0.09 * v, 'bandpass');
+    const v = sprint ? 1.25 : 1, o = this.out(1, rnd(-0.08, 0.08), 0.04);
+    // every step a weight landing (a soft low thump) and what the ground does under it
+    this.burst(0.09, 140, 0.7, 0.16 * v, 'lowpass', o, this.brown, 0, 0.006);
+    if (kind === 'water') { this.burst(0.22, rnd(700, 1100), 0.7, 0.14 * v, 'bandpass', o, this.pink, 0.01, 0.01); for (let i = 0; i < 3; i++) this.bubble(rnd(400, 900), 0.05 * v, o, rnd(0.03, 0.12)); }
+    else if (kind === 'wood') { this.burst(0.07, 320, 3, 0.25 * v, 'bandpass', o, null, 0, 0.002); this.burst(0.15, 180, 6, 0.08 * v, 'bandpass', o, null, 0.01); }
+    else if (kind === 'snow') { this.burst(0.16, 1400, 0.8, 0.08 * v, 'bandpass', o, this.pink, 0.01, 0.03); for (let i = 0; i < 4; i++) this.burst(0.02, rnd(2500, 4500), 2, 0.03 * v, 'bandpass', o, null, 0.02 + i * 0.025); }
+    else if (kind === 'ice') { this.burst(0.05, 2200, 3, 0.07 * v, 'bandpass', o, null, 0, 0.001); this.tone(240, 200, 0.06, 'triangle', 0.05 * v, o); }
+    else if (kind === 'rock') { this.burst(0.04, rnd(1600, 2600), 2, 0.08 * v, 'bandpass', o, null, 0, 0.001); this.burst(0.06, 600, 1, 0.07 * v, 'lowpass', o, null, 0.005); }
+    else { // dry leaves and litter: a crunch of small crackles spread over the footfall
+      const n = 3 + Math.floor(rnd(0, 3));
+      for (let i = 0; i < n; i++) this.burst(rnd(0.015, 0.04), rnd(1800, 5000), rnd(1, 2.5), rnd(0.03, 0.07) * v, 'bandpass', o, null, i * rnd(0.012, 0.03), 0.002);
+      this.burst(0.1, 900, 0.6, 0.035 * v, 'bandpass', o, this.pink, 0, 0.01);
+    }
   }
   thunder(dist) {
     if (!this.ready) return;
     const delay = Math.min(4.5, dist / 343); // the speed of sound: count the seconds
-    setTimeout(() => {
-      const near = Math.max(0.15, 1 - dist / 300);
-      const o = this.out(1, (Math.random() - 0.5), 0.6);
-      if (dist < 90) this.burst(0.5, 3000, 0.4, 0.8 * near, 'highpass', o);
-      this.burst(3.8 + Math.random() * 2, 120 + near * 200, 0.5, 1.4 * near, 'lowpass', o, this.brown);
-      this.burst(2.5, 60, 0.7, 1.2 * near, 'lowpass', o, this.brown);
-    }, delay * 1000);
+    const near = Math.max(0.15, 1 - dist / 300);
+    const o = this.out(0.85, rnd(-0.5, 0.5), 0.5, dist * 0.3);
+    // close: the crack first, then the roll; far: only the roll, its top lost to the air
+    if (dist < 90) { this.burst(0.35, 2500, 0.5, 0.45 * near, 'highpass', o, this.pink, delay, 0.002); this.burst(0.5, 180, 0.6, 0.8 * near, 'lowpass', o, this.brown, delay + 0.02, 0.005); }
+    // the roll: several overlapping rumbles, each swelling and dying, as the sound comes in off the ridges
+    const n = 4 + Math.floor(rnd(0, 3));
+    for (let i = 0; i < n; i++) { const a = delay + 0.1 + i * rnd(0.25, 0.8), d = rnd(1.5, 3); this.burst(d, rnd(90, 160) + near * 120, 0.5, rnd(0.4, 0.8) * near, 'lowpass', o, this.brown, a, d * 0.25); }
+    this.burst(4.5, 55, 0.7, 0.7 * near, 'lowpass', o, this.brown, delay + 0.2, 0.6);
   }
   growl(pos, from, amt = 1) {
     if (!this.ready) return;
-    const { p, g } = this.pan(pos, from, this.yaw || 0);
-    const o = this.out(0.9 * g * amt + 0.1, p, 0.3);
-    const ctx = this.ctx, t = this.t;
-    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(58, t); osc.frequency.linearRampToValueAtTime(46, t + 1.8);
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 23; const lg = ctx.createGain(); lg.gain.value = 18; lfo.connect(lg).connect(osc.frequency);
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; f.Q.value = 4;
-    const g2 = ctx.createGain(); g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(0.5, t + 0.3); g2.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
-    osc.connect(f).connect(g2).connect(o); osc.start(t); lfo.start(t); osc.stop(t + 2.3); lfo.stop(t + 2.3);
-    this.burst(1.8, 200, 1, 0.3, 'lowpass', o, this.brown);
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0);
+    const o = this.out(0.9 * g * amt + 0.1, p, 0.3, d);
+    this.voice({ f0: 62, f1: 48, dur: 2.0, formants: [[180, 2, 1], [420, 3, 0.6], [900, 4, 0.2]], gain: 0.6, dest: o, jitter: 0.12, breath: 0.5, attack: 0.25 });
   }
   roar(pos, from) {
     if (!this.ready) return;
-    const { p, g } = this.pan(pos, from, this.yaw || 0);
-    const o = this.out(1.1 * g + 0.2, p, 0.5);
-    this.tone(180, 70, 1.4, 'sawtooth', 0.4, o, 0.05);
-    this.tone(240, 90, 1.2, 'square', 0.15, o, 0.05);
-    this.burst(1.5, 700, 0.6, 0.6, 'bandpass', o);
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0);
+    const o = this.out(1.0 * g + 0.2, p, 0.5, d);
+    this.voice({ f0: 170, f1: 75, dur: 1.4, formants: [[350, 2, 1], [800, 3, 0.7], [1600, 4, 0.3]], gain: 0.7, dest: o, jitter: 0.06, breath: 0.6, attack: 0.06 });
   }
   shriek(pos, from) {
     if (!this.ready) return;
-    const { p, g } = this.pan(pos, from, this.yaw || 0);
-    const o = this.out(0.8 * g + 0.15, p, 0.6);
-    this.tone(900, 2400, 0.7, 'sawtooth', 0.18, o, 0.02);
-    this.tone(1300, 600, 0.9, 'square', 0.08, o, 0.02);
-    this.burst(0.8, 2500, 2, 0.4, 'bandpass', o);
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0);
+    const o = this.out(0.7 * g + 0.15, p, 0.6, d);
+    this.voice({ f0: 900, f1: 1900, dur: 0.8, formants: [[1200, 4, 1], [2600, 5, 0.6]], gain: 0.4, dest: o, jitter: 0.04, breath: 0.5, attack: 0.03 });
   }
   call(pos, from) {
     if (!this.ready) return;
-    const { p, g } = this.pan(pos, from, this.yaw || 0);
-    const o = this.out(0.35 * g + 0.08, p, 1.2);
-    // a long, wet, almost-human holler
-    const osc = this.tone(220, 140, 2.6, 'sawtooth', 0.25, o, 0.4);
-    const f = this.ctx.createBiquadFilter();
-    this.tone(330, 160, 2.4, 'triangle', 0.15, o, 0.5);
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0);
+    const o = this.out(0.35 * g + 0.08, p, 1.2, d);
+    // a long, wet, almost-human holler: an ooh opening into an ah, wavering
+    this.voice({ f0: 220, f1: 150, dur: 2.6, formants: [[350, 4, 1], [800, 5, 0.5], [2400, 6, 0.15]], gain: 0.4, dest: o, jitter: 0.05, breath: 0.4, attack: 0.4 });
   }
   stinger(big = false) {
     if (!this.ready) return;
-    const o = this.out(big ? 0.5 : 0.3, 0, 0.8);
-    for (const f of [466, 494, 523, 698]) this.tone(f * (big ? 1 : 0.5), f * (big ? 1.02 : 0.49), big ? 1.6 : 2.5, 'sawtooth', 0.08, o, 0.02);
+    // dread: a cluster bowed softly into being and left hanging, with a tremble in it
+    const o = this.out(big ? 0.35 : 0.22, 0, 0.9);
+    for (const f of [233, 247, 262, 349]) this.tone(f * (big ? 1 : 0.5), f * (big ? 1.01 : 0.495), big ? 2 : 2.8, 'triangle', 0.12, o, big ? 0.15 : 0.6, 0, 0.004);
+    this.burst(big ? 2 : 2.8, 600, 0.8, 0.1, 'bandpass', o, this.pink, 0, 0.5);
   }
   hoof(pos, from) {
     if (!this.ready) return;
-    const { p, g } = this.pan(pos, from, this.yaw || 0);
-    const o = this.out(0.5 * g, p, 0.4);
-    this.burst(0.06, 800, 3, 0.6, 'bandpass', o); setTimeout(() => this.burst(0.06, 700, 3, 0.4, 'bandpass', o), 120);
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0);
+    const o = this.out(0.5 * g, p, 0.3, d);
+    for (const a of [0, 0.11, 0.3, 0.42]) { this.burst(0.05, rnd(500, 750), 2, 0.5, 'bandpass', o, null, a, 0.002); this.burst(0.08, 150, 1, 0.4, 'lowpass', o, this.brown, a, 0.004); }
   }
   whisper() {
     if (!this.ready) return;
-    const o = this.out(0.25, (Math.random() - 0.5) * 2, 0.8);
-    for (let i = 0; i < 5; i++) setTimeout(() => this.burst(0.18 + Math.random() * 0.2, 2500 + Math.random() * 2500, 6, 0.4, 'bandpass', o), i * 160 + Math.random() * 80);
+    const o = this.out(0.2, rnd(-1, 1), 0.8);
+    for (let i = 0; i < 5; i++) this.burst(rnd(0.18, 0.38), rnd(2500, 5000), 5, 0.4, 'bandpass', o, this.pink, i * 0.16 + rnd(0, 0.08), 0.04);
   }
-  wispTouch() { if (!this.ready) return; const o = this.out(0.4, 0, 1); this.tone(1760, 220, 1.5, 'sine', 0.4, o); this.whisper(); }
-  wispPop() { if (!this.ready) return; this.tone(2200, 3300, 0.3, 'sine', 0.2, this.out(0.4, 0, 0.8)); }
+  wispTouch() { if (!this.ready) return; const o = this.out(0.35, 0, 1); this.tone(1760, 220, 1.5, 'sine', 0.4, o); this.whisper(); }
+  wispPop() { if (!this.ready) return; this.tone(2200, 3300, 0.3, 'sine', 0.18, this.out(0.4, 0, 0.8)); }
   wispHum(level) { if (!this.ready) return; this.set(this.wispG.gain, level * 0.025, 0.3); }
-  hiss() { if (!this.ready) return; this.burst(0.8, 4000, 0.5, 0.25, 'highpass'); }
-  whoosh(lit) { if (!this.ready) return; this.burst(0.3, lit ? 600 : 1200, 0.7, lit ? 0.4 : 0.2, 'bandpass'); }
-  chop() { if (!this.ready) return; this.burst(0.18, 900, 0.8, 0.25, 'bandpass'); }
-  thunk() { if (!this.ready) return; this.tone(220, 110, 0.12, 'triangle', 0.35); this.burst(0.07, 1600, 2.5, 0.6, 'bandpass'); this.burst(0.12, 350, 1.5, 0.5, 'lowpass'); }
-  rustle() { if (!this.ready) return; this.burst(0.12, 2600, 1.2, 0.12, 'bandpass'); }
-  thud() { if (!this.ready) return; this.tone(90, 40, 0.3, 'sine', 0.7); this.burst(0.2, 200, 1, 0.5, 'lowpass'); }
-  hurt() { if (!this.ready) return; this.tone(200, 90, 0.35, 'sawtooth', 0.15); this.burst(0.3, 500, 1, 0.4, 'lowpass'); }
-  glass() { if (!this.ready) return; for (let i = 0; i < 6; i++) setTimeout(() => this.tone(3000 + Math.random() * 3000, 2000, 0.25, 'sine', 0.1), i * 30); this.burst(0.5, 5000, 1, 0.4, 'highpass'); }
-  pickup() { if (!this.ready) return; this.burst(0.1, 1200, 1, 0.2, 'bandpass'); this.tone(660, 880, 0.12, 'triangle', 0.06); }
-  craft() { if (!this.ready) return; [0, 90, 200].forEach((d) => setTimeout(() => this.burst(0.08, 900 + Math.random() * 600, 2, 0.25, 'bandpass'), d)); }
-  ignite() { if (!this.ready) return; this.burst(0.5, 2500, 0.6, 0.35, 'highpass'); this.burst(1.0, 400, 0.6, 0.3, 'lowpass', null, this.brown); }
-  eat() { if (!this.ready) return; [0, 160, 330].forEach((d) => setTimeout(() => this.burst(0.07, 1800, 1, 0.15, 'bandpass'), d)); }
-  drink() { if (!this.ready) return; [0, 250, 500].forEach((d) => setTimeout(() => this.tone(300, 520, 0.15, 'sine', 0.12), d)); }
-  bell() { if (!this.ready) return; const o = this.out(0.4, 0, 1.2); for (const [f, g] of [[220, 0.3], [440, 0.15], [523, 0.1], [698, 0.05]]) this.tone(f, f * 0.995, 4, 'sine', g, o, 0.005); }
-  whistle() {
-    if (!this.ready) return;
-    const o = this.out(0.18, 0, 0.8);
-    const notes = [880, 1046, 988, 784];
-    notes.forEach((f, i) => setTimeout(() => this.tone(f, f * 1.01, 0.28, 'sine', 1, o, 0.04), i * 260));
-  }
-  echoWhistle() {
-    if (!this.ready) return;
-    const o = this.out(0.1, (Math.random() - 0.5) * 2, 1.4);
-    [880, 1046, 988, 784].forEach((f, i) => setTimeout(() => this.tone(f * 0.94, f * 0.9, 0.34, 'sine', 1, o, 0.04), 2500 + i * 300));
-  }
-  ui() { if (!this.ready) return; this.tone(500, 460, 0.06, 'triangle', 0.05); }
+  hiss() { if (!this.ready) return; this.burst(0.7, 3500, 0.6, 0.16, 'highpass', null, this.pink, 0, 0.01); }
+  whoosh(lit) { if (!this.ready) return; this.burst(0.3, lit ? 700 : 1300, 0.7, lit ? 0.25 : 0.14, 'bandpass', null, this.pink, 0, 0.06); if (lit) this.burst(0.25, 300, 0.7, 0.1, 'lowpass', null, this.brown, 0.03, 0.05); }
+  chop() { if (!this.ready) return; const o = this.out(1, 0.1, 0.2); this.burst(0.05, 1200, 2, 0.35, 'bandpass', o, null, 0, 0.0008); this.burst(0.14, 380, 4, 0.3, 'bandpass', o, null, 0.004, 0.002); this.burst(0.1, 120, 0.8, 0.3, 'lowpass', o, this.brown, 0.002); }
+  thunk() { if (!this.ready) return; this.burst(0.05, 1500, 2.5, 0.35, 'bandpass', null, null, 0, 0.0008); this.burst(0.16, 260, 3, 0.35, 'bandpass', null, null, 0.003); this.burst(0.12, 110, 0.8, 0.3, 'lowpass', null, this.brown, 0.002); }
+  rustle() { if (!this.ready) return; for (let i = 0; i < 4; i++) this.burst(rnd(0.04, 0.09), rnd(2000, 4500), 1.2, 0.05, 'bandpass', null, this.pink, i * rnd(0.02, 0.05), 0.01); }
+  brush() { if (!this.ready) return; this.burst(0.35, 2500, 0.6, 0.06, 'bandpass', this.out(1, rnd(-0.5, 0.5), 0.05), this.pink, 0, 0.08); this.rustle(); } // (pushing through brush)
+  splash() { if (!this.ready) return; const o = this.out(1, rnd(-0.5, 0.5), 0.3); this.burst(0.5, 900, 0.6, 0.3, 'bandpass', o, this.pink, 0, 0.003); for (let i = 0; i < 6; i++) this.bubble(rnd(300, 1000), 0.08, o, rnd(0.02, 0.35)); }
+  thud() { if (!this.ready) return; this.burst(0.3, 120, 0.7, 0.6, 'lowpass', null, this.brown, 0, 0.004); this.burst(0.08, 700, 1, 0.15, 'bandpass', null, null, 0, 0.002); }
+  hurt() { if (!this.ready) return; this.burst(0.2, 150, 0.7, 0.5, 'lowpass', null, this.brown, 0, 0.003); this.voice({ f0: 170, f1: 120, dur: 0.35, formants: [[600, 3, 1], [1100, 4, 0.4]], gain: 0.2, at: 0.03, jitter: 0.05, breath: 1.2, attack: 0.02 }); }
+  glass() { if (!this.ready) return; for (let i = 0; i < 6; i++) this.tone(rnd(3000, 6000), 2000, 0.25, 'sine', 0.08, null, 0.002, i * 0.03); this.burst(0.4, 5000, 1, 0.25, 'highpass', null, null, 0, 0.001); }
+  pickup() { if (!this.ready) return; this.burst(0.09, 1600, 1, 0.1, 'bandpass', null, this.pink, 0, 0.005); this.burst(0.06, 250, 1.5, 0.12, 'bandpass', null, null, 0.02, 0.003); }
+  craft() { if (!this.ready) return; [0, 0.11, 0.24].forEach((d) => { this.burst(0.06, rnd(500, 900), 4, 0.25, 'bandpass', null, null, d, 0.001); this.burst(0.05, 150, 1, 0.15, 'lowpass', null, this.brown, d); }); }
+  ignite() { if (!this.ready) return; this.burst(0.25, 3000, 0.7, 0.22, 'highpass', null, this.pink, 0, 0.002); this.burst(1.0, 500, 0.6, 0.25, 'lowpass', null, this.brown, 0.08, 0.2); }
+  eat() { if (!this.ready) return; [0, 0.17, 0.35].forEach((d) => { this.burst(0.06, rnd(1500, 2500), 1.2, 0.1, 'bandpass', null, null, d, 0.002); this.burst(0.05, 300, 1, 0.08, 'lowpass', null, this.brown, d); }); }
+  drink() { if (!this.ready) return; [0, 0.42, 0.84].forEach((d) => { this.bubble(rnd(250, 350), 0.18, null, d, 0.09); this.burst(0.12, 500, 1, 0.08, 'lowpass', null, this.brown, d + 0.02, 0.01); }); }
+  bell() { if (!this.ready) return; const o = this.out(0.35, 0, 1.2); for (const [m, g] of [[0.5, 0.25], [1, 0.3], [1.19, 0.15], [1.56, 0.1], [2, 0.08], [2.66, 0.05]]) this.tone(220 * m, 220 * m * 0.997, 4, 'sine', g, o, 0.004); }
+  whistle() { if (!this.ready) return; const o = this.out(0.15, 0, 0.8); [880, 1046, 988, 784].forEach((f, i) => this.tone(f, f * 1.01, 0.28, 'sine', 1, o, 0.04, i * 0.26, 0.004)); }
+  echoWhistle() { if (!this.ready) return; const o = this.out(0.08, rnd(-1, 1), 1.4, 300); [880, 1046, 988, 784].forEach((f, i) => this.tone(f * 0.94, f * 0.9, 0.34, 'sine', 1, o, 0.04, 2.5 + i * 0.3, 0.004)); }
+  ui() { if (!this.ready) return; this.burst(0.03, 2200, 2, 0.06, 'bandpass', null, null, 0, 0.001); }
   win() {
     if (!this.ready) return;
     const D = 293.66; const t0 = this.t + 0.1;
-    [0, 4, 7, 12, 7, 9, 12, 16, 14, 12].forEach((s, i) => this.pluck(D * Math.pow(2, s / 12), t0 + i * 0.25, 0.3));
+    [0, 4, 7, 12, 7, 9, 12, 16, 14, 12].forEach((s, i) => this.pluck(D * Math.pow(2, s / 12), t0 + i * 0.25, 0.28));
   }
-
-  snort(pos, from) { if (!this.ready) return; const { p, g } = this.pan(pos, from, this.yaw || 0); const o = this.out(0.5 * g + 0.05, p, 0.4); this.burst(0.35, 700, 0.8, 0.8, 'bandpass', o); }
-  bearHuff(pos, from) { if (!this.ready) return; const { p, g } = this.pan(pos, from, this.yaw || 0); const o = this.out(0.8 * g + 0.1, p, 0.4); [0, 350, 700].forEach((d) => setTimeout(() => { this.burst(0.25, 300, 1, 0.8, 'lowpass', o, this.brown); this.tone(140, 90, 0.08, 'square', 0.15, o); }, d)); }
-  bearRoar(pos, from) { if (!this.ready) return; const { p, g } = this.pan(pos, from, this.yaw || 0); const o = this.out(1.0 * g + 0.2, p, 0.5); this.tone(150, 70, 1.2, 'sawtooth', 0.35, o, 0.05); this.burst(1.2, 400, 0.8, 0.6, 'lowpass', o, this.brown); }
-  chitter(kind) { if (!this.ready) return; const o = this.out(0.08, (Math.random() - 0.5) * 1.5, 0.3); if (kind === 'squirrel') for (let i = 0; i < 6; i++) setTimeout(() => this.tone(2600 + Math.random() * 800, 1800, 0.05, 'square', 0.4, o), i * 70); else this.burst(0.3, 1500, 1, 0.5, 'bandpass', o); }
-  flush() { if (!this.ready) return; const o = this.out(0.25, (Math.random() - 0.5), 0.4); for (let i = 0; i < 14; i++) setTimeout(() => this.burst(0.08, 900 + Math.random() * 600, 1.5, 0.6, 'bandpass', o), i * 40 + Math.random() * 30); }
-  crow() { if (!this.ready) return; const o = this.out(0.08, (Math.random() - 0.5) * 1.8, 0.8); [0, 380, 760].slice(0, 1 + Math.floor(Math.random() * 3)).forEach((d) => setTimeout(() => { this.tone(620, 480, 0.28, 'sawtooth', 0.5, o, 0.02); this.burst(0.25, 1200, 2, 0.3, 'bandpass', o); }, d)); }
-  woodpecker() { if (!this.ready) return; const o = this.out(0.1, (Math.random() - 0.5) * 1.8, 0.7); for (let i = 0; i < 16; i++) setTimeout(() => this.burst(0.02, 1800, 4, 0.9, 'bandpass', o), i * 45); }
-  bobcat() { if (!this.ready) return; const o = this.out(0.18, (Math.random() - 0.5) * 2, 1.4); this.tone(900, 1400, 0.9, 'sawtooth', 0.12, o, 0.08); setTimeout(() => this.tone(1300, 600, 1.1, 'sawtooth', 0.1, o, 0.05), 900); }
-  creak() { if (!this.ready) return; const o = this.out(0.35, (Math.random() - 0.5), 0.6); this.tone(90, 160, 1.2, 'sawtooth', 0.2, o, 0.3); setTimeout(() => this.burst(0.6, 600, 0.6, 0.8, 'lowpass', o, this.brown), 1300); }
-  crash() { if (!this.ready) return; const o = this.out(0.8, 0, 0.6); this.burst(1.4, 300, 0.5, 1, 'lowpass', o, this.brown); for (let i = 0; i < 10; i++) setTimeout(() => this.burst(0.1, 2000 + Math.random() * 2000, 1, 0.4, 'bandpass', o), i * 60); }
-  roar() { if (!this.ready) return; const o = this.out(0.5, 0, 0.8); this.burst(4, 180, 0.4, 1, 'lowpass', o, this.brown); this.burst(4, 900, 0.5, 0.4, 'bandpass', o); }
-  cough() { if (!this.ready) return; [0, 250].forEach((d) => setTimeout(() => this.burst(0.18, 600, 0.8, 0.5, 'bandpass'), d)); }
-  shiver() { if (!this.ready) return; for (let i = 0; i < 8; i++) setTimeout(() => this.burst(0.04, 3000, 2, 0.08, 'bandpass'), i * 55); }
-  fireRoar(level) { if (!this.ready || !this.fireG2) return; this.set(this.fireG2.gain, level * 0.5, 0.5); }
+  snort(pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.5 * g + 0.05, p, 0.35, d);
+    // a deer's alarm blow: a hard nasal burst of breath
+    this.burst(0.3, 900, 1.2, 0.7, 'bandpass', o, this.pink, 0, 0.005); this.burst(0.25, 2200, 1.5, 0.3, 'bandpass', o, null, 0, 0.004);
+  }
+  bearHuff(pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.8 * g + 0.1, p, 0.35, d);
+    [0, 0.35, 0.7].forEach((a) => { this.burst(0.25, 500, 0.8, 0.7, 'lowpass', o, this.pink, a, 0.01); this.burst(0.08, 160, 1, 0.5, 'lowpass', o, this.brown, a, 0.004); }); // (huffs and a jaw-pop)
+    this.burst(0.02, 1800, 3, 0.4, 'bandpass', o, null, 1.0, 0.0008);
+  }
+  bearRoar(pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(1.0 * g + 0.2, p, 0.45, d);
+    this.voice({ f0: 140, f1: 70, dur: 1.3, formants: [[300, 2, 1], [650, 3, 0.7], [1300, 4, 0.25]], gain: 0.75, dest: o, jitter: 0.1, breath: 0.7, attack: 0.08 });
+  }
+  chitter(kind) {
+    if (!this.ready) return;
+    const o = this.out(0.08, rnd(-0.75, 0.75), 0.25, rnd(5, 20));
+    if (kind === 'squirrel') for (let i = 0; i < 8; i++) this.burst(0.03, rnd(2800, 3800), 3, 0.6, 'bandpass', o, null, i * 0.06 + rnd(0, 0.015), 0.002); // (a scolding chatter)
+    else this.burst(0.25, 1500, 1, 0.4, 'bandpass', o, this.pink, 0, 0.01); // (a rabbit bolting through the litter)
+  }
+  flush() {
+    if (!this.ready) return;
+    // a turkey or grouse going up: wings beating hard, then slowing as it gets away
+    const o = this.out(0.25, rnd(-0.5, 0.5), 0.35);
+    let a = 0; for (let i = 0; i < 14; i++) { this.burst(0.06, rnd(300, 600), 0.8, 0.6 * (1 - i / 18), 'lowpass', o, this.pink, a, 0.005); a += 0.045 + i * 0.006; }
+  }
+  crow() {
+    if (!this.ready) return;
+    const o = this.out(0.08, rnd(-0.9, 0.9), 0.7, rnd(20, 80)), n = 1 + Math.floor(Math.random() * 3);
+    // caw: a harsh nasal voice
+    for (let i = 0; i < n; i++) this.voice({ f0: rnd(560, 640), f1: 460, dur: 0.3, formants: [[1000, 3, 1], [1600, 4, 0.7], [2600, 5, 0.3]], gain: 0.7, dest: o, at: i * 0.38, jitter: 0.08, breath: 0.4, attack: 0.02 });
+  }
+  woodpecker() {
+    if (!this.ready) return;
+    const o = this.out(0.12, rnd(-0.9, 0.9), 0.6, rnd(20, 60));
+    // a drum on a dead limb: quick knocks, the wood ringing, speeding and fading
+    let a = 0; for (let i = 0; i < 16; i++) { this.burst(0.03, rnd(1100, 1400), 7, 0.8 * (1 - i / 22), 'bandpass', o, null, a, 0.0006); a += 0.05 - i * 0.0012; }
+  }
+  bobcat() {
+    if (!this.ready) return;
+    const o = this.out(0.15, rnd(-1, 1), 1.2, rnd(40, 120));
+    this.voice({ f0: 800, f1: 1300, dur: 0.9, formants: [[1100, 4, 1], [2400, 5, 0.5]], gain: 0.4, dest: o, jitter: 0.06, breath: 0.4, attack: 0.08 });
+    this.voice({ f0: 1250, f1: 600, dur: 1.1, formants: [[1000, 4, 1], [2200, 5, 0.5]], gain: 0.35, dest: o, at: 0.9, jitter: 0.06, breath: 0.4, attack: 0.05 });
+  }
+  creak() {
+    if (!this.ready) return;
+    const o = this.out(0.3, rnd(-0.5, 0.5), 0.5);
+    // a trunk straining in the wind: a slow scrape of wood on wood, then the limb gives
+    this.voice({ f0: 95, f1: 150, dur: 1.2, formants: [[400, 6, 1], [900, 8, 0.5]], gain: 0.4, dest: o, jitter: 0.25, breath: 0, attack: 0.3 });
+    this.burst(0.6, 600, 0.6, 0.6, 'lowpass', o, this.brown, 1.3, 0.01);
+  }
+  crash() {
+    if (!this.ready) return;
+    const o = this.out(0.7, 0, 0.5);
+    // a tree going over: cracking, the crown thrashing down through the others, the thud
+    for (let i = 0; i < 8; i++) this.burst(0.05, rnd(1500, 3500), 1.5, 0.35, 'bandpass', o, null, i * rnd(0.05, 0.12), 0.001);
+    this.burst(1.2, 2500, 0.5, 0.25, 'bandpass', o, this.pink, 0.5, 0.3);
+    this.burst(1.0, 140, 0.7, 0.9, 'lowpass', o, this.brown, 1.2, 0.008);
+  }
+  cough() { if (!this.ready) return; [0, 0.28].forEach((d) => this.voice({ f0: 180, f1: 140, dur: 0.18, formants: [[700, 2, 1], [1500, 3, 0.5]], gain: 0.15, at: d, jitter: 0.1, breath: 2, attack: 0.005 })); }
+  shiver() { if (!this.ready) return; for (let i = 0; i < 10; i++) this.burst(0.03, rnd(2500, 3500), 2, 0.04, 'bandpass', null, this.pink, i * 0.05, 0.004); }
+  fireRoar(level) { if (!this.ready || !this.fireG2) return; this.set(this.fireG2.gain, level * 0.45, 0.5); this.set(this.fireG2b.gain, level * 0.15, 0.5); }
 }

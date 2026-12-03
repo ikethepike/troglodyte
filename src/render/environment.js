@@ -607,6 +607,7 @@ export class Environment {
     C.hor.copy(C.fog);
     this.skyU.uTop.value.copy(C.top).addScalar(flash * 0.5);
     this.skyU.uHor.value.copy(C.hor);
+    G.uSkyCol.value.copy(C.hor).lerp(C.top, 0.65).addScalar(flash * 0.3); // (what still water reflects)
 
     this.rainU.uRain.value = this.indoor ? 0 : W.rain;
     this.snowU.uSnowFall.value = this.indoor ? 0 : W.rain;
