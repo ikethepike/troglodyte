@@ -299,6 +299,7 @@ export class Environment {
   // fall of the leaf, and bare twigs till spring.
   setSeason(name, frac = 0.5) { this.year = SEASON_NAMES.indexOf(name) + frac; this.season = null; this.turnYear(0); }
   turnYear(dt) {
+    if (this.holdYear) dt = 0; // (tools: a season held still)
     const y0 = this.year, y = this.year = (this.year + dt / (DAY_SECONDS * SEASON_DAYS)) % 4;
     if (dt > 0 && y < y0) this.yearN = (this.yearN || 0) + 1; // (a new spring: the count the oaks' mast goes by)
     const p = (y + 3.5) % 4, a = Math.floor(p), t = smoothstep(0, 1, p - a), A = SEASONS[SEASON_NAMES[a]], B = SEASONS[SEASON_NAMES[(a + 1) % 4]], S = this.S;

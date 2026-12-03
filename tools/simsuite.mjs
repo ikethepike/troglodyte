@@ -26,7 +26,7 @@ for (const season of ['spring', 'summer', 'autumn', 'winter']) {
   await page.goto(`http://localhost:5199/?seed=${SEED}&season=${season}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 8, null, { timeout: 120000 });
   const a = await page.evaluate((days) => {
-    game.newGame(); game.ui.hide?.(); game.godMode = true;
+    game.newGame(); game.ui.hide?.(); game.godMode = true; game.env.holdYear = true; // (each season judged as itself: the calendar stands still)
     const env = game.env, W = WG.W(), P = game.player;
     const agg = { tMin: 99, tMax: -99, rainH: 0, storms: 0, iceMax: 0, glazeMax: 0, frostMax: 0, floodMax: 0, droughtMax: 0, snowMax: 0, phases: {}, kinds: {}, convection: 0, daily: [] };
     let day = { tMin: 99, tMax: -99, rain: 0, flood: 0 };

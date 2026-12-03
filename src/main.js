@@ -457,6 +457,7 @@ class Game {
   // the year has turned into a new season (environment.js turnYear)
   onSeason(name) {
     this.season = name;
+    this.chunks.refreshDetail?.(); // (what grows only in its season)
     if (this.forage) { this.forage.gone.clear(); if (name === 'spring') this.forage.frosted = false; } // (a new season's picking)
     this.toast({ spring: 'The buds are breaking. Spring.', summer: 'The woods have closed in green. Summer.', autumn: 'A first red maple on the ridge. Autumn.', winter: 'The last leaves are down. Winter.' }[name], true);
   }
