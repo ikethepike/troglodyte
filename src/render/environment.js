@@ -14,7 +14,7 @@ varying vec3 vDir;
 void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; }
 `;
 const SKY_F = /* glsl */`
-uniform vec3 uTop, uHor, uSunCol, uCloudLit, uCloudDark; uniform float uStars, uTime, uStorm, uDusk, uCirrus, uHalo, uMoonPhase;
+uniform vec3 uTop, uHor, uSunCol, uCloudLit, uCloudDark; uniform float uStars, uTime, uStorm, uDusk, uCirrus, uHalo, uMoonPhase, uBow;
 uniform vec3 uMoonDir, uSunDir; uniform float uMoon, uSun; uniform vec4 uCloudK; uniform float uCloudAlt;
 varying vec3 vDir;
 ` + CLOUD_GLSL + /* glsl */`
@@ -81,6 +81,13 @@ void main(){
     cc += uSunCol * pow(max(sdd, 0.0), 6.0) * (1.0 - cov * 0.8) * uSun * 0.7; // the bright rim of a cloud across the sun
     cc = mix(cc, uHor, (1.0 - smoothstep(0.0, 0.22, y)) * 0.65);
     c = mix(c, cc, cov * 0.94);
+  }
+  // a rainbow: rain still in the air in front of you and the sun out behind, low enough to throw it up
+  // (42° round the point opposite the sun, red outside; the sky inside the bow a little brighter)
+  if (uBow > 0.01) {
+    float u = (acos(clamp(-sdd, -1.0, 1.0)) - 0.715) / 0.02;
+    vec3 bow = vec3(exp(-(u - 0.9) * (u - 0.9) * 1.6), exp(-u * u * 1.6), exp(-(u + 0.9) * (u + 0.9) * 1.6));
+    c += (bow * vec3(1.0, 0.85, 0.9) * 0.3 + 0.04 * smoothstep(1.5, -1.5, u) * smoothstep(-22.0, -1.5, u)) * uBow * smoothstep(-0.02, 0.04, y) * uSunCol;
   }
   gl_FragColor = vec4(c, 1.0);
 }
@@ -184,7 +191,7 @@ export class Environment {
       uStars: { value: 0 }, uTime: G.uTime, uStorm: { value: 0 },
       uMoonDir: { value: new THREE.Vector3(0.3, 0.6, -0.7).normalize() }, uMoon: { value: 1 }, uMoonPhase: { value: 0.5 },
       uSunDir: { value: new THREE.Vector3() }, uSun: { value: 0 }, uSunCol: { value: new THREE.Color(1, 0.7, 0.35) },
-      uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uDusk: { value: 0 }, uCirrus: { value: 0 }, uHalo: { value: 0 },
+      uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uDusk: { value: 0 }, uCirrus: { value: 0 }, uHalo: { value: 0 }, uBow: { value: 0 },
       uCloudK: G.uCloudK, uCloudAlt: G.uCloudAlt,
     };
     this.sunField = new SunField();
@@ -467,7 +474,7 @@ export class Environment {
     G.uGlaze.value = this.glaze;
     // hoarfrost forms on clear, calm, below-freezing nights; the morning sun burns it off
     const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && W_.rain < 0.05;
-    this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.002 + Math.max(0, tv - 1) * 0.001 + W_.rain * 0.01) * dt, 0, 1);
+    this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.0011 + Math.max(0, tv - 1) * 0.001 + W_.rain * 0.01) * dt, 0, 1);
     G.uFrost.value = this.frost;
     if (freezing && this.glaze > 0.25 && Math.random() < dt * 0.04 * this.glaze) this.game.audio?.crash?.(); // limbs letting go in the woods
 
@@ -660,6 +667,10 @@ export class Environment {
     const sy = this.syn, ahead = sy ? (sy.phase === 'prefront' ? 0.35 + 0.65 * sy.t / sy.dur : sy.phase === 'fair' ? smoothstep(0.55, 1, sy.t / sy.dur) * 0.7 : sy.phase === 'postfront' ? 0.15 : 0) : 0;
     this.cirrus = (this.cirrus ?? 0) + (ahead - (this.cirrus ?? 0)) * 0.002;
     this.skyU.uCirrus.value = this.cirrus * (1 - smoothstep(0.5, 0.9, W.cloud));
+    // rain in the air (falling, or a few minutes gone by) and the sun breaking through under 42°
+    this.bowWet = Math.max((this.bowWet || 0) - (this._ldt || 0) / 240, W.rain > 0.08 && !this.precipSnow ? 1 : 0);
+    this.rainbow = this.bowWet * this.dayFactor * (1 - smoothstep(0.5, 0.67, this.lightDir.y)) * (1 - smoothstep(0.5, 0.9, W.cloud));
+    this.skyU.uBow.value += (this.rainbow - this.skyU.uBow.value) * Math.min(1, (this._ldt || 0) * 0.5);
     this.skyU.uHalo.value = smoothstep(0.55, 0.95, this.cirrus) * (1 - smoothstep(0.45, 0.8, W.cloud));
     // the clouds drift with the wind, at the pace of the day (a game day is twenty minutes)
     G.uCloudK.value.x -= G.uWind.value.x * 9 * (this._ldt || 0); G.uCloudK.value.y -= G.uWind.value.y * 9 * (this._ldt || 0);
@@ -700,7 +711,7 @@ export class Environment {
       this.sun.color.copy(moonCol);
       this.sun.intensity = (0.03 + 0.42 * this.moonLight) * (1 + W.cloud * 0.25);
     }
-    G.uSunDirW.value.copy(L);
+    G.uSunDirW.value.copy(L); G.uSunUp.value = this.dayFactor;
     this.placeLight();
     this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir);
     this.skyU.uSunCol.value.copy(sunCol);
@@ -724,7 +735,9 @@ export class Environment {
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
     // summer afternoon's haze takes the far ones away)
     const haze = 0.00034 + (this.syn?.humid ?? 0.3) * 0.0005 * (this.season === 'summer' ? 1 : 0.5);
-    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02;
+    // (the dark closes in over the hour after sunset, not at it: the ridges stand black against the afterglow)
+    const twi = smoothstep(this.sunrise - 0.075, this.sunrise - 0.005, this.time) * (1 - smoothstep(this.sunset + 0.005, this.sunset + 0.075, this.time));
+    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, twi) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02;
     if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
     C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
     // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,

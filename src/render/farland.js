@@ -164,6 +164,8 @@ export class FarLand {
           // the fire's line, seen from across the valley
           totalEmissiveRadiance += vec3(2.6, 0.9, 0.18) * smoothstep(0.7, 0.95, burn) * (0.6 + 0.4 * vn(vWPos.xz * 0.2 + uTime * 1.7));`);
       sunPatch(sh);
+      // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
+      sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
     mat.customProgramCacheKey = () => 'farland1';
     this.mesh = new THREE.Mesh(g, mat);

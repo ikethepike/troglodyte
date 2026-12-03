@@ -6,6 +6,7 @@ export const G = {
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
+  uSunUp: { value: 0 },        // the sun's own strength on what it reaches, 0 at night
   uBare: { value: 0 },         // leaf-off: the far woods as grey twigs
   uAutumn: { value: 0 },       // fall colour: species palette across the canopy
   uGlaze: { value: 0 },
@@ -103,7 +104,7 @@ export function sunPatch(sh, { ground = false, leaf = false } = {}) {
 
 // snow settles on up-facing surfaces above the snow line; rain darkens everything
 const SNOW_PARS = /* glsl */`
-uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost;
+uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
 varying vec3 vWPos;
 `;
 const SNOW_FRAG = /* glsl */`
@@ -119,7 +120,8 @@ const SNOW_FRAG = /* glsl */`
   diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
   // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
-  float fr = uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7));
+  // (it goes first where the morning sun reaches, and lies on in the ridge's shadow and the north coves)
+  float fr = uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
   // freezing rain: a clear glassy rind on every twig and stone, catching the light
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7);
@@ -127,7 +129,7 @@ const SNOW_FRAG = /* glsl */`
 `;
 function addSnowFrag(sh, trail = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0'));
-  sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost;
+  sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');

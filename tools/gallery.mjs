@@ -39,7 +39,7 @@ for (const s of shots) {
   }, s);
   await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 180000 }).catch(() => {});
   await page.waitForTimeout(s.wait ?? 3000);
-  if (s.after) await page.evaluate((c) => new Function(c)(), s.after);
+  if (s.after) { const r = await page.evaluate((c) => new Function(c)(), s.after); if (r !== undefined) console.log(s.name, "after:", JSON.stringify(r)); }
   await page.screenshot({ path: `${OUT}/${s.name}.png` });
   console.log(s.name, JSON.stringify(info));
 }
