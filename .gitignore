@@ -6,3 +6,5 @@ film/
 undefined/
 .DS_Store
 *.log
+# agents working in their own worktrees
+.claude/worktrees/
