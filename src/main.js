@@ -455,6 +455,7 @@ class Game {
   // the year has turned into a new season (environment.js turnYear)
   onSeason(name) {
     this.season = name;
+    if (this.forage) { this.forage.gone.clear(); if (name === 'spring') this.forage.frosted = false; } // (a new season's picking)
     this.toast({ spring: 'The buds are breaking. Spring.', summer: 'The woods have closed in green. Summer.', autumn: 'A first red maple on the ridge. Autumn.', winter: 'The last leaves are down. Winter.' }[name], true);
   }
 
@@ -821,7 +822,7 @@ class Game {
   sleepAdvice() {
     const t = this.inCave ? 12 : this.env.tempAt(this.player.pos.y);
     const fire = this.nearFire(5), sh = this.sleepShelter || 0;
-    let s = `It is ${Math.round(t * 9 / 5 + 32)}°F. `;
+    let s = `It is ${Math.round(t)}°C. `;
     if (t < 2 && !fire && sh < 2) s += 'Without a fire you might not wake up.';
     else if (fire) s += 'The fire will need feeding before long.';
     else s += 'You could rest a while.';

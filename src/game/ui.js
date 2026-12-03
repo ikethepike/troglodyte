@@ -59,12 +59,12 @@ export class UI {
       wname = env.precipSnow ? (thunder ? 'thundersnow' : 'blizzard') : (thunder ? 'thunderstorm' : 'heavy rain');
     }
     if ((env.glaze || 0) > 0.15 && env.weather.rain > 0.1) wname = 'freezing rain';
-    const tF = Math.round((g.inCave ? 12 : env.tempAt(P.pos.y)) * 9 / 5 + 32);
+    const tC = Math.round(g.inCave ? 12 : env.tempAt(P.pos.y));
     // which way the wind is from: it carries your scent, your fire, and the weather
     const WD = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
     const wa = (((env.windAngle ?? 0) % 6.2832) + 6.2832) % 6.2832;
     const wword = env.weather.wind < 0.12 ? 'calm' : (env.weather.wind > 0.7 ? 'strong wind from the ' : 'wind from the ') + WD[Math.round(wa / (Math.PI / 4)) % 8];
-    const html = `Day ${env.day} · ${env.season}<small>${env.clock} · ${wname} · ${tF}°F · ${g.inCave ? 'still air' : wword}</small>`;
+    const html = `Day ${env.day} · ${env.season}<small>${env.clock} · ${wname} · ${tC}°C · ${g.inCave ? 'still air' : wword}</small>`;
     if (html !== this.lastClock) { $('clock').innerHTML = html; this.lastClock = html; }
     const obj = g.objectiveText();
     if (obj !== this.lastObj) { $('objective').innerHTML = obj; this.lastObj = obj; }
