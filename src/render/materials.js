@@ -6,6 +6,7 @@ export const G = {
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
+  uBare: { value: 0 },         // leaf-off: the far woods as grey twigs
   uAutumn: { value: 0 },       // fall colour: species palette across the canopy
   uGlaze: { value: 0 },
   uFrost: { value: 0 },
@@ -223,6 +224,19 @@ mvPosition = modelViewMatrix * mvPosition;
 gl_Position = projectionMatrix * mvPosition;
 `;
 
+// The fall of the leaf, and bare woods till spring: the broadleaf clusters (the atlas's top row) go leaf by
+// leaf, each tree in its own week; the oaks and beeches (the leather-brown ones) hold a third of theirs,
+// rattling, till the new buds push them off. The needles, the ferns and the grass stay.
+const BARE_FRAG = /* glsl */`
+  #ifdef USE_MAP
+  if (uBare > 0.0 && vMapUv.y > 0.5) {
+    float gone = smoothstep(vIRand * 0.55, vIRand * 0.55 + 0.45, uBare) * (vIRand > 0.85 ? 0.64 : 0.97) * uBareK;
+    vec2 lc = floor(vMapUv * vec2(48.0, 24.0)) + floor(vIRand * 64.0);
+    lc = fract(lc * vec2(0.1031, 0.1030)); lc += dot(lc, lc.yx + 33.33);
+    if (fract((lc.x + lc.y) * lc.x) < gone) discard;
+  }
+  #endif
+`;
 const LEAF_FRAG = /* glsl */`
   #ifdef USE_COLOR
   if (vBloom > 0.5) diffuseColor.rgb = vBloom > 1.5 ? vec3(0.98, 0.78, 0.86) : vec3(0.97, 0.95, 0.9);
@@ -233,11 +247,13 @@ const LEAF_FRAG = /* glsl */`
     // autumn: each tree turns its own colour — scarlet maples and sourwood, gold poplars and
     // birches, russet and leather-brown oaks — while the conifers stay dark
     vec3 fall = vIRand < 0.28 ? vec3(1.9, 0.62, 0.32) : vIRand < 0.62 ? vec3(1.55, 1.25, 0.42) : vIRand < 0.85 ? vec3(1.25, 0.82, 0.42) : vec3(0.95, 0.72, 0.45);
-    vec3 tint = mix(uLeafTint * (0.8 + vIRand * 0.45), fall * (0.85 + fract(vIRand * 7.0) * 0.3), uAutumn);
+    // (each in its own week: the first scarlet in a green wood, the last green in a gold one)
+    vec3 tint = mix(uLeafTint * (0.8 + vIRand * 0.45), fall * (0.85 + fract(vIRand * 7.0) * 0.3), clamp(uAutumn * 1.7 - fract(vIRand * 13.0) * 0.7, 0.0, 1.0));
     diffuseColor.rgb *= mix(vec3(1.0), tint, leafy); }
   #endif
 `;
 
+const BAREK = { tree: 1, bush: 0.3, tall: 0.75, flora: 0.75 }; // (the laurel and rhododendron are evergreen)
 export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow = true, leaf = false, push = 0) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uPlayer = G.uPlayer;
@@ -245,8 +261,8 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uBloom = G.uBloom;
     if (leaf) {
       sh.uniforms.uLeafTint = G.uLeafTint;
-      sh.uniforms.uAutumn = G.uAutumn;
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG);
+      sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: BAREK[key] ?? 0.7 };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn, uBare, uBareK;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG);
     }
     sh.uniforms.uTime = G.uTime;
     sh.uniforms.uWind = G.uWind;
@@ -273,13 +289,14 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
         #endif
         if (!bark && dc < mix(0.45, 1.45, hn)) discard;
       }
+      ${BARE_FRAG}
       #include <alphatest_fragment>`);
     }
     if (extraFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + extraFrag);
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst2' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst3' + sway + key + push;
   return mat;
 }
 
@@ -434,7 +451,7 @@ export const GLINT = /* glsl */`
 
 // What casts a shadow is drawn once more from the sun, as depth only: the same packed instances, the same
 // lean in the wind and the same leaf shapes (the atlas's alpha) as the plant that is drawn.
-function depthMat(sway, map = null) {
+function depthMat(sway, map = null, bare = 0) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: map ? 0.5 : 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
@@ -443,10 +460,12 @@ function depthMat(sway, map = null) {
       .replace('#include <common>', '#include <common>\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPop;\n')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop >= 0.0 && vPop < 0.5) discard; // (not yet inked in: no shadow yet)');
+    sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPop, vIRand;\nuniform float uBare, uBareK;\n')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop >= 0.0 && vPop < 0.5) discard; // (not yet inked in: no shadow yet)')
+      .replace('#include <alphatest_fragment>', BARE_FRAG + '\n#include <alphatest_fragment>');
   };
-  m.customProgramCacheKey = () => 'depth' + sway + (map ? 'm' : '');
+  m.customProgramCacheKey = () => 'depth2' + sway + (map ? 'm' : '') + bare;
   return m;
 }
 export const DEPTH = {};
@@ -464,7 +483,7 @@ export function initMaterials(leafAtlas) {
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
-  DEPTH.tree = depthMat(0.00095, leafAtlas); DEPTH.bush = depthMat(0.04, leafAtlas); DEPTH.tall = depthMat(0.12, leafAtlas); DEPTH.static = depthMat(0);
+  DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0);
   for (const k of Object.keys(DEPTH)) MATS[k].userData.depth = k; // (the small ground plants cast none)
   return MATS;
 }

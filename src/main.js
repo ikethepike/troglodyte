@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { G, MATS, initMaterials } from './render/materials.js';
 import { InkPost, MASK_LAYER } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
+import { FarLand } from './render/farland.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
 import { Navigator, dirWord } from './game/navigation.js';
@@ -81,7 +82,7 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 900);
+    this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 9000);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     let saved = {}; try { saved = JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { saved = {}; }
@@ -113,6 +114,7 @@ class Game {
     this.fauna = new Fauna(this);
     this.aftermath = new Aftermath(this);
     this.fire = new Wildfire(this);
+    this.far = new FarLand(this);
     this.ui = new UI(this);
     this.debug = new Debug(this);
     this.hotbar = new Hotbar(this);
@@ -170,6 +172,7 @@ class Game {
       WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
     }
     this.env.sunField.init();
+    this.far.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -442,6 +445,12 @@ class Game {
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }
+  // the year has turned into a new season (environment.js turnYear)
+  onSeason(name) {
+    this.season = name;
+    this.toast({ spring: 'The buds are breaking. Spring.', summer: 'The woods have closed in green. Summer.', autumn: 'A first red maple on the ridge. Autumn.', winter: 'The last leaves are down. Winter.' }[name], true);
+  }
+
   onDawn() {
     if (this.state !== 'playing' || this.sleeping) return;
     this.picked.clear(); this.harvested.clear();
@@ -910,7 +919,7 @@ class Game {
     for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k);
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
-      time: this.env.time, day: this.env.day, season: this.season, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
+      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
     };
     store.set(SAVE_KEY, JSON.stringify(d));
@@ -925,7 +934,7 @@ class Game {
     for (const [k, n] of d.inv) this.inv.add(k, n);
     d.worn.forEach((k) => this.worn.add(k));
     Object.assign(P.stats, d.stats); P.stats.health = Math.max(P.stats.health, 30); P.stats.warmth = Math.max(P.stats.warmth, 40);
-    this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season);
+    this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5);
     this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
@@ -1088,6 +1097,7 @@ class Game {
     this.env.underground = !!(cv && cv.u > 4);
     this.env.indoor = !!this.inside(this.indoors, P.pos.x, P.pos.z) || !!this.inCave;
     this.env.update(dt, P);
+    this.far.update(dt);
     // ash falls downwind of a big fire
     { const F = this.fire; let ash = 0; if (F.active && F.nearestCell) { const wv = this.windVec, wl = Math.hypot(wv.x, wv.z) || 1; const dx = P.pos.x - F.nearestCell.x, dz = P.pos.z - F.nearestCell.z; const down = (dx * wv.x + dz * wv.z) / (wl * (Math.hypot(dx, dz) || 1)); ash = clamp(1 - F.nearest / 400, 0, 1) * clamp(down + 0.3, 0, 1) * clamp(F.burning.size / 30, 0, 1); } this.nature.ash = ash; }
     this.nature.cam = this.camera; this.nature.temp = this.inCave ? 12 : this.env.tempAt(P.pos.y);

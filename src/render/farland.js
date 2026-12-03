@@ -1,0 +1,190 @@
+import * as THREE from 'three';
+import { G, sunPatch } from './materials.js';
+import { W, HALF, fieldAt } from '../world/worldgen.js';
+import { makeSimplex, smoothstep } from '../util/noise.js';
+
+// The range beyond the ground you stand on. The chunks draw a few hundred metres of forest tree by tree;
+// past them this is the rest of the 4 km world (and a skirt of more mountains beyond its edge, so the land
+// never ends at a line): the height grid as one mesh, 16 m to a cell, lifted to the canopy's top where
+// woods stand on it and shaded as woods are from far off: crown by crown, each its own green, its own
+// autumn colour, grey twigs in winter with the snow showing through; meadows and old fields pale between
+// them; cliffs the colour of their rock; the rivers bright with the sky; a wildfire's black scar and, at
+// night, its line of fire. It takes the same sun as the near ground (the ridges' shadows, the clouds'), so a
+// cloud's shadow crosses a far mountain and comes on to you.
+//
+// Under the chunks it drops away (the near ground is drawn finer than this is), rising to its place over
+// the last stretch before the chunks end.
+
+const N = 512, CELL = 8, STEP = 2, M = N / STEP + 1; // (a vertex every second cell)
+const RING = 22;                                      // rows of the skirt beyond the world's edge
+
+export class FarLand {
+  constructor(game) { this.game = game; this.fireT = 0; }
+
+  init() {
+    const H = W.H, lo = W.lo, hi = W.hi;
+    // --- what the land is, cell by cell: r water, g bare rock, b grass (meadow, bald, old field), a burn
+    const land = this.land = new Uint8Array(N * N * 4);
+    const sun = this.game.env.sunField.data;
+    const nz = makeSimplex(W.seed + 77);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, x = -HALF + (i + 0.5) * CELL, z = -HALF + (j + 0.5) * CELL;
+      const i0 = Math.max(0, i - 1), i1 = Math.min(N - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(N - 1, j + 1);
+      const sx = (H[j * N + i1] - H[j * N + i0]) / ((i1 - i0) * CELL), sz = (H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL);
+      const slope = Math.hypot(sx, sz), elev = (H[k] - lo) / (hi - lo), can = sun[k * 4 + 1] / 255;
+      land[k * 4 + 1] = Math.round(255 * smoothstep(0.85, 1.25, slope));
+      const F = fieldAt(x, z);
+      land[k * 4 + 2] = Math.round(255 * Math.min(1, (1 - can) * (0.55 + 0.45 * Math.max(F.f, W.open ? W.open[k] / 255 : 0))));
+      // evergreens (the sun map's spare channel): hemlock in the moist north coves, pine on the dry ridges
+      // and south faces, spruce on the highest summits, each in its groves
+      const north = -sz / (slope + 0.2), m = W.moist[k], r = smoothstep(-4, 12, W.tpi[k]);
+      const grove = 0.55 + 0.9 * smoothstep(-0.4, 0.5, nz(x * 0.004, z * 0.004));
+      const ever = (0.12 + Math.max(0, m * 0.9 + north * 0.5 - 0.55) + Math.max(0, r - 0.45) * (1 - m) * 0.9 + smoothstep(0.68, 0.86, elev) * 0.85) * grove;
+      sun[k * 4 + 2] = Math.round(255 * Math.min(1, ever));
+    }
+    // water: the streams wide enough to see from a ridge, and the lakes
+    const wet = (x, z, v) => { const i = Math.floor((x + HALF) / CELL), j = Math.floor((z + HALF) / CELL); if (i < 0 || j < 0 || i >= N || j >= N) return; const o = (j * N + i) * 4; land[o] = Math.max(land[o], Math.round(255 * Math.min(1, v))); };
+    for (const r of W.rivers) for (let q = 0; q < r.length; q++) {
+      const p = r[q]; if (!(p.w > 2.5)) continue;
+      const hw = p.w * 0.5;
+      if (hw <= CELL * 0.5) wet(p.x, p.z, p.w / CELL * 0.9);
+      else for (let dz = -hw; dz <= hw; dz += CELL * 0.5) for (let dx = -hw; dx <= hw; dx += CELL * 0.5) if (dx * dx + dz * dz <= hw * hw) wet(p.x + dx, p.z + dz, 1);
+    }
+    if (W.lakeId) for (let k = 0; k < N * N; k++) if (W.lakeId[k] >= 0) land[k * 4] = 255;
+    this.landTex = new THREE.DataTexture(land, N, N, THREE.RGBAFormat);
+    this.landTex.minFilter = this.landTex.magFilter = THREE.LinearFilter; this.landTex.needsUpdate = true;
+    this.game.env.sunField.tex.needsUpdate = true;
+
+    // --- the mesh: the world's grid, and a skirt of rows beyond it, each further out than the last, over
+    // ground that carries the edge's height off into ridges of its own
+    const T = M + 2 * RING, pos = new Float32Array(T * T * 3), nrm = new Float32Array(T * T * 3);
+    const coord = (a) => { // grid index -> world coordinate, and how far outside the world it lies
+      const e = a < RING ? RING - a : a >= RING + M ? a - (RING + M - 1) : 0;
+      const inner = Math.min(M - 1, Math.max(0, a - RING)) * STEP * CELL - HALF + CELL * 0.5;
+      return [inner + Math.sign(a - RING - M / 2) * (e * 40 + e * e * 9), e];
+    };
+    const ridge = makeSimplex(W.seed + 78);
+    const hAt = new Float32Array(T * T);
+    for (let b = 0; b < T; b++) for (let a = 0; a < T; a++) {
+      const [x, ex] = coord(a), [z, ez] = coord(b), out = Math.hypot(ex, ez);
+      const ci = Math.min(N - 1, Math.max(0, Math.round((x + HALF) / CELL - 0.5))), cj = Math.min(N - 1, Math.max(0, Math.round((z + HALF) / CELL - 0.5)));
+      let h = H[cj * N + ci];
+      if (out > 0) {
+        const far = lo + (hi - lo) * (0.2 + 0.75 * Math.pow(1 - Math.abs(ridge(x * 0.00045 + 3, z * 0.00045 - 5)), 1.6)) + ridge(x * 0.002, z * 0.002) * 30;
+        h = h + (far - h) * smoothstep(0, 9, out); // (the edge's own ground, running off into more mountains)
+      }
+      hAt[b * T + a] = h;
+      const o = (b * T + a) * 3; pos[o] = x; pos[o + 1] = h; pos[o + 2] = z;
+    }
+    for (let b = 0; b < T; b++) for (let a = 0; a < T; a++) {
+      const a0 = Math.max(0, a - 1), a1 = Math.min(T - 1, a + 1), b0 = Math.max(0, b - 1), b1 = Math.min(T - 1, b + 1);
+      const dx = pos[(b * T + a1) * 3] - pos[(b * T + a0) * 3], dz = pos[(b1 * T + a) * 3 + 2] - pos[(b0 * T + a) * 3 + 2];
+      let nx = -(hAt[b * T + a1] - hAt[b * T + a0]) / dx, nzz = -(hAt[b1 * T + a] - hAt[b0 * T + a]) / dz, ny = 1;
+      const l = Math.hypot(nx, ny, nzz), o = (b * T + a) * 3; nrm[o] = nx / l; nrm[o + 1] = ny / l; nrm[o + 2] = nzz / l;
+    }
+    const idx = new Uint32Array((T - 1) * (T - 1) * 6);
+    let q = 0;
+    for (let b = 0; b < T - 1; b++) for (let a = 0; a < T - 1; a++) { const v = b * T + a; idx[q++] = v; idx[q++] = v + T; idx[q++] = v + 1; idx[q++] = v + 1; idx[q++] = v + T; idx[q++] = v + T + 1; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (lo + hi) / 2, 0), 2e4);
+
+    this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF } };
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, uSnowLine: G.uSnowLine, uSkyCol: G.uSkyCol, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D tLand; uniform float uFarR, uHalf; uniform vec3 uEye;
+          varying vec3 vWPos; varying vec2 vLUv; varying float vOut;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vLUv = position.xz * uWorldK + 0.5;
+          vOut = step(uHalf, max(abs(position.x), abs(position.z)));
+          {
+            vec4 sm = texture2D(tSunMap, vLUv), ld = texture2D(tLand, vLUv);
+            // the canopy's top where woods stand (beyond the world's edge: woods everywhere)
+            transformed.y += mix(sm.g * (1.0 - ld.r) * (1.0 - ld.g), 0.9, vOut) * 12.0;
+            // and well under the ground the chunks draw, out to where they end
+            transformed.y -= (1.0 - smoothstep(uFarR, uFarR + 90.0, distance(position.xz, uEye.xz))) * 60.0;
+          }`)
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol; uniform float uAutumn, uSnow, uSnowLine, uWet, uTime, uBare;
+          varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
+          float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+          float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+            return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec4 sm = texture2D(tSunMap, vLUv), ld = texture2D(tLand, vLUv);
+          float can = mix(sm.g, 0.9, vOut), ever = mix(sm.b, 0.25 + 0.4 * vn(vWPos.xz * 0.004), vOut);
+          float water = ld.r * (1.0 - vOut), rock = ld.g, grass = ld.b * (1.0 - vOut), burn = ld.a * (1.0 - vOut);
+          float dist = distance(vWPos, cameraPosition);
+          // the woods crown by crown: a cell to a tree, each with its own leaning centre, its own colour, its
+          // sunward side lighter; further off the crowns melt into the stand's own mottling
+          vec2 cq = vWPos.xz / 11.0, ci = floor(cq);
+          float cr = h21(ci), cr2 = h21(ci + 31.0);
+          vec2 cf = fract(cq) - 0.5 - (vec2(cr2, h21(ci + 57.0)) - 0.5) * 0.45;
+          float crown = (1.0 - smoothstep(0.12, 0.52, length(cf))) * (1.0 - smoothstep(350.0, 1300.0, dist));
+          float stand = vn(vWPos.xz * 0.012) * 0.6 + vn(vWPos.xz * 0.045 + 9.0) * 0.4;
+          bool conifer = cr2 < ever;
+          // (a crown's own colour inside its crown; between crowns, and far off, the stand's)
+          float own = crown * 0.85, crm = mix(0.5, cr, own);
+          vec3 leafG = vec3(0.105, 0.17, 0.055) * uLeafTint * (0.8 + crm * 0.45);
+          float fr = mix(fract(stand * 3.7 + vn(vWPos.xz * 0.02) * 0.6), cr, own);
+          vec3 fall = fr < 0.28 ? vec3(1.9, 0.62, 0.32) : fr < 0.62 ? vec3(1.55, 1.25, 0.42) : fr < 0.85 ? vec3(1.25, 0.82, 0.42) : vec3(0.95, 0.72, 0.45);
+          vec3 broad = mix(leafG, vec3(0.105, 0.17, 0.055) * fall * (0.85 + fract(crm * 7.0) * 0.3) * 1.25, clamp(uAutumn * 1.7 - mix(0.5, fract(cr * 13.0), own) * 0.7, 0.0, 1.0));
+          // leaf-off: a grey-brown haze of twigs over the litter (or the snow)
+          vec3 floorC = vec3(0.27, 0.2, 0.13);
+          vec3 twigs = mix(floorC, vec3(0.2, 0.17, 0.155), 0.6);
+          broad = mix(broad, twigs, uBare);
+          vec3 con = vec3(0.045, 0.085, 0.05) * (0.8 + crm * 0.4);
+          float coniferK = mix(smoothstep(-0.08, 0.08, ever - stand * 0.8), conifer ? 1.0 : 0.0, own);
+          vec3 wood = mix(broad, con, coniferK) * (0.78 + 0.36 * crown + 0.5 * (stand - 0.5)) * (0.9 + 0.2 * vn(vWPos.xz * 0.3)) * 1.25;
+          can = smoothstep(0.06, 0.42, can);
+          // open ground: summer grass, tawny from autumn to spring
+          vec3 meadow = mix(vec3(0.3, 0.34, 0.13), vec3(0.44, 0.36, 0.19), max(uAutumn, uBare)) * (0.85 + 0.3 * stand);
+          vec3 c = mix(mix(floorC, meadow, grass), wood, can);
+          c = mix(c, vec3(0.5, 0.46, 0.4) * (0.75 + 0.4 * vn(vWPos.xz * 0.08 + vWPos.y * 0.1)), rock * (1.0 - can * 0.5));
+          // snow: on the open ground and the bare woods' floor; the conifers stand dark out of it
+          float sline = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + (stand - 0.5) * 40.0);
+          float snow = uSnow * sline * (1.0 - can * mix(mix(0.9, 0.6, uBare), 0.88, coniferK)) * (1.0 - rock * 0.6);
+          c = mix(c, vec3(0.93, 0.93, 0.9), clamp(snow * 1.25, 0.0, 1.0));
+          c *= 1.0 - uWet * 0.2;
+          // a burn: black where the fire has been
+          c = mix(c, vec3(0.035, 0.03, 0.028), smoothstep(0.15, 0.45, burn));
+          // water shows the sky
+          c = mix(c, vec3(0.05, 0.05, 0.05), smoothstep(0.25, 0.6, water));
+          diffuseColor.rgb = c;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += uSkyCol * 0.75 * smoothstep(0.25, 0.6, water);
+          // the fire's line, seen from across the valley
+          totalEmissiveRadiance += vec3(2.6, 0.9, 0.18) * smoothstep(0.7, 0.95, burn) * (0.6 + 0.4 * vn(vWPos.xz * 0.2 + uTime * 1.7));`);
+      sunPatch(sh);
+    };
+    mat.customProgramCacheKey = () => 'farland1';
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.matrixAutoUpdate = false; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; // (after the near ground: mostly hidden behind it)
+    this.game.scene.add(this.mesh);
+  }
+
+  update(dt) {
+    if (!this.mesh) return;
+    const g = this.game;
+    this.mesh.visible = !g.env.underground;
+    // where the chunks' ground is sure to be there: inside every wanted chunk's reach, less a margin
+    this.U.uFarR.value = Math.max(60, (g.chunks.radius + 0.6) * 80 - 57 - 95);
+    // the fire's scar and its burning edge (the fire's own 8 m grid)
+    this.fireT -= dt;
+    const F = g.fire;
+    if (F && this.fireT <= 0 && (F.active || !this.fireSeen)) {
+      this.fireT = 0.7; this.fireSeen = true;
+      const st = F.state, land = this.land; let ch = false;
+      for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
+      if (ch) this.landTex.needsUpdate = true;
+    }
+  }
+}

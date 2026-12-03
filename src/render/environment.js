@@ -154,6 +154,7 @@ varying float vB;
 void main(){ vec2 c = gl_PointCoord - 0.5; if (dot(c, c) > 0.25) discard; gl_FragColor = vec4(vec3(0.85, 0.85, 0.82) * vB, 1.0); }
 `;
 
+const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'], SEASON_DAYS = 6;
 const SEASONS = {
   spring: { mean: 10, amp: 6, daylight: 12.8, rainBias: 0.25, snowLikely: 0.15, dry: 0.6, leaf: [0.95, 1.18, 0.78] },
   summer: { mean: 22, amp: 6, daylight: 14.5, rainBias: 0.2, snowLikely: 0, dry: 0.85, leaf: [0.85, 1.0, 0.78] },
@@ -168,7 +169,7 @@ export class Environment {
     this.time = 0.3;
     this.day = 1;
     this.season = 'autumn';
-    this.S = SEASONS.autumn;
+    this.S = { ...SEASONS.autumn }; this.year = 2.5;
     this.front = 0;          // slow temperature swing from passing weather fronts (°C)
     this.rainAccum = 0;
     this.snowCover = 0;
@@ -283,11 +284,25 @@ export class Environment {
     this.c = { fog: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color() };
   }
 
-  setSeason(name) {
-    this.season = name; this.S = SEASONS[name]; G.uLeafTint.value.set(...this.S.leaf);
+  // The year turns while you walk: six days to a season. `year` runs 0..4 from the first day of spring;
+  // the season's figures (warmth, day length, how wet, the leaves' green) are the neighbouring seasons'
+  // blended by how far between their middles the day stands, so October's days shorten and cool toward
+  // winter's instead of stepping there. The woods keep the calendar: leaf-out through the first weeks of
+  // spring, the dogwood's and the laurel's flowering, the turn (tree by tree, each in its own week), the
+  // fall of the leaf, and bare twigs till spring.
+  setSeason(name, frac = 0.5) { this.year = SEASON_NAMES.indexOf(name) + frac; this.season = null; this.turnYear(0); }
+  turnYear(dt) {
+    const y = this.year = (this.year + dt / (DAY_SECONDS * SEASON_DAYS)) % 4;
+    const p = (y + 3.5) % 4, a = Math.floor(p), t = smoothstep(0, 1, p - a), A = SEASONS[SEASON_NAMES[a]], B = SEASONS[SEASON_NAMES[(a + 1) % 4]], S = this.S;
+    for (const k of ['mean', 'amp', 'daylight', 'rainBias', 'snowLikely', 'dry']) S[k] = lerp(A[k], B[k], t);
+    G.uLeafTint.value.set(lerp(A.leaf[0], B.leaf[0], t), lerp(A.leaf[1], B.leaf[1], t), lerp(A.leaf[2], B.leaf[2], t));
+    const bump = (a, b, c, d) => smoothstep(a, b, y) * (1 - smoothstep(c, d, y));
     // dogwood and laurel flower in spring, rhododendron in early summer
-    G.uBloom.value.set(name === 'spring' ? 1 : 0, name === 'summer' ? 1 : 0);
-    G.uAutumn.value = name === 'autumn' ? 1 : 0;
+    G.uBloom.value.set(bump(0.2, 0.4, 0.85, 1.05), bump(0.95, 1.1, 1.6, 1.8));
+    G.uAutumn.value = bump(1.9, 2.4, 3.6, 3.9);
+    G.uBare.value = y < 2 ? 1 - smoothstep(0.05, 0.5, y) : smoothstep(2.7, 3.05, y);
+    const name = SEASON_NAMES[Math.floor(y)];
+    if (name !== this.season) { const was = this.season; this.season = name; if (was && dt > 0) this.game.onSeason?.(name); }
   }
 
   get sunrise() { return 0.5 - this.S.daylight / 48; }
@@ -400,6 +415,7 @@ export class Environment {
     this._ldt = dt;
     const prev = this.time;
     this.time += dt / DAY_SECONDS;
+    this.turnYear(dt);
     if (this.time >= 1) { this.time -= 1; this.day++; }
     if (prev < this.sunrise && this.time >= this.sunrise) g.onDawn?.();
     if (prev < this.sunset && this.time >= this.sunset) g.onDusk?.();
@@ -602,7 +618,7 @@ export class Environment {
     const on = this.shadowReach > 0 && !this.underground && sun.intensity > 0.02;
     G.uShadowK.value.y = on ? smoothstep(0.03, 0.12, L.y) : 0;
     // leaf-off, the canopy's shade is a lattice of twigs
-    G.uShadowK.value.z = this.season === 'winter' ? 0.4 : 1;
+    G.uShadowK.value.z = 1 - G.uBare.value * 0.6;
     if (on && (this.shadowTick++ % this.shadowEvery === 0)) this.game.renderer.shadowMap.needsUpdate = true;
   }
   // direct light on the ground at a place, 0..1 (the ridges' shadow, the clouds', the canopy's): by day the
@@ -705,7 +721,10 @@ export class Environment {
     this.game.scene.fog.color.copy(C.fog);
     const smoke = this.game.fire ? Math.max(0, 1 - this.game.fire.nearest / 260) : 0;
     const snowFog = this.precipSnow ? W.rain * 0.022 : 0;
-    this.game.scene.fog.density = lerp(0.03, 0.0042, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.003 + W.fog * 0.02 + snowFog + smoke * 0.02;
+    // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
+    // summer afternoon's haze takes the far ones away)
+    const haze = 0.00034 + (this.syn?.humid ?? 0.3) * 0.0005 * (this.season === 'summer' ? 1 : 0.5);
+    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.003 + W.fog * 0.02 + snowFog + smoke * 0.02;
     if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
     C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
     // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,

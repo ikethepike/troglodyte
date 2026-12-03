@@ -48,11 +48,12 @@ vec3 sceneColor(vec2 uv, out float mist, out float smA, out float zr, out vec3 w
   vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, zr * 2.0 - 1.0, 1.0); vp /= vp.w;
   wp = (uCamWorld * vec4(vp.xyz, 1.0)).xyz;
   vec3 cp = uCamWorld[3].xyz;
-  vec3 rdv = wp - cp; float dist = min(length(rdv), 900.0); vec3 rd = rdv / max(1e-3, length(rdv));
+  vec3 rdv = wp - cp; float dist = min(length(rdv), 1400.0); vec3 rd = rdv / max(1e-3, length(rdv));
   // valley mist: exponential height fog integrated along the view ray
   float fb = 0.045, ry = abs(rd.y) < 1e-3 ? 1e-3 : rd.y;
-  float ex = clamp((uMistY - cp.y) * fb, -6.0, 1.0);
-  mist = uMist * 0.0011 * exp(ex) * (1.0 - exp(-dist * ry * fb)) / (ry * fb);
+  // (from the eye's height to the far end's; neither end denser than the pool's own top layers)
+  float e0 = min((uMistY - cp.y) * fb, 1.0), e1 = min((uMistY - cp.y - dist * ry) * fb, 1.0);
+  mist = uMist * 0.0011 * (abs(e0 - e1) < 1e-3 ? exp(e0) * dist : (exp(e0) - exp(e1)) / (ry * fb));
   mist = clamp(mist, 0.0, 0.85);
   col = mix(col, uMistCol, mist);
   // the cloud base: in moist weather it comes down onto the ridgetops - the high ground goes
