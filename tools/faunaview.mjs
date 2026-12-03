@@ -7,7 +7,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 600) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text()); });
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 // a flat open spot near the start, away from water and trees
 const spot = await page.evaluate((t) => {
@@ -30,6 +30,7 @@ const CAST = [
   ['buck', 'walk', 0, 0, 1.57], ['doe', 'graze', 0, 0, 1.57], ['doe', 'alert', 0, 0, 2.6], ['doe', 'flee', 0, 0, 1.57], ['doe', 'bedded', 0, 0, 1.2], ['fawn', 'walk', 0, 0, 2.0], ['buck', 'alert', 0, 0, 2.2],
   ['bear', 'walk', 0, 0, 1.57], ['bear', 'huff', 0, 0, 2.4], ['bear', 'run', 0, 0, 1.57], ['bear', 'den', 0, 0, 2.0],
   ['hen', 'feed', 0, 0, 1.57], ['hen', 'walk', 0, 0, 2.3], ['tom', 'strut', 0, 0, 2.0], ['tom', 'walk', 0, 0, 1.4], ['hen', 'fly', 0, 0, 1.57], ['hen', 'run', 0, 0, 1.57],
+  ['coyote', 'trot', 0, 0, 1.57], ['coyote', 'stand', 0, 0, 2.2], ['coyote', 'howl', 0, 0, 1.9], ['coyote', 'feed', 0, 0, 1.57], ['coyote', 'run', 0, 0, 1.57], ['raccoon', 'walk', 0, 0, 1.57], ['raccoon', 'stand', 0, 0, 2.2], ['raccoon', 'paw', 0, 0, 1.57],
   ['squirrel', 'idle', 0, 0, 1.9], ['squirrel', 'run', 0, 0, 1.57], ['squirrel', 'climb', 0, 0, 1.57], ['rabbit', 'idle', 0, 0, 1.9], ['rabbit', 'run', 0, 0, 1.57],
 ].filter((c) => !E.ONLY || E.ONLY.split(',').some((o) => c[0].includes(o) || c[1] === o));
 if (E.BIRDCLOSE) {
@@ -83,7 +84,7 @@ for (const [what, state, , , yaw] of (E.BIRDS || E.BIRDCLOSE ? [] : CAST)) {
     if (!F.__orig) F.__orig = F.update.bind(F);
     // hold one animal in place, in its state, with its own animation running
     F.update = (dt) => F.stage ? F.stage(window.__stage, dt) : null;
-    const s = window.__stage, size = (/bear/.test(what) ? 2.0 : /buck|doe/.test(what) ? 2.0 : /fawn/.test(what) ? 1.3 : /hen|tom|poult/.test(what) ? 1.1 : 0.45) * +(window.__zoom || 1);
+    const s = window.__stage, size = (/bear/.test(what) ? 2.0 : /buck|doe/.test(what) ? 2.0 : /fawn|coyote/.test(what) ? 1.3 : /raccoon/.test(what) ? 0.7 : /hen|tom|poult/.test(what) ? 1.1 : 0.45) * +(window.__zoom || 1);
     const cam = { x: x + Math.sin(yaw + 1.57) * size * 2.2 + Math.sin(yaw) * size * 0.9, z: z + Math.cos(yaw + 1.57) * size * 2.2 + Math.cos(yaw) * size * 0.9 };
     if (state === 'climb') { const t = { x: x + Math.sin(yaw) * 0.6, z: z + Math.cos(yaw) * 0.6, r: 0.3, kind: 0 }; F.critters.forEach((c) => { c.tree = t; }); }
     const ly = y + (state === 'fly' ? 3.4 : state === 'climb' ? 1.6 : size * 0.32), cy = game.groundY(cam.x, cam.z) + size * 0.55 + (state === 'fly' ? 3 : state === 'climb' ? 1.4 : 0);

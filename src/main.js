@@ -22,6 +22,7 @@ import { SpatialHash } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
+import { Ecology } from './game/ecology.js';
 import { Aftermath } from './world/aftermath.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
@@ -110,6 +111,7 @@ class Game {
     this.nav = new Navigator(this);
     this.nature = new Nature(this.scene);
     this.player = new Player(this);
+    this.eco = new Ecology(this);
     this.fauna = new Fauna(this);
     this.aftermath = new Aftermath(this);
     this.fire = new Wildfire(this);
@@ -527,6 +529,7 @@ class Game {
       const s = dot * 2 - d * 0.15 + (o.kind === 'resin' || o.kind === 'bark' ? -0.4 : 0);
       if (s > bs) { bs = s; best = o; }
     });
+    if (!best) best = this.eco.hangSpot();   // (a tree to hang the bear bag from, if you carry one)
     this.focus = best;
     this.waterFocus = null;
     if (!best && !P.swimming) {
@@ -553,6 +556,7 @@ class Game {
   }
 
   interact(o) {
+    if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
     switch (o.kind) {
       case 'pickup': {
@@ -685,8 +689,9 @@ class Game {
       case 'cordage': this.inv.add('cordage'); this.toast('You twist bark into a length of line.'); break;
       case 'bandage': this.inv.add('bandage'); break;
       case 'boil': this.inv.add('water', 2); this.toast('Two cans of boiled water.'); break;
-      case 'cook': this.inv.add('cooked'); this.toast('The smell alone is worth it.'); break;
-      case 'cookfish': this.inv.add('cookedfish'); this.toast('The skin crisps and splits over the coals.'); break;
+      case 'cook': this.inv.add('cooked'); this.eco.cooked(1); this.toast('The smell alone is worth it.'); break;
+      case 'cookfish': this.inv.add('cookedfish'); this.eco.cooked(0.9); this.toast('The skin crisps and splits over the coals.'); break;
+      case 'bearbag': this.inv.add('bearbag'); this.toast('A sack and a line. Hang it from a tree (E), away from where you sleep.'); break;
       case 'roast': this.inv.add('roasted'); break;
       case 'coffee': st.warmth = Math.min(100, st.warmth + 15); st.energy = Math.min(100, st.energy + 25); st.thirst = Math.min(100, st.thirst + 10); this.toast('Black coffee, boiled in a can. You could walk all night.'); break;
       case 'lanternfill': st.oil = Math.min(100, st.oil + 60); this.toast('The lantern is filled. L to light it.'); break;
@@ -721,8 +726,9 @@ class Game {
       case 'roasted': return eat(22, 'Smoky and filling.');
       case 'fish': return eat(8, 'Raw trout. Not as bad as you feared — but not good.', () => { if (Math.random() < 0.3) this.sick = 120; });
       case 'cookedfish': return eat(20, 'Trout cooked on a stick: flaky, smoky, hot.');
-      case 'meat': return eat(12, 'Raw. You may regret that.', () => { if (Math.random() < 0.5) this.sick = 160; });
-      case 'cooked': return eat(45, 'Hot, greasy, life-giving.', () => { st.warmth = Math.min(100, st.warmth + 6); });
+      case 'meat': return eat(12, 'Raw. You may regret that.', () => { if (Math.random() < 0.5) this.sick = 160; this.eco.ate(k); });
+      case 'cooked': return eat(45, 'Hot, greasy, life-giving.', () => { st.warmth = Math.min(100, st.warmth + 6); this.eco.ate(k); });
+      case 'bearbag': return this.eco.useBag();
       case 'canned': return eat(38, 'Cold beans out of the can. A feast.');
       case 'jerky': return eat(20, 'Tough as boot leather.', () => { st.thirst = Math.max(0, st.thirst - 4); });
       case 'water': st.thirst = Math.min(100, st.thirst + 35); this.audio.drink(); this.inv.remove(k); this.toast('Clean water.'); return;
@@ -819,6 +825,7 @@ class Game {
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
+        if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -907,6 +914,7 @@ class Game {
       time: this.env.time, day: this.env.day, season: this.season, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
     };
+    d.eco = this.eco.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -930,6 +938,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     this.notes = new Set(d.notes || []);
     this.aftermath.fromJSON(d.after);
+    this.eco.fromJSON(d.eco);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1100,6 +1109,7 @@ class Game {
     this.chunks.update(P.pos.x, P.pos.z);
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
+    this.eco.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
     for (const D of this.doors || []) {
@@ -1180,7 +1190,7 @@ class Game {
       // a waterfall is heard a long way off
       riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
       fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
-      season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
+      hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
     };
   }

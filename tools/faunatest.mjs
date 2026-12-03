@@ -3,7 +3,7 @@ const OUT = process.env.OUT;
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + (e.stack || '').split('\n').slice(0, 3).join(' | ')));
-await page.goto(`http://localhost:5199/?seed=4242&season=summer`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=4242&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 for (const [label, time] of [['noon', 0.52], ['dusk', 0.8]]) {
   const r = await page.evaluate((time) => {

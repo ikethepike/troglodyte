@@ -34,6 +34,8 @@ export const ITEMS = {
   hatchet: { name: 'Hatchet', glyph: '⚒', desc: 'A short axe. Dead limbs for firewood, pitch from pine bark, hemlock boughs, birch bark for tinder; a hole through ice. Hold it with 3.' },
   glasses: { name: 'Field Glasses', glyph: '∞', desc: 'Brass binoculars. Hold with 4, click to raise; look out (Q) through them to see much further.' },
   blanket: { name: 'Wool Blanket', glyph: '▥', desc: 'Sleep warmer anywhere.', wear: 'blanket', insul: 0 },
+  hide: { name: 'Deer Hide', glyph: '◭', desc: 'Green hide off a deer, rolled hair-side in. Heavy, and it smells of what it is.', smell: 0.5 },
+  bearbag: { name: 'Bear Bag', glyph: '☊', desc: 'A sack on a long line. Face a tree and hang your food out of reach (E, or from here), well away from where you sleep.', use: 'hang' },
 };
 
 export const RECIPES = [
@@ -50,6 +52,7 @@ export const RECIPES = [
   { id: 'roast', name: 'Roast Mushrooms', needs: { mushroom: 2 }, desc: 'At a fire.', fire: true },
   { id: 'coffee', name: 'Boil Coffee', needs: { coffee: 1, tincan: 1 }, keep: ['tincan'], desc: 'At a fire. Warms you and keeps you going.', fire: true },
   { id: 'lanternfill', name: 'Fill the Lantern', needs: { kerosene: 1, lantern: 1 }, keep: ['lantern'], desc: 'Lantern oil for several nights.' },
+  { id: 'bearbag', name: 'Bear Bag', needs: { cloth: 1, cordage: 2 }, desc: 'A sack and a throwing line, to hang food where nothing can reach it.' },
 ];
 
 export const CONTROLS = [
@@ -87,4 +90,11 @@ export const NOTES = {
   lookout: 'Get up high and look out. Field glasses show twice as far.',
   south: 'Snow goes first off the south-facing slopes; the north coves hold it, and the cold, longest.',
   cave: 'Inside the hill it is the same in winter and summer, cool, still and dry.',
+  alarm: 'When the jays and squirrels start scolding, something is walking under them, and the side it comes from is where. When the whole woods go quiet at once, it is close.',
+  carrion: 'Vultures turning low over one place, day after day, mean something is dead under them. Crows on the ground mean there is still meat on it.',
+  scent: 'Meat, fish, blood and cooking carry a long way downwind, and everything with a nose comes to see. Hang food in a tree, away from your bed, and keep a fire.',
 };
+
+// How far each thing carries on the wind, 0..1 (ecology.js: scent). An item that sets its own `smell` keeps it.
+const SMELL = { meat: 0.9, fish: 0.85, cooked: 0.75, cookedfish: 0.75, hide: 0.5, jerky: 0.35, canned: 0.05, berries: 0.2, roasted: 0.3, mushroom: 0.08, nuts: 0.08, coffee: 0.1, salve: 0.1 };
+for (const k of Object.keys(SMELL)) if (ITEMS[k]) ITEMS[k].smell ??= SMELL[k];
