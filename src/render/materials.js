@@ -320,8 +320,9 @@ export function makeTerrainMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nvarying float vTrail;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail;');
     addSnowFrag(sh, true);
+    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
         float leaf = step(0.78, vn(vWPos.xz * 2.7 + 7.0));
@@ -343,10 +344,31 @@ export function makeTerrainMaterial() {
           float blk = h21(vec2(floor(ju), row)) - 0.5;
           diffuseColor.rgb *= 1.0 - face * (plane * 0.42 + joint * 0.38 - blk * 0.22);
         }
-        diffuseColor.rgb *= 0.62 + ln * 0.55 + leaf * 0.18;`);
+        diffuseColor.rgb *= 0.62 + ln * 0.55 + leaf * 0.18;
+        // the litter, near enough to see it leaf by leaf: under the trees the ground is last year's leaves,
+        // each lying its own way, leached pale or still dark with damp; when the leaves turn and come
+        // down the floor is theirs: scarlet, gold and russet where they fell, browning as winter comes on
+        float dE = distance(vWPos, uEye), nearK = (1.0 - smoothstep(16.0, 42.0, dE)) * (1.0 - face) * (1.0 - TRAILK * 0.8);
+        if (nearK > 0.0) {
+          float fresh = clamp(uAutumn * 1.5 - 0.35, 0.0, 1.0) * (1.0 - uBare * 0.75), lie = vSun.y * (0.3 + 0.6 * max(fresh, uBare));
+          for (int L = 0; L < 3; L++) { // (lying over one another)
+            vec2 q = vWPos.xz * (L == 0 ? 5.3 : L == 1 ? 7.1 : 9.7) + float(L) * 13.7, ci = floor(q);
+            float r = h21(ci), r2 = h21(ci + 17.0), r3 = h21(ci + 5.0), a = r * 6.283;
+            vec2 d = fract(q) - 0.5 - (vec2(r2, r3) - 0.5) * 0.4; d = vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
+            float lf = 1.0 - smoothstep(0.6, 0.95, length(d * vec2(2.0, 3.2)) + (vn(q * 3.3) - 0.5) * 0.55);
+            vec3 old = vec3(1.0, 0.86, 0.7) * (0.6 + r * 0.8);
+            vec3 fl = r < 0.28 ? vec3(1.9, 0.6, 0.36) : r < 0.62 ? vec3(1.6, 1.25, 0.45) : r < 0.85 ? vec3(1.35, 0.85, 0.45) : vec3(1.05, 0.8, 0.5);
+            diffuseColor.rgb *= mix(vec3(1.0), mix(old, fl, fresh * step(0.3, r2) * (0.45 + 0.55 * r3)), lf * step(1.0 - lie, r3 * 0.999) * nearK);
+          }
+        }`)
+      // the ground's own roughness, for the low sun to rake across
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
+          vec3 bg = vec3(vn(bp + vec2(0.25, 0.0)) + vn(bp * 3.1 + vec2(4.775, 4.0)) * 0.4 - b0, 0.0, vn(bp + vec2(0.0, 0.25)) + vn(bp * 3.1 + vec2(4.0, 4.775)) * 0.4 - b0);
+          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)))); }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain4';
+  m.customProgramCacheKey = () => 'terrain5';
   return m;
 }
 
