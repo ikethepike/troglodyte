@@ -13,6 +13,8 @@ import { buildFlora, makeLeafAtlas } from './world/flora.js';
 import { Navigator, dirWord } from './game/navigation.js';
 import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
+import { Forage } from './game/forage.js';
+import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
@@ -117,6 +119,8 @@ class Game {
     this.debug = new Debug(this);
     this.hotbar = new Hotbar(this);
     this.tracks = new Tracks(this.scene);
+    this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
+    this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
     this.sim = (days, step) => this.debug.sim(days, step);
     this.input = new Input();
@@ -540,7 +544,7 @@ class Game {
 
   labelFor(o) {
     switch (o.kind) {
-      case 'pickup': return 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
+      case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
       case 'bark': return 'Peel birch bark (tinder)';
       case 'deadwood': return 'Break off dry wood';
@@ -556,6 +560,7 @@ class Game {
     const P = this.player;
     switch (o.kind) {
       case 'pickup': {
+        if (this.forage.take(o)) break;
         const give = { sticks: ['sticks', 2], stone: ['stone', 1], mushroom: ['mushroom', 2], berry: ['berries', 3], sang: ['salve', 1] }[o.item];
         if (o.item === 'berry' && (this.season === 'winter' || this.season === 'spring')) { give[0] = 'nuts'; give[1] = 1; }
         this.inv.add(give[0], give[1]);
@@ -625,6 +630,7 @@ class Game {
         else this.toast('Nothing yet.');
         break;
       }
+      default: this.forage.interact(o);
     }
   }
 
@@ -650,6 +656,7 @@ class Game {
   canCraft(r) {
     for (const [k, n] of Object.entries(r.needs)) if (this.inv.count(k) < n) return false;
     if (r.fire && !this.nearFire(4)) return false;
+    if (r.water && !this.forage.atRunningWater()) return false;
     return true;
   }
   craft(id) {
@@ -690,6 +697,7 @@ class Game {
       case 'roast': this.inv.add('roasted'); break;
       case 'coffee': st.warmth = Math.min(100, st.warmth + 15); st.energy = Math.min(100, st.energy + 25); st.thirst = Math.min(100, st.thirst + 10); this.toast('Black coffee, boiled in a can. You could walk all night.'); break;
       case 'lanternfill': st.oil = Math.min(100, st.oil + 60); this.toast('The lantern is filled. L to light it.'); break;
+      default: this.forage.crafted(id);
     }
   }
 
@@ -714,6 +722,7 @@ class Game {
     const it = ITEMS[k];
     if (it.wear) { if (this.worn.has(k)) this.worn.delete(k); else this.worn.add(k); this.toast(this.worn.has(k) ? `You put on the ${it.name.toLowerCase()}.` : `You take off the ${it.name.toLowerCase()}.`); return; }
     const eat = (h, msg, extra) => { st.hunger = Math.min(100, st.hunger + h); this.audio.eat(); this.toast(msg); extra?.(); this.inv.remove(k); };
+    if (this.forage.use(k)) return;
     switch (k) {
       case 'berries': return eat(10, 'Tart and seedy.');
       case 'nuts': return eat(14, 'You crack them on a rock. Slow going, but good.');
@@ -759,7 +768,7 @@ class Game {
     this.notes.add(id);
     this.later(2.5, () => this.toast('Field notes: ' + NOTES[id]));
   }
-  quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'roasted', 'jerky', 'nuts', 'berries', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
+  quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'ashcake', 'friedmorel', 'roasted', 'smokedfish', 'jerky', 'crawboil', 'bakedroot', 'pawpaw', 'nuts', 'apple', 'blackberries', 'berries', 'cattail', 'ramps', 'teaberry', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
   quickDrink() { if (this.inv.has('water')) return this.useItem('water'); this.toast('No clean water. Drink from a creek (E), or boil some.'); }
 
   toggleTorch() {
@@ -815,6 +824,7 @@ class Game {
         env.update(dt, this.player);
         for (const f of this.fires) updateFire(f, dt);
         this.fire.update(dt);
+        this.forage.tick(dt); this.hatch.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
@@ -907,6 +917,7 @@ class Game {
       time: this.env.time, day: this.env.day, season: this.season, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
     };
+    d.hands = this.forage.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -930,6 +941,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     this.notes = new Set(d.notes || []);
     this.aftermath.fromJSON(d.after);
+    this.forage.fromJSON(d.hands);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1088,6 +1100,7 @@ class Game {
     this.nature.lit = this.player.lightLevel;
     this.nature.update(dt, this.env, this.env.indoor, this.caves, this.player.pos);
     this.tracks.update(dt, this.env);
+    this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
@@ -1210,17 +1223,22 @@ class Game {
     const precipHere = env.weather.rain * (shelter ? 0 : 1 - canopy * 0.45);
     if (P.swimming) P.wet = 1;
     else if (P.wading > 0.2) P.wet = Math.max(P.wet, 0.5 + P.wading * 0.4);
-    else if (P.inWater) {
+    else if (P.inWater && !this.forage.dryBoots()) {
       if (P.wet < 0.3 && !this.wetFeetT) { this.toast('Cold water pours into your boots.'); this.wetFeetT = 1; }
       P.wet = Math.max(P.wet, 0.32);
     }
     if (!P.inWater && P.wet < 0.1) this.wetFeetT = 0;
-    P.wet = clamp(P.wet + precipHere * (env.precipSnow ? 0.0008 : 0.004) * dt - (fireHeat * 0.02 + (shelter ? 0.003 : 0.0006) + Math.max(0, T - 10) * 0.0002) * dt, 0, 1);
+    // sun on the body: standing in it is worth several degrees, more in still winter air; a shaded north cove
+    // is that much colder than the thermometer says. Sun and wind dry wet clothes; summer sun makes you thirsty.
+    const sun = shelter >= 2 || this.inCave ? 0 : (env.sunAt?.(P.pos.x, P.pos.z) ?? 1) * env.dayFactor * (1 - env.weather.cloud * 0.8) * (1 - canopy * (this.season === 'winter' ? 0.25 : 0.6));
+    this.sunOnYou = sun;
+    if (sun > 0.55 && T < 8 && !sleeping) this.learn('sun');
+    P.wet = clamp(P.wet + precipHere * (env.precipSnow ? 0.0008 : 0.004) * dt - (fireHeat * 0.02 + (shelter ? 0.003 : 0.0006) + Math.max(0, T - 10) * 0.0002 + sun * 0.0016 + (shelter ? 0 : wind * exposure * 0.0005 * (T > 0 ? 1 : 0.2))) * dt, 0, 1);
     if (P.swimming && this.inv.has('matches') && !this.matchesSoaked) { this.matchesSoaked = true; const lost = Math.ceil(this.inv.count('matches') / 2); this.inv.remove('matches', lost); this.toast(`Your matches got soaked. ${lost} ruined.`); }
     if (!P.swimming) this.matchesSoaked = false;
     const insul = this.insulation() * (1 - P.wet * 0.65) + (sleeping && this.worn.has('blanket') ? 8 : 0) + (sleeping ? 2 : 0);
     const feels = T - wind * 3 * exposure - P.wet * 6 - (P.swimming ? 12 : 0);
-    const comfort = feels + insul * 2.0 + fireHeat * (shelter ? 34 : 26) + (shelter >= 3 ? 12 : shelter >= 2 ? 7 : shelter ? 4 : 0) + (this.shineChill > 0 ? -3 : 0);
+    const comfort = feels + insul * 2.0 + fireHeat * (shelter ? 34 : 26) + (shelter >= 3 ? 12 : shelter >= 2 ? 7 : shelter ? 4 : 0) + (this.shineChill > 0 ? -3 : 0) + sun * 5 - (env.dayFactor > 0.5 && !shelter ? (1 - sun) * 1.2 : 0);
     let dw = (comfort - 15) * 0.012;
     if (!sleeping && P.vel.lengthSq() > 30) dw += 0.06;
     dw = clamp(dw, -0.7, 1.6);
@@ -1235,7 +1253,7 @@ class Game {
     const k = sleeping ? 0.45 : 1;
     const moving = P.vel.lengthSq() > 30;
     st.hunger = Math.max(0, st.hunger - dt * k * (0.07 + (st.warmth < 40 ? 0.03 : 0) + (moving ? 0.04 : 0)));
-    st.thirst = Math.max(0, st.thirst - dt * k * (0.085 + Math.max(0, T - 22) * 0.006 + (moving ? 0.05 : 0) + (this.sick > 0 ? 0.1 : 0)));
+    st.thirst = Math.max(0, st.thirst - dt * k * (0.085 + Math.max(0, T - 22) * 0.006 + (T > 20 ? sun * 0.03 : 0) + (moving ? 0.05 : 0) + (this.sick > 0 ? 0.1 : 0)));
     if (sleeping) st.energy = Math.min(100, st.energy + dt * (0.18 + shelter * 0.05 + fireHeat * 0.08));
     else st.energy = Math.max(0, st.energy - dt * (0.04 + (moving ? 0.06 : 0) + (st.warmth < 30 ? 0.03 : 0)));
     if (this.sick > 0) { this.sick -= dt; st.hunger = Math.max(0, st.hunger - dt * 0.06); }

@@ -46,6 +46,7 @@ export class UI {
     if (P.sprain > 0) flags.push('sprained ankle');
     if (P.bleeding > 0.05) flags.push('bleeding');
     if (g.sick > 0) flags.push('sick');
+    if (g.hatch?.bite > 0.25) flags.push(g.hatch.biter);
     if (st.warmth < 25) flags.push('hypothermic');
     const sh = flags.join(' · ');
     if (sh !== this.lastStatus) { this.status.textContent = sh; this.lastStatus = sh; }
@@ -142,7 +143,7 @@ export class UI {
     for (const r of RECIPES) {
       const ok = g.canCraft(r);
       const need = Object.entries(r.needs).map(([k, n]) => `${ITEMS[k].name} ${g.inv.count(k)}/${n}`).join(' · ');
-      rec += `<div class="recipe ${ok ? '' : 'no'}" data-craft="${r.id}"><div class="rn">${r.name}</div><div class="rq">${need}${r.fire ? ' · near fire' : ''}</div><div class="rd">${r.desc}</div></div>`;
+      rec += `<div class="recipe ${ok ? '' : 'no'}" data-craft="${r.id}"><div class="rn">${r.name}</div><div class="rq">${need}${r.fire ? ' · near fire' : ''}${r.water ? ' · at running water' : ''}</div><div class="rd">${r.desc}</div></div>`;
     }
     this.show(`<h3>Satchel</h3><div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · clothing warmth ${g.insulation()}</div>
       <div class="cols"><div><h4>Carried</h4>${items}</div><div><h4>Make &amp; Mend</h4>${rec}</div></div>

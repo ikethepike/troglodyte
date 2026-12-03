@@ -4,6 +4,9 @@ import { MATS, G } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
 import { TREES, FAR_OF, UNDER, GROUND, ROCKS, PICKUPS, RESIN, MAT_OF, SEASONAL, BIRCH } from './floraDefs.js';
+import { FORAGE } from './floraDefs.js';
+// forage you reach up for rather than stoop to (how far above its root the hand goes); 0 for the rest
+const TALL_PICK = Object.fromEntries(FORAGE.map((t) => [t, t === 'blackberry' || t === 'poke' ? 0.8 : t === 'cattail' ? 0.5 : 0]));
 
 // big conifers have the ladder of branches you can climb to look out
 const CLIMB = new Set(['whitepine', 'whitepine_o', 'hemlock', 'hemlock_o', 'spruce', 'spruce_o', 'pitchpine_o']);
@@ -377,17 +380,19 @@ export class ChunkManager {
       c.detail.push(this.inst(F.near[t], MATS[MAT_OF[t]], it.m, it.c, c, t));
     }
     for (const t of PICKUPS) {
-      const it = d.inst[t]; if (!it) continue;
+      const it = d.inst[t]; if (!it || (SEASONAL[t] && !SEASONAL[t].includes(season))) continue; // (forage keeps the calendar)
       const arr = it.m.slice();
       const n = arr.length / 16;
-      for (let i = 0; i < n; i++) if (game.picked.has(`${c.cx},${c.cz},${t},${i}`)) arr.fill(0, i * 16, i * 16 + 16);
+      const fg = TALL_PICK[t] !== undefined ? game.forage : null;
+      for (let i = 0; i < n; i++) if (game.picked.has(`${c.cx},${c.cz},${t},${i}`) || (fg && fg.hidden(t, `${c.cx},${c.cz},${t},${i}`, arr[i * 16 + 12], arr[i * 16 + 14]))) arr.fill(0, i * 16, i * 16 + 16);
       this.pack(arr, c, t, 1, false);
       const mesh = this.inst(F.near[t], MATS.pickup, arr, it.c, c, t);
       mesh.layers.enable(MASK_LAYER); // (things to pick up: outlined firmly by the ink - post.js)
       c.detail.push(mesh);
       for (let i = 0; i < n; i++) {
         if (arr[i * 16 + 15] === 0) continue;
-        const o = { x: arr[i * 16 + 12], y: arr[i * 16 + 13], z: arr[i * 16 + 14], r: 0.5, kind: 'pickup', item: t, id: `${c.cx},${c.cz},${t},${i}`, mesh, index: i };
+        const tall = TALL_PICK[t] || 0;
+        const o = { x: arr[i * 16 + 12], y: arr[i * 16 + 13] + tall, z: arr[i * 16 + 14], r: tall ? 0.9 : 0.5, kind: 'pickup', item: t, id: `${c.cx},${c.cz},${t},${i}`, mesh, index: i };
         game.interactables.insert(o);
         c.interact.push(o);
       }

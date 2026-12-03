@@ -329,6 +329,10 @@ const SPECIES = {
   dogwood: { trunkH: 1.5, trunkR: 0.12, limbs: 5, limbT: 0.7, limbAngle: 1.2, limbLen: 2.6, depth: 1, kids: [2], kidT: 0.4, kidAngle: 0.35, kidLen: 0.6, kidR: 0.6, taper: 0.5, droop: 0.02, wobble: 0.15, clump: 0.75, flat: 0.42, clumpsPerEnd: 2, bloom: BLOOM_SPRING, bark: [0.36, 0.3, 0.24], leaf: [0.48, 0.3, 0.2], reg: REG.ovate },
   // an old orchard apple: short, leaning, gnarled, a wide low crown, blossom in spring
   apple: { trunkH: 1.5, trunkR: 0.2, limbs: 5, limbT: 0.6, limbAngle: 1.05, limbLen: 3.0, depth: 2, kids: [2, 2], kidT: 0.35, kidAngle: 0.75, kidLen: 0.62, kidR: 0.55, taper: 0.6, droop: 0.28, wobble: 0.5, clump: 0.85, flat: 0.6, clumpsPerEnd: 2, lean: 0.35, bloom: [1.0, 0.5, 0.75], bark: [0.34, 0.29, 0.23], leaf: [0.4, 0.42, 0.19], reg: REG.ovate },
+  // pawpaw: a slim understory tree of the river bottoms, big drooping leaves, in clonal patches
+  pawpaw: { trunkH: 1.9, trunkR: 0.06, limbs: 4, limbT: 0.55, limbAngle: 0.95, limbLen: 1.3, depth: 1, kids: [2], kidT: 0.4, kidAngle: 0.6, kidLen: 0.6, kidR: 0.6, taper: 0.55, droop: 0.3, wobble: 0.25, clump: 0.75, flat: 0.55, clumpsPerEnd: 2, bark: [0.36, 0.33, 0.29], leaf: [0.36, 0.43, 0.16], reg: REG.ovate },
+  // persimmon: a small, upright tree of old fields and edges, dark bark broken into square blocks
+  persimmon: { trunkH: 2.6, trunkR: 0.11, limbs: 5, limbT: 0.5, limbAngle: 0.8, limbLen: 2.0, depth: 2, kids: [2, 2], kidT: 0.4, kidAngle: 0.65, kidLen: 0.6, kidR: 0.55, taper: 0.6, droop: 0.15, wobble: 0.35, clump: 0.6, flat: 0.7, clumpsPerEnd: 2, bark: [0.2, 0.18, 0.16], leaf: [0.34, 0.4, 0.17], reg: REG.ovate },
   sapling: { trunkH: 2.6, trunkR: 0.05, limbs: 3, limbT: 0.6, limbAngle: 0.6, limbLen: 1.1, depth: 0, kids: [], kidT: 0.5, kidAngle: 0.4, kidLen: 0.6, kidR: 0.6, taper: 0.5, droop: 0.05, wobble: 0.2, clump: 0.5, flat: 0.8, clumpsPerEnd: 2, bark: [0.4, 0.33, 0.24], leaf: [0.42, 0.42, 0.2], reg: REG.ovate },
 };
 // forest-grown trees reach for the light: long clear boles, narrow crowns held high.
@@ -1100,6 +1104,143 @@ function logjam() {
 }
 
 // ------------------------------------------------------------------ assembly
+// ------------------------------------------------------------------ forage (game/forage.js)
+// Things to gather, each modelled as what you would actually see. No vertex colour here may read as a
+// blossom key (r > 0.93 with g near 0.5), or the shader would fold it away out of season.
+const ball = (r, col, x, y, z, sx = 1, sy = 1, sz = 1, vary = 0.08) => prep(new THREE.IcosahedronGeometry(r, 0), col, M(x, y, z, 0, 0, 0, sx, sy, sz), vary);
+// a leaf blade: a flattened ball laid out from (x, y, z) at bearing a, tipped up by `rise`
+const _bq = new THREE.Quaternion(), _be = new THREE.Euler();
+function blade(x, y, z, a, len, wid, rise, col) {
+  _be.set(0, -a, rise, 'YZX'); _bq.setFromEuler(_be);
+  const c = Math.cos(rise) * len * 0.5;
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(x + Math.cos(a) * c, y + Math.sin(rise) * len * 0.5, z + Math.sin(a) * c), _bq, new THREE.Vector3(len, 0.02, wid));
+  return prep(new THREE.SphereGeometry(0.5, 6, 3), col, m, 0.1);
+}
+// ramps: two (or three) broad smooth leaves to a bulb, wine-red at the base, in a crowded clump
+function ramps() {
+  const rnd = mulberry32(301), P = [];
+  for (let i = 0; i < 9; i++) {
+    const x = (rnd() - 0.5) * 0.7, z = (rnd() - 0.5) * 0.7, a = rnd() * 6.28;
+    P.push(prep(new THREE.CylinderGeometry(0.008, 0.012, 0.07, 4), [0.5, 0.16, 0.2], M(x, 0.035, z)));
+    const n = 2 + (rnd() < 0.3 ? 1 : 0);
+    for (let k = 0; k < n; k++) P.push(blade(x, 0.06, z, a + k * 2.6 + rnd() * 0.5, 0.24 + rnd() * 0.08, 0.075, 0.9 + rnd() * 0.3, [0.3, 0.5, 0.17]));
+  }
+  return merge(P);
+}
+// morels: pitted, honeycombed cones the colour of dead leaves (which is why they are hard to see)
+function morel() {
+  const rnd = mulberry32(307), P = [];
+  for (let i = 0; i < 4; i++) {
+    const x = (rnd() - 0.5) * 0.4, z = (rnd() - 0.5) * 0.4, h = 0.07 + rnd() * 0.05, lean = (rnd() - 0.5) * 0.3;
+    P.push(prep(new THREE.CylinderGeometry(0.014, 0.018, h, 5), [0.86, 0.8, 0.66], M(x, h / 2, z, lean, 0, 0)));
+    P.push(prep(jitter(new THREE.SphereGeometry(0.03, 6, 5), 0.012, 31 + i), [0.52, 0.4, 0.24], M(x, h + 0.035, z + lean * 0.05, lean, 0, 0, 1, 1.7, 1), 0.3));
+  }
+  return merge(P);
+}
+// the fruiting canes of a bramble patch: last year's canes arching out, hung with black and red berries
+function blackberry() {
+  const rnd = mulberry32(311), P = [];
+  const CANE = [0.42, 0.24, 0.2], LEAF = [0.3, 0.36, 0.15], RIPE = [0.07, 0.05, 0.1], RED = [0.6, 0.1, 0.14];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * 6.283 + rnd() * 0.6, out = 0.9 + rnd() * 0.7, hgt = 0.9 + rnd() * 0.45;
+    const p0 = new THREE.Vector3(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15), p1 = new THREE.Vector3(Math.cos(a) * out * 0.5, hgt, Math.sin(a) * out * 0.5), p2 = new THREE.Vector3(Math.cos(a) * out, hgt * 0.85, Math.sin(a) * out);
+    P.push(limb(p0, p1, 0.014, 0.011, 3, CANE), limb(p1, p2, 0.011, 0.007, 3, CANE));
+    P.push(clump(p2, 0.2, LEAF, 0.6, rnd, REG.maple));
+    for (let k = 0; k < 7; k++) {
+      const q = p1.clone().lerp(p2, 0.3 + rnd() * 0.75).add(new THREE.Vector3((rnd() - 0.5) * 0.2, -0.04 - rnd() * 0.1, (rnd() - 0.5) * 0.2));
+      P.push(ball(0.028 + rnd() * 0.01, rnd() < 0.75 ? RIPE : RED, q.x, q.y, q.z, 1, 1.15, 1));
+    }
+  }
+  return merge(P, false);
+}
+// pawpaws lying where they dropped: fat green-yellow fruit, bruising brown
+function pawpawFruit() {
+  const rnd = mulberry32(313), P = [];
+  for (let i = 0; i < 4; i++) P.push(ball(0.05, rnd() < 0.3 ? [0.4, 0.33, 0.14] : [0.56, 0.6, 0.24], (rnd() - 0.5) * 0.5, 0.04, (rnd() - 0.5) * 0.5, 1.7, 0.95, 1, 0.12));
+  P.push(blade(0.1, 0.01, 0.05, 1.2, 0.3, 0.11, 0.05, [0.5, 0.45, 0.2]));
+  return merge(P);
+}
+function persimmonFruit() {
+  const rnd = mulberry32(317), P = [];
+  for (let i = 0; i < 6; i++) { const x = (rnd() - 0.5) * 0.6, z = (rnd() - 0.5) * 0.6; P.push(ball(0.032, [0.86, 0.42 - rnd() * 0.08, 0.12], x, 0.03, z, 1, 0.85, 1)); P.push(ball(0.014, [0.3, 0.24, 0.14], x, 0.058, z, 1.6, 0.4, 1.6)); }
+  return merge(P);
+}
+// hickory nuts in their split four-part husks
+function hickoryNuts() {
+  const rnd = mulberry32(331), P = [];
+  for (let i = 0; i < 6; i++) {
+    const x = (rnd() - 0.5) * 0.5, z = (rnd() - 0.5) * 0.5;
+    P.push(ball(0.028, [0.72, 0.62, 0.44], x, 0.028, z, 1, 0.9, 1));
+    if (rnd() < 0.7) for (let k = 0; k < 2; k++) P.push(prep(new THREE.SphereGeometry(0.04, 5, 3, 0, 1.4), [0.26, 0.2, 0.12], M(x + (rnd() - 0.5) * 0.12, 0.02, z + (rnd() - 0.5) * 0.12, rnd() * 3, rnd() * 6, 0), 0.15));
+  }
+  return merge(P);
+}
+function acorns() {
+  const rnd = mulberry32(337), P = [];
+  for (let i = 0; i < 9; i++) {
+    const x = (rnd() - 0.5) * 0.6, z = (rnd() - 0.5) * 0.6, a = rnd() * 6.28;
+    P.push(prep(new THREE.IcosahedronGeometry(0.018, 0), [0.56, 0.38, 0.17], M(x, 0.016, z, 0, a, 1.3, 1, 1.5, 1), 0.12));
+    if (rnd() < 0.6) P.push(prep(new THREE.IcosahedronGeometry(0.019, 0), [0.36, 0.29, 0.2], M(x + (rnd() - 0.5) * 0.08, 0.012, z + (rnd() - 0.5) * 0.08, 0, a, 0, 1, 0.6, 1), 0.1));
+  }
+  return merge(P);
+}
+// cattails at the water's edge: strap leaves and the brown seed heads everybody knows
+function cattail() {
+  const rnd = mulberry32(347), pos = [];
+  for (let b = 0; b < 12; b++) {
+    const a = rnd() * 6.28, r = rnd() * 0.35, h = 1.3 + rnd() * 0.7, x = Math.cos(a) * r, z = Math.sin(a) * r, la = rnd() * 6.28, lean = rnd() * 0.35, w = 0.03;
+    const px = Math.cos(la + 1.57) * w, pz = Math.sin(la + 1.57) * w;
+    pos.push(x - px, 0, z - pz, x + px, 0, z + pz, x + Math.cos(la) * lean, h, z + Math.sin(la) * lean);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const P = [prep(g, [0.4, 0.46, 0.22], null, 0.2)];
+  for (let i = 0; i < 5; i++) {
+    const x = (rnd() - 0.5) * 0.5, z = (rnd() - 0.5) * 0.5, h = 1.5 + rnd() * 0.5;
+    P.push(prep(new THREE.CylinderGeometry(0.009, 0.011, h, 3), [0.44, 0.44, 0.24], M(x, h / 2, z)));
+    P.push(prep(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 6), [0.3, 0.17, 0.09], M(x, h - 0.16, z)));
+  }
+  return merge(P, false);
+}
+// teaberry (wintergreen): a hand-high creeper, leathery dark leaves, red berries under them
+function teaberry() {
+  const rnd = mulberry32(349), P = [];
+  for (let i = 0; i < 12; i++) {
+    const x = (rnd() - 0.5) * 0.8, z = (rnd() - 0.5) * 0.8, h = 0.06 + rnd() * 0.05, a0 = rnd() * 6.28;
+    P.push(prep(new THREE.CylinderGeometry(0.004, 0.005, h, 3), [0.4, 0.2, 0.16], M(x, h / 2, z)));
+    for (let k = 0; k < 3; k++) P.push(blade(x, h, z, a0 + k * 2.1, 0.07, 0.045, 0.15, [0.14, 0.26, 0.11]));
+    if (rnd() < 0.6) P.push(ball(0.013, [0.8, 0.08, 0.1], x + 0.02, h - 0.015, z + 0.015));
+  }
+  return merge(P);
+}
+// a flat creek stone, the kind a crawfish backs under
+function crawStone() {
+  return merge([jitter(prep(new THREE.DodecahedronGeometry(0.2, 0), [0.5, 0.47, 0.42], M(0, 0.02, 0, 0, 0.4, 0, 1.25, 0.3, 0.95), 0.12), 0.03, 53)]);
+}
+// pokeweed: a rank, red-stalked weed as tall as your chest, drooping strings of purple-black berries
+function pokeweed() {
+  const rnd = mulberry32(353), P = [];
+  const STALK = [0.75, 0.2, 0.36], LEAF = [0.34, 0.44, 0.17], BERRY = [0.16, 0.05, 0.2];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 6.283 + rnd(), out = 0.3 + rnd() * 0.4, h = 1.0 + rnd() * 0.5;
+    const p0 = new THREE.Vector3(0, 0, 0), p1 = new THREE.Vector3(Math.cos(a) * out * 0.4, h * 0.6, Math.sin(a) * out * 0.4), p2 = new THREE.Vector3(Math.cos(a) * out, h, Math.sin(a) * out);
+    P.push(limb(p0, p1, 0.022, 0.016, 4, STALK), limb(p1, p2, 0.016, 0.008, 4, STALK));
+    for (let k = 0; k < 4; k++) { const q = p1.clone().lerp(p2, k / 3.5); P.push(blade(q.x, q.y, q.z, a + (k % 2 ? 1.3 : -1.3) + rnd() * 0.4, 0.3, 0.12, -0.2, LEAF)); }
+    // a raceme: a drooping string of berries
+    for (let k = 0; k < 9; k++) P.push(ball(0.02, BERRY, p2.x + Math.cos(a) * (0.05 + k * 0.012), p2.y - 0.03 - k * 0.028, p2.z + Math.sin(a) * (0.05 + k * 0.012)));
+  }
+  return merge(P, false);
+}
+// the bare persimmon in winter still carries its fruit: orange beads on black twigs
+function persimmonBare() {
+  const g = broadleafTree(SPECIES.persimmon, 223, true, true), rnd = mulberry32(359), p = g.attributes.position.array, P = [g];
+  for (let i = 0; i < 60; i++) {
+    const k = Math.floor(rnd() * (p.length / 3)) * 3;
+    if (p[k + 1] < 2.8) continue;
+    P.push(ball(0.035, [0.86, 0.4, 0.1], p[k], p[k + 1] - 0.05, p[k + 2]));
+  }
+  return merge(P, false);
+}
+
 export const CANOPY = ['hemlock', 'whitepine', 'pitchpine', 'spruce', 'poplar', 'oak', 'maple', 'beech', 'birch', 'sycamore'];
 const BROAD = ['poplar', 'oak', 'maple', 'beech', 'birch', 'sycamore'];
 const CONIFER = { hemlock, whitepine: whitePine, pitchpine: pitchPine, spruce };
@@ -1129,6 +1270,7 @@ export function buildFlora() {
   grown('chestnut', (lod) => chestnutSnag(59, lod));
   bare0.sapling = broadleafTree(SPECIES.sapling, 77, true, true);
   bare0.sumac = sumac(true); bare0.apple = broadleafTree(SPECIES.apple, 211, true, true);
+  bare0.pawpawtree = broadleafTree(SPECIES.pawpaw, 219, true, true); bare0.persimmontree = persimmonBare();
   // the lighter model of each tree stands as tall and spreads as wide as the full one, so nothing grows
   // or shrinks where the detail changes (~100 m): its crown is stretched to the full one's height and
   // reach; the trunk (near the axis) keeps its girth
@@ -1170,6 +1312,10 @@ export function buildFlora() {
     fencepost: fencePost(false), fencewire: fencePost(true), oldstump: oldStump(),
     rub: buckRub(), scrape: scrape(), scratching: scratching(), tornlog: tornLog(), bvstump: beaverStump(), bvlog: beaverLog(),
     claws: bearClaws(lod0.beech), claws_o: bearClaws(lod0.beech_o), wrack: wrack(), logjam: logjam(),
+    // forage (game/forage.js)
+    ramps: ramps(), morel: morel(), blackberry: blackberry(), pawpaw: pawpawFruit(), persimmon: persimmonFruit(), hickory: hickoryNuts(), acorn: acorns(),
+    cattail: cattail(), teaberry: teaberry(), crawstone: crawStone(), poke: pokeweed(),
+    pawpawtree: broadleafTree(SPECIES.pawpaw, 219, false), persimmontree: broadleafTree(SPECIES.persimmon, 223, false),
   };
   return { near, lod1, far, dims, bare0, bare1, limbs, reach };
 }
