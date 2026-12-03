@@ -1,0 +1,368 @@
+import * as THREE from 'three';
+
+// Global shader uniforms shared by every patched material.
+export const G = {
+  uTime: { value: 0 },
+  uWind: { value: new THREE.Vector2(0.3, 0.1) },
+  uWindOff: { value: new THREE.Vector2(0, 0) },
+  uIce: { value: 0 },
+  uAutumn: { value: 0 },       // fall colour: species palette across the canopy
+  uGlaze: { value: 0 },
+  uFrost: { value: 0 },
+  uDrought: { value: 0 },      // baseflow failing: small creeks drop in a dry spell        // hoarfrost after a clear, cold night        // freezing-rain glaze on everything out of doors          // ice on still water, 0..1 (≈ thickness / 10 cm) // wind integrated over time (drift of particles)
+  uPopDist: { value: 40 },
+  uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
+  uFlood: { value: 0 },
+  uFlash: { value: 0 },
+  uAmb: { value: 1 },          // the light about, 0 (a cave, a black night) .. ~1 (noon): for unlit shaders
+  uTorchP: { value: new THREE.Vector4() }, // the torch: where (xyz) and whether lit (w)
+  uSnow: { value: 0 },        // ground snow cover 0..1
+  uSnowLine: { value: 9999 }, // altitude above which snow lies
+  uWet: { value: 0 },         // surfaces darkened by rain
+  uLeafTint: { value: new THREE.Vector3(1, 1, 1) }, // seasonal colour of foliage
+  uPlayer: { value: new THREE.Vector3(0, -999, 0) },
+  uBloom: { value: new THREE.Vector2(0, 0) },  // (spring bloomers, summer bloomers) in flower
+};
+
+const NOISE_GLSL = /* glsl */`
+float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+`;
+
+// snow settles on up-facing surfaces above the snow line; rain darkens everything
+const SNOW_PARS = /* glsl */`
+uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost;
+varying vec3 vWPos;
+`;
+const SNOW_FRAG = /* glsl */`
+{
+  vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
+  float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
+  float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25);
+  // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
+  // north-facing coves hold it longest (world +z is south)
+  s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
+  s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
+  diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+  // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
+  float fr = uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
+  // freezing rain: a clear glassy rind on every twig and stone, catching the light
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7);
+}
+`;
+function addSnowFrag(sh, trail = false) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0'));
+  sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
+    .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
+}
+
+const HEAD_NOISE = /* glsl */`
+float h21v(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vnv(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21v(i),h21v(i+vec2(1,0)),f.x), mix(h21v(i+vec2(0,1)),h21v(i+vec2(1,1)),f.x), f.y); }
+`;
+const HEAD = HEAD_NOISE + /* glsl */`
+uniform vec2 uWindOff;
+uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
+varying float vIRand; varying float vBloom; varying float vPop;
+varying vec3 vWPos;
+float easeBack(float x){ float c1=1.70158; float c3=c1+1.0; float y=x-1.0; return 1.0 + c3*y*y*y + c1*y*y; }
+`;
+
+const BEGIN = /* glsl */`
+#include <begin_vertex>
+vec2 windOff = vec2(0.0);
+vIRand = 0.0;
+vBloom = 0.0;
+vPop = 1.0;
+#ifdef USE_COLOR
+  // blossoms are keyed by vertex colour (r≈1, g≈.5); out of season they collapse away
+  if (color.r > 0.93 && abs(color.g - 0.5) < 0.06) {
+    float on = color.b < 0.85 ? uBloom.x : uBloom.y;
+    transformed *= step(0.5, on);
+    vBloom = color.b < 0.85 ? 1.0 : 2.0;
+  }
+#endif
+#ifdef USE_INSTANCING
+  float iSpawn = instanceMatrix[0][3];
+  float iRand = instanceMatrix[1][3];
+  float iMode = instanceMatrix[2][3];
+  vec3 iPos = instanceMatrix[3].xyz;
+  vIRand = iRand;
+  float pp;
+  if (iMode > 0.5) {
+    float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
+    float dc = distance(iPos, cameraPosition);
+    pp = clamp((R * (0.75 + iRand * 0.5) - dc) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);
+  } else {
+    pp = clamp((uTime - iSpawn) / 1.1, 0.0, 1.0);
+  }
+  // coming into view a plant is inked in, stipple by stipple (fragment: vPop), rising the last bit of its
+  // height as it does: no springing up out of the ground. Where a block of the forest changes its detail,
+  // the old models are inked out through the complementary stipple as the new ones are inked in (mode 3:
+  // fading out; chunks.js): every pixel shows exactly one of the two, so nothing pops or doubles.
+  vPop = pp;
+  if (iMode > 2.5) vPop = -max(clamp((uTime - iSpawn) / 1.1, 0.0, 1.0), 1e-4);
+  else if (iMode > 0.5) transformed *= mix(0.82, 1.0, pp * pp * (3.0 - 2.0 * pp));
+  float hgt = max(position.y, 0.0);
+  float wsp = length(uWind);
+  // gusts roll across the forest as waves travelling downwind; each plant leans with the wind,
+  // bends further in a gust and sways about that; outer branches lag a little
+  vec2 gp = iPos.xz * 0.03 - uWindOff * 0.3;
+  float gust = smoothstep(0.2, 0.85, vnv(gp) * 0.7 + vnv(gp * 2.3 + 7.0) * 0.3);
+  float ph = uTime * (1.1 + 0.25 * wsp) + iPos.x * 0.11 + iPos.z * 0.13 + iRand * 6.2831 + length(position.xz) * 0.15;
+  float bend = 0.4 + gust * 0.95 + sin(ph) * 0.3 + sin(ph * 2.3) * 0.1;
+  windOff = uWind * bend * hgt * hgt * uSwayK;
+  #ifdef USE_MAP
+    // leaves flutter (anything not mapped to the bark/solid part of the atlas)
+    if (!(uv.x > 0.74 && uv.y < 0.25)) {
+      float fl = sin(uTime * 9.0 + dot(position, vec3(3.1, 2.7, 1.9)) + iRand * 20.0) * 0.035 * (0.25 + wsp * (0.6 + gust));
+      windOff += vec2(fl, fl * 0.7) * min(1.0, hgt * 0.5);
+    }
+  #endif
+#endif
+`;
+
+const PROJECT = /* glsl */`
+vec4 mvPosition = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  mat4 iM = instanceMatrix; iM[0][3] = 0.0; iM[1][3] = 0.0; iM[2][3] = 0.0;
+  mvPosition = iM * mvPosition;
+  if (uHideR > 0.0 && length(iPos.xz - cameraPosition.xz) < uHideR) mvPosition.xyz = vec3(1e5); // (film: out of the way)
+  mvPosition.xz += windOff;
+  mvPosition.y -= dot(windOff, windOff) * 0.5 / max(1.0, max(position.y, 0.0) * length(iM[1].xyz));
+  if (uPushK > 0.0) {
+    // soft plants part around your legs instead of swallowing the camera
+    vec2 dp = mvPosition.xz - uPlayer.xz;
+    float dd = length(dp);
+    float f = (1.0 - smoothstep(0.25, 1.35, dd)) * (1.0 - step(2.2, abs(iPos.y - uPlayer.y)));
+    float hp = max(position.y, 0.0);
+    mvPosition.xz += dp / max(dd, 0.05) * f * hp * uPushK;
+    mvPosition.y -= f * hp * uPushK * 0.35;
+  }
+#endif
+vWPos = (modelMatrix * mvPosition).xyz;
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;
+`;
+
+const LEAF_FRAG = /* glsl */`
+  #ifdef USE_COLOR
+  if (vBloom > 0.5) diffuseColor.rgb = vBloom > 1.5 ? vec3(0.98, 0.78, 0.86) : vec3(0.97, 0.95, 0.9);
+  else { float leafy = smoothstep(0.05, 0.12, vColor.g - vColor.b * 1.3);
+    #ifdef USE_MAP
+      if (vMapUv.x > 0.74 && vMapUv.y < 0.25) leafy = 0.0; // (bark: a greyish-brown trunk can pass for a leaf's colour, and turned green in spring and scarlet in autumn)
+    #endif
+    // autumn: each tree turns its own colour — scarlet maples and sourwood, gold poplars and
+    // birches, russet and leather-brown oaks — while the conifers stay dark
+    vec3 fall = vIRand < 0.28 ? vec3(1.9, 0.62, 0.32) : vIRand < 0.62 ? vec3(1.55, 1.25, 0.42) : vIRand < 0.85 ? vec3(1.25, 0.82, 0.42) : vec3(0.95, 0.72, 0.45);
+    vec3 tint = mix(uLeafTint * (0.8 + vIRand * 0.45), fall * (0.85 + fract(vIRand * 7.0) * 0.3), uAutumn);
+    diffuseColor.rgb *= mix(vec3(1.0), tint, leafy); }
+  #endif
+`;
+
+export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow = true, leaf = false, push = 0) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPlayer = G.uPlayer;
+    sh.uniforms.uPushK = { value: push };
+    sh.uniforms.uBloom = G.uBloom;
+    if (leaf) {
+      sh.uniforms.uLeafTint = G.uLeafTint;
+      sh.uniforms.uAutumn = G.uAutumn;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG);
+    }
+    sh.uniforms.uTime = G.uTime;
+    sh.uniforms.uWind = G.uWind;
+    sh.uniforms.uWindOff = G.uWindOff;
+    sh.uniforms.uPopDist = G.uPopDist;
+    sh.uniforms.uHideR = G.uHideR;
+    sh.uniforms.uSwayK = { value: sway };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <begin_vertex>', BEGIN)
+      .replace('#include <project_vertex>', PROJECT);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying float vPop;\n')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop < 0.999) { float hnp = fract(sin(dot(floor(gl_FragCoord.xy), vec2(41.37, 289.11))) * 23421.631); if (vPop < 0.0 ? hnp < -vPop : hnp > vPop) discard; } // (inking in, or out)');
+    if (snow) addSnowFrag(sh);
+    else sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\n');
+    if (leaf) {
+      // foliage right in front of your eyes dissolves (dithered) instead of filling the screen
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
+        float dc = length(vWPos - cameraPosition);
+        float hn = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+        bool bark = false;
+        #ifdef USE_MAP
+          bark = vMapUv.x > 0.74 && vMapUv.y < 0.25; // trunks and limbs stay solid
+        #endif
+        if (!bark && dc < mix(0.45, 1.45, hn)) discard;
+      }
+      #include <alphatest_fragment>`);
+    }
+    if (extraFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + extraFrag);
+  };
+  mat.customProgramCacheKey = () => 'inst' + sway + key + push;
+  return mat;
+}
+
+// plain (non-instanced) materials that should also take snow & rain
+export function patchSnow(mat, key) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    addSnowFrag(sh);
+  };
+  mat.customProgramCacheKey = () => 'snow' + key;
+  return mat;
+}
+
+export function makeTerrainMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nvarying float vTrail;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail;');
+    addSnowFrag(sh, true);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;')
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
+        float leaf = step(0.78, vn(vWPos.xz * 2.7 + 7.0));
+        // a rock face (wherever the ground stands steeper than ~55°: the strata's ledges, a fall's
+        // amphitheatre, a gorge wall) shows its structure: bedding planes running level across it,
+        // wavering a little, and joints breaking it into blocks
+        vec3 wn = normalize(vWN);
+        float face = smoothstep(0.62, 0.4, wn.y);
+        if (face > 0.0) {
+          leaf *= 1.0 - face; ln = mix(ln, 0.75, face * 0.6);
+          // (massive sandstone: beds of uneven thickness, partings that fade in and out, joints irregularly spaced)
+          float by = vWPos.y + (vn(vWPos.xz * 0.045) - 0.5) * 2.6;
+          float bs = by / 2.3 + vn(vec2(by * 0.21, 1.7)) * 1.4;
+          float bed = fract(bs), plane = (1.0 - smoothstep(0.025, 0.08, min(bed, 1.0 - bed))) * smoothstep(0.25, 0.55, vn(vWPos.xz * 0.12 + floor(bs)));
+          vec2 hz = normalize(vec2(-wn.z, wn.x) + 1e-4); float u = dot(vWPos.xz, hz);
+          float row = floor(bs);
+          float ju = u / (3.0 + h21(vec2(row, 9.0)) * 3.5) + h21(vec2(row, 3.0)) * 7.0 + (vn(vec2(u * 0.5, vWPos.y * 0.7)) - 0.5) * 0.3;
+          float joint = 1.0 - smoothstep(0.03, 0.09, min(fract(ju), 1.0 - fract(ju)));
+          float blk = h21(vec2(floor(ju), row)) - 0.5;
+          diffuseColor.rgb *= 1.0 - face * (plane * 0.42 + joint * 0.38 - blk * 0.22);
+        }
+        diffuseColor.rgb *= 0.62 + ln * 0.55 + leaf * 0.18;`);
+  };
+  m.customProgramCacheKey = () => 'terrain3';
+  return m;
+}
+
+export function makeWaterMaterial() {
+  const m = new THREE.MeshPhongMaterial({ color: 0x1c1712, specular: 0x6a5a48, shininess: 70, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = G.uTime;
+    sh.uniforms.uFlood = G.uFlood;
+    sh.uniforms.uFlash = G.uFlash;
+    sh.uniforms.uIce = G.uIce;
+    sh.uniforms.uSnow = G.uSnow;
+    sh.uniforms.uDrought = G.uDrought;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+        vFlow = aFlow; vFlow2 = aFlow2;
+        float rise = uFlash * aRise.x + uFlood * aRise.y - uDrought * aRise.z; // (worldgen riseK)
+        // a rising flood runs faster and won't freeze (worldgen iceOf); still water (lakes) excepted
+        if (aFlow2.x >= 0.1) vFlow2.x = aFlow2.x + max(rise, 0.0) * 1.4;
+        float stillV = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, aFlow.z));
+        float frozenV = clamp(uIce * 3.0, 0.0, 1.0) * stillV;
+        transformed.y += rise + sin(aFlow.x * 0.7 - uTime * 2.2 + aFlow.y * 5.0) * 0.04 * (0.5 + aFlow2.y) * (1.0 - frozenV);
+        // standing waves in a rapid: they hold their place while the water runs through them
+        transformed.y += aFlow2.y * 0.14 * sin(aFlow.x * 2.4 + sin(uTime * 1.3 + aFlow.x) * 0.3) * (0.6 + 0.4 * cos(aFlow.y * 19.0)) * (1.0 - frozenV);
+        // where two sheets coincide (a creek's mouth over the river it joins, two loops of one stream) the bigger
+        // stream stands a hair higher, so the same one always wins the depth test: no flicker between them
+        transformed.y += 0.015 * clamp(aAcross.y / 20.0, 0.0, 1.0);
+        vDepth = position.y + rise - aBank.y; // water over the bed here (the ground under this vertex)
+        vAcross = aAcross; vStain = aStain;
+        // the water can't get over the bank to here at this stage: keep the sheet under the ground
+        if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow;\n' + NOISE_GLSL)
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
+        float sp = vFlow2.x * (1.0 + flood * 1.6);
+        bool running = vFlow2.x >= 0.1;
+        // depth tells in the tone: over the shallows you see the gravel and sand of the bed, warm and
+        // light; the deep runs and pools go dark
+        // (but even a creek a hand deep reads as water, a shade darker than the gravel bars it runs
+        // between: only the last few centimetres at the edge go the colour of the bed)
+        float dep = max(vDepth, 0.0), shallow = 1.0 - smoothstep(0.04, 0.9, dep), edge = 1.0 - smoothstep(0.02, 0.14, dep);
+        float am0 = vFlow.x / 0.3, xm0 = vAcross.x; // metres along and across
+        diffuseColor.rgb = mix(vec3(0.055, 0.052, 0.048), vec3(0.36, 0.3, 0.21) * (0.85 + 0.3 * vn(vec2(am0 * 0.5, xm0 * 0.9))), shallow * 0.5 + edge * 0.35);
+        // mine water: iron-orange over a bed coated with it, murkier where it's deeper
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.23, 0.07) * (0.8 + 0.35 * vn(vec2(am0 * 0.3, xm0 * 0.6))), clamp(vStain, 0.0, 1.0) * (0.45 + shallow * 0.4));
+        // the current: lines drawn out along the flow, moving at its pace; faint over the shallows
+        float st = vn(vec2(am0 * 0.07 - uTime * sp * 0.75, xm0 * 0.55));
+        float st2 = vn(vec2(am0 * 0.24 - uTime * sp, xm0 * 1.4 + 3.0));
+        float streak = smoothstep(0.6, 0.78, st) * 0.65 + smoothstep(0.68, 0.84, st2) * 0.35;
+        if (running) diffuseColor.rgb += vec3(0.3, 0.26, 0.2) * streak * (0.25 + 0.6 * (1.0 - shallow)) * (0.6 + flood) * clamp(sp * 0.6, 0.3, 1.2);
+        // still water too reads as water, not as the damp ground of a dry channel: the wind's catspaws, light
+        // lines across it that drift and break (fewer where a current already draws its own)
+        float cat = smoothstep(0.64, 0.8, vn(vec2(am0 * 0.45 + xm0 * 0.2 + uTime * 0.12, xm0 * 1.9 - am0 * 0.15))) * smoothstep(0.35, 0.6, vn(vec2(am0 * 0.06 - uTime * 0.05, xm0 * 0.08 + 4.0)));
+        diffuseColor.rgb += vec3(0.26, 0.23, 0.18) * cat * (1.0 - edge) * (running ? 0.45 : 0.8);
+        // white water: chevrons breaking over the rocks of a rapid, flecks over a riffle, a broken line of
+        // foam along the shore
+        float rap = smoothstep(0.08, 0.32, vFlow2.y); // (a shoal at 5% is white water)
+        // in metres: along the stream, and across it from the centre line
+        float am = vFlow.x / 0.3, xm = vAcross.x, inCh = 1.0 - smoothstep(0.7, 1.05, abs(xm) / max(vAcross.y, 0.3));
+        // a rapid: crests of standing waves every few metres, chevrons pointing downstream, streaks
+        // drawn out along the current between them, dark troughs; thinner toward the banks
+        float crest = smoothstep(0.45, 0.95, sin(am * 1.6 + abs(xm) * 0.5 + vn(vec2(am * 0.22, xm * 0.35)) * 4.5 + vn(vec2(am * 0.9, xm * 1.3)) * 1.2)) * smoothstep(0.28, 0.62, vn(vec2(am * 0.33 + 7.0, xm * 0.5)));
+        float strk = smoothstep(0.55, 0.8, vn(vec2(am * 0.12 - uTime * sp * 0.6, xm * 1.1)));
+        float white = rap * clamp(crest * (0.55 + 0.45 * vn(vec2(am * 0.9 - uTime * 1.5, xm * 0.8))) + strk * 0.45, 0.0, 1.0) * (0.35 + 0.65 * inCh);
+        if (running) white += shallow * smoothstep(0.72, 0.9, vn(vec2(am0 * 0.95 - uTime * sp * 1.6, xm0 * 1.3))) * 0.7 * smoothstep(0.55, 1.0, vFlow2.x);
+        white += (1.0 - smoothstep(0.0, 0.1, dep)) * smoothstep(0.35, 0.65, vn(vec2(am0 * 0.4 - uTime * 0.2, xm0 * 2.2))) * 0.55;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.79), clamp(white, 0.0, 1.0));
+        // and the sky on it, at a low angle
+        #ifndef FLAT_SHADED
+        float fres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 4.0);
+        #ifdef USE_FOG
+        diffuseColor.rgb = mix(diffuseColor.rgb, fogColor * 0.9, fres * 0.18 * (1.0 - clamp(white, 0.0, 1.0))); // (gently: in this ink, the sky is the colour of the paper the land is drawn on)
+        #endif
+        #endif
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), clamp(flood * 0.55, 0.0, 0.6));
+        // ice on still and slow water: grey, cracked, dusted with snow; fast water stays open
+        float still = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, vFlow.z));
+        float fz = clamp(uIce * 3.0, 0.0, 1.0) * still;
+        if (fz > 0.01) {
+          vec2 ip = vFlow.xy * vec2(0.5, 3.0);
+          float crack = 1.0 - smoothstep(0.0, 0.035, abs(vn(ip * 0.8) - 0.5)) * 0.7 - (1.0 - smoothstep(0.0, 0.02, abs(vn(ip * 2.3 + 4.0) - 0.5))) * 0.3;
+          vec3 ice = vec3(0.58, 0.62, 0.64) * (0.85 + 0.15 * vn(ip * 5.0)) * (0.75 + 0.25 * crack);
+          ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(uSnow * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
+        }`);
+  };
+  m.customProgramCacheKey = () => 'water10';
+  return m;
+}
+
+export const GLINT = /* glsl */`
+  float gl = pow(max(0.0, sin(uTime * 2.2 + vIRand * 40.0)), 18.0);
+  totalEmissiveRadiance += vec3(1.0, 0.85, 0.5) * gl * 0.9;
+`;
+
+export const MATS = {};
+export function initMaterials(leafAtlas) {
+  MATS.tree = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.00095, null, 'tree', true, true);
+  MATS.flora = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.35, null, 'flora', true, true, 0.8);
+  MATS.tall = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.12, null, 'tall', true, true, 0.55);
+  MATS.bush = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.04, null, 'bush', true, true, 0.45);
+  MATS.static = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'static');
+  MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
+  MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
+  MATS.terrain = makeTerrainMaterial();
+  MATS.water = makeWaterMaterial();
+  MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
+  MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
+  return MATS;
+}

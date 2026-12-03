@@ -1,0 +1,343 @@
+import { NOTES, ITEMS, RECIPES, CONTROLS, INTRO } from './data.js';
+import { W, GRID, HALF } from '../world/worldgen.js';
+
+const $ = (id) => document.getElementById(id);
+
+const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['fuel', 'Torch']];
+const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈' };
+export const SITE_NAME = { town: 'Tolliver\'s Gap (railroad)', start: 'Where you woke', homestead: 'Abandoned homestead', ghosttown: 'Abandoned coal camp', lookout: 'Fire lookout', still: 'Moonshine still', camp: 'Hunter\'s lean-to', shack: 'A tumbledown shack', quarry: 'Old stone quarry', overlook: 'Rock overlook', spring: 'A spring', falls: 'A waterfall', cave: 'A cave', shelter: 'A rock shelter', ford: 'A ford', bridge: 'A swinging bridge', mill: 'An old gristmill', beaver: 'A beaver pond' };
+
+export class UI {
+  constructor(game) {
+    this.game = game;
+    this.toastList = [];
+    this.bars = {};
+    const bw = $('bars');
+    for (const [k, label] of BARS) {
+      const el = document.createElement('div');
+      el.className = 'bar';
+      el.innerHTML = `<span>${label}</span><div class="track"><div class="fill"></div></div>`;
+      bw.appendChild(el);
+      this.bars[k] = { el, fill: el.querySelector('.fill'), label: el.querySelector('span'), last: -1 };
+    }
+    this.status = document.createElement('div'); this.status.className = 'status'; bw.appendChild(this.status);
+    this.compass = $('compass').getContext('2d');
+    this.seed = 1; this.wobT = 0;
+    this.mapImg = null;
+    this.mode = null;
+    $('panel').addEventListener('click', (e) => this.onPanelClick(e));
+    $('dlgChoices').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && this.dlgCb) this.dlgCb(+b.dataset.i); });
+  }
+
+  update(dt) {
+    const g = this.game, P = g.player, st = P.stats;
+    this.wobT += dt;
+    if (this.wobT > 0.125) { this.wobT = 0; this.seed = (this.seed % 97) + 1; $('turb').setAttribute('seed', this.seed); $('turb2').setAttribute('seed', (this.seed * 7) % 97); }
+    const lantern = P.useLantern && g.inv.has('lantern');
+    for (const [k] of BARS) {
+      const b = this.bars[k];
+      const v = Math.round(k === 'fuel' && lantern ? st.oil : st[k]);
+      if (k === 'fuel') b.label.textContent = lantern ? 'Lamp' : 'Torch';
+      if (v !== b.last) { b.last = v; b.fill.style.transform = `scaleX(${Math.max(0, v) / 100})`; b.el.classList.toggle('low', v < 22); }
+    }
+    this.bars.fuel.el.style.opacity = P.lightLevel ? 1 : 0.45;
+    const flags = [];
+    if (P.wet > 0.25) flags.push(P.wet > 0.7 ? 'soaked' : 'damp');
+    if (P.sprain > 0) flags.push('sprained ankle');
+    if (P.bleeding > 0.05) flags.push('bleeding');
+    if (g.sick > 0) flags.push('sick');
+    if (st.warmth < 25) flags.push('hypothermic');
+    const sh = flags.join(' · ');
+    if (sh !== this.lastStatus) { this.status.textContent = sh; this.lastStatus = sh; }
+    const env = g.env;
+    let wname = { clear: 'clear', fog: 'fog', overcast: 'overcast', rain: env.precipSnow ? 'snow' : 'rain', storm: 'thunderstorm', blizzard: 'blizzard', drystorm: 'dry lightning' }[env.kind] || 'clear';
+    // a storm is named by what falls where you stand (the front is the same up on the ridge and down in
+    // the valley; the snow line between them decides): thundersnow on a cold ridge, heavy rain below one
+    if (env.kind === 'storm' || env.kind === 'blizzard') {
+      const thunder = (env.weather.storm || 0) > 0.3;
+      wname = env.precipSnow ? (thunder ? 'thundersnow' : 'blizzard') : (thunder ? 'thunderstorm' : 'heavy rain');
+    }
+    if ((env.glaze || 0) > 0.15 && env.weather.rain > 0.1) wname = 'freezing rain';
+    const tF = Math.round((g.inCave ? 12 : env.tempAt(P.pos.y)) * 9 / 5 + 32);
+    // which way the wind is from: it carries your scent, your fire, and the weather
+    const WD = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+    const wa = (((env.windAngle ?? 0) % 6.2832) + 6.2832) % 6.2832;
+    const wword = env.weather.wind < 0.12 ? 'calm' : (env.weather.wind > 0.7 ? 'strong wind from the ' : 'wind from the ') + WD[Math.round(wa / (Math.PI / 4)) % 8];
+    const html = `Day ${env.day} · ${env.season}<small>${env.clock} · ${wname} · ${tF}°F · ${g.inCave ? 'still air' : wword}</small>`;
+    if (html !== this.lastClock) { $('clock').innerHTML = html; this.lastClock = html; }
+    const obj = g.objectiveText();
+    if (obj !== this.lastObj) { $('objective').innerHTML = obj; this.lastObj = obj; }
+    for (const t of this.toastList) { t.life -= dt; if (t.life < 1.2 && !t.fading) { t.fading = true; t.el.style.opacity = 0; } if (t.life < 0) t.el.remove(); }
+    this.toastList = this.toastList.filter((t) => t.life >= 0);
+    this.drawCompass();
+  }
+
+  prompt(text) {
+    if (text === this.lastPrompt) return;
+    this.lastPrompt = text;
+    $('prompt').innerHTML = text ? `<kbd>E</kbd>${text}` : '';
+  }
+
+  toast(msg, big = false) {
+    if (this.toastList.length && this.toastList[this.toastList.length - 1].msg === msg) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (big ? ' big' : '');
+    el.textContent = msg;
+    $('toasts').appendChild(el);
+    this.toastList.push({ el, life: big ? 6 : 5.5, msg });
+    while (this.toastList.length > 4) this.toastList.shift().el.remove();
+  }
+
+  drawCompass() {
+    const c = this.compass, g = this.game, P = g.player;
+    const Wd = 560;
+    c.clearRect(0, 0, Wd, 44);
+    const head = -P.yaw, ppr = Wd / Math.PI;
+    const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+    c.strokeStyle = 'rgba(243,154,44,0.7)'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(20, 30); c.lineTo(Wd - 20, 30); c.stroke();
+    c.font = '18px "IM Fell English SC", serif'; c.textAlign = 'center';
+    for (let a = 0; a < 16; a++) {
+      const x = Wd / 2 + wrap((a / 16) * Math.PI * 2 - head) * ppr;
+      if (x < 20 || x > Wd - 20) continue;
+      c.beginPath(); c.moveTo(x, 30); c.lineTo(x, a % 4 === 0 ? 20 : 25); c.stroke();
+    }
+    for (const [l, b] of [['N', 0], ['E', Math.PI / 2], ['S', Math.PI], ['W', -Math.PI / 2]]) {
+      const x = Wd / 2 + wrap(b - head) * ppr;
+      if (x > 20 && x < Wd - 20) { c.fillStyle = l === 'N' ? '#ffd37a' : '#f39a2c'; c.fillText(l, x, 17); }
+    }
+    c.font = '15px serif';
+    for (const s of W ? W.sites : []) {
+      if (!g.discovered.has(s.id) || s.kind === 'start' || s.kind === 'town') continue;
+      const big = s.kind === 'lookout' || s.kind === 'ghosttown' || s.kind === 'quarry';
+      if (Math.hypot(s.x - P.pos.x, s.z - P.pos.z) > (big ? 3500 : 1200)) continue;
+      const x = Wd / 2 + wrap(Math.atan2(s.x - P.pos.x, -(s.z - P.pos.z)) - head) * ppr;
+      if (x > 20 && x < Wd - 20) { c.fillStyle = '#c86a1c'; c.fillText(GLYPH[s.kind] || '•', x, 44); }
+    }
+    const tgt = g.knowsWayOut() ? g.extraction : null;
+    if (tgt) {
+      const x = Wd / 2 + wrap(Math.atan2(tgt.x - P.pos.x, -(tgt.z - P.pos.z)) - head) * ppr;
+      if (x > 20 && x < Wd - 20) { c.fillStyle = '#fff3c0'; c.beginPath(); c.moveTo(x, 31); c.lineTo(x - 5, 37); c.lineTo(x, 43); c.lineTo(x + 5, 37); c.closePath(); c.fill(); }
+    }
+    c.fillStyle = '#ffd37a'; c.beginPath(); c.moveTo(Wd / 2, 32); c.lineTo(Wd / 2 - 4, 39); c.lineTo(Wd / 2 + 4, 39); c.fill();
+  }
+
+  show(html) { $('panelInner').innerHTML = html; $('panel').classList.remove('hidden'); this.mode = 'panel'; }
+  hide() { $('panel').classList.add('hidden'); $('dialog').classList.add('hidden'); $('mapScreen').classList.add('hidden'); this.mode = null; this.panelKind = null; }
+
+  openInventory() {
+    const g = this.game;
+    this.panelKind = 'inv';
+    const keys = Object.keys(ITEMS).filter((k) => g.inv.count(k) > 0);
+    let items = keys.length ? '' : '<div class="sub">Your satchel is empty. Look for sticks and stones on the forest floor.</div>';
+    for (const k of keys) {
+      const it = ITEMS[k];
+      const worn = it.wear && g.worn.has(k);
+      const act = it.wear ? (worn ? 'take off' : 'wear') : it.use;
+      items += `<div class="item ${act ? 'usable' : ''} ${worn ? 'relic' : ''}" data-use="${act ? k : ''}">
+        <span class="g">${it.glyph}</span><span class="n">${it.name}${worn ? ' (worn)' : ''}</span><span class="c">×${g.inv.count(k)}</span>
+        <span class="desc">${it.desc}${act ? ' <b>(click to ' + act + ')</b>' : ''}</span></div>`;
+    }
+    let rec = '';
+    for (const r of RECIPES) {
+      const ok = g.canCraft(r);
+      const need = Object.entries(r.needs).map(([k, n]) => `${ITEMS[k].name} ${g.inv.count(k)}/${n}`).join(' · ');
+      rec += `<div class="recipe ${ok ? '' : 'no'}" data-craft="${r.id}"><div class="rn">${r.name}</div><div class="rq">${need}${r.fire ? ' · near fire' : ''}</div><div class="rd">${r.desc}</div></div>`;
+    }
+    this.show(`<h3>Satchel</h3><div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · clothing warmth ${g.insulation()}</div>
+      <div class="cols"><div><h4>Carried</h4>${items}</div><div><h4>Make &amp; Mend</h4>${rec}</div></div>
+      ${g.notes && g.notes.size ? `<h4>Field notes</h4>${[...g.notes].map((n) => `<div class="sub">· ${NOTES[n]}</div>`).join('')}` : ''}
+      <div class="close"><button data-act="close">Close (Tab)</button></div>`);
+  }
+
+  openPause() {
+    this.panelKind = 'pause';
+    const s = this.game.settings;
+    this.show(`<h3>Paused</h3><div class="sub">World ${this.game.seed} · the mountains wait.</div>
+      <div class="row">Mouse sensitivity <input type="range" min="0.3" max="2.5" step="0.05" value="${s.sens}" data-set="sens"></div>
+      <div class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-set="vol"></div>
+      <div class="row">Quality <select data-set="quality">${['low', 'medium', 'high'].map((q) => `<option ${q === s.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
+      <div class="row">Ink strength <input type="range" min="0" max="1" step="0.05" value="${s.ink}" data-set="ink"></div>
+      <div class="row">Colour <input type="range" min="0" max="1" step="0.05" value="${s.color ?? 0.65}" data-set="color"></div>
+      <div class="row">Contrast <input type="range" min="0" max="1" step="0.05" value="${s.contrast ?? 0.5}" data-set="contrast"></div>
+      <div class="row">Hatching <input type="range" min="0" max="1" step="0.05" value="${s.hatch ?? 0.5}" data-set="hatch"></div>
+      <div class="row">Lightning flash <input type="range" min="0" max="1" step="0.05" value="${s.flash ?? 1}" data-set="flash"></div>
+      <h4>How to survive</h4><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
+      <div class="close"><button data-act="resume">Resume</button><button data-act="save">Save</button><button data-act="title">Quit to Title</button></div>`);
+    $('panelInner').querySelectorAll('[data-set]').forEach((el) => el.addEventListener('input', () => this.game.setSetting(el.dataset.set, el.value)));
+  }
+
+  openControls() {
+    this.panelKind = 'controls';
+    this.show(`<h3>How to Survive</h3><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
+      <h4>The ways of the backcountry</h4><div class="sub">Cold kills faster than hunger. Wet clothes kill faster than cold.<br>
+      Fire answers most things — tinder, sticks, stones and a dry match.<br>Creeks rise in rain; a hollow can flood in minutes. Climb out of it.<br>
+      Dry lightning and wind spread wildfire. Rivers and bare rock stop it.<br>Black bears mostly leave you be. Don't run. Don't corner one.</div>
+      <div class="close"><button data-act="closeTitle">Back</button></div>`);
+  }
+
+  openIntro(cb) {
+    this.panelKind = 'intro';
+    this.introCb = cb;
+    this.show(`<div class="intro">${INTRO(this.game.env.season)}</div><div class="close"><button data-act="intro">Start walking</button></div>`);
+  }
+
+  openSleep(cb) {
+    this.panelKind = 'sleep';
+    this.sleepCb = cb;
+    const night = this.game.env.isNight;
+    this.show(`<h3>Rest</h3><div class="sub">${this.game.sleepAdvice()}</div>
+      <div class="close"><button data-sleep="2">Doze 2 hours</button><button data-sleep="5">Sleep 5 hours</button>${night ? '<button data-sleep="dawn">Sleep till dawn</button>' : ''}<button data-act="close">Not now</button></div>`);
+  }
+
+  openDeath(cause) {
+    const g = this.game;
+    this.panelKind = 'death';
+    const why = {
+      cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
+      thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.',
+      lightning: 'Lightning found you on the ridge.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.',
+      fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.',
+    }[cause] || 'The mountains kept you.';
+    this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>
+      <div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · ${(g.distToExtraction() / 1000).toFixed(1)} km from the railroad as the crow flies.</div>
+      <div class="close">${g.hasSave() ? '<button data-act="load">Wake at your last rest</button>' : ''}<button data-act="retry">Same mountains, again</button><button data-act="newworld">New mountains</button></div>`);
+  }
+
+  openVictory() {
+    const g = this.game;
+    this.panelKind = 'victory';
+    this.show(`<h3>The train stops for you.</h3><div class="intro">The brakeman looks you up and down — the mud, the smoke, the days in your eyes — and hauls you up into the car without a word.
+
+You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountains in ${g.env.day} days, in the ${g.env.season}.</div>
+      <div class="close"><button data-act="freeplay">Stay in the mountains</button><button data-act="newworld">New mountains</button></div>`);
+  }
+
+  onPanelClick(e) {
+    const g = this.game;
+    const t = e.target.closest('[data-act],[data-use],[data-craft],[data-sleep]');
+    if (!t) return;
+    g.audio.ui();
+    if (t.dataset.use) { g.useItem(t.dataset.use); if (this.panelKind === 'inv') this.openInventory(); return; }
+    if (t.dataset.craft) { g.craft(t.dataset.craft); if (this.panelKind === 'inv') this.openInventory(); return; }
+    if (t.dataset.sleep) { const v = t.dataset.sleep; this.hide(); this.sleepCb?.(v === 'dawn' ? 'dawn' : +v); return; }
+    const a = t.dataset.act;
+    if (a === 'close' || a === 'resume' || a === 'freeplay') g.closeMenus();
+    else if (a === 'save') { g.save(); this.toast('Saved.'); }
+    else if (a === 'title') g.toTitle();
+    else if (a === 'closeTitle') this.hide();
+    else if (a === 'intro') { this.hide(); this.introCb?.(); }
+    else if (a === 'load') g.loadGame();
+    else if (a === 'retry') g.restart(g.seed);
+    else if (a === 'newworld') g.restart(null);
+  }
+
+  // ------------------------------------------------------------ map: hillshade from the real heightfield
+  buildMap() {
+    const res = 300, H = W.H;
+    const cv = document.createElement('canvas'); cv.width = res; cv.height = res;
+    const cx = cv.getContext('2d');
+    const img = cx.createImageData(res, res);
+    const idx = (i, j) => Math.min(GRID - 1, Math.floor(j / res * GRID)) * GRID + Math.min(GRID - 1, Math.floor(i / res * GRID));
+    const cell = (HALF * 2) / res;
+    for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) {
+      const o = (j * res + i) * 4, k = idx(i, j);
+      const h = H[k], hl = H[idx(Math.max(0, i - 1), j)], hr = H[idx(Math.min(res - 1, i + 1), j)], hu = H[idx(i, Math.max(0, j - 1))], hd = H[idx(i, Math.min(res - 1, j + 1))];
+      const sh = Math.max(0, Math.min(1, 0.55 + ((hl - hr) * 0.7 + (hu - hd) * 0.7) / (2 * cell) * 0.9));
+      const t = sh * (0.4 + 0.6 * (h - W.lo) / (W.hi - W.lo));
+      let r = 8 + t * 230, g2 = 2 + t * 110 * t + t * 20, b = 1 + t * 30 * t;
+      if (Math.floor(h / 40) !== Math.floor(hr / 40) || Math.floor(h / 40) !== Math.floor(hd / 40)) { r = Math.min(255, r + 60); g2 = Math.min(255, g2 + 40); }
+      if (W.lakeId[k] >= 0) { r = 110; g2 = 170; b = 200; }
+      img.data[o] = r; img.data[o + 1] = g2; img.data[o + 2] = b; img.data[o + 3] = 255;
+    }
+    cx.putImageData(img, 0, 0);
+    cx.strokeStyle = 'rgba(120,180,215,0.9)';
+    for (const rv of W.rivers) {
+      const w = rv[rv.length - 1].w;
+      if (w < 1.4) continue;
+      cx.lineWidth = Math.min(3, w / 4);
+      cx.beginPath();
+      rv.forEach((p, i) => { const x = (p.x + HALF) / (HALF * 2) * res, y = (p.z + HALF) / (HALF * 2) * res; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); });
+      cx.stroke();
+    }
+    // old roads
+    cx.strokeStyle = 'rgba(235,200,140,0.8)'; cx.lineWidth = 1.2;
+    for (const t of W.roads || []) { cx.beginPath(); t.forEach((p, i) => { const x = (p.x + HALF) / (HALF * 2) * res, y = (p.z + HALF) / (HALF * 2) * res; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); }); cx.stroke(); }
+    // the railroad: a hard line with cross-ties
+    if (W.rail?.length > 1) {
+      const P = W.rail.map((p) => [(p.x + HALF) / (HALF * 2) * res, (p.z + HALF) / (HALF * 2) * res]);
+      cx.strokeStyle = 'rgba(40,28,18,0.95)'; cx.lineWidth = 1.6;
+      // (through a tunnel the line is dashed, as on a railroad map, and has no ties drawn across it)
+      for (let i = 1; i < P.length; i++) { const tun = W.rail[i - 1].tun && W.rail[i].tun; cx.setLineDash(tun ? [3, 2.5] : []); cx.beginPath(); cx.moveTo(P[i - 1][0], P[i - 1][1]); cx.lineTo(P[i][0], P[i][1]); cx.stroke(); }
+      cx.setLineDash([]);
+      cx.lineWidth = 1;
+      for (let i = 1; i < P.length - 1; i += 3) { if (W.rail[i].tun) continue; const [x0, y0] = P[i - 1], [x1, y1] = P[i + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * 2.2, ny = (x1 - x0) / l * 2.2; cx.beginPath(); cx.moveTo(P[i][0] - nx, P[i][1] - ny); cx.lineTo(P[i][0] + nx, P[i][1] + ny); cx.stroke(); }
+    }
+    // game trails, faint and dotted
+    cx.strokeStyle = 'rgba(230,190,120,0.55)'; cx.lineWidth = 0.8; cx.setLineDash([1.5, 2]);
+    for (const t of W.trails || []) {
+      cx.beginPath();
+      t.forEach((p, i) => { const x = (p.x + HALF) / (HALF * 2) * res, y = (p.z + HALF) / (HALF * 2) * res; if (i) cx.lineTo(x, y); else cx.moveTo(x, y); });
+      cx.stroke();
+    }
+    cx.setLineDash([]);
+    this.mapImg = cv;
+  }
+
+  openMap() {
+    const g = this.game;
+    this.mode = 'map';
+    $('mapScreen').classList.remove('hidden');
+    const c = $('map').getContext('2d');
+    const S = 900;
+    c.fillStyle = '#000'; c.fillRect(0, 0, S, S);
+    if (this.mapImg) c.drawImage(this.mapImg, 0, 0, S, S);
+    // only what you have seen: the rest of the sheet is blank
+    const seen = g.nav.seen, dl = g.debug?.layer || 0, LN = g.debug?.constructor.LAYERS || [];
+    if (dl && LN[dl] !== 'reveal all') c.drawImage(g.debug.layerImage(LN[dl]), 0, 0, S, S);
+    if (seen && !dl) {
+      const mk = this.fogCv || (this.fogCv = document.createElement('canvas'));
+      mk.width = GRID; mk.height = GRID;
+      const mc = mk.getContext('2d'), im = mc.createImageData(GRID, GRID);
+      for (let k = 0; k < seen.length; k++) {
+        const o = k * 4;
+        if (seen[k]) { im.data[o + 3] = 0; continue; }
+        const n = ((k * 2654435761) >>> 24) & 15;
+        im.data[o] = 14 + n; im.data[o + 1] = 9 + (n >> 1); im.data[o + 2] = 6; im.data[o + 3] = 255;
+      }
+      mc.putImageData(im, 0, 0);
+      c.imageSmoothingEnabled = true;
+      c.drawImage(mk, 0, 0, S, S);
+    }
+    const toS = (x, z) => [(x + HALF) / (HALF * 2) * S, (z + HALF) / (HALF * 2) * S];
+    c.textAlign = 'center';
+    for (const s of W.sites) {
+      if (!g.discovered.has(s.id) && s.kind !== 'start') continue;
+      const [sx, sy] = toS(s.x, s.z);
+      c.fillStyle = s.kind === 'town' ? '#fff3c0' : '#ffd37a'; c.font = s.kind === 'town' ? '30px serif' : '22px serif';
+      c.fillText(GLYPH[s.kind] || '•', sx, sy + 8);
+      if (s.kind === 'town' || s.kind === 'ghosttown' || s.kind === 'lookout' || s.kind === 'quarry' || s.kind === 'falls' || s.kind === 'ford' || s.kind === 'mill') {
+        c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#f39a2c'; c.strokeStyle = '#000'; c.lineWidth = 4;
+        const n = SITE_NAME[s.kind]; c.strokeText(n, sx, sy - 14); c.fillText(n, sx, sy - 14);
+      }
+    }
+    for (const f of g.fires) if (f.burn > 0) { const [sx, sy] = toS(f.x, f.z); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill(); }
+    if (g.fire.active) {
+      c.fillStyle = 'rgba(255,90,20,0.85)';
+      for (const b of g.fire.burning.values()) { const [sx, sy] = toS(b.x, b.z); c.fillRect(sx - 1.5, sy - 1.5, 3, 3); }
+    }
+    c.strokeStyle = 'rgba(255,243,192,0.6)'; c.lineWidth = 1.5; c.setLineDash([4, 4]);
+    c.beginPath(); g.trail.forEach(([x, z], i) => { const [sx, sy] = toS(x, z); if (i) c.lineTo(sx, sy); else c.moveTo(sx, sy); }); c.stroke(); c.setLineDash([]);
+    const P = g.player;
+    const [px, py] = toS(P.pos.x, P.pos.z);
+    c.save(); c.translate(px, py); c.rotate(-P.yaw);
+    c.fillStyle = '#fff3c0'; c.strokeStyle = '#000'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(0, -14); c.lineTo(-8, 9); c.lineTo(0, 4); c.lineTo(8, 9); c.closePath(); c.stroke(); c.fill();
+    c.restore();
+    c.font = '32px "IM Fell English SC", serif'; c.fillStyle = '#ffd37a'; c.textAlign = 'left'; c.strokeStyle = '#000'; c.lineWidth = 5;
+    c.strokeText('The Backcountry', 30, 50); c.fillText('The Backcountry', 30, 50);
+    c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#c06a1e';
+    if (dl) { c.fillStyle = '#9fe'; c.fillText(`debug layer ${dl}: ${LN[dl]}   (1–7 layers, 0 off)`, 32, 100); c.fillStyle = '#c06a1e'; }
+    c.fillText(`world ${g.seed} · N is up · ` + (g.knowsWayOut() ? `${(g.distToExtraction() / 1000).toFixed(1)} km to the railroad` : 'the railroad: not yet sighted — look out from high ground (Q)'), 32, 76);
+  }
+}

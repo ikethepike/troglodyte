@@ -1,0 +1,620 @@
+import * as THREE from 'three';
+import { G } from './materials.js';
+import { clamp, lerp, smoothstep } from '../util/noise.js';
+import { W } from '../world/worldgen.js';
+
+export const DAY_SECONDS = 1200; // a full day/night cycle
+const S_DRY = (env) => env.S.dry;
+
+const SKY_V = /* glsl */`
+varying vec3 vDir;
+void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; }
+`;
+const SKY_F = /* glsl */`
+uniform vec3 uTop, uHor; uniform float uStars, uCloud, uTime, uStorm; uniform vec3 uMoonDir, uSunDir; uniform float uMoon, uSun;
+varying vec3 vDir;
+float h31(vec3 p){ p = fract(p*0.3183099+0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+void main(){
+  vec3 d = normalize(vDir);
+  float y = d.y;
+  vec3 c = mix(uHor, uTop, smoothstep(-0.05, 0.6, y));
+  vec2 cp = d.xz / max(0.08, y + 0.15) * 1.6;
+  float cl = vn(cp + vec2(uTime*0.02, uTime*0.01)) * 0.6 + vn(cp*2.3 - uTime*0.03) * 0.3 + vn(cp*5.1) * 0.1;
+  float cov = smoothstep(0.65 - uCloud*0.55, 0.95 - uCloud*0.4, cl) * smoothstep(-0.05, 0.15, y);
+  // stars
+  vec3 sd = floor(d * 260.0);
+  float st = step(0.9965, h31(sd)) * uStars * smoothstep(0.0, 0.25, y);
+  c += vec3(1.0, 0.9, 0.7) * st * 1.8;
+  // Polaris, due north at the latitude's height (~36°), and the Big Dipper's pointers below it
+  vec3 pol = normalize(vec3(0.0, 0.588, -0.809));
+  c += vec3(1.0, 0.95, 0.85) * smoothstep(0.99996, 0.99999, dot(d, pol)) * uStars * 3.0;
+  vec3 dub = normalize(vec3(0.18, 0.4, -0.9)), mer = normalize(vec3(0.16, 0.33, -0.93));
+  c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99997, 0.99999, dot(d, dub)) + smoothstep(0.99997, 0.99999, dot(d, mer))) * uStars * 2.2;
+  // moon
+  float md = dot(d, uMoonDir);
+  c += vec3(1.0, 0.92, 0.75) * smoothstep(0.9993, 0.9996, md) * uMoon * 2.2;
+  c += vec3(0.5, 0.42, 0.3) * pow(max(md, 0.0), 60.0) * uMoon * 0.4;
+  // sun glow
+  float sdd = dot(d, uSunDir);
+  c += vec3(1.0, 0.7, 0.35) * pow(max(sdd, 0.0), 12.0) * uSun * 0.6;
+  c += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.999, sdd) * uSun * 1.5;
+  vec3 cloudCol = mix(uHor * 0.6, uTop * 1.15 + vec3(0.03), 0.5) * (1.0 - uStorm * 0.5);
+  c = mix(c, cloudCol, cov * 0.9);
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+
+const RAIN_V = /* glsl */`
+attribute vec4 aSeed; attribute vec2 aCorner;
+uniform float uTime, uRain; uniform vec2 uWind, uWindOff; uniform vec3 uTorch, uAir; uniform float uFlash; uniform vec2 uRes;
+varying float vA, vS, vT; varying vec3 vC;
+void main(){
+  vec3 box = vec3(44.0, 26.0, 44.0);
+  vec3 p = aSeed.xyz * box;
+  float sp = 20.0 + aSeed.w * 8.0;
+  p.y -= uTime * sp;
+  p.xz += uWindOff * 3.0;
+  vec3 c = cameraPosition;
+  p = mod(p - c + box * 0.5, box) + c - box * 0.5;
+  // a stroke is the drop's own motion blur: laid along its velocity, the fall plus the wind's push
+  vec3 v = vec3(uWind.x * 3.0, -sp, uWind.y * 3.0);
+  vec3 tail = p - normalize(v) * (1.1 + aSeed.x * 0.7);
+  vec4 h = projectionMatrix * viewMatrix * vec4(p, 1.0), tl = projectionMatrix * viewMatrix * vec4(tail, 1.0);
+  vec4 me = aCorner.x < 0.5 ? h : tl;
+  // a pen stroke a pixel and a half wide, across its own direction on screen (not a 1px aliased line)
+  vec2 d = (h.xy / max(h.w, 1e-3) - tl.xy / max(tl.w, 1e-3)) * uRes;
+  float L = length(d); d = L > 1e-4 ? d / L : vec2(0.0, 1.0);
+  me.xy += vec2(-d.y, d.x) * aCorner.y * (1.6 / uRes) * me.w;
+  // coloured as the lit air it falls through, so it shows paler over dark ground and darker over a
+  // bright sky; it glints where the torch or the lightning catches it; fewer drops than there were
+  float on = step(aSeed.w, uRain * 0.32);
+  float dt = distance(p, uTorch), dc = distance(p, c);
+  float glint = 0.9 / (1.0 + dt * dt * 0.25) + uFlash * 0.6;
+  vC = uAir * 1.45 + 0.02 + vec3(0.6, 0.5, 0.36) * glint;
+  vA = on * (0.42 + glint * 0.35) * smoothstep(2.5, 6.0, dc) * (1.0 - smoothstep(15.0, 22.0, dc));
+  vS = aCorner.y; vT = aCorner.x;
+  gl_Position = me;
+  if (on < 0.5 || h.w < 0.1 || tl.w < 0.1) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`;
+const RAIN_F = /* glsl */`
+varying float vA, vS, vT; varying vec3 vC;
+void main(){ gl_FragColor = vec4(vC, vA * (1.0 - smoothstep(0.35, 1.0, abs(vS))) * (1.0 - vT * 0.55)); }
+`;
+
+const SNOW_V = /* glsl */`
+attribute vec4 aSeed;
+uniform float uTime, uSnowFall; uniform vec2 uWind, uWindOff; uniform vec3 uTorch; uniform float uDay;
+varying float vB;
+void main(){
+  vec3 box = vec3(36.0, 20.0, 36.0);
+  vec3 p = aSeed.xyz * box;
+  float sp = 1.3 + aSeed.w * 0.9;
+  p.y -= uTime * sp;
+  p.xz += uWindOff * (2.0 + aSeed.w) + vec2(sin(uTime * 0.9 + aSeed.x * 40.0), cos(uTime * 0.7 + aSeed.z * 30.0)) * 0.6;
+  vec3 c = cameraPosition;
+  p = mod(p - c + box * 0.5, box) + c - box * 0.5;
+  float on = step(aSeed.w, uSnowFall);
+  float dt = distance(p, uTorch);
+  vB = (0.12 + uDay * 0.9 + 2.5 / (1.0 + dt * dt * 0.1)) * on;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  // a flake right at your face is a blur you don't focus on: fade the nearest out, cap their size
+  // (the flakes are opaque: dropped, not dimmed, or they'd turn to dark spots)
+  float nearF = smoothstep(0.6, 1.6, -mv.z);
+  // wet flakes clump to a centimetre or two: a few pixels at a few metres, not coins
+  gl_PointSize = on * clamp((1.2 + aSeed.w * 1.8) * 10.0 / max(0.5, -mv.z), 1.5, 8.0); // (capped: bigger, the ink rings them into bubbles)
+  if (on < 0.5 || nearF < 0.5 + 0.4 * fract(aSeed.x * 37.0)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`;
+const SNOW_F = /* glsl */`
+varying float vB;
+void main(){ vec2 c = gl_PointCoord - 0.5; if (dot(c, c) > 0.25) discard; gl_FragColor = vec4(vec3(0.85, 0.85, 0.82) * vB, 1.0); }
+`;
+
+const SEASONS = {
+  spring: { mean: 10, amp: 6, daylight: 12.8, rainBias: 0.25, snowLikely: 0.15, dry: 0.6, leaf: [0.95, 1.18, 0.78] },
+  summer: { mean: 22, amp: 6, daylight: 14.5, rainBias: 0.2, snowLikely: 0, dry: 0.85, leaf: [0.85, 1.0, 0.78] },
+  autumn: { mean: 9, amp: 7, daylight: 11, rainBias: 0.12, snowLikely: 0.2, dry: 1.0, leaf: [1.55, 1.05, 0.5] },
+  winter: { mean: -4, amp: 5, daylight: 9.6, rainBias: 0.15, snowLikely: 0.9, dry: 0.35, leaf: [0.9, 0.78, 0.6] },
+};
+
+export class Environment {
+  constructor(game) {
+    this.game = game;
+    const scene = game.scene;
+    this.time = 0.3;
+    this.day = 1;
+    this.season = 'autumn';
+    this.S = SEASONS.autumn;
+    this.front = 0;          // slow temperature swing from passing weather fronts (°C)
+    this.rainAccum = 0;
+    this.snowCover = 0;
+    this.dryness = 0.6;
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x443322, 1);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1);
+    scene.add(this.hemi, this.sun, this.sun.target);
+    scene.fog = new THREE.FogExp2(0x000000, 0.02);
+
+    this.skyU = {
+      uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
+      uStars: { value: 0 }, uCloud: { value: 0.3 }, uTime: G.uTime, uStorm: { value: 0 },
+      uMoonDir: { value: new THREE.Vector3(0.3, 0.6, -0.7).normalize() }, uMoon: { value: 1 },
+      uSunDir: { value: new THREE.Vector3() }, uSun: { value: 0 },
+    };
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12),
+      new THREE.ShaderMaterial({ vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
+    this.sky.renderOrder = -10;
+    this.sky.frustumCulled = false;
+    scene.add(this.sky);
+
+    // rain: a stroke per drop (two triangles: head and tail, either side)
+    const N = 7000;
+    const seed = new Float32Array(N * 4 * 4), corner = new Float32Array(N * 4 * 2), idx = new Uint32Array(N * 6);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random(), b = Math.random(), c = Math.random(), d = Math.random();
+      for (let k = 0; k < 4; k++) { seed.set([a, b, c, d], (i * 4 + k) * 4); corner.set([k >> 1, (k & 1) ? 1 : -1], (i * 4 + k) * 2); }
+      idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 4 * 3), 3));
+    rg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+    rg.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+    rg.setIndex(new THREE.BufferAttribute(idx, 1));
+    this.rainU = { uTime: G.uTime, uRain: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: { value: new THREE.Vector3() }, uFlash: { value: 0 }, uAir: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(1, 1) } };
+    this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: RAIN_V, fragmentShader: RAIN_F, uniforms: this.rainU, depthWrite: false, transparent: true, side: THREE.DoubleSide }));
+    this.rain.frustumCulled = false;
+    scene.add(this.rain);
+    // snowfall
+    const SN = 20000;
+    const ss = new Float32Array(SN * 4);
+    for (let i = 0; i < SN * 4; i++) ss[i] = Math.random();
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SN * 3), 3));
+    sg.setAttribute('aSeed', new THREE.BufferAttribute(ss, 4));
+    this.snowU = { uTime: G.uTime, uSnowFall: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: this.rainU.uTorch, uDay: { value: 1 } };
+    this.snowPts = new THREE.Points(sg, new THREE.ShaderMaterial({ vertexShader: SNOW_V, fragmentShader: SNOW_F, uniforms: this.snowU, depthWrite: false, transparent: true }));
+    this.snowPts.frustumCulled = false;
+    scene.add(this.snowPts);
+
+    // thunderheads on the horizon: towering cumulus with an anvil and a rain shaft beneath,
+    // built upwind on convective afternoons and ahead of a cold front
+    this.cells = [];
+    const CELL_V = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+    const CELL_F = `uniform float uOn, uSeed, uTime, uDay; uniform vec3 uLit;
+      varying vec2 vUv;
+      float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+      float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+      float fbm(vec2 p){ return vn(p) * 0.5 + vn(p * 2.1) * 0.27 + vn(p * 4.3) * 0.15 + vn(p * 8.7) * 0.08; }
+      void main(){
+        vec2 p = vUv; float x = p.x - 0.5, y = p.y;
+        float base = 0.3;
+        float n = fbm(vec2(p.x * 7.0 + uSeed, p.y * 7.0 - uTime * 0.003));
+        // a cauliflower tower of billows, each a little offset, sheared downwind with height
+        float cloud = 0.0;
+        for (int k = 0; k < 8; k++) {
+          float fk = float(k);
+          vec2 c = vec2(sin(fk * 2.3 + uSeed) * 0.05 + (fk * 0.075) * 0.1, base + 0.04 + fk * 0.068);
+          float r = 0.12 + 0.03 * sin(fk * 1.7 + uSeed) - fk * 0.004;
+          cloud = max(cloud, smoothstep(r + 0.015, r - 0.03, length((p - vec2(0.5, 0.0) - c) * vec2(1.0, 1.15)) + (n - 0.5) * 0.09));
+        }
+        // the anvil: an ice cloud spreading under the tropopause, long and soft, thinning at the ends
+        vec2 ad = (p - vec2(0.56, 0.86)) / vec2(0.42, 0.055);
+        cloud = max(cloud, smoothstep(1.05, 0.7, length(ad) + (n - 0.5) * 0.5) * 0.9);
+        cloud *= step(base, y);
+        // the rain shaft under the base
+        float shaft = step(y, base) * smoothstep(0.0, 0.08, y) * smoothstep(0.16, 0.05, abs(x - 0.03 + (base - y) * 0.15)) * (0.55 + 0.45 * vn(vec2(p.x * 40.0, p.y * 3.0 + uTime * 0.05)));
+        float a = max(cloud, shaft * 0.55) * uOn;
+        if (a < 0.02) discard;
+        vec3 lit = mix(vec3(0.38, 0.35, 0.32), uLit * 0.92, smoothstep(base, 0.9, y) * (0.45 + n * 0.55)) * mix(0.35, 1.0, uDay);
+        vec3 col = mix(lit, vec3(0.3, 0.29, 0.28) * mix(0.35, 1.0, uDay), shaft * (1.0 - cloud));
+        gl_FragColor = vec4(col, a);
+      }`;
+    for (let i = 0; i < 3; i++) {
+      const u = { uOn: { value: 0 }, uSeed: { value: i * 3.7 + 1 }, uTime: G.uTime, uDay: { value: 1 }, uLit: { value: new THREE.Color(1, 0.9, 0.75) } };
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ vertexShader: CELL_V, fragmentShader: CELL_F, uniforms: u, transparent: true, depthWrite: false, fog: false }));
+      m.renderOrder = -9; m.frustumCulled = false; m.visible = false;
+      scene.add(m);
+      this.cells.push({ m, u, off: (i - 1) * 0.5 + (Math.random() - 0.5) * 0.3, dist: 780 + i * 40 });
+    }
+    this.boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.8, 2.4), fog: false });
+    this.bolt = new THREE.Mesh(new THREE.BufferGeometry(), this.boltMat);
+    this.bolt.visible = false;
+    this.bolt.frustumCulled = false;
+    scene.add(this.bolt);
+
+    this.weather = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0 };
+    this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0 };
+    this.kind = 'clear';
+    this.nextWeather = 120;
+    this.nextStrike = 6;
+    this.flash = 0;
+    this.flashSeq = [];
+    this.windAngle = Math.random() * 6.28;
+    this.indoor = false;
+    this.underground = false;
+    this.c = { fog: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color() };
+  }
+
+  setSeason(name) {
+    this.season = name; this.S = SEASONS[name]; G.uLeafTint.value.set(...this.S.leaf);
+    // dogwood and laurel flower in spring, rhododendron in early summer
+    G.uBloom.value.set(name === 'spring' ? 1 : 0, name === 'summer' ? 1 : 0);
+    G.uAutumn.value = name === 'autumn' ? 1 : 0;
+  }
+
+  get sunrise() { return 0.5 - this.S.daylight / 48; }
+  get sunset() { return 0.5 + this.S.daylight / 48; }
+  get isNight() { return this.time < this.sunrise - 0.012 || this.time > this.sunset + 0.012; }
+  get dayFactor() { return smoothstep(this.sunrise - 0.03, this.sunrise + 0.03, this.time) * (1 - smoothstep(this.sunset - 0.03, this.sunset + 0.03, this.time)); }
+  get clock() {
+    const hrs = (this.time * 24 + 24) % 24;
+    const h = Math.floor(hrs), m = Math.floor((hrs - h) * 60 / 15) * 15;
+    return `${((h + 11) % 12) + 1}:${m.toString().padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+  }
+
+  // air temperature (°C) at an altitude, right now
+  tempAt(y) {
+    const diurnal = Math.cos((this.time - 0.6) * Math.PI * 2) * this.S.amp;
+    const W_ = this.weather;
+    const lo = W ? W.lo : 0;
+    // clear, calm nights: cold air drains off the ridges and pools in the hollows, so the valley
+    // floor is colder than the slopes above it (the thermal belt)
+    const calm = (1 - smoothstep(0.15, 0.45, W_.wind)) * (1 - smoothstep(0.2, 0.7, W_.cloud)) * (1 - this.dayFactor);
+    const inversion = calm * 5 * (1 - smoothstep(0, 90, y - lo));
+    return this.S.mean + diurnal + this.front - W_.rain * 2 - W_.storm * 2 - W_.cloud * (this.dayFactor > 0.5 ? 2 : -1.5) - (y - lo) * 0.012 - inversion;
+  }
+  get valleyTemp() { return this.tempAt(W ? W.lo : 0); }
+  get snowing() { return this.weather.rain > 0.05 && this.precipSnow; }
+
+  setWeatherTarget(kind) {
+    const T = this.target;
+    if (kind === 'clear') Object.assign(T, { rain: 0, wind: 0.15, storm: 0, cloud: 0.15, fog: 0 });
+    if (kind === 'fog') Object.assign(T, { rain: 0, wind: 0.05, storm: 0, cloud: 0.6, fog: 1 });
+    if (kind === 'overcast') Object.assign(T, { rain: 0, wind: 0.35, storm: 0, cloud: 0.7, fog: 0.2 });
+    if (kind === 'rain') Object.assign(T, { rain: 0.55, wind: 0.45, storm: 0, cloud: 0.9, fog: 0.3 });
+    if (kind === 'storm') Object.assign(T, { rain: 1, wind: 1, storm: 1, cloud: 1, fog: 0.2 });
+    if (kind === 'blizzard') Object.assign(T, { rain: 1, wind: 1.2, storm: 0, cloud: 1, fog: 0.9 });
+    if (kind === 'drystorm') Object.assign(T, { rain: 0.08, wind: 0.9, storm: 1, cloud: 0.85, fog: 0 });
+    this.kind = kind;
+  }
+
+  // ---- synoptic weather: fronts pass through on a cycle of a day or three. Each phase has
+  // its sky, wind and temperature; a summer afternoon can boil up a thunderstorm on its own.
+  // Events (main.js) can override for a while by calling setWeatherTarget + nextWeather.
+  synoptic(dt) {
+    const S = this.S, cold = this.valleyTemp < 1.5;
+    let sy = this.syn;
+    if (!sy) sy = this.syn = { phase: 'fair', t: 0, dur: 900 + Math.random() * 900 };
+    sy.t += dt;
+    if (sy.t > sy.dur) {
+      const NEXT = { fair: 'prefront', prefront: 'warmfront', warmfront: 'coldfront', coldfront: 'postfront', postfront: 'fair' };
+      sy.phase = NEXT[sy.phase];
+      // some systems are weak and skip the steady rain; dry seasons get more fair weather
+      if (sy.phase === 'warmfront' && Math.random() < 0.35 * S.dry) sy.phase = 'coldfront';
+      const DUR = { fair: [700, 1500 + S.dry * 900], prefront: [300, 500], warmfront: [300, 700], coldfront: [120, 240], postfront: [400, 800] }[sy.phase];
+      sy.t = 0; sy.dur = DUR[0] + Math.random() * (DUR[1] - DUR[0]);
+      sy.strength = 0.5 + Math.random() * 0.6;
+    }
+    const f = sy.t / sy.dur, st = sy.strength ?? 0.8;
+    const T = this.target;
+    let kind = 'clear', front = 0, windDir = this.windDir ?? 0;
+    // compass bearings the wind blows FROM; uWind is the direction it blows toward
+    const SW = Math.PI * 1.25, NW = Math.PI * 1.75, Wd = Math.PI * 1.5;
+    if (sy.phase === 'fair') {
+      Object.assign(T, { rain: 0, wind: 0.1 + 0.1 * Math.sin(f * 9), storm: 0, cloud: 0.12, fog: 0 });
+      front = -1 + f * 2; windDir = Wd;
+      // summer afternoons: cumulus building into a thunderstorm on a humid day
+      const hr = this.time * 24;
+      const conv = this.season === 'summer' || this.season === 'spring' ? smoothstep(12, 15, hr) * (1 - smoothstep(18.5, 21, hr)) : 0;
+      if (conv > 0) {
+        sy.humid ??= Math.random();
+        T.cloud = 0.12 + conv * 0.55 * sy.humid;
+        if (T.cloud > 0.45 && kind === 'clear') kind = 'overcast';
+        if (sy.humid > 0.6) { const ts = smoothstep(0.3, 0.9, conv) * (sy.humid - 0.6) * 2.5; T.storm = ts; T.rain = ts * 0.8; T.wind = 0.15 + ts * 0.7; T.cloud = Math.max(T.cloud, ts); if (ts > 0.3) kind = this.precipSnow ? 'blizzard' : 'storm'; else if (T.rain > 0.12) kind = 'rain'; }
+      } else sy.humid = undefined;
+    } else if (sy.phase === 'prefront') {
+      Object.assign(T, { rain: 0, wind: 0.2 + f * 0.35 * st, storm: 0, cloud: 0.25 + f * 0.6, fog: 0 });
+      front = 1 + f * 3; windDir = SW; kind = f > 0.5 ? 'overcast' : 'clear';
+    } else if (sy.phase === 'warmfront') {
+      Object.assign(T, { rain: 0.35 + 0.35 * st, wind: 0.4 * st + 0.15, storm: 0, cloud: 0.95, fog: 0.35 });
+      front = 3; windDir = SW; kind = 'rain';
+    } else if (sy.phase === 'coldfront') {
+      // the squall line: a burst of wind and rain (or snow), thunder in the warm months
+      const sq = Math.sin(Math.min(1, f * 1.2) * Math.PI);
+      Object.assign(T, { rain: 0.5 + sq * 0.5, wind: 0.5 + sq * 0.7 * st, storm: cold ? 0 : sq * st, cloud: 1, fog: 0.15 });
+      front = lerp(3, -6 * st, f); windDir = lerp(SW, NW, smoothstep(0.3, 0.8, f)); kind = cold ? 'blizzard' : sq * st > 0.5 ? 'storm' : 'rain';
+    } else {
+      // behind the front: clearing, gusty and cold out of the north-west; snow showers on the ridges
+      Object.assign(T, { rain: cold ? Math.max(0, 0.3 - f * 0.5) : 0, wind: 0.7 * st * (1 - f * 0.6) + 0.15, storm: 0, cloud: 0.6 * (1 - f) + 0.1, fog: 0 });
+      front = -6 * st * (1 - f * 0.7); windDir = NW; kind = T.rain > 0.05 ? 'rain' : f < 0.4 ? 'overcast' : 'clear';
+    }
+    if (S.dry > 0.8 && sy.phase === 'coldfront' && st > 0.9 && Math.random() < dt * 0.01) T.rain *= 0.1; // a dry front: wind and lightning, little rain
+    this.front += (front - this.front) * Math.min(1, dt * 0.009);
+    this.windDir = windDir;
+    this.kind = kind;
+  }
+
+  rollWeather() {
+    const r = Math.random(), S = this.S, cold = this.valleyTemp < 2;
+    let kind;
+    if (r < 0.32 - S.rainBias * 0.4) kind = 'clear';
+    else if (r < 0.45) kind = Math.random() < 0.5 ? 'overcast' : 'fog';
+    else if (r < 0.75) kind = 'rain';
+    else kind = cold ? 'blizzard' : (S.dry > 0.8 && Math.random() < 0.4 ? 'drystorm' : 'storm');
+    if (cold && kind === 'storm') kind = 'blizzard';
+    this.setWeatherTarget(kind);
+    this.nextWeather = 120 + Math.random() * 200;
+    return kind;
+  }
+
+  update(dt, player) {
+    const g = this.game;
+    const prev = this.time;
+    this.time += dt / DAY_SECONDS;
+    if (this.time >= 1) { this.time -= 1; this.day++; }
+    if (prev < this.sunrise && this.time >= this.sunrise) g.onDawn?.();
+    if (prev < this.sunset && this.time >= this.sunset) g.onDusk?.();
+    // an event holds the weather for a while; otherwise the fronts roll through
+    if (this.nextWeather > 0) this.nextWeather -= dt;
+    else this.synoptic(dt);
+    const W_ = this.weather, T = this.target;
+    const k = 1 - Math.exp(-dt * 0.05);
+    for (const key of ['rain', 'wind', 'storm', 'cloud', 'fog']) W_[key] += (T[key] - W_[key]) * k;
+    // wind: veers with the system, wanders a little, and comes in gusts
+    const want = (this.windDir ?? this.windAngle) + Math.sin(g.time * 0.03) * 0.25;
+    this.windAngle += Math.atan2(Math.sin(want - this.windAngle), Math.cos(want - this.windAngle)) * Math.min(1, dt * 0.02);
+    this.gustT = (this.gustT || 0) - dt;
+    if (this.gustT <= 0) { this.gustT = 2 + Math.random() * 6 * (1.2 - W_.wind); this.gustTo = Math.random() * (0.3 + W_.wind * 0.9); }
+    this.gust = (this.gust || 0) + ((this.gustTo || 0) - (this.gust || 0)) * Math.min(1, dt * 1.5);
+    this.gustTo *= Math.exp(-dt * 0.6);
+    const ws = 0.15 + W_.wind * 1.9 * (1 + this.gust * 0.8);
+    this.windSpeed = ws;
+    // a hard gust in the woods: somewhere a limb lets go, or a dead tree goes over
+    if (ws > 2.5 && this.gust > 0.6 && !this.underground && Math.random() < dt * 0.03) this.game.audio?.crash?.();
+    // windAngle is the bearing the wind blows FROM (0 = north); uWind points where it blows to
+    G.uWind.value.set(-Math.sin(this.windAngle) * ws, Math.cos(this.windAngle) * ws);
+    G.uWindOff.value.addScaledVector(G.uWind.value, dt);
+    if (G.uWindOff.value.lengthSq() > 1e8) G.uWindOff.value.set(0, 0);
+
+    // precipitation type, snow cover, wet surfaces
+    const tp = this.tempAt(player.pos.y);
+    // snow when it's cold enough all the way down; freezing rain when a warm layer aloft melts it
+    // and the ground is still below freezing (warm-front overrunning in winter)
+    this.precipSnow = tp < 0.8 && !(this.syn?.phase === 'warmfront' && tp > -3.5 && this.season === 'winter' && (this.syn.strength ?? 0) > 0.75);
+    const snowing = this.precipSnow && W_.rain > 0.05;
+    if (snowing) this.snowCover = Math.min(1, this.snowCover + W_.rain * dt / 160);
+    const tv = this.valleyTemp;
+    if (tv > 1.5) this.snowCover = Math.max(0, this.snowCover - (tv - 1.5) * dt / 1400);
+    G.uSnow.value = this.snowCover;
+    // ice: grows with freezing degree-time, melts with warmth and rain (cm on still water)
+    const ice = this.ice ?? 0;
+    if (tv < 0) this.ice = Math.min(40, ice - tv * dt * 0.0006);
+    else this.ice = Math.max(0, ice - (tv * 0.0012 + W_.rain * 0.002) * dt);
+    G.uIce.value = this.ice / 10;
+    W.ice = this.ice;
+    G.uSnowLine.value = (W ? W.lo : 0) + (tv - 0.5) / 0.012;
+    this.snowLineY = G.uSnowLine.value - 30;
+    G.uWet.value += ((W_.rain > 0.1 && !snowing ? W_.rain : 0) - G.uWet.value) * dt * 0.05;
+    // freezing rain: rain falling through a warm layer aloft onto ground below freezing glazes
+    // everything it touches (the classic Appalachian ice storm). It breaks limbs and coats the ground.
+    const freezing = W_.rain > 0.15 && tv < 0.3 && tv > -4 && !snowing ? W_.rain : 0;
+    this.glaze = clamp((this.glaze || 0) + (freezing * 0.004 - (tv > 1 ? 0.002 * tv : 0) - this.dayFactor * 0.0003) * dt, 0, 1);
+    G.uGlaze.value = this.glaze;
+    // hoarfrost forms on clear, calm, below-freezing nights; the morning sun burns it off
+    const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && W_.rain < 0.05;
+    this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.002 + Math.max(0, tv - 1) * 0.001 + W_.rain * 0.01) * dt, 0, 1);
+    G.uFrost.value = this.frost;
+    if (freezing && this.glaze > 0.25 && Math.random() < dt * 0.04 * this.glaze) this.game.audio?.crash?.(); // limbs letting go in the woods
+
+    // water: rain soaks in, then the rivers come up; snowmelt adds to it
+    const melt = tv > 2 ? this.snowCover * 0.3 : 0;
+    this.rainAccum = this.rainAccum * Math.exp(-dt / 700) + ((snowing ? 0.15 : 1) * W_.rain + melt) * dt / 60;
+    // runoff: soil saturates as rain accumulates; excess drains through a fast (headwater, ~2 min)
+    // and a slow (mainstem, ~20 min) reservoir — small creeks flash, big rivers swell late and stay up
+    const F = W.flood;
+    const runoff = Math.max(0, (snowing ? 0.15 : 1) * W_.rain + melt) * smoothstep(0.6, 3.5, this.rainAccum);
+    F.fast += (runoff * 1.1 - F.fast) * dt / 110 + (F.surge || 0) * dt;
+    F.surge = Math.max(0, (F.surge || 0) - dt * 0.02);
+    F.slow += (F.fast * 0.9 - F.slow) * dt / 1100;
+    F.fast = clamp(F.fast, 0, 1.4); F.slow = clamp(F.slow, 0, 1.2);
+    G.uFlood.value = F.slow;
+    G.uFlash.value = F.fast;
+    this.dryness = clamp(S_DRY(this) - this.rainAccum * 0.18 - this.snowCover, 0.05, 1);
+    // a dry spell in the warm months: the small creeks shrink back to their stones
+    const drought = (this.season === 'summer' || this.season === 'autumn') ? clamp((this.dryness - 0.65) * 3, 0, 1) * (1 - clamp(this.rainAccum, 0, 1)) : 0;
+    G.uDrought.value += (drought - G.uDrought.value) * Math.min(1, dt * 0.01);
+    W.drought = G.uDrought.value;
+
+    if (W_.storm > 0.6) {
+      this.nextStrike -= dt;
+      if (this.nextStrike <= 0) { this.nextStrike = 5 + Math.random() * 12; this.strike(player); }
+    }
+    if (this.flashSeq.length) {
+      this.flashT = (this.flashT || 0) + dt;
+      while (this.flashSeq.length && this.flashSeq[0][0] <= this.flashT) this.flash = this.flashSeq.shift()[1];
+      if (!this.flashSeq.length) this.flashT = 0;
+    }
+    this.flash *= Math.exp(-dt * 7);
+    this.boltLife -= dt;
+    this.bolt.visible = this.boltLife > 0 && this.flash > 0.15;
+    this.updateCells(dt, player);
+    this.applyLighting(player);
+  }
+
+  updateCells(dt, player) {
+    const sy = this.syn, hr = this.time * 24;
+    // where storms are building: ahead of a cold front, or a hot humid afternoon
+    let want = 0;
+    if (sy && (sy.phase === 'prefront' || (sy.phase === 'warmfront' && sy.t > sy.dur * 0.7))) want = this.season === 'winter' ? 0.3 : 0.9;
+    if (sy && sy.phase === 'fair' && sy.humid > 0.45 && hr > 12 && hr < 20 && this.season !== 'winter') want = Math.max(want, smoothstep(12, 15, hr) * (sy.humid - 0.45) * 2);
+    want *= 1 - smoothstep(0.75, 0.95, this.weather.cloud) * 0.8; // overcast hides them
+    const upwind = this.windAngle; // storms come in from where the wind blows from
+    this.cells.forEach((c, i) => {
+      c.u.uOn.value += (want * (i === 2 ? 0.7 : 1) - c.u.uOn.value) * Math.min(1, dt * 0.05);
+      c.m.visible = c.u.uOn.value > 0.02 && !this.underground;
+      if (!c.m.visible) return;
+      const a = upwind + c.off, d = c.dist;
+      const x = player.pos.x + Math.sin(a) * d, z = player.pos.z - Math.cos(a) * d; // upwind
+      // a cell is ~10 km tall in life; scaled to stand over the horizon
+      // (held inside the far plane; sized to stand ~30° above the horizon, as a real cell 30 km off would)
+      const H = 470 + i * 60, Wd = H * 0.9;
+      c.m.scale.set(Wd, H, 1);
+      c.m.position.set(x, player.pos.y - H * 0.28 + H * 0.5, z);
+      c.m.lookAt(player.pos.x, c.m.position.y, player.pos.z);
+      c.u.uDay.value = this.dayFactor;
+    });
+  }
+
+  strike(player, near = null) {
+    const p = player.pos;
+    // lightning finds the high ground: of a few places in the storm's reach, the highest (give or
+    // take) takes the strike, so bolts and the fires they start favour ridges, knobs and summits
+    let x, z, dist, gy = -1e9;
+    if (near) { x = near.x; z = near.z; dist = near.d; gy = this.game.groundY(x, z); }
+    else for (let k = 0; k < 7; k++) {
+      const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 260, cx = p.x + Math.cos(a) * d, cz = p.z + Math.sin(a) * d;
+      const cy = this.game.groundY(cx, cz), score = cy + Math.random() * 12;
+      if (score > gy) { gy = score; x = cx; z = cz; dist = d; }
+    }
+    if (!near) gy = this.game.groundY(x, z);
+    this.buildBolt(x, gy, z);
+    // the bolt, then one restrike: two pulses, neither blinding (four near-white ones strobed the screen)
+    this.flashSeq = [[0, 0.62], [0.13, 0.32]];
+    this.flashT = 0;
+    this.boltLife = 0.38;
+    this.game.audio?.thunder(dist);
+    this.game.onLightning?.(x, z, dist);
+  }
+
+  buildBolt(x, gy, z) {
+    const pts = [];
+    let cx = x, cy = gy + 160, cz = z;
+    pts.push([cx, cy, cz]);
+    while (cy > gy) {
+      cy -= 8 + Math.random() * 10;
+      cx += (Math.random() - 0.5) * 14; cz += (Math.random() - 0.5) * 14;
+      pts.push([cx, Math.max(cy, gy), cz]);
+    }
+    const pos = [];
+    const cam = this.game.camera.position;
+    const w = 0.9;
+    const quad = (a, b, w) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+      const vx = cam.x - a[0], vy = cam.y - a[1], vz = cam.z - a[2];
+      let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz = dx * vy - dy * vx;
+      const l = Math.hypot(sx, sy, sz) || 1; sx *= w / l; sy *= w / l; sz *= w / l;
+      pos.push(a[0] - sx, a[1] - sy, a[2] - sz, a[0] + sx, a[1] + sy, a[2] + sz, b[0] + sx, b[1] + sy, b[2] + sz,
+        a[0] - sx, a[1] - sy, a[2] - sz, b[0] + sx, b[1] + sy, b[2] + sz, b[0] - sx, b[1] - sy, b[2] - sz);
+    };
+    for (let i = 0; i < pts.length - 1; i++) {
+      quad(pts[i], pts[i + 1], w);
+      if (Math.random() < 0.35) {
+        const a = pts[i];
+        const b = [a[0] + (Math.random() - 0.5) * 30, a[1] - 10 - Math.random() * 15, a[2] + (Math.random() - 0.5) * 30];
+        quad(a, b, w * 0.5);
+      }
+    }
+    this.bolt.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.bolt.geometry = g;
+  }
+
+  applyLighting(player) {
+    const t = this.time, W = this.weather;
+    const day = this.dayFactor;
+    const dusk = Math.exp(-Math.pow((t - this.sunset) / 0.025, 2)) + Math.exp(-Math.pow((t - this.sunrise) / 0.025, 2));
+    const stormDim = 1 - W.cloud * 0.35 - W.storm * 0.3;
+    const C = this.c;
+
+    // sun arc
+    const sa = ((t - this.sunrise) / (this.sunset - this.sunrise)) * Math.PI;
+    const sunDir = new THREE.Vector3(Math.cos(sa) * 0.8, Math.sin(sa), 0.35).normalize();
+    this.skyU.uSunDir.value.copy(sunDir);
+    this.skyU.uSun.value = day * (1 - W.cloud * 0.8);
+    const night = 1 - day;
+    // the moon goes through its month: full nights are silver-bright, new-moon nights black
+    this.moonPhase = (((this.day + (this.moonOffset ?? (this.moonOffset = Math.random() * 29.5)) + t) % 29.53) / 29.53);
+    const moonLight = 0.5 - 0.5 * Math.cos(this.moonPhase * Math.PI * 2);
+    this.moonLight = moonLight;
+    this.skyU.uMoon.value = night * (1 - W.cloud * 0.9) * (0.15 + moonLight * 0.85);
+    this.skyU.uStars.value = smoothstep(0.4, 0.9, night) * (1 - W.cloud);
+    this.skyU.uCloud.value = W.cloud;
+    this.skyU.uStorm.value = W.storm;
+
+    const flash = this.flash * (this.game.settings?.flash ?? 1); // (the player can turn the strobe down)
+    // the light about, for the shaders that light themselves (waterfalls), and the torch
+    const tl = player.torchLight;
+    G.uTorchP.value.set(tl ? tl.position.x : 0, tl ? tl.position.y : 0, tl ? tl.position.z : 0, tl && tl.visible !== false ? Math.min(1, tl.intensity / 20) : 0);
+    if (this.underground) {
+      G.uAmb.value = 0;
+      this.hemi.intensity = 0.0;
+      this.sun.intensity = 0;
+      this.game.scene.fog.color.setRGB(0, 0, 0);
+      this.game.scene.fog.density = 0.07;
+      this.sky.visible = false;
+      this.rain.visible = false;
+      return;
+    }
+    this.sky.visible = true;
+    this.rain.visible = W.rain > 0.02 && !this.precipSnow;
+    this.snowPts.visible = W.rain > 0.02 && this.precipSnow;
+
+    const dayCol = new THREE.Color(1.0, 0.86, 0.66), duskCol = new THREE.Color(1.0, 0.45, 0.16), moonCol = new THREE.Color(0.78, 0.72, 0.62);
+    const sunCol = dayCol.clone().lerp(duskCol, clamp(dusk, 0, 1));
+    if (sunDir.y > 0.02) {
+      this.sun.position.copy(player.pos).addScaledVector(sunDir, 150);
+      this.sun.color.copy(sunCol);
+      this.sun.intensity = (2.4 * day + dusk * 0.8) * stormDim;
+    } else {
+      const md = this.skyU.uMoonDir.value;
+      this.sun.position.copy(player.pos).addScaledVector(md, 150);
+      this.sun.color.copy(moonCol);
+      this.sun.intensity = (0.03 + 0.38 * this.moonLight) * (1 - W.cloud * 0.6);
+    }
+    this.sun.target.position.copy(player.pos);
+    this.hemi.color.copy(sunCol).lerp(moonCol, night);
+    // white balance for the ink's colour (post.js): the daylight's cast, not the dusk's
+    if (this.game.post) { const wb = this.game.post.uniforms.uWB.value, k = clamp(day - clamp(dusk, 0, 1), 0, 1) * 0.45; wb.set(lerp(1, 1 / 1.0, k), lerp(1, 1 / 0.86, k), lerp(1, 1 / 0.66, k)); }
+    this.hemi.groundColor.setRGB(0.46, 0.37, 0.26);
+    this.hemi.intensity = (0.05 + 0.09 * this.moonLight * night + 1.55 * day + 0.35 * dusk) * stormDim + flash * 4.5;
+    G.uAmb.value = clamp((this.hemi.intensity + this.sun.intensity * 0.35) / 2.3, 0, 1.2);
+
+    // fog & sky colours
+    // the air: warm in the woods' own light, but on a clear day the distance goes blue - the ridges
+    // fading ridge behind ridge into the haze the Blue Ridge is named for
+    const clearSky = clamp(1 - W.cloud * 1.2, 0, 1) * (1 - clamp(dusk, 0, 1));
+    C.fog.setRGB(lerp(0.42, 0.35, clearSky * 0.6), lerp(0.34, 0.36, clearSky * 0.6), lerp(0.25, 0.40, clearSky * 0.6)).multiplyScalar(day * stormDim + dusk * 0.12);
+    C.fog.r += dusk * 0.12; C.fog.g += dusk * 0.04;
+    C.fog.r += flash * 0.3; C.fog.g += flash * 0.27; C.fog.b += flash * 0.22;
+    this.game.scene.fog.color.copy(C.fog);
+    const smoke = this.game.fire ? Math.max(0, 1 - this.game.fire.nearest / 260) : 0;
+    const snowFog = this.precipSnow ? W.rain * 0.022 : 0;
+    this.game.scene.fog.density = lerp(0.03, 0.0042, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.003 + W.fog * 0.02 + snowFog + smoke * 0.02;
+    if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
+    C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
+    // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,
+    // it doesn't go black (the storm's darkness is overhead, in the cloud)
+    if (!this.precipSnow && W.rain > 0.02) C.fog.lerp((this._veil || (this._veil = new THREE.Color())).setRGB(0.5, 0.47, 0.43).multiplyScalar(0.12 + day * 0.78 + dusk * 0.1), clamp(W.rain * 0.6, 0, 0.6));
+    if (smoke > 0) C.fog.lerp(new THREE.Color(0.36, 0.22, 0.12).multiplyScalar(0.4 + day * 0.6), smoke * 0.6);
+    this.game.scene.fog.color.copy(C.fog);
+    C.top.setRGB(lerp(0.33, 0.17, clearSky), lerp(0.26, 0.25, clearSky), lerp(0.19, 0.4, clearSky)).multiplyScalar(day * stormDim); // (a clear sky is blue)
+    C.top.r += dusk * 0.18; C.top.g += dusk * 0.05;
+    C.hor.copy(C.fog);
+    this.skyU.uTop.value.copy(C.top).addScalar(flash * 0.5);
+    this.skyU.uHor.value.copy(C.hor);
+
+    this.rainU.uRain.value = this.indoor ? 0 : W.rain;
+    this.snowU.uSnowFall.value = this.indoor ? 0 : W.rain;
+    this.snowU.uDay.value = day;
+    this.rainU.uFlash.value = flash;
+    this.rainU.uAir.value.copy(C.fog);
+    if (this.game.post) this.rainU.uRes.value.copy(this.game.post.uniforms.uRes.value);
+    this.rainU.uTorch.value.copy(player.torchWorld || player.pos);
+    this.sky.position.copy(this.game.camera.position);
+  }
+}

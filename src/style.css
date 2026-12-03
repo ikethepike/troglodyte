@@ -1,0 +1,119 @@
+:root {
+  --ink: #f39a2c;
+  --ink2: #ffd37a;
+  --dim: #8a3a0c;
+  --blood: #d8261a;
+  --haint: #8fd8ff;
+  --bg: #000;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--ink); font-family: 'IM Fell English', Georgia, serif; user-select: none; }
+canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: crosshair; }
+.hidden { display: none !important; }
+.ink { text-shadow: 0 0 6px #000, 0 0 2px #000; }
+.wob { filter: url(#wobble); }
+
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#clock { position: absolute; left: 22px; top: 16px; font-family: 'IM Fell English SC', serif; font-size: 20px; letter-spacing: 1px; filter: url(#wobble); }
+#clock small { display: block; font-family: 'IM Fell English', serif; font-style: italic; font-size: 15px; color: var(--dim); color: #c76a1d; }
+#compass { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: 560px; height: 44px; }
+#objective { position: absolute; right: 22px; top: 16px; width: 340px; text-align: right; font-size: 17px; line-height: 1.3; filter: url(#wobble); }
+#objective b { font-family: 'IM Fell English SC', serif; font-weight: normal; color: var(--ink2); display: block; font-size: 14px; letter-spacing: 2px; }
+#bars { position: absolute; left: 22px; bottom: 20px; width: 260px; filter: url(#wobble); }
+.bar { display: grid; grid-template-columns: 74px 1fr; align-items: center; margin: 5px 0; font-family: 'IM Fell English SC', serif; font-size: 15px; letter-spacing: 1px; }
+.bar .track { height: 10px; border: 1.5px solid var(--ink); border-radius: 2px 6px 3px 5px; position: relative; overflow: hidden; background: rgba(0,0,0,0.5); }
+.bar .fill { position: absolute; inset: 0; transform-origin: left; background: repeating-linear-gradient(-55deg, var(--ink) 0 3px, #b24f0c 3px 5px); transition: transform 0.25s; }
+.bar.low .fill { background: repeating-linear-gradient(-55deg, var(--blood) 0 3px, #6e0d06 3px 5px); }
+.bar.low { color: var(--blood); animation: pulse 0.9s infinite; }
+.bar.dread .fill { background: repeating-linear-gradient(-55deg, #9fdcff 0 2px, #1d4d6e 2px 5px); }
+.bar.dread { color: #9fdcff; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--ink); opacity: 0.7; box-shadow: 0 0 3px #000; }
+#prompt { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 21px; white-space: nowrap; filter: url(#wobble); }
+#prompt kbd { font-family: 'IM Fell English SC', serif; border: 1.5px solid var(--ink); padding: 0 7px; margin-right: 8px; border-radius: 3px 6px 4px 5px; }
+#toasts { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); width: 760px; text-align: center; filter: url(#wobble); }
+.toast { font-size: 21px; font-style: italic; margin: 6px 0; animation: toastIn 0.35s ease-out; transition: opacity 1.2s; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+.toast.big { font-size: 30px; font-style: normal; font-family: 'IM Fell English SC', serif; color: var(--ink2); letter-spacing: 2px; }
+@keyframes toastIn { from { transform: scale(0.6) rotate(-2deg); opacity: 0; } 60% { transform: scale(1.08) rotate(1deg); } to { transform: scale(1); opacity: 1; } }
+#lanternbar { position: absolute; left: 50%; bottom: 60px; width: 220px; height: 8px; transform: translateX(-50%); border: 1.5px solid var(--haint); }
+#lanternbar div { height: 100%; background: var(--haint); transform-origin: left; }
+
+.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#title { background: radial-gradient(ellipse at center, rgba(0,0,0,0.0) 0%, rgba(0,0,0,0.55) 70%, rgba(0,0,0,0.9) 100%); }
+.titlewrap { text-align: center; }
+#title h1 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: clamp(56px, 11vw, 150px); margin: 0; letter-spacing: 8px; color: var(--ink); text-shadow: 0 0 30px rgba(255,120,20,0.35), 3px 3px 0 #3a0e02; filter: url(#wobbleBig); }
+#title h2 { font-weight: normal; font-style: italic; font-size: clamp(18px, 2.4vw, 28px); margin: -6px 0 36px; color: #d9781f; }
+#loading { font-style: italic; color: #b5621b; margin-bottom: 18px; min-height: 24px; }
+.menu { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+button { pointer-events: auto; font-family: 'IM Fell English SC', serif; font-size: 25px; letter-spacing: 2px; color: var(--ink); background: transparent; border: 0; padding: 4px 20px; cursor: pointer; position: relative; }
+button:hover { color: var(--ink2); }
+button:hover::before, button:hover::after { content: '~'; position: absolute; top: 4px; color: var(--ink2); }
+button:hover::before { left: -4px; } button:hover::after { right: -4px; }
+button:disabled { opacity: 0.35; cursor: default; }
+.footnote { position: fixed; bottom: 18px; width: 100%; text-align: center; font-style: italic; color: #8e4512; font-size: 15px; }
+
+#panel { background: rgba(0,0,0,0.72); pointer-events: auto; }
+.paper { background: #070302; border: 2px solid var(--ink); border-radius: 4px 12px 6px 10px; box-shadow: 0 0 0 5px #000, 0 0 0 6.5px #6d2a07, 0 0 60px rgba(0,0,0,0.9); padding: 26px 34px; color: var(--ink); max-height: 86vh; overflow: auto; }
+#panelInner { width: min(980px, 92vw); }
+.paper h3 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 30px; margin: 0 0 4px; letter-spacing: 2px; color: var(--ink2); }
+.paper h4 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 20px; margin: 18px 0 8px; letter-spacing: 2px; border-bottom: 1.5px solid #6d2a07; padding-bottom: 4px; }
+.paper .sub { font-style: italic; color: #c06a1e; margin-bottom: 10px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; }
+.item { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 6px; border-radius: 3px; cursor: default; }
+.item .g { font-size: 22px; text-align: center; color: var(--ink2); }
+.item .n { font-size: 19px; }
+.item .c { font-family: 'IM Fell English SC', serif; font-size: 18px; color: var(--ink2); }
+.item.usable { cursor: pointer; } .item.usable:hover { background: #2a0e03; }
+.item.relic .n { color: #9fdcff; }
+.desc { font-style: italic; font-size: 15px; color: #c46d22; grid-column: 2 / 4; }
+.recipe { padding: 7px 8px; border: 1.5px dashed #6d2a07; border-radius: 4px 8px 5px 7px; margin-bottom: 8px; cursor: pointer; }
+.recipe:hover:not(.no) { border-color: var(--ink); background: #2a0e03; }
+.recipe.no { opacity: 0.38; cursor: default; }
+.recipe .rn { font-family: 'IM Fell English SC', serif; font-size: 19px; color: var(--ink2); }
+.recipe .rq { font-size: 15px; } .recipe .rd { font-size: 14px; font-style: italic; color: #c46d22; }
+.note { font-family: 'Special Elite', 'Courier New', monospace; white-space: pre-wrap; font-size: 17px; line-height: 1.55; color: #f0b56a; max-width: 640px; }
+.controls { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 18px; }
+.controls kbd { font-family: 'IM Fell English SC', serif; color: var(--ink2); text-align: right; }
+.close { margin-top: 18px; text-align: center; }
+.intro { font-size: 22px; line-height: 1.55; white-space: pre-wrap; max-width: 660px; }
+.journal .ent { margin: 4px 0 10px; cursor: pointer; } .journal .ent:hover { color: var(--ink2); }
+.journal .done { text-decoration: line-through; opacity: 0.55; }
+.row { display: flex; gap: 14px; align-items: center; margin: 8px 0; font-size: 18px; }
+input[type=range] { accent-color: #f39a2c; width: 220px; pointer-events: auto; }
+select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); font-family: inherit; font-size: 17px; pointer-events: auto; }
+
+#dialog { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(820px, 92vw); pointer-events: auto; }
+#dlgName { font-family: 'IM Fell English SC', serif; font-size: 22px; letter-spacing: 2px; color: var(--ink2); margin-bottom: 6px; }
+#dlgText { font-size: 22px; line-height: 1.45; min-height: 64px; }
+#dlgChoices { margin-top: 14px; display: flex; flex-direction: column; align-items: flex-start; }
+#dlgChoices button { font-family: 'IM Fell English', serif; font-size: 20px; letter-spacing: 0; padding: 3px 10px; text-align: left; }
+#dlgChoices button span { font-family: 'IM Fell English SC', serif; color: var(--dim); margin-right: 10px; color: #b5561a; }
+
+#mapScreen { background: rgba(0,0,0,0.88); flex-direction: column; pointer-events: auto; }
+#map { width: min(86vh, 92vw); height: min(86vh, 92vw); filter: url(#wobble); }
+.maphint { font-style: italic; color: #9a4c14; margin-top: 6px; }
+#clickToPlay { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); font-size: 24px; font-style: italic; color: var(--ink2); pointer-events: none; animation: pulse 1.6s infinite; text-shadow: 0 0 8px #000; }
+
+#perf { position: absolute; right: 22px; bottom: 18px; font-family: 'Special Elite', monospace; font-size: 13px; color: #f39a2c; background: rgba(0,0,0,0.6); padding: 3px 8px; }
+
+#worldline { font-style: italic; color: #c06a1e; margin: -12px 0 18px; min-height: 22px; }
+.status { font-style: italic; font-size: 15px; color: #ffd37a; margin-top: 6px; min-height: 18px; }
+#objective i { color: #ffd37a; }
+#hotbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 8px; filter: url(#wobble); }
+#hotbar .slot { position: relative; width: 58px; height: 58px; border: 1.5px solid rgba(243,154,44,0.45); border-radius: 4px 8px 5px 7px; background: rgba(0,0,0,0.45); transition: transform 0.12s, border-color 0.12s; }
+#hotbar .slot canvas { width: 44px; height: 44px; position: absolute; left: 7px; top: 6px; opacity: 0.75; }
+#hotbar .slot .key { position: absolute; left: 4px; top: 1px; font-family: 'IM Fell English SC', serif; font-size: 13px; opacity: 0.8; }
+#hotbar .slot .name { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; font-size: 15px; opacity: 0; transition: opacity 0.2s; color: var(--ink2); }
+#hotbar .slot.on { border-color: var(--ink2); transform: translateY(-6px); background: rgba(40,20,5,0.6); }
+#hotbar .slot.on canvas { opacity: 1; }
+#hotbar .slot.on .name { opacity: 1; }
+#hotbar .slot.none { opacity: 0.22; }
+#hotbar .slot.lit::after { content: ''; position: absolute; right: 5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: #ffcf6a; box-shadow: 0 0 6px #ffae3a; }
+
+/* phones: the canvas takes the fingers (no scrolling or zoom), a menu button stands in for Esc */
+#c { touch-action: none; }
+#flyMenu { display: none; position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 30; width: 46px; height: 46px; font-size: 24px; line-height: 1; color: var(--ink); background: rgba(0,0,0,0.45); border: 1px solid rgba(243,154,44,0.5); border-radius: 6px; }
+body.touch.playing #flyMenu { display: block; }
+/* in flight the survival HUD stands down: only the clock, compass and messages stay */
+body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #crosshair, body.flying #lanternbar, body.flying #hotbar { display: none !important; }
+body.touch .paper { padding: 18px 20px; }

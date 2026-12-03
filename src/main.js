@@ -1,0 +1,1331 @@
+import '@fontsource/im-fell-english/400.css';
+import '@fontsource/im-fell-english/400-italic.css';
+import '@fontsource/im-fell-english-sc/400.css';
+import '@fontsource/special-elite/400.css';
+import './style.css';
+import * as THREE from 'three';
+
+import { G, initMaterials } from './render/materials.js';
+import { InkPost, MASK_LAYER } from './render/post.js';
+import { Environment, DAY_SECONDS } from './render/environment.js';
+import { makeCampfire, updateFire, Smoke } from './render/fx.js';
+import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { Navigator, dirWord } from './game/navigation.js';
+import { Nature } from './render/nature.js';
+import { Tracks } from './render/tracks.js';
+import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
+import { ChunkManager } from './world/chunks.js';
+import { buildWater } from './world/water.js';
+import { buildLandmarks } from './world/landmarks.js';
+import { initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
+import { SpatialHash } from './util/spatial.js';
+import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
+import { Player } from './game/player.js';
+import { Fauna } from './game/fauna.js';
+import { Aftermath } from './world/aftermath.js';
+import { Wildfire } from './game/wildfire.js';
+import { Audio } from './game/audio.js';
+import { UI, SITE_NAME } from './game/ui.js';
+import { ITEMS, RECIPES, NOTES } from './game/data.js';
+import { Debug } from './game/debug.js';
+import { Hotbar } from './game/hotbar.js';
+import * as WG from './world/worldgen.js';
+window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
+window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
+window.__G = G; // (tools/film.mjs: shared uniforms)
+
+const SAVE_KEY = 'backcountry-save-v2';
+const SET_KEY = 'backcountry-settings-v2';
+const SESSION_KEY = 'backcountry-next';
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+};
+const session = {
+  take() { try { const v = sessionStorage.getItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
+  put(v) { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(v)); return true; } catch (e) { return false; } },
+};
+
+class Inventory {
+  constructor() { this.m = new Map(); }
+  count(k) { return this.m.get(k) || 0; }
+  has(k) { return this.count(k) > 0; }
+  add(k, n = 1) { if (n > 0) this.m.set(k, this.count(k) + n); }
+  remove(k, n = 1) { const v = this.count(k) - n; if (v <= 0) this.m.delete(k); else this.m.set(k, v); }
+  toJSON() { return [...this.m]; }
+}
+
+class Input {
+  constructor() {
+    this.down = new Set(); this.hit = new Set(); this.mouse = [false, false, false]; this.mouseHit = [false, false, false];
+    addEventListener('keydown', (e) => { if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); if (!e.repeat) this.hit.add(e.code); this.down.add(e.code); });
+    addEventListener('keyup', (e) => this.down.delete(e.code));
+    addEventListener('blur', () => this.down.clear());
+    addEventListener('mousedown', (e) => { this.mouse[e.button] = true; this.mouseHit[e.button] = true; });
+    addEventListener('mouseup', (e) => { this.mouse[e.button] = false; });
+    addEventListener('contextmenu', (e) => e.preventDefault());
+    this.wheel = 0;
+    addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
+  }
+  key(c) { return this.down.has(c); }
+  pressed(c) { return this.hit.has(c); }
+  endFrame() { this.hit.clear(); this.mouseHit = [false, false, false]; this.wheel = 0; }
+}
+
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const _v = new THREE.Vector3();
+
+class Game {
+  constructor() {
+    const canvas = document.getElementById('c');
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 900);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+    let saved = {}; try { saved = JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { saved = {}; }
+    this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && !matchMedia('(pointer: fine)').matches);
+    // (a phone: light settings to start with)
+    this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1 }, saved);
+
+    initMaterials(makeLeafAtlas());
+    this.flora = buildFlora();
+    this.colliders = new SpatialHash(8);
+    this.interactables = new SpatialHash(6);
+    this.floors = []; this.indoors = []; this.caves = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
+    this.fires = []; this.smokes = []; this.snares = []; this.trail = [];
+    this.picked = new Set(); this.harvested = new Set(); this.looted = new Set(); this.discovered = new Set(); this.worn = new Set();
+    this.inv = new Inventory();
+    this.tasks = [];
+    this.time = 0;
+    this.distanceWalked = 0;
+    this.sick = 0;
+    this.season = 'autumn';
+
+    this.audio = new Audio();
+    this.post = new InkPost(this.renderer);
+    this.env = new Environment(this);
+    this.chunks = new ChunkManager(this);
+    this.nav = new Navigator(this);
+    this.nature = new Nature(this.scene);
+    this.player = new Player(this);
+    this.fauna = new Fauna(this);
+    this.aftermath = new Aftermath(this);
+    this.fire = new Wildfire(this);
+    this.ui = new UI(this);
+    this.debug = new Debug(this);
+    this.hotbar = new Hotbar(this);
+    this.tracks = new Tracks(this.scene);
+    this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
+    this.sim = (days, step) => this.debug.sim(days, step);
+    this.input = new Input();
+    this.lightPool = [];
+    // a fixed pool (light count changes would recompile every shader); every light costs every pixel
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); this.scene.add(l); this.lightPool.push(l); }
+
+    this.state = 'loading';
+    this.bound = HALF - 12;
+    this.applyQuality();
+    this.bindEvents();
+    this.last = performance.now();
+    this.frameEma = 16; this.scaleT = 0; this.fade = 0;
+    this.boot();
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ===================================================================== boot & world creation
+  boot() {
+    const next = session.take();
+    this.pendingAction = next?.action || null;
+    const qs = new URLSearchParams(location.search);
+    this.forceSeason = SEASONS.includes(qs.get('season')) ? qs.get('season') : null;
+    const seed = next?.seed ?? (+qs.get('seed') || (1 + Math.floor(Math.random() * 999998)));
+    const ld = document.getElementById('loading');
+    ld.textContent = 'raising the mountains…';
+    document.getElementById('titlemenu').style.visibility = 'hidden';
+    const w = new Worker(new URL('./world/genWorker.js', import.meta.url), { type: 'module' });
+    w.addEventListener('error', (e) => console.error('worker failed:', e.message || e.type, e.filename || '', e.lineno || '')); // (a module worker that fails to load says nothing otherwise)
+    w.onmessage = (e) => {
+      if (e.data.type === 'progress') ld.textContent = `${e.data.label}… ${Math.round(e.data.p * 100)}%`;
+      else if (e.data.type === 'done') { w.terminate(); this.onWorld(e.data.world); }
+    };
+    w.postMessage({ seed });
+  }
+
+  onWorld(world) {
+    initWorld(world);
+    this.seed = world.seed;
+    this.chunks.init(world);
+    this.nav.init();
+    { const t0 = performance.now(); this.water = buildWater(this.scene); this.waterMs = performance.now() - t0; }
+    this.falls = buildWaterfalls(this);
+    buildLandmarks(this);
+    {
+      // rooms and solid structures (walls, flumes, a mill house): no tree grows through one
+      const foot = this.indoors.map((f) => [f.x, f.z, f.hx + 0.8, f.hz + 0.8, f.ca, f.sa]);
+      for (const a of this.colliders.map.values()) for (const c of a) if (c.box && c.hx > 0.4 && c.hz > 0.15) foot.push([c.x, c.z, c.hx + 0.6, c.hz + 0.6, c.ca, c.sa]);
+      // (and how long each homeplace has stood empty: its old fields grow back by it)
+      const ages = W.sites.map((s) => s.age ?? 0.6);
+      WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
+    }
+    this.ui.buildMap();
+    // a random time of the year, a random morning
+    const rnd = mulberry32(world.seed + 31);
+    this.season = SEASONS[Math.floor(rnd() * 4)];
+    if (this.forceSeason) this.season = this.forceSeason;
+    this.env.setSeason(this.season);
+    this.env.time = 0.27 + rnd() * 0.1;
+    this.env.front = (rnd() - 0.5) * 6;
+    this.env.snowCover = this.season === 'winter' ? 0.45 + rnd() * 0.5 : this.season === 'autumn' && rnd() < 0.25 ? 0.3 : 0;
+    if (this.season === 'spring') this.env.rainAccum = 2 + rnd() * 2; // spring: wet ground, high water
+    this.env.ice = this.season === 'winter' ? 3 + rnd() * 12 : 0; // a winter world starts with the ponds iced over
+    const st = site('start');
+    this.startSite = st;
+    this.player.spawn(st.x + 1.6, st.z + 1.4, rnd() * 6.28);
+    this.titleFire = makeCampfire(this, st.x, height(st.x, st.z), st.z);
+    this.titleFire.burn = 1e9;
+    this.fires.push(this.titleFire);
+    this.env.setWeatherTarget(rnd() < 0.6 ? 'clear' : 'overcast');
+    Object.assign(this.env.weather, this.env.target);
+    this.state = 'title';
+    this.hideVM = true;
+    this.player.torchLit = false;
+    this.titleOrbit = 0;
+    document.getElementById('worldline').textContent = `world ${this.seed} · ${this.season} · the railroad lies ${(this.distToExtraction() / 1000).toFixed(1)} km off as the crow flies`;
+    if (this.hasSave()) document.getElementById('btnContinue').classList.remove('hidden');
+  }
+
+  bindEvents() {
+    addEventListener('resize', () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.post.resize(); });
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('click', () => { if (this.state === 'playing' && !this.ui.mode) this.lock(); });
+    document.getElementById('clickToPlay').addEventListener('click', () => this.lock());
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === canvas;
+      if (!this.locked && this.state === 'playing' && !this.ui.mode && !this.suppressPause) this.ui.openPause();
+      this.suppressPause = false;
+    });
+    document.addEventListener('mousemove', (e) => { if (this.locked && this.state === 'playing' && !this.ui.mode) this.player.look(e.movementX, e.movementY); });
+    document.getElementById('btnNew').onclick = () => { this.audio.init(); this.audio.resume(); this.ui.openIntro(() => this.newGame()); };
+    document.getElementById('btnContinue').onclick = () => { this.audio.init(); this.audio.resume(); this.loadGame(); };
+    document.getElementById('btnWorld').onclick = () => this.restart(null);
+    document.getElementById('btnControls').onclick = () => this.ui.openControls();
+    document.getElementById('btnFly').onclick = () => this.startFly();
+    document.getElementById('flyMenu').onclick = () => { if (this.state === 'playing' && !this.ui.mode) this.ui.openPause(); };
+    // free flight by touch: a finger held on the screen flies toward the point under it
+    const tp = (e) => { const t = e.touches[0]; this.flyTouch = t ? { nx: (t.clientX / innerWidth) * 2 - 1, ny: 1 - (t.clientY / innerHeight) * 2 } : null; };
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); tp(e); if (this.state === 'playing' && !this.ui.mode && !this.fly) this.setFly(true); }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); tp(e); }, { passive: false });
+    canvas.addEventListener('touchend', tp);
+    canvas.addEventListener('touchcancel', tp);
+    if (this.isTouch) {
+      // (on a phone there's no walking - no keys - so the mountains are for flying through)
+      document.body.classList.add('touch');
+      document.getElementById('btnNew').classList.add('hidden');
+      const fb = document.getElementById('btnFly'); fb.parentElement.prepend(fb);
+      document.querySelector('#title .footnote, .footnote').textContent = 'On a phone you fly: hold a finger on the screen to fly toward it. To play, use a mouse & keyboard.';
+    }
+  }
+
+  // ===================================================================== free flight
+  // A camera loose in the world to look around it: WASD flies where you look (Space and C rise and
+  // sink, Shift for speed), V lands you again; on a phone, a finger held on the screen flies toward the
+  // point under it and turns the view after it, the further from the centre the harder. Survival waits
+  // while you fly; the camera never goes into the ground or under water.
+  startFly() {
+    this.audio.init(); this.audio.resume();
+    if (this.state === 'title') { this.titleFire.burn = 60; this.startPlaying(); }
+    this.setFly(true);
+  }
+  setFly(on) {
+    const P = this.player;
+    if (on && !this.fly) {
+      this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
+      this.godMode = true;
+      document.body.classList.add('flying');
+      this.toast(this.isTouch ? 'Hold a finger on the screen to fly toward it.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. V to walk again.', true);
+    } else if (!on && this.fly) {
+      const f = this.fly; this.fly = null; this.godMode = f.god;
+      document.body.classList.remove('flying');
+      const pitch = P.pitch; P.spawn(f.p.x, f.p.z, P.yaw); P.pitch = pitch;
+    }
+  }
+  updateFly(dt) {
+    const F = this.fly, P = this.player, inp = this.input, cam = this.camera;
+    const cy = Math.cos(P.pitch), fwd = _v.set(-Math.sin(P.yaw) * cy, Math.sin(P.pitch), -Math.cos(P.yaw) * cy);
+    const want = this._flyWant || (this._flyWant = new THREE.Vector3());
+    want.set(0, 0, 0);
+    let speed = 11;
+    const T = this.flyTouch;
+    if (T) {
+      // the view turns toward the finger, harder the further it is from the centre, and you fly along
+      // the line through it
+      const ax = Math.sign(T.nx) * Math.max(0, Math.abs(T.nx) - 0.06), ay = Math.sign(T.ny) * Math.max(0, Math.abs(T.ny) - 0.06);
+      P.yaw -= ax * 1.5 * dt; P.yawAcc -= ax * 1.5 * dt;
+      P.pitch = clamp(P.pitch + ay * 1.1 * dt, -1.35, 1.35);
+      want.set(T.nx, T.ny, 0.5).unproject(cam).sub(cam.position).normalize();
+      F.hold = Math.min(4, F.hold + dt);
+      speed = 7 + F.hold * 5;
+    } else {
+      F.hold = 0;
+      const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+      const f = (inp.key('KeyW') || inp.key('ArrowUp') ? 1 : 0) - (inp.key('KeyS') || inp.key('ArrowDown') ? 1 : 0);
+      const r = (inp.key('KeyD') || inp.key('ArrowRight') ? 1 : 0) - (inp.key('KeyA') || inp.key('ArrowLeft') ? 1 : 0);
+      const u = (inp.key('Space') ? 1 : 0) - (inp.key('KeyC') ? 1 : 0);
+      want.copy(fwd).multiplyScalar(f).add(new THREE.Vector3(rx * r, u, rz * r));
+      if (want.lengthSq() > 1) want.normalize();
+      if (inp.key('ShiftLeft') || inp.key('ShiftRight')) speed *= 3.5;
+    }
+    F.v.lerp(want.multiplyScalar(speed), 1 - Math.exp(-dt * 3));
+    F.p.addScaledVector(F.v, dt);
+    // never into the ground (the highest of it about the camera, so a steep bank doesn't clip the
+    // view) or under the water; inside the map, and not off into the sky
+    const b = this.bound;
+    F.p.x = clamp(F.p.x, -b, b); F.p.z = clamp(F.p.z, -b, b);
+    let floor = -1e9;
+    for (const [ox, oz] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) floor = Math.max(floor, this.groundY(F.p.x + ox, F.p.z + oz));
+    const g0 = this.groundY(F.p.x, F.p.z), w = waterAt(F.p.x, F.p.z);
+    if (w && w.level > floor) floor = w.level;
+    floor += 1.0;
+    if (F.p.y < floor) { F.p.y = floor; if (F.v.y < 0) F.v.y = 0; }
+    if (F.p.y > g0 + 450) { F.p.y = g0 + 450; if (F.v.y > 0) F.v.y = 0; }
+    cam.position.copy(F.p);
+    cam.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+    P.pos.set(F.p.x, F.p.y - (P.height || 1.7), F.p.z); P.vel.set(0, 0, 0);
+    P.vm.visible = false; P.flame.visible = false; P.torchLight.intensity = 0;
+  }
+
+
+  lock() {
+    const c = this.renderer.domElement;
+    try { const p = c.requestPointerLock?.({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { c.requestPointerLock(); } catch (e) { /* refused */ } }); }
+    catch (e) { try { c.requestPointerLock(); } catch (e2) { /* refused */ } }
+  }
+  unlock() { if (document.pointerLockElement) { this.suppressPause = true; document.exitPointerLock?.(); } }
+
+  applyQuality() {
+    const q = this.settings.quality, dpr = window.devicePixelRatio || 1;
+    if (q === 'low') { this.chunks.radius = 2; this.chunks.detailRadius = 80; this.post.dpr = 1; this.maxScale = 0.75; G.uPopDist.value = 32; }
+    else if (q === 'high') { this.chunks.radius = 4; this.chunks.detailRadius = 130; this.post.dpr = Math.min(dpr, 2); this.maxScale = 1; G.uPopDist.value = 50; }
+    else { this.chunks.radius = 3; this.chunks.detailRadius = 112; this.post.dpr = Math.min(dpr, 1.5); this.maxScale = 1; G.uPopDist.value = 42; }
+    // wildfire smoke volume: a fraction of the scene's resolution and march steps (tools/smokeprof.mjs)
+    const sm = this.post.smoke; if (sm) { [sm.res, sm.steps] = q === 'low' ? [0.25, 24] : q === 'high' ? [0.5, 48] : [0.35, 36]; }
+    this.post.scale = Math.min(this.post.scale, this.maxScale);
+    this.post.resize();
+    if (this.audio.master) this.audio.master.gain.value = this.settings.vol;
+    this.post.uniforms.uInk.value = 0.25 + this.settings.ink * 0.65;
+    this.post.uniforms.uColorMix.value = this.settings.color ?? 0.65; // (0 sepia only .. 1 the world's own colours at the ink's values)
+    // contrast: the tone curve's S (0 flat .. 0.5 punchy); hatching: how much of it (0 none .. 2 heavy)
+    this.post.uniforms.uContrast.value = this.settings.contrast * 0.5;
+    this.post.uniforms.uHatch.value = this.settings.hatch * 2;
+  }
+  setSetting(k, v) {
+    this.settings[k] = k === 'quality' ? v : parseFloat(v);
+    store.set(SET_KEY, JSON.stringify(this.settings));
+    this.applyQuality();
+  }
+
+  // ===================================================================== world queries
+  groundY(x, z) { return groundAt(x, z); }
+  // inside a cave passage (and at its height), the floor is the cave floor, not the hill above
+  caveAt(x, z, y = 1e9) {
+    for (const C of this.caves) {
+      const dx = x - C.x, dz = z - C.z, u = dx * C.ux + dz * C.uz;
+      if (u < C.u0 - 0.5 || u > C.len) continue;
+      const v = dx * C.vx + dz * C.vz - C.bend(u);
+      if (Math.abs(v) > C.widthAt(u) + 0.3) continue;
+      const f = C.floorAt(u);
+      if (y < f + 3.5) return { cave: C, floor: f, u };
+    }
+    return null;
+  }
+  surfaceInfo(x, z, y = 1e9) {
+    const cv = this.caves.length ? this.caveAt(x, z, y) : null;
+    if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
+    let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
+    // ice thick enough to hold you is ground; where it has broken, it isn't
+    if (W.ice > 1.5) {
+      const w = waterAt(x, z);
+      if (w && w.ice >= 1.5 && w.level > gnd && y >= w.level - 0.4 && !(this.iceHole && Math.hypot(x - this.iceHole.x, z - this.iceHole.z) < 2.2 && this.time < this.iceHole.until)) return { ground: w.level, onFloor: false, ice: w.ice };
+    }
+    for (const f of this.floors) {
+      if (Math.abs(x - f.x) > f.br + 0.1 || Math.abs(z - f.z) > f.br + 0.1) continue;
+      const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
+      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65) { gnd = f.y; onFloor = true; }
+    }
+    return { ground: gnd, onFloor };
+  }
+  inside(list, x, z) {
+    for (const f of list) {
+      const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
+      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz) return f;
+    }
+    return null;
+  }
+  waterAt(x, z) { return waterAt(x, z); }
+  canopyAt(x, z) { return forestDensity(x, z); }
+  nearRiver(x, z) { return nearestWaterDist(x, z); }
+  safeRadiusAt(x, z) { for (const f of this.fires) if (f.burn > 0 && Math.hypot(x - f.x, z - f.z) < f.r) return f.r; return 0; }
+  shelterAt(x, z) { let lv = 0; for (const s of this.shelters) if (Math.hypot(x - s.x, z - s.z) < s.r) lv = Math.max(lv, s.level); return lv; }
+  get windVec() { return { x: G.uWind.value.x, z: G.uWind.value.y }; }
+  toast(m, big) { this.ui.toast(m, big); }
+  smokeAt(pos) { this.smokes.push(new Smoke(this, pos, 1.4)); }
+  later(t, fn) { this.tasks.push({ t, fn }); }
+  distToExtraction() { const t = this.extraction || site('town'); return t ? Math.hypot(t.x - this.player.pos.x, t.z - this.player.pos.z) : 0; }
+  insulation() { let s = 4; for (const k of this.worn) s += ITEMS[k].insul || 0; return s; }
+  nearFire(d) { const P = this.player.pos; return this.fires.some((f) => f.burn > 0 && Math.hypot(f.x - P.x, f.z - P.z) < d); }
+
+  // ===================================================================== game flow
+  newGame() {
+    const rnd = mulberry32(this.seed + 5);
+    // what you happen to have on you is part of the challenge
+    this.inv.add('matches', 3 + Math.floor(rnd() * 5));
+    this.inv.add('tinder', 1 + Math.floor(rnd() * 2));
+    this.inv.add('sticks', 2);
+    if (rnd() < 0.6) this.inv.add('jerky', 1);
+    if (rnd() < 0.5) this.inv.add('tincan', 1);
+    if (rnd() < 0.5) this.inv.add('cordage', 1);
+    if (rnd() < 0.7) this.inv.add('hatchet', 1);
+    if (this.season === 'winter' || rnd() < 0.3) { this.inv.add('coat', 1); this.worn.add('coat'); }
+    this.player.torchLit = false;
+    this.titleFire.burn = 60;
+    this.startPlaying();
+    this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
+    { const st = this.startSite || site('start'), t = site('town'); this.later(5, () => this.toast('The railroad follows the big river, somewhere ' + dirWord(t.x - st.x, t.z - st.z) + '. You will have to find it: get up high and look out (Q).')); }
+    this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
+    { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
+    this.save(true);
+  }
+
+  startPlaying() {
+    document.getElementById('title').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.body.classList.add('playing');
+    this.ui.hide();
+    this.hideVM = false;
+    this.state = 'playing';
+    this.fade = 1;
+    this.eventT = 140 + Math.random() * 120;
+    this.lock();
+  }
+
+  restart(seed) { session.put({ seed: seed ?? (1 + Math.floor(Math.random() * 999998)), action: 'new' }); location.reload(); }
+  toTitle() { this.save(); location.reload(); }
+  closeMenus() { this.ui.hide(); if (this.state === 'playing') this.lock(); }
+
+  onDeath(cause) {
+    if (this.state === 'dead') return;
+    this.state = 'dead';
+    this.unlock();
+    setTimeout(() => this.ui.openDeath(cause), 1400);
+  }
+  onDawn() {
+    if (this.state !== 'playing' || this.sleeping) return;
+    this.picked.clear(); this.harvested.clear();
+    this.chunks.refreshDetail();
+    this.toast(`Dawn, day ${this.env.day}.`, true);
+    this.save(true);
+  }
+  onDuskMoon() {
+    const m = this.env.moonLight ?? 0.5;
+    if (m > 0.93) this.later(20, () => this.toast('A full moon clears the ridge. You can see your shadow.'));
+    else if (m < 0.06) this.later(20, () => this.toast('No moon tonight. It will be black as the inside of a cow under the trees.'));
+  }
+  onDusk() {
+    this.onDuskMoon(); if (this.state === 'playing' && !this.sleeping) this.toast(this.env.valleyTemp < 2 ? 'The light is going, and it is going to be a cold one.' : 'The sun drops behind the ridge.'); }
+
+  onLightning(x, z, dist) {
+    const P = this.player;
+    if (this.lightningTarget && Math.hypot(x - P.pos.x, z - P.pos.z) < 5) P.hurt(45, 'lightning');
+    this.lightningTarget = null;
+    const rain = this.env.weather.rain;
+    if (this.env.season !== 'winter' && Math.random() < this.env.dryness * (1 - rain * 0.8) * 0.6) {
+      if (this.fire.ignite(x, z) && dist < 600) this.later(4, () => this.toast('Lightning struck the ridge — a column of smoke is rising.'));
+    }
+  }
+
+  bearingWord(tx, tz) {
+    const t = this.extraction || site('town');
+    const P = this.player.pos;
+    const a = Math.atan2((tx ?? t.x) - P.x, -((tz ?? t.z) - P.z));
+    const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+    return names[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+  }
+  knowsWayOut() { const t = site('town'); return !!t && this.discovered.has(t.id); }
+  objectiveText() {
+    if (this.won) return '<b>made it out</b>The railroad. You can rest now.';
+    if (!this.knowsWayOut()) {
+      const st = this.startSite || site('start'), t = site('town');
+      return `<b>the way out</b>The railroad, somewhere ${dirWord(t.x - st.x, t.z - st.z)}<br><i>get up high and look out (Q) · creeks run down to it</i>`;
+    }
+    return `<b>the way out</b>Railroad at Tolliver's Gap<br><i>${(this.distToExtraction() / 1000).toFixed(1)} km ${this.bearingWord()}</i>`;
+  }
+
+  // ===================================================================== reading the country
+  lookOut(fromTower = false) {
+    const P = this.player;
+    if (this.lookingOut || P.swimming) return;
+    if (this.env.weather.fog > 0.5) { this.toast('Fog fills everything past arm\'s length. Wait for it to lift.'); return; }
+    if (this.inCloud) { this.toast('You are up inside the cloud. Grey on every side. Wait for it to lift, or get down below it.'); return; }
+    const night = this.env.dayFactor < 0.2;
+    let eye = P.pos.y + 1.7, intro = null, tree = null;
+    if (!fromTower) tree = this.nav.climbableTree(P.pos);
+    if (tree) {
+      if (P.stats.energy < 10 || P.sprain > 0) { this.toast(P.sprain > 0 ? 'Not on that ankle.' : 'You haven\'t the strength to climb.'); return; }
+      eye = P.pos.y + Math.min(16, tree.h * 0.7);
+      P.stats.energy -= 6; P.stats.stamina = Math.max(0, P.stats.stamina - 40);
+      intro = 'You climb the pine, branch over branch, until the trunk sways under you.';
+    }
+    this.lookingOut = true;
+    this.fadeTo(() => {
+      this.lookingOut = false;
+      this.env.time += (tree ? 20 : 8) / 1440;
+      if (intro) this.toast(intro);
+      if (tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) {
+        P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.');
+      }
+      const glass = this.hotbar.raise > 0.5;
+      if (glass) this.later(0.2, () => this.toast('Through the glasses the far ridges come up close, fold behind fold.'));
+      const r = this.nav.survey(eye, undefined, glass ? 1.7 : 1);
+      if (night && !r.lines.length) { this.toast('Too dark to make anything out. Only the black shapes of the ridges.'); return; }
+      if (r.lines.length) r.lines.slice(0, 3).forEach((l, i) => this.later(i * 2.2, () => this.toast(l, i === 0 && r.found.some((s) => s.kind === 'town'))));
+      if (r.area < 0.04 && !r.lines.length) this.toast('Trees close in on every side. You need higher, more open ground — a ledge, a bald, a tall pine.');
+      else this.later(r.lines.length * 2.2, () => this.toast(`You fix the lie of the land in your head (${r.area.toFixed(2)} km² on your map).`));
+      if (r.found.some((s) => s.kind === 'town')) this.later(7, () => this.toast('Now you know where you are going.'));
+    }, 0.5);
+  }
+
+  // ===================================================================== interaction
+  focusInteract() {
+    const P = this.player, eye = this.camera.position;
+    const f = _v.set(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
+    let best = null, bs = -1e9;
+    this.interactables.query(P.pos.x, P.pos.z, 4.5, (o) => {
+      if ((o.kind === 'resin' || o.kind === 'bark' || o.kind === 'deadwood') && this.harvested.has(o.id)) return;
+      const dx = o.x - eye.x, dy = (o.y ?? P.pos.y) - eye.y, dz = o.z - eye.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > (o.r || 1) + 2.0) return;
+      const dot = (dx * f.x + dy * f.y + dz * f.z) / d;
+      if (dot < 0.72) return;
+      const s = dot * 2 - d * 0.15 + (o.kind === 'resin' || o.kind === 'bark' ? -0.4 : 0);
+      if (s > bs) { bs = s; best = o; }
+    });
+    this.focus = best;
+    this.waterFocus = null;
+    if (!best && !P.swimming) {
+      const ax = P.pos.x - Math.sin(P.yaw) * 1.8, az = P.pos.z - Math.cos(P.yaw) * 1.8;
+      const w = waterAt(ax, az);
+      if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
+      else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
+    }
+    this.ui.prompt(best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+  }
+
+  labelFor(o) {
+    switch (o.kind) {
+      case 'pickup': return 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
+      case 'resin': return 'Cut boughs and scrape pitch';
+      case 'bark': return 'Peel birch bark (tinder)';
+      case 'deadwood': return 'Break off dry wood';
+      case 'loot': return this.looted.has(o.id) ? '(searched)' : o.label;
+      case 'door': return o.door.open ? 'Close the door' : 'Open the door';
+      case 'fire': return o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, match)';
+      case 'snare': return o.snare.caught ? 'Take the rabbit from the snare' : 'Check the snare';
+      default: return o.label || '';
+    }
+  }
+
+  interact(o) {
+    const P = this.player;
+    switch (o.kind) {
+      case 'pickup': {
+        const give = { sticks: ['sticks', 2], stone: ['stone', 1], mushroom: ['mushroom', 2], berry: ['berries', 3], sang: ['salve', 1] }[o.item];
+        if (o.item === 'berry' && (this.season === 'winter' || this.season === 'spring')) { give[0] = 'nuts'; give[1] = 1; }
+        this.inv.add(give[0], give[1]);
+        this.picked.add(o.id);
+        this.chunks.hidePickup(o);
+        this.audio.pickup();
+        this.toast(`+${give[1]} ${ITEMS[give[0]].name}`);
+        break;
+      }
+      case 'resin': this.harvested.add(o.id); this.inv.add('resin', 1); this.inv.add('boughs', 2); this.audio.pickup(); this.toast('+1 Pine Pitch, +2 Boughs'); break;
+      case 'bark': this.harvested.add(o.id); this.inv.add('tinder', 2); this.audio.pickup(); this.toast('+2 Tinder'); break;
+      case 'deadwood': this.harvested.add(o.id); this.inv.add('sticks', 3); this.audio.pickup(); this.toast('+3 Sticks'); break;
+      case 'loot':
+        if (this.looted.has(o.id)) { this.toast('Nothing left but mouse droppings.'); break; }
+        this.looted.add(o.id);
+        if (!o.loot || !Object.keys(o.loot).length) { this.toast('Empty. Someone got here first.'); break; }
+        for (const [k, n] of Object.entries(o.loot)) this.inv.add(k, n);
+        this.audio.pickup();
+        this.toast('Found: ' + Object.entries(o.loot).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', '));
+        break;
+      case 'sleep': this.unlock(); this.sleepShelter = o.shelter || 1; this.ui.openSleep((h) => this.sleep(h)); break;
+      case 'climb': this.fadeTo(() => { P.pos.copy(o.up ? o.top : o.bottom); P.vel.set(0, 0, 0); P.fallStartY = null; }, 0.35); break;
+      case 'survey': this.lookOut(o.label && o.label.includes('ladder') ? true : P.pos.y > height(P.pos.x, P.pos.z) + 5); break;
+      case 'door': {
+        const D = o.door;
+        D.open = !D.open;
+        if (D.open) this.colliders.remove(D.collider); else this.colliders.insert(D.collider);
+        this.audio.creak?.();
+        break;
+      }
+      case 'spring': {
+        const st = P.stats;
+        st.thirst = Math.min(100, st.thirst + 40);
+        this.audio.drink();
+        let msg = 'Spring water, so cold it aches your teeth. Clean — it comes straight out of the mountain.';
+        if (this.inv.has('tincan')) { this.inv.add('water', 1); msg += ' You fill your can.'; }
+        this.toast(msg);
+        break;
+      }
+      case 'trappermap': {
+        if (this.harvested.has(o.id)) { this.toast('You already know what it shows.'); break; }
+        this.harvested.add(o.id);
+        this.nav.reveal(o.x, o.z, 750);
+        for (const s of W.sites) if (Math.hypot(s.x - o.x, s.z - o.z) < 750) this.discovered.add(s.id);
+        this.toast('A trapper\'s pencil map of these hollows: the creeks, a trail, an X by a spring. You fix it in your head.');
+        break;
+      }
+      case 'flag': this.win(); break;
+      case 'fire': {
+        const f = o.fire;
+        if (this.inv.count('sticks') < 2) { this.toast('You need 2 sticks.'); break; }
+        if (f.burn <= 0) {
+          if (!this.inv.has('tinder')) { this.toast('You need tinder to rekindle it.'); break; }
+          if (!this.inv.has('matches') && !P.torchLit) { this.toast('You need a match or a lit torch.'); break; }
+          if (!P.torchLit) this.inv.remove('matches');
+          this.inv.remove('tinder');
+        }
+        this.inv.remove('sticks', 2);
+        f.burn = Math.min(1200, f.burn + 160);
+        this.audio.ignite();
+        this.toast('The fire takes the wood.');
+        break;
+      }
+      case 'snare': {
+        const s = o.snare;
+        if (s.caught) { this.inv.add('meat', 1); s.caught = false; s.setAt = this.absTime(); s.mesh.material.color.setHex(0x8a7a60); this.toast('+1 Raw Meat. You reset the snare.'); this.audio.pickup(); }
+        else this.toast('Nothing yet.');
+        break;
+      }
+    }
+  }
+
+  fadeTo(fn, dur = 0.6) { this.fadeDir = 1; this.fadeDur = dur; this.fadeFn = fn; }
+  absTime() { return this.env.day + this.env.time; }
+
+  drinkOrSnow() {
+    const st = this.player.stats;
+    if (this.waterFocus === 'water') {
+      st.thirst = Math.min(100, st.thirst + 30);
+      st.warmth = Math.max(0, st.warmth - (this.env.valleyTemp < 5 ? 4 : 1));
+      this.audio.drink();
+      const src = this.waterSrc || { risk: 0.12, text: 'Cold creek water.' };
+      if (Math.random() < src.risk) { this.sick = 140 + src.risk * 120; this.toast(src.text + ' Later, your gut turns.'); if (['beaver', 'river', 'flood', 'millpond', 'pond'].includes(src.kind)) this.learn(src.kind === 'millpond' || src.kind === 'pond' ? 'beaver' : src.kind); }
+      else { this.toast(src.text); if (src.kind === 'spring' || src.kind === 'brook') this.learn(src.kind); }
+    } else if (this.waterFocus === 'snow') {
+      st.thirst = Math.min(100, st.thirst + 10); st.warmth = Math.max(0, st.warmth - 5);
+      this.toast('It numbs your mouth and costs you warmth.');
+    }
+  }
+
+  // ===================================================================== crafting & items
+  canCraft(r) {
+    for (const [k, n] of Object.entries(r.needs)) if (this.inv.count(k) < n) return false;
+    if (r.fire && !this.nearFire(4)) return false;
+    return true;
+  }
+  craft(id) {
+    const r = RECIPES.find((x) => x.id === id);
+    if (!r || !this.canCraft(r)) return;
+    const P = this.player, st = P.stats;
+    if (id === 'campfire') {
+      const fx = P.pos.x - Math.sin(P.yaw) * 1.8, fz = P.pos.z - Math.cos(P.yaw) * 1.8;
+      const w = waterAt(fx, fz);
+      if (w && w.level > height(fx, fz) - 0.1) { this.toast('Not in the water.'); return; }
+      if (!this.inv.has('matches') && !P.torchLit) { this.toast('You have nothing to light it with.'); return; }
+      const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
+      const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1) + this.env.weather.wind * 0.25;
+      if (!P.torchLit) this.inv.remove('matches');
+      if (Math.random() < wetness * 0.6) {
+        this.inv.remove('tinder');
+        this.toast('The match flares and dies in the wet. (-1 match, -1 tinder)');
+        this.audio.hiss();
+        return;
+      }
+      const f = makeCampfire(this, fx, height(fx, fz), fz);
+      this.fires.push(f);
+      this.toast('You coax a fire out of the tinder. The dark backs off a step.');
+      this.audio.ignite();
+    }
+    if (id === 'leanto') this.buildLeanTo(P.pos.x - Math.sin(P.yaw) * 2, P.pos.z - Math.cos(P.yaw) * 2, P.yaw);
+    for (const [k, n] of Object.entries(r.needs)) if (!(r.keep || []).includes(k)) this.inv.remove(k, n);
+    this.audio.craft();
+    switch (id) {
+      case 'pitch': st.fuel = Math.min(100, st.fuel + 45); this.toast(P.torchLit ? 'The torch flares up.' : 'Torch pitched. Press F to light it.'); break;
+      case 'torchwrap': st.fuel = Math.min(100, st.fuel + 25); this.toast('A rag-wrapped torch. It\'ll do.'); break;
+      case 'snare': this.inv.add('snare'); this.toast('A snare. Set it from the satchel in brushy ground.'); break;
+      case 'cordage': this.inv.add('cordage'); this.toast('You twist bark into a length of line.'); break;
+      case 'bandage': this.inv.add('bandage'); break;
+      case 'boil': this.inv.add('water', 2); this.toast('Two cans of boiled water.'); break;
+      case 'cook': this.inv.add('cooked'); this.toast('The smell alone is worth it.'); break;
+      case 'cookfish': this.inv.add('cookedfish'); this.toast('The skin crisps and splits over the coals.'); break;
+      case 'roast': this.inv.add('roasted'); break;
+      case 'coffee': st.warmth = Math.min(100, st.warmth + 15); st.energy = Math.min(100, st.energy + 25); st.thirst = Math.min(100, st.thirst + 10); this.toast('Black coffee, boiled in a can. You could walk all night.'); break;
+      case 'lanternfill': st.oil = Math.min(100, st.oil + 60); this.toast('The lantern is filled. L to light it.'); break;
+    }
+  }
+
+  buildLeanTo(x, z, yaw) {
+    const y = height(x, z);
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshLambertMaterial({ color: 0x3a3a24, flatShading: true });
+    const frame = new THREE.MeshLambertMaterial({ color: 0x4a3828, flatShading: true });
+    const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 5), frame); ridge.rotation.z = Math.PI / 2; ridge.position.set(0, 1.5, 0); grp.add(ridge);
+    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.6, 5), frame); p.position.set(s * 1.3, 0.75, 0); grp.add(p); }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 2.2), mat); roof.rotation.x = 0.75; roof.position.set(0, 0.8, -0.75); grp.add(roof);
+    grp.position.set(x, y, z); grp.rotation.y = yaw + Math.PI;
+    this.scene.add(grp);
+    this.shelters.push({ x, z, r: 2.2, level: 1 });
+    this.interactables.insert({ x, y: y + 0.6, z, r: 1.6, kind: 'sleep', shelter: 1, label: 'Rest under the lean-to' });
+    this.toast('A lean-to. Build a fire in front of it and it will hold the heat.');
+  }
+
+  useItem(k) {
+    const P = this.player, st = P.stats;
+    if (!this.inv.has(k)) return;
+    const it = ITEMS[k];
+    if (it.wear) { if (this.worn.has(k)) this.worn.delete(k); else this.worn.add(k); this.toast(this.worn.has(k) ? `You put on the ${it.name.toLowerCase()}.` : `You take off the ${it.name.toLowerCase()}.`); return; }
+    const eat = (h, msg, extra) => { st.hunger = Math.min(100, st.hunger + h); this.audio.eat(); this.toast(msg); extra?.(); this.inv.remove(k); };
+    switch (k) {
+      case 'berries': return eat(10, 'Tart and seedy.');
+      case 'nuts': return eat(14, 'You crack them on a rock. Slow going, but good.');
+      case 'mushroom': return eat(7, 'Raw and rubbery.', () => { if (Math.random() < 0.2) { this.sick = 120; this.toast('These were not the good kind.'); } });
+      case 'roasted': return eat(22, 'Smoky and filling.');
+      case 'fish': return eat(8, 'Raw trout. Not as bad as you feared — but not good.', () => { if (Math.random() < 0.3) this.sick = 120; });
+      case 'cookedfish': return eat(20, 'Trout cooked on a stick: flaky, smoky, hot.');
+      case 'meat': return eat(12, 'Raw. You may regret that.', () => { if (Math.random() < 0.5) this.sick = 160; });
+      case 'cooked': return eat(45, 'Hot, greasy, life-giving.', () => { st.warmth = Math.min(100, st.warmth + 6); });
+      case 'canned': return eat(38, 'Cold beans out of the can. A feast.');
+      case 'jerky': return eat(20, 'Tough as boot leather.', () => { st.thirst = Math.max(0, st.thirst - 4); });
+      case 'water': st.thirst = Math.min(100, st.thirst + 35); this.audio.drink(); this.inv.remove(k); this.toast('Clean water.'); return;
+      case 'shine': st.warmth = Math.min(100, st.warmth + 25); st.health = Math.max(1, st.health - 3); this.drunk = 1; this.audio.drink(); this.inv.remove(k); this.toast('It burns all the way down. (The warmth is a lie your body tells you.)'); this.shineChill = 60; return;
+      case 'bandage': if (P.sprain) { P.sprain = 0; this.toast('You bind the ankle tight.'); } else this.toast('You bind the wound.'); P.bleeding = 0; this.inv.remove(k); return;
+      case 'salve': st.health = Math.min(100, st.health + 15); P.bleeding = Math.max(0, P.bleeding - 0.4); this.inv.remove(k); this.toast('Bitter-smelling, but it helps.'); return;
+      case 'snare': {
+        const x = P.pos.x, z = P.pos.z;
+        const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: 0x8a7a60 }));
+        g.position.set(x, height(x, z) + 0.15, z); this.scene.add(g);
+        const s = { x, z, setAt: this.absTime(), caught: false, mesh: g, habitat: 1 - forestDensity(x, z) * 0.4 };
+        this.snares.push(s);
+        this.interactables.insert({ x, y: g.position.y, z, r: 1, kind: 'snare', snare: s });
+        this.inv.remove(k);
+        this.toast('Snare set. Come back in a few hours.');
+        return;
+      }
+    }
+  }
+  // a pool gives up a fish or two, then it's fished out for a day or so
+  fishedOut(x, z) { const k = Math.floor(x / 40) + ',' + Math.floor(z / 40), v = (this.fished ||= new Map()).get(k); return v ? Math.max(0, Math.min(0.85, v.n * 0.35 - (this.absTime() - v.t) * 0.8)) : 0; }
+  markFished(x, z) { const k = Math.floor(x / 40) + ',' + Math.floor(z / 40), m = (this.fished ||= new Map()), v = m.get(k); m.set(k, { n: (v ? v.n : 0) + 1, t: this.absTime() }); }
+  // does the ground here take a print? snow lying on open ground, or the mud and sand by the water
+  printable(x, z, y) {
+    if (this.inCave) return false;
+    if ((this.env.snowCover || 0) > 0.25 && y > (this.env.snowLineY ?? 1e9)) return true;
+    const info = this._pi || (this._pi = {});
+    sample(x, z, info);
+    return info.bar > 0.25 || (info.wet > 0.35 && info.riverD > -0.2 && info.riverD < 3);
+  }
+  // write down a lesson the first time the country teaches it
+  learn(id) {
+    if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
+    this.notes.add(id);
+    this.later(2.5, () => this.toast('Field notes: ' + NOTES[id]));
+  }
+  quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'roasted', 'jerky', 'nuts', 'berries', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
+  quickDrink() { if (this.inv.has('water')) return this.useItem('water'); this.toast('No clean water. Drink from a creek (E), or boil some.'); }
+
+  toggleTorch() {
+    const P = this.player;
+    if (P.useLantern && this.inv.has('lantern')) { P.useLantern = false; this.toast('Lantern out.'); return; }
+    if (P.torchLit) { P.torchLit = false; this.toast('You snuff the torch.'); this.audio.hiss(); return; }
+    if (P.swimming) return;
+    if (P.stats.fuel <= 0) { this.toast('No pitch on the torch. Pine pitch + a stick (TAB).'); return; }
+    if (this.nearFire(3)) { P.torchLit = true; this.audio.ignite(); return; }
+    if (!this.inv.has('matches')) { this.toast('No matches. Light it from a fire.'); return; }
+    if (this.env.weather.rain > 0.6 && !this.env.indoor && Math.random() < 0.35) { this.inv.remove('matches'); this.toast('The match sputters out.'); return; }
+    this.inv.remove('matches'); P.torchLit = true; this.audio.ignite();
+    this.toast(`You strike a match. (${this.inv.count('matches')} left)`);
+  }
+  toggleLantern() {
+    const P = this.player;
+    if (!this.inv.has('lantern')) { this.toast('You have no lantern.'); return; }
+    if (P.stats.oil <= 0) { this.toast('The lantern is dry. It needs kerosene.'); return; }
+    P.useLantern = !P.useLantern;
+    if (P.useLantern) { P.torchLit = false; this.toast('You light the lantern.'); this.audio.ignite(); }
+  }
+
+  thrust() {
+    const P = this.player;
+    if (!P.thrust()) return;
+    const origin = this.camera.position.clone();
+    const dir = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
+    if (P.torchLit) this.fauna.thrust(origin, dir);
+  }
+
+  // ===================================================================== sleep
+  sleepAdvice() {
+    const t = this.inCave ? 12 : this.env.tempAt(this.player.pos.y);
+    const fire = this.nearFire(5), sh = this.sleepShelter || 0;
+    let s = `It is ${Math.round(t * 9 / 5 + 32)}°F. `;
+    if (t < 2 && !fire && sh < 2) s += 'Without a fire you might not wake up.';
+    else if (fire) s += 'The fire will need feeding before long.';
+    else s += 'You could rest a while.';
+    if (this.worn.has('blanket')) s += ' The blanket helps.';
+    return s;
+  }
+  sleep(hours) {
+    const env = this.env;
+    let secs = hours === 'dawn' ? (((env.sunrise + 0.01 - env.time) + 1) % 1) * DAY_SECONDS : hours / 24 * DAY_SECONDS;
+    this.closeMenus();
+    this.fadeTo(() => {
+      const wasReady = this.audio.ready; this.audio.ready = false;
+      this.sleeping = true;
+      let woke = null;
+      while (secs > 0) {
+        const dt = Math.min(4, secs); secs -= dt;
+        G.uTime.value += dt; this.time = G.uTime.value;
+        env.update(dt, this.player);
+        for (const f of this.fires) updateFire(f, dt);
+        this.fire.update(dt);
+        this.updateStats(dt);
+        if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
+        if (this.player.dead) break;
+        if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
+      }
+      this.sleeping = false;
+      this.audio.ready = wasReady;
+      this.chunks.refreshDetail();
+      if (!this.player.dead) { this.toast(woke || 'You wake stiff, but rested.', !woke); this.save(true); }
+    }, 0.8);
+  }
+
+  // ===================================================================== events: the backcountry deals the cards
+  rollEvent() {
+    const env = this.env, P = this.player.pos, S = env.season;
+    const nearCreek = nearestWaterDist(P.x, P.z) < 30;
+    const options = [
+      ['coldfront', S === 'winter' || S === 'autumn' ? 3 : S === 'spring' ? 1.5 : 0.3],
+      ['storm', S === 'summer' || S === 'spring' ? 3 : 1],
+      ['drystorm', S === 'summer' || S === 'autumn' ? 1.5 * env.dryness : 0],
+      ['wildfire', S !== 'winter' ? 1.6 * env.dryness : 0],
+      ['flashflood', nearCreek && env.weather.rain > 0.4 ? 3 : 0],
+      ['deluge', S !== 'winter' ? 1.2 : 0.3],
+      ['bear', S !== 'winter' ? 1.5 : 0.2],
+      ['deadfall', env.weather.wind > 0.5 && forestDensity(P.x, P.z) > 0.5 ? 2 : 0.4],
+      ['fog', 1],
+      ['quiet', 2],
+    ];
+    let tot = 0; for (const [, w] of options) tot += w;
+    let r = Math.random() * tot, ev = 'quiet';
+    for (const [k, w] of options) { r -= w; if (r <= 0) { ev = k; break; } }
+    this.fireEvent(ev);
+  }
+  fireEvent(ev) {
+    const env = this.env, P = this.player;
+    switch (ev) {
+      case 'coldfront':
+        env.front -= 7 + Math.random() * 5;
+        env.setWeatherTarget(env.valleyTemp < 4 ? 'blizzard' : 'rain'); env.nextWeather = 260;
+        this.toast('The wind swings around to the north and the temperature falls like a stone.');
+        break;
+      case 'storm': env.setWeatherTarget('storm'); env.nextWeather = 200; this.toast('Thunder grumbles over the next ridge. A storm is coming up the valley.'); break;
+      case 'drystorm': env.setWeatherTarget('drystorm'); env.nextWeather = 160; this.toast('Dry thunder. Lightning walks the ridges with no rain behind it.'); break;
+      case 'deluge': env.setWeatherTarget('storm'); env.target.rain = 1; env.nextWeather = 400; this.toast('The sky opens. It is going to rain for a long time.'); break;
+      case 'wildfire': {
+        const wv = this.windVec, wl = Math.hypot(wv.x, wv.z) || 1;
+        const d = 260 + Math.random() * 260;
+        let lit = false;
+        for (let i = 0; i < 8 && !lit; i++) lit = this.fire.ignite(P.pos.x - wv.x / wl * d + (Math.random() - 0.5) * 200, P.pos.z - wv.z / wl * d + (Math.random() - 0.5) * 200);
+        if (lit) { this.fire.draw(); this.toast(`You smell smoke. Upwind, to the ${this.bearingWord(this.fire.nearestCell?.x ?? P.pos.x, this.fire.nearestCell?.z ?? P.pos.z)}, the sky has gone brown.`); }
+        break;
+      }
+      case 'flashflood':
+        W.flood.surge = 0.05;
+        this.audio.roar();
+        this.toast('A roar comes down the hollow. FLASH FLOOD — get to high ground!', true);
+        break;
+      case 'bear': this.fauna.spawnBear(true); break;
+      case 'deadfall': {
+        const a = P.yaw + (Math.random() - 0.5) * 0.8, d = 2 + Math.random() * 3;
+        const x = P.pos.x - Math.sin(a) * d, z = P.pos.z - Math.cos(a) * d;
+        this.audio.creak();
+        this.toast('Something CRACKS overhead —');
+        this.later(1.7, () => { this.dropTree(x, z, a); if (Math.hypot(P.pos.x - x, P.pos.z - z) < 2.8) P.hurt(30, 'tree'); });
+        break;
+      }
+      case 'fog': env.setWeatherTarget('fog'); env.nextWeather = 220; this.toast('Fog comes up out of the hollows until you can barely see the trees.'); break;
+      default: break;
+    }
+  }
+  dropTree(x, z, a) {
+    const g = new THREE.Mesh(this.flora.near.snag, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    g.position.set(x, height(x, z), z); g.rotation.order = 'YXZ'; g.rotation.y = a;
+    this.scene.add(g);
+    this.falling = { g, t: 0 };
+    this.audio.crash();
+    this.shake = 0.4;
+    this.colliders.insert({ x, z, r: 0.6, kind: 0 });
+  }
+
+  // ===================================================================== save / load
+  hasSave() { return !!store.get(SAVE_KEY); }
+  save(quiet = false) {
+    if (this.state !== 'playing' || this.player.dead) return;
+    const P = this.player;
+    const burnt = [];
+    for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k);
+    const d = {
+      v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
+      time: this.env.time, day: this.env.day, season: this.season, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
+    };
+    store.set(SAVE_KEY, JSON.stringify(d));
+    if (!quiet) this.toast('Saved.');
+  }
+  loadGame() {
+    const raw = store.get(SAVE_KEY);
+    if (!raw) return this.newGame();
+    let d; try { d = JSON.parse(raw); } catch (e) { return this.newGame(); }
+    if (d.seed !== this.seed || this.state !== 'title') { session.put({ seed: d.seed, action: 'load' }); location.reload(); return; }
+    const P = this.player;
+    for (const [k, n] of d.inv) this.inv.add(k, n);
+    d.worn.forEach((k) => this.worn.add(k));
+    Object.assign(P.stats, d.stats); P.stats.health = Math.max(P.stats.health, 30); P.stats.warmth = Math.max(P.stats.warmth, 40);
+    this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season);
+    this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
+    d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
+    this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
+    for (const k of d.burnt || []) this.fire.state[k] = 2;
+    this.nav.fromJSON(d.seen);
+    if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
+    P.spawn(d.pos[0], d.pos[2], d.yaw);
+    if (d.held) this.hotbar.select(d.held, true);
+    this.notes = new Set(d.notes || []);
+    this.aftermath.fromJSON(d.after);
+    this.titleFire.burn = 0;
+    this.chunks.reset();
+    this.startPlaying();
+    this.toast('You pick up where you left off.');
+  }
+
+  win() {
+    if (this.won) return;
+    this.won = true;
+    this.unlock();
+    this.audio.win();
+    this.ui.openVictory();
+    store.set(SAVE_KEY, '');
+  }
+
+  // ===================================================================== frame loop
+  frame(now) {
+    requestAnimationFrame((t) => this.frame(t));
+    let dt = (now - this.last) / 1000;
+    this.last = now;
+    this.frameEma = lerp(this.frameEma, dt * 1000, 0.05);
+    dt = Math.min(dt, 0.05);
+    G.uTime.value += dt;
+    this.time = G.uTime.value;
+    for (const t of this.tasks) t.t -= dt;
+    const due = this.tasks.filter((t) => t.t <= 0);
+    this.tasks = this.tasks.filter((t) => t.t > 0);
+    due.forEach((t) => t.fn());
+
+    if (this.state === 'title') this.updateTitle(dt);
+    else if (this.state === 'playing') this.updatePlaying(dt);
+    else if (this.state === 'dead') { this.post.uniforms.uDamage.value = 1; this.camera.position.y -= dt * 0.3; this.camera.rotation.z += dt * 0.15; }
+
+    if (this.fadeDir === 1) { this.fade = Math.min(1, this.fade + dt / this.fadeDur); if (this.fade >= 1) { this.fadeFn?.(); this.fadeFn = null; this.fadeDir = -1; } }
+    else this.fade = Math.max(0, this.fade - dt / 0.8);
+    this.post.uniforms.uFade.value = this.state === 'loading' ? 1 : this.fade;
+
+    if (W) { this.updateLights(); this.updateMist(); }
+    this.adaptResolution(dt);
+    const u = this.post.uniforms;
+    u.uTime.value = this.time;
+    u.uBoil.value = Math.floor(this.time * 8) % 64; // (a loop of 64 drawings: kept small, the shader's noise stays exact)
+    const ppr = this.post.cssH / (this.camera.fov * Math.PI / 180);
+    u.uCamOff.value.set(-this.player.yawAcc * ppr, this.player.pitch * ppr);
+    u.uFlash.value = this.env.flash * (this.settings.flash ?? 1);
+    if (this.input.pressed('F4')) this.debug.toggle();
+    if (W) this.debug.update(dt);
+    if (this.input.pressed('F3')) { this.showStats = !this.showStats; document.getElementById('perf').classList.toggle('hidden', !this.showStats); }
+    if (this.showStats) {
+      this.perfT = (this.perfT || 0) + dt;
+      if (this.perfT > 0.5) { this.perfT = 0; const s = this.post.stats || {}; document.getElementById('perf').textContent = `${(1000 / this.frameEma).toFixed(0)} fps · gpu ${this.post.gpuMs >= 0 ? this.post.gpuMs.toFixed(1) + ' ms' : 'n/a'} · res ${(this.post.scale * this.post.dpr).toFixed(2)}x · ${s.calls} draws · ${((s.tris || 0) / 1e6).toFixed(2)}M tris · ${this.chunks.chunks.size} chunks · ${this.fire.burning.size} burning`; }
+    }
+    this.post.render(this.scene, this.camera);
+    this.input.endFrame();
+  }
+
+  adaptResolution(dt) {
+    this.scaleT += dt;
+    if (this.scaleT < 1.5) return;
+    this.scaleT = 0;
+    const s = this.post.scale, gpu = this.post.gpuMs;
+    if (gpu >= 0) {
+      if (gpu > 11 && s > 0.5) this.post.setScale(Math.max(0.5, s - 0.1));
+      else if (gpu < 6 && s < this.maxScale) this.post.setScale(Math.min(this.maxScale, s + 0.05));
+    } else if (this.frameEma > 40 && s > 0.5) this.post.setScale(Math.max(0.5, s - 0.1));
+    else if (this.frameEma < 20 && s < this.maxScale) this.post.setScale(Math.min(this.maxScale, s + 0.05));
+  }
+
+  // compile every shader and upload every shared geometry now, not mid-walk (each new program
+  // costs 100–300 ms on the first frame it is seen)
+  warmUp() {
+    this.warmed = true;
+    const g = this.chunks.warmGroup(this.camera.position);
+    // stand-ins for things made later (lean-to, snares, a falling tree) so their shaders exist now
+    const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    box.setAttribute('color', new THREE.BufferAttribute(new Float32Array(box.attributes.position.count * 3).fill(1), 3));
+    for (const m of [new THREE.MeshLambertMaterial({ color: 0x3a3a24, flatShading: true }), new THREE.MeshLambertMaterial({ color: 0x8a7a60 }), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })]) {
+      const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; g.add(mesh);
+    }
+    this.scene.add(g);
+    // every object visible and un-culled for one frame, so every program is linked *and used*
+    // (a program that is only compiled still stalls on its first link-status check)
+    const hidden = [], culled = [];
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    const r = this.renderer;
+    // (every mesh on the mask layer for the frame too, so the ink's mask pass links its variants now -
+    // plain, instanced, skinned - and not when the first deer walks out)
+    const unmarked = [];
+    this.scene.traverse((o) => { if (o.isMesh && !o.layers.isEnabled(MASK_LAYER)) { unmarked.push(o); o.layers.enable(MASK_LAYER); } });
+    r.setRenderTarget(this.post.rt);
+    try { r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera); } catch (e) { console.warn('warm-up', e); }
+    r.setRenderTarget(null);
+    for (const o of unmarked) o.layers.disable(MASK_LAYER);
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+    this.scene.remove(g);
+    for (const m of g.children) if (m.isInstancedMesh) m.dispose();
+  }
+
+  updateTitle(dt) {
+    const f = this.titleFire;
+    this.titleOrbit += dt * 0.035;
+    const r = 6.5;
+    const cx = f.x + Math.sin(this.titleOrbit) * r, cz = f.z + Math.cos(this.titleOrbit) * r;
+    const cy = Math.max(height(cx, cz), height(f.x, f.z)) + 1.8;
+    this.camera.position.set(cx, cy, cz);
+    this.camera.lookAt(f.x, f.y + 1.6, f.z);
+    this.player.pos.set(cx, cy - 1.8, cz);
+    this.player.vm.visible = false; this.player.flame.visible = false;
+    this.player.torchLight.intensity = 0;
+    this.env.update(0, this.player);
+    this.chunks.update(cx, cz);
+    for (const fi of this.fires) updateFire(fi, 0);
+    this.audio.update(dt, { rain: 0, wind: 0.2, riverDist: 100, flood: 0, fireDist: 6, night: this.env.isNight, dread: 0, health: 100 });
+    const ready = this.chunks.loadedFraction() > 0.9 && this.chunks.chunks.size > 12;
+    if (ready && !this.warmed) this.warmUp();
+    document.getElementById('loading').textContent = ready ? '' : 'drawing the forest…';
+    document.getElementById('titlemenu').style.visibility = ready ? 'visible' : 'hidden';
+    if (ready && this.pendingAction) {
+      const a = this.pendingAction; this.pendingAction = null;
+      this.audio.init();
+      if (a === 'new') this.ui.openIntro(() => this.newGame());
+      else if (a === 'load') this.loadGame();
+    }
+  }
+
+  updatePlaying(dt) {
+    const P = this.player, st = P.stats, inp = this.input, ui = this.ui;
+    document.getElementById('clickToPlay').classList.toggle('hidden', this.locked || !!ui.mode || this.isTouch);
+    if (inp.pressed('KeyV') && !ui.mode) this.setFly(!this.fly);
+    if (inp.pressed('Tab')) { if (ui.panelKind === 'inv') this.closeMenus(); else if (!ui.mode || ui.mode === 'panel') { this.unlock(); ui.openInventory(); } }
+    if (inp.pressed('KeyM')) { if (ui.mode === 'map') this.closeMenus(); else if (!ui.mode) { this.unlock(); ui.openMap(); } }
+    if (inp.pressed('Escape') && ui.mode && ui.panelKind !== 'pause') this.closeMenus();
+    if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
+    if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
+
+    if (inp.pressed('KeyE')) { if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyQ')) this.lookOut();
+    if (inp.pressed('KeyF')) this.toggleTorch();
+    if (inp.pressed('KeyL')) this.toggleLantern();
+    ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
+    if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
+    if (inp.pressed('KeyZ')) this.quickEat();
+    if (inp.pressed('KeyX')) this.quickDrink();
+    if (inp.mouseHit[0] && this.locked) this.hotbar.use();
+    this.hotbar.update(dt);
+
+    const cv = this.caves.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
+    this.inCave = cv && cv.u > 1.5 ? cv : null;
+    this.env.underground = !!(cv && cv.u > 4);
+    this.env.indoor = !!this.inside(this.indoors, P.pos.x, P.pos.z) || !!this.inCave;
+    this.env.update(dt, P);
+    // ash falls downwind of a big fire
+    { const F = this.fire; let ash = 0; if (F.active && F.nearestCell) { const wv = this.windVec, wl = Math.hypot(wv.x, wv.z) || 1; const dx = P.pos.x - F.nearestCell.x, dz = P.pos.z - F.nearestCell.z; const down = (dx * wv.x + dz * wv.z) / (wl * (Math.hypot(dx, dz) || 1)); ash = clamp(1 - F.nearest / 400, 0, 1) * clamp(down + 0.3, 0, 1) * clamp(F.burning.size / 30, 0, 1); } this.nature.ash = ash; }
+    this.nature.cam = this.camera; this.nature.temp = this.inCave ? 12 : this.env.tempAt(P.pos.y);
+    this.nature.lit = this.player.lightLevel;
+    this.nature.update(dt, this.env, this.env.indoor, this.caves, this.player.pos);
+    this.tracks.update(dt, this.env);
+    if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
+    if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
+    if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
+    const px = P.pos.x, pz = P.pos.z;
+    if (this.fly) this.updateFly(dt); else P.update(dt, inp);
+    const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
+    if (moved < 5) this.distanceWalked += moved;
+    const lt = this.trail[this.trail.length - 1];
+    if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([P.pos.x, P.pos.z]); if (this.trail.length > 2000) this.trail.shift(); }
+    this.chunks.update(P.pos.x, P.pos.z);
+    if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
+    G.uPlayer.value.copy(P.pos);
+    this.fauna.update(dt);
+    this.aftermath.update(dt);
+    for (const D of this.doors || []) {
+      const want = D.open ? D.swing : 0;
+      if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
+    }
+    this.fire.update(dt);
+    for (const f of this.fires) {
+      updateFire(f, dt);
+      const w = waterAt(f.x, f.z);
+      if (f.burn > 0 && w && w.level > f.y + 0.1) { f.burn = 0; if (Math.hypot(f.x - P.pos.x, f.z - P.pos.z) < 40) this.toast('Floodwater swamps your fire.'); }
+      if (f.burn > 0 && f !== this.titleFire && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
+        if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
+      }
+    }
+    this.updateSnares(dt);
+    if (this.falling) {
+      const F = this.falling; F.t += dt;
+      F.g.rotation.x = Math.min(Math.PI / 2 - 0.05, F.t * F.t * 2.2);
+      if (F.t > 1.5) this.falling = null;
+    }
+    if (!this.fly) this.eventT -= dt;
+    if (this.eventT <= 0) { this.eventT = 150 + Math.random() * 180; this.rollEvent(); }
+    this.ambientLife(dt);
+
+    if (!this.fly) this.updateStats(dt); // (survival waits while you fly)
+    this.focusInteract();
+    this.checkDiscovery(dt);
+    this.lightningRisk(dt);
+
+    const u = this.post.uniforms;
+    P.hurtT = Math.max(0, P.hurtT - dt * 1.5);
+    u.uDamage.value = Math.max(P.hurtT * 0.8, st.health < 25 ? 0.25 + Math.sin(this.time * 4) * 0.1 : 0);
+    u.uDread.value += ((st.warmth < 20 ? (20 - st.warmth) / 40 : 0) + (st.energy < 10 ? 0.2 : 0) - u.uDread.value) * Math.min(1, dt);
+    u.uCold.value = clamp((35 - st.warmth) / 35, 0, 1);
+    u.uExposure.value = lerp(4.6, 3.6, this.env.dayFactor);
+    this.shake = Math.max(0, (this.shake || 0) - dt * 0.8);
+    this.drunk = Math.max(0, (this.drunk || 0) - dt / 60);
+    this.audio.update(dt, this.audioState());
+    this.audio.fireRoar(this.fire.nearest < 200 ? 1 - this.fire.nearest / 200 : 0);
+    this.ui.update(dt);
+  }
+
+  ambientLife(dt) {
+    this.ambT = (this.ambT || 5) - dt;
+    if (this.ambT > 0) return;
+    this.ambT = 12 + Math.random() * 25;
+    const day = this.env.dayFactor > 0.5;
+    if (day && this.env.season !== 'winter') { if (Math.random() < 0.5) this.audio.crow(); else this.audio.woodpecker(); }
+    else if (day) this.audio.crow();
+    else if (Math.random() < 0.15) this.audio.bobcat();
+  }
+
+  updateSnares(dt) {
+    this.snareT = (this.snareT || 0) + dt;
+    if (this.snareT < 5) return;
+    for (const s of this.snares) if (!s.caught && this.absTime() - s.setAt > 0.08 && Math.random() < 0.012 * this.snareT * s.habitat) { s.caught = true; s.mesh.material.color.setHex(0xb08a60); }
+    this.snareT = 0;
+  }
+
+  // how far to still water: ponds, millponds, beaver ponds, flooded quarries (frogs live there)
+  stillWaterDist(x, z) {
+    if (!this._still) {
+      this._still = [];
+      for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
+      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % 512) + 0.5) * 8; sz += -HALF + (((c / 512) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
+      for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
+    }
+    let best = 999; for (const [px, pz] of this._still) best = Math.min(best, Math.hypot(px - x, pz - z));
+    return best;
+  }
+  audioState() {
+    const P = this.player;
+    let fireDist = 99;
+    for (const f of this.fires) if (f.burn > 0) fireDist = Math.min(fireDist, Math.hypot(f.x - P.pos.x, f.z - P.pos.z));
+    return {
+      rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
+      // a waterfall is heard a long way off
+      riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
+      fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
+      season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
+      water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
+    };
+  }
+
+  // ===================================================================== body: heat, water, food, energy
+  updateStats(dt) {
+    const P = this.player, st = P.stats, env = this.env;
+    const sleeping = this.sleeping;
+    const T = this.inCave ? 12 : env.tempAt(P.pos.y); // deep in the rock it is the same all year
+    const room = this.inside(this.indoors, P.pos.x, P.pos.z);
+    const shut = room && room.doors && room.doors.length && room.doors.every((d) => !d.open);
+    const shelter = Math.max(this.shelterAt(P.pos.x, P.pos.z), env.indoor ? (shut ? 3 : 2) : 0);
+    const canopy = forestDensity(P.pos.x, P.pos.z);
+    let fireHeat = 0;
+    for (const f of this.fires) {
+      if (f.burn <= 0) continue;
+      const d = Math.hypot(f.x - P.pos.x, f.z - P.pos.z);
+      if (d < 7) fireHeat = Math.max(fireHeat, (1 - d / 7) * (0.6 + Math.min(1, f.burn / 120) * 0.4));
+    }
+    // wind chill: exposure falls under canopy and in shelter; the wind itself is stronger on the
+    // ridges and summits and dies away in the sheltered hollows and coves
+    const k0 = Math.min(511, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
+    const terrainWind = 0.55 + 0.9 * smoothstep(-6, 12, W.tpi[k0]) + 0.3 * smoothstep(0.6, 0.95, (W.H[k0] - W.lo) / (W.hi - W.lo));
+    this.terrainWind = terrainWind;
+    const wind = (0.25 + env.weather.wind * 1.9) * terrainWind;
+    const exposure = shelter >= 2 ? 0.05 : shelter ? 0.35 : 1 - canopy * 0.55;
+    const precipHere = env.weather.rain * (shelter ? 0 : 1 - canopy * 0.45);
+    if (P.swimming) P.wet = 1;
+    else if (P.wading > 0.2) P.wet = Math.max(P.wet, 0.5 + P.wading * 0.4);
+    else if (P.inWater) {
+      if (P.wet < 0.3 && !this.wetFeetT) { this.toast('Cold water pours into your boots.'); this.wetFeetT = 1; }
+      P.wet = Math.max(P.wet, 0.32);
+    }
+    if (!P.inWater && P.wet < 0.1) this.wetFeetT = 0;
+    P.wet = clamp(P.wet + precipHere * (env.precipSnow ? 0.0008 : 0.004) * dt - (fireHeat * 0.02 + (shelter ? 0.003 : 0.0006) + Math.max(0, T - 10) * 0.0002) * dt, 0, 1);
+    if (P.swimming && this.inv.has('matches') && !this.matchesSoaked) { this.matchesSoaked = true; const lost = Math.ceil(this.inv.count('matches') / 2); this.inv.remove('matches', lost); this.toast(`Your matches got soaked. ${lost} ruined.`); }
+    if (!P.swimming) this.matchesSoaked = false;
+    const insul = this.insulation() * (1 - P.wet * 0.65) + (sleeping && this.worn.has('blanket') ? 8 : 0) + (sleeping ? 2 : 0);
+    const feels = T - wind * 3 * exposure - P.wet * 6 - (P.swimming ? 12 : 0);
+    const comfort = feels + insul * 2.0 + fireHeat * (shelter ? 34 : 26) + (shelter >= 3 ? 12 : shelter >= 2 ? 7 : shelter ? 4 : 0) + (this.shineChill > 0 ? -3 : 0);
+    let dw = (comfort - 15) * 0.012;
+    if (!sleeping && P.vel.lengthSq() > 30) dw += 0.06;
+    dw = clamp(dw, -0.7, 1.6);
+    st.warmth = clamp(st.warmth + dw * dt, 0, 100);
+    this.shineChill = Math.max(0, (this.shineChill || 0) - dt);
+    // walking on in wet clothes in the cold wears you down until you take sick
+    if (P.wet > 0.3 && comfort < 12 && fireHeat < 0.2) this.chill = (this.chill || 0) + dt * P.wet;
+    else this.chill = Math.max(0, (this.chill || 0) - dt * 0.5);
+    if (this.chill > 420 && this.sick <= 0) { this.chill = 0; this.sick = 150; this.toast('You can\'t stop shivering, and your head aches. You\'ve taken a chill — get dry and warm.'); }
+    if (st.warmth < 25 && !sleeping && Math.random() < dt * 0.15) this.audio.shiver();
+
+    const k = sleeping ? 0.45 : 1;
+    const moving = P.vel.lengthSq() > 30;
+    st.hunger = Math.max(0, st.hunger - dt * k * (0.07 + (st.warmth < 40 ? 0.03 : 0) + (moving ? 0.04 : 0)));
+    st.thirst = Math.max(0, st.thirst - dt * k * (0.085 + Math.max(0, T - 22) * 0.006 + (moving ? 0.05 : 0) + (this.sick > 0 ? 0.1 : 0)));
+    if (sleeping) st.energy = Math.min(100, st.energy + dt * (0.18 + shelter * 0.05 + fireHeat * 0.08));
+    else st.energy = Math.max(0, st.energy - dt * (0.04 + (moving ? 0.06 : 0) + (st.warmth < 30 ? 0.03 : 0)));
+    if (this.sick > 0) { this.sick -= dt; st.hunger = Math.max(0, st.hunger - dt * 0.06); }
+
+    const heat = this.fire.nearest < 30 ? this.fire.heatAt(P.pos.x, P.pos.z) : 0;
+    if (heat > 0.6 && !sleeping) { P.hurt(dt * Math.min(25, (heat - 0.6) * 6), 'fire'); st.warmth = Math.min(100, st.warmth + dt * heat * 3); if (Math.random() < dt * 0.8) this.audio.cough(); }
+    else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
+    else if (this.fire.nearest < 80 && Math.random() < dt * 0.15) this.audio.cough();
+    if (P.swimming) {
+      const w = waterAt(P.pos.x, P.pos.z);
+      if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
+    }
+
+    let hp = 0, cause = null;
+    if (st.hunger <= 0) { hp -= 0.25; cause = 'hunger'; }
+    if (st.thirst <= 0) { hp -= 0.45; cause = 'thirst'; }
+    if (st.warmth < 15) { hp -= 0.5 * (15 - st.warmth) / 15; cause = 'cold'; }
+    if (P.bleeding > 0) { hp -= P.bleeding * 0.5; P.bleeding = Math.max(0, P.bleeding - dt * 0.004); cause = 'bleeding'; }
+    if (st.hunger > 35 && st.thirst > 35 && st.warmth > 40 && !P.bleeding) hp += sleeping ? 0.35 : 0.12;
+    st.health = clamp(st.health + hp * dt, 0, 100);
+    if (st.health <= 0 && !P.dead) { P.dead = true; this.onDeath(cause || 'cold'); }
+  }
+
+  checkDiscovery(dt) {
+    this.discT = (this.discT || 0) - dt;
+    if (this.discT > 0) return;
+    this.discT = 0.5;
+    const P = this.player.pos;
+    this.nav.tick(P);
+    for (const c of this.crossings) {
+      if (c.seen || Math.hypot(c.x - P.x, c.z - P.z) > 14) continue;
+      c.seen = true;
+      this.toast(c.kind === 'stones' ? 'A line of flat stones crosses the creek here. Keep your feet dry.' : 'A tree has come down clean across the creek. You could walk it.');
+    }
+    for (const s of W.sites) {
+      if (this.discovered.has(s.id)) continue;
+      if (Math.hypot(s.x - P.x, s.z - P.z) < (s.kind === 'ghosttown' ? 110 : s.kind === 'lookout' ? 120 : s.kind === 'falls' ? 70 : s.kind === 'ford' ? 45 : 60)) {
+        this.discovered.add(s.id);
+        if (s.kind !== 'start') this.toast(SITE_NAME[s.kind], true);
+        const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout' }[s.kind]; if (lesson) this.learn(lesson);
+        if (s.note) this.later(2.5, () => this.toast(s.note));
+        if (s.kind === 'overlook') this.later(2.5, () => this.toast('Open rock and a long view. A good place to look out (Q).'));
+        if (s.kind === 'quarry') this.later(2.5, () => this.toast(W.ice > 4 ? 'Cut faces of grey stone, and the old pit frozen over, white and silent. How thick is that ice?' : 'Cut faces of grey stone drop into still black water. Mind the edge.'));
+        if (s.kind === 'falls') this.later(2.5, () => this.toast((this.env.ice || 0) > 9 ? 'The falls have frozen: a hanging curtain of grey ice, the water still muttering somewhere behind it.' : 'The creek pours off a ledge of hard rock into a pool it has dug for itself.'));
+        if (s.kind === 'bridge') this.later(2.5, () => this.toast('An old swinging bridge, cables gone to rust, planks missing. It might still hold you.'));
+        if (s.kind === 'ford') this.later(2.5, () => this.toast('A riffle over gravel: knee-deep here, where everywhere else the river is over your head.'));
+        if (s.kind === 'cave') this.later(2.5, () => this.toast('Cold air breathes out of the rock. It is the same in there winter and summer — and black as pitch.'));
+        if (s.kind === 'spring') this.later(2.5, () => this.toast('Water seeps out of the hillside here: the very start of a creek.'));
+        if (s.kind === 'town') this.toast('The flag stop. Wave down the next train from the platform.');
+      }
+    }
+  }
+
+  lightningRisk(dt) {
+    if (this.env.weather.storm < 0.6 || this.env.indoor) return;
+    this.lrT = (this.lrT || 0) - dt;
+    if (this.lrT > 0) return;
+    this.lrT = 1;
+    const P = this.player, info = {};
+    sample(P.pos.x, P.pos.z, info);
+    if (info.r > 0.62 && info.elev > 0.55 && Math.random() < 0.04) {
+      this.toast('Your hair stands on end. The air crackles. MOVE!');
+      const x = P.pos.x, z = P.pos.z;
+      this.later(1.8, () => { this.lightningTarget = { x, z }; this.env.strike(P, { x, z, d: 0 }); });
+    }
+  }
+
+  updateMist() {
+    const env = this.env, u = this.post.uniforms;
+    const dawn = Math.exp(-Math.pow((env.time - env.sunrise - 0.03) / 0.06, 2));
+    const humid = clamp(env.rainAccum / 3, 0, 1);
+    // radiation fog: clear, calm nights cool the valley floors until fog pools in them by dawn
+    const calmClear = (1 - smoothstep(0.15, 0.4, env.weather.wind)) * (1 - smoothstep(0.2, 0.6, env.weather.cloud));
+    const nightish = env.isNight ? 0.6 : dawn;
+    // smoke from a wildfire drifts and settles into the hollows
+    const smoke = this.fire.active ? clamp(1 - this.fire.nearest / 600, 0, 1) * clamp(this.fire.burning.size / 40, 0.2, 1) : 0;
+    const target = clamp(0.12 + dawn * 0.6 + calmClear * nightish * 1.1 + humid * 0.35 + env.weather.fog * 2.2 + (env.isNight ? 0.15 : 0) + (env.season === 'autumn' ? 0.15 : 0) + smoke * 1.8, 0, 3.5);
+    u.uMist.value += (target - u.uMist.value) * 0.01;
+    u.uMistY.value = W.lo + 22 + humid * 25 + env.weather.fog * 60 + smoke * 120 - calmClear * nightish * 6;
+    // cloud on the ridges: moist air ahead of a front, in the rain, and for a while after it
+    const ph = env.syn?.phase, wet = clamp(env.weather.cloud * 1.2 - 0.5, 0, 1) * (0.4 + 0.6 * Math.max(humid, env.weather.rain, ph === 'warmfront' || ph === 'prefront' ? 0.8 : 0));
+    const low = clamp(wet + env.weather.fog * 0.5, 0, 1);
+    const span = W.hi - W.lo;
+    const baseT = lerp(W.hi + 120, W.lo + span * 0.5, low);
+    u.uCloudBase.value += (baseT - u.uCloudBase.value) * 0.004;
+    u.uCloud.value += ((low > 0.15 ? 0.25 + low * 0.75 : 0) - u.uCloud.value) * 0.004;
+    this.inCloud = u.uCloud.value > 0.35 && this.player.pos.y + 1.7 > u.uCloudBase.value + 10;
+    const fc = this.scene.fog.color;
+    u.uMistCol.value.setRGB(fc.r * 1.25 + 0.04 + smoke * 0.18, fc.g * 1.22 + 0.035 + smoke * 0.06, fc.b * 1.2 + 0.03 - smoke * 0.02);
+  }
+
+  updateLights() {
+    const P = this.player.pos;
+    const cands = [];
+    for (const s of this.lightSources) { const d = P.distanceTo(s.pos); if (d < s.range + 40) cands.push([d, s]); }
+    for (const f of this.fires) if (f.burn > 0) { const d = P.distanceTo(f.light.pos); if (d < 60) cands.push([d, f.light]); }
+    for (const l of this.fire.lights) cands.push([P.distanceTo(l.pos) * 0.5, l]);
+    cands.sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < this.lightPool.length; i++) {
+      const L = this.lightPool[i], c = cands[i];
+      if (!c) { L.intensity = 0; continue; }
+      const s = c[1];
+      L.position.copy(s.pos); L.color.copy(s.color); L.distance = s.range;
+      L.intensity = s.intensity * (1 + (Math.sin(this.time * 13 + i * 3) * 0.5 + Math.sin(this.time * 31 + i) * 0.3 + (Math.random() - 0.5) * 0.4) * s.flicker);
+    }
+  }
+}
+
+window.game = new Game();

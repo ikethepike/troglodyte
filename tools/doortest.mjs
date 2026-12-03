@@ -1,0 +1,25 @@
+import { chromium } from 'playwright';
+const OUT = process.env.OUT;
+const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + (e.stack || '').split('\n').slice(0, 3).join(' | ')));
+await page.goto(`http://localhost:5199/?seed=4242&season=autumn`);
+await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
+const r = await page.evaluate(() => {
+  game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45;
+  const ds = game.doors || [];
+  const D = ds[0]; if (!D) return 'no doors';
+  const fx = Math.sin(D.yaw), fz = Math.cos(D.yaw);
+  const x = D.interact.x + fx * 3.5, z = D.interact.z + fz * 3.5;
+  game.player.spawn(x, z, Math.atan2(fx, fz));
+  game.debugCam = null; game.player.pitch = -0.05;
+  return { n: ds.length, open: D.open };
+});
+console.log(JSON.stringify(r));
+await page.waitForTimeout(2500);
+await page.screenshot({ path: `${OUT}/door_a.png` });
+const r2 = await page.evaluate(() => { const D = game.doors[0]; game.interact(D.interact); return D.open; });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: `${OUT}/door_b.png` });
+console.log('toggled ->', r2, logs.join('\n') || 'no errors');
+await browser.close();

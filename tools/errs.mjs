@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--use-angle=metal'] });
+const page = await browser.newPage();
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('CONSOLE', m.type(), m.text().slice(0, 300)); });
+page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+page.on('worker', (w) => { w.on('console', (m) => console.log('WORKER', m.text().slice(0, 300))); });
+await page.goto('http://localhost:5199/?seed=9009');
+await page.waitForTimeout(8000);
+console.log(await page.evaluate(() => ({ state: window.game?.state, chunks: window.game?.chunks?.chunks.size })));
+await browser.close();

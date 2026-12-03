@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Holler — a backcountry survival walk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='black'/%3E%3Ccircle cx='11' cy='14' r='3' fill='%23fff3c0'/%3E%3Ccircle cx='21' cy='14' r='3' fill='%23fff3c0'/%3E%3C/svg%3E" />
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<svg width="0" height="0" style="position:absolute">
+  <filter id="wobble"><feTurbulence id="turb" type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="1" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="wobbleBig"><feTurbulence id="turb2" type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter>
+</svg>
+
+<div id="hud" class="hidden">
+  <div id="clock" class="ink"></div>
+  <canvas id="compass" width="560" height="44"></canvas>
+  <div id="objective" class="ink"></div>
+  <div id="bars" class="ink"></div>
+  <div id="crosshair"></div>
+  <div id="prompt" class="ink"></div>
+  <div id="toasts"></div>
+  <div id="lanternbar" class="ink hidden"><div></div></div>
+  <div id="perf" class="hidden"></div>
+</div>
+
+<div id="title" class="screen">
+  <div class="titlewrap wob">
+    <h1>HOLLER</h1>
+    <h2>walk out of the mountains alive</h2>
+    <div id="loading">raising the mountains…</div>
+    <div id="worldline"></div>
+    <div class="menu" id="titlemenu">
+      <button id="btnNew">Start Walking</button>
+      <button id="btnContinue" class="hidden">Continue</button>
+      <button id="btnWorld">Different Mountains</button>
+      <button id="btnFly">Fly Through</button>
+      <button id="btnControls">How to Survive</button>
+    </div>
+  </div>
+  <div class="footnote">Headphones recommended. Best on a mouse &amp; keyboard.</div>
+</div>
+
+<div id="panel" class="screen hidden"><div class="paper wob" id="panelInner"></div></div>
+<div id="dialog" class="hidden"><div class="paper wob"><div id="dlgName"></div><div id="dlgText"></div><div id="dlgChoices"></div></div></div>
+<div id="mapScreen" class="screen hidden"><canvas id="map" width="900" height="900"></canvas><div class="maphint">M or ESC to close</div></div>
+<div id="clickToPlay" class="hidden">click to continue</div>
+<button id="flyMenu" aria-label="Menu">&#9776;</button>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

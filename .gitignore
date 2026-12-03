@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# the film's recordings and renders (large: published as an artifact instead)
+film/raw/
+film/*.mp4
+# stray tool output (a tool run without OUT=)
+undefined/
+.DS_Store
+*.log
