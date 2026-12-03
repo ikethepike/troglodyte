@@ -351,7 +351,7 @@ export class Audio {
     // ---- the living woods, by season and hour
     const hr = s.hour ?? 12, season = s.season || 'summer', quiet = under || rain > 0.3;
     const dawn = Math.exp(-Math.pow((hr - 6.3) / 1.2, 2));
-    const birdRate = season === 'winter' ? 0.12 : (season === 'spring' ? 1 : season === 'summer' ? 0.7 : 0.35) * (0.25 + dawn * 2.5 + (hr > 17 && hr < 19.5 ? 0.6 : 0)) * (0.4 + canopy);
+    const birdRate = season === 'winter' ? 0.12 : (season === 'spring' ? 1 : season === 'summer' ? 0.7 : 0.35) * (0.25 + dawn * 2.5 + (hr > 17 && hr < 19.5 ? 0.6 : 0)) * (0.4 + canopy) * (1 - (s.hush || 0));   // (nothing sings with a hunter under it)
     this.birdT -= dt * birdRate;
     if (this.birdT < 0 && !s.night && !quiet) { this.birdT = 2 + Math.random() * 6; this.bird(season); }
     // cicadas: a swelling, pulsing drone through hot summer afternoons
@@ -438,12 +438,44 @@ export class Audio {
         this.chirp([[0, f * 0.95], [0.04, f], [last ? 0.6 : 0.2, last ? f * 0.75 : f * 0.92]], 1, o, d, 0.2);
         this.burst(last ? 0.5 : 0.18, f * 2, 1.5, 0.12, 'bandpass', o, this.pink, d, 0.03);
       });
-    } else {
-      // coyotes, far off: yips rising into a howl, with a waver
-      const o = this.out(0.05, rnd(-1, 1), 1.2, rnd(150, 400));
-      for (let i = 0; i < 7; i++) this.voice({ f0: rnd(650, 950), f1: rnd(1000, 1300), dur: 0.12, formants: [[900, 4, 1], [1800, 5, 0.4]], gain: 0.5, dest: o, at: i * 0.17, jitter: 0.02, breath: 0.2, attack: 0.01 });
-      this.tone(620, 1200, 1.7, 'sine', 0.6, o, 0.25, 1.3, 0.02);
     }
+    // (the coyotes are not in this lottery any more: the pack sings from where it is - coyotes(), below)
+  }
+  // The pack, from where it really is: yips breaking into howls, each animal on its own pitch so that three
+  // sound like a dozen. Heard a kilometre off on a still night; after a kill, all yips and no tune.
+  coyotes(pos, from, n = 3, excited = false) {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), lv = 0.02 + 0.3 * Math.min(1, 50 / (d + 30));
+    for (let k = 0; k < Math.min(4, n); k++) {
+      const o = this.out(lv, p + rnd(-0.12, 0.12), 0.8 + Math.min(0.6, d / 500), d), t0 = k * rnd(0.25, 0.6), y = excited ? 9 : 5;
+      for (let i = 0; i < y; i++) this.voice({ f0: rnd(650, 950), f1: rnd(1000, 1300), dur: 0.12, formants: [[900, 4, 1], [1800, 5, 0.4]], gain: 0.5, dest: o, at: t0 + i * rnd(0.13, 0.2), jitter: 0.02, breath: 0.2, attack: 0.01 });
+      if (!excited || k < 2) this.tone(rnd(560, 680), rnd(1050, 1250), rnd(1.3, 1.9), 'sine', 0.6, o, 0.25, t0 + y * 0.17, 0.02);
+    }
+  }
+  // a coyote hit, or a deer pulled down; (snarl: the one that just bit you)
+  yelp(pos, from, snarl = false) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.5 * g + 0.05, p, 0.4, d);
+    if (snarl) this.voice({ f0: 190, f1: 130, dur: 0.45, formants: [[500, 2, 1], [1400, 3, 0.6], [2600, 4, 0.3]], gain: 0.7, dest: o, jitter: 0.14, breath: 0.8, attack: 0.02 });
+    else for (let i = 0; i < 2; i++) this.voice({ f0: rnd(950, 1100), f1: 520, dur: 0.16, formants: [[1100, 4, 1], [2200, 5, 0.5]], gain: 0.6, dest: o, at: i * 0.2, jitter: 0.04, breath: 0.3, attack: 0.008 });
+  }
+  // The sentries, from where they sit: a jay's harsh falling jeer, a squirrel's bark run into a long
+  // complaining buzz, crows mobbing. Which side it comes from is where the trouble is.
+  scold(kind, pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.22 * g + 0.03, p, 0.45, d);
+    if (kind === 'jay') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) this.voice({ f0: rnd(1500, 1700), f1: rnd(1100, 1250), dur: 0.26, formants: [[2400, 4, 1], [3400, 5, 0.7], [4800, 6, 0.3]], gain: 0.6, dest: o, at: i * 0.36, jitter: 0.09, breath: 0.5, attack: 0.01 }); }
+    else if (kind === 'crow') for (let i = 0; i < 5; i++) this.voice({ f0: rnd(580, 660), f1: 470, dur: 0.22, formants: [[1000, 3, 1], [1600, 4, 0.7], [2600, 5, 0.3]], gain: 0.7, dest: o, at: i * rnd(0.24, 0.3), jitter: 0.09, breath: 0.4, attack: 0.015 });
+    else {
+      for (let i = 0; i < 6; i++) this.burst(0.035, rnd(2600, 3400), 3, 0.7, 'bandpass', o, null, i * 0.11 + rnd(0, 0.02), 0.002);
+      this.voice({ f0: 700, f1: 520, dur: 0.5, formants: [[2200, 3, 1], [3300, 4, 0.6]], gain: 0.45, dest: o, at: 0.75, jitter: 0.12, breath: 0.6, attack: 0.03 });
+    }
+  }
+  // a raccoon surprised: a chittering trill
+  coon(pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.3 * g + 0.03, p, 0.3, d), f = rnd(1300, 1600);
+    for (let i = 0; i < 8; i++) this.chirp([[0, f + rnd(-80, 80)], [0.04, f * 0.75]], 0.6, o, i * 0.055, 0.25);
   }
 
   // ------------------------------------------------- one-shots

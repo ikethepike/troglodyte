@@ -65,6 +65,9 @@ The country teaches you, and you write it down the first time:
 - snow keeps a record of who passed
 - grey ice over moving water won't hold you
 - the south slopes melt first
+- scolding jays and squirrels mean something is walking under them
+- vultures turning low mean something dead; crows on the ground mean meat still on it
+- meat, blood and cooking carry downwind, and food is hung in a tree away from your bed
 
 Notes appear as a toast when you learn them, are kept in the satchel (Tab) and are saved with your game.
 
@@ -573,6 +576,36 @@ A creek's mouth keeps its own size, not the size of the river it joins, and cuts
 - **Branch collision:** every limb thick enough to stop a person is a capsule. Limbs at body height push you aside, limbs below the knee are stepped over, and limbs overhead stop a jump. Foliage within arm's length dissolves rather than filling the screen, and soft plants part around your legs.
 - **Seasons:** foliage is tinted by season. Deciduous trees are bare in winter, but beech keeps its papery leaves. Fireflies come out on summer evenings, some flashing in unison, and leaves fall in the autumn wind.
 
+### The food web (`src/game/ecology.js`)
+
+The animals are not scattered around you at random. The whole map carries a population that lives somewhere, moves for reasons, eats, is eaten and leaves bodies, whether or not you are there to see it. What you meet is whichever part of it you walked into.
+
+- **Habitat:** a coarse grid of 64 m cells, built once from what the world already knows: how much of each cell is oak and hickory, how much hemlock cove, how open it is (balds, old fields, burn scars), how thick the cover, how near water. Burn scars are read from the fire model as they happen, so last year's fire is this year's browse.
+- **Mast:** every world has good and bad acorn years, fixed by the seed and the year (120 days). In a mast year deer, turkeys and bears are under the oaks from late summer on; in a failed year they are not, and the bears range wider and come to camps sooner.
+- **Where each animal wants to be,** by season and hour:
+  - deer feed in gaps, old fields and burns at dusk and dawn and lie up in cover by day; in deep snow they yard under hemlock, and in drought they stay near water
+  - turkeys scratch under oaks and in fields and keep to the woods' edge
+  - bears follow the mast, and anything dead
+  - the coyote pack hunts wherever the deer are
+- **The population:** about forty deer groups, a dozen turkey flocks, four bears and one coyote pack, each a position and a head count. Away from you a group climbs toward better ground a little at a time, held loosely to a home range and pushed off cells already taken. Near you it becomes the animals you see, and goes back to being a number when you leave. A herd you scared off at dusk is the same herd in the next hollow at dawn.
+- **Dying:** fire catches the slow, floods drown, hard winters starve the weak late in the season, and the pack kills. Each death leaves a carcass where it happened.
+- **Carcasses:** a body lies where it fell and goes from fresh to a day gone, turning, foul and at last bones. Warmth sets the pace: two summer days spoil what a frozen week keeps. Scavengers take meat off it the whole time.
+  - vultures find it by day and turn over it, low; crows walk on it while there is meat
+  - the pack comes to it at night, and a bear that smells it comes too
+  - with the hatchet you can butcher a deer: meat at every cut, and the hide while it is still good. Meat off a turning carcass can make you sick, more surely the older and warmer it is
+  - small game you kill with a stone lies where it dropped and is picked up whole
+- **Coyotes:** one pack of two to four, abroad from dusk to dawn. They sing at dusk and after a kill, and the sound comes from where they are. They course deer and pull down the fawn, the yearling or whichever one flounders: about one hunt in six on bare ground, one in two in deep snow. They keep away from a fire and from a lit torch. A walker who is bleeding, weak or carrying meat they will shadow at the edge of the light, and a thrown stone or a rush sends them off.
+- **The alarm network:** by day a predator on the move is scolded by whatever sits above it: jays, crows, a squirrel on a trunk. The scolding comes from that side and follows the animal. Deer and turkeys in earshot stop and look that way, then go back to feeding if nothing comes. You are scolded too unless you go slowly. Close to a hunting animal the small birds stop singing altogether.
+- **Scent:** everything you carry has a smell (`ITEMS[k].smell`): raw meat and fish most, cooked food less, jerky little, a tin can almost none. Cooking hangs about for a couple of hours, and blood from a wound or a butchering longer. It carries downwind. Bears, coyotes and raccoons that cross it come to see.
+  - a fire keeps coyotes off and most bears; a raccoon will still try
+  - sleep with food and no fire and you may wake to something in the satchel, or find it lighter in the morning
+  - a **bear bag** (cloth and cordage) hung from a tree with E takes the food and its smell off you. Hang it away from your bed: the animals still come to the bag, and you don't want to be under it
+- **Animals answer the rest of the world:** they run ahead of a fire front and die if it surrounds them and climb out of a rising river.
+- **Stones:** `game.fauna.stoneHit(pos, vel)` is asked along a thrown stone's flight. A rabbit, squirrel or turkey can be killed and leaves its body; a coyote yelps and the pack breaks off; a bear may leave, or may come for you.
+- **Saved:** the groups, the carcasses with their age, the pack, the hung bag and the blood on you all go into the save.
+
+`tools/ecotest.mjs` measures all of this with the clock stepped by hand (where the animals stand against what the map offers, hunts won and lost, a carcass through ten days, nights slept with and without a fire or a bag, stones, the alarm, a fire front through a herd, the save). `tools/ecoview.mjs` photographs what lies dead; the coyote and raccoon are in `tools/faunaview.mjs`.
+
 ### Wildfire (`src/game/wildfire.js`)
 
 A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on the 8 m grid.
@@ -723,6 +756,8 @@ Everything is synthesised in WebAudio; there are no samples.
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
 - `flytest.mjs`: free flight as a phone (390×844, touch events): the title, Fly Through, a finger held off-centre (the view must turn toward it), a finger held low to dive at the ground (reports the lowest clearance), and the menu button. Then as a desktop: V, W with Shift, C straight down, Space, and V to land
 - `flowaudit.mjs`: does the water run continuously? Along every stream it checks the drawn water sheet the way the shader draws it: stretches where the ground stands over the water on the centre line, and sections pinched to a point. Shoals, and spots under a bigger stream's or a lake's water, don't count. Reports by stream size with the worst spots, and photographs them from above (`OUT=`)
+- `ecotest.mjs`: the food web, measured with the clock stepped by hand: where deer, turkeys and bears stand against what the map offers (by season, drought and mast year), coyote hunts won and lost on bare ground and in snow, a carcass through ten summer and winter days, a hundred nights slept with meat (no fire, a fire, a bag hung near and far), stones on a rabbit, a coyote and a bear, what the alarm does to a herd, a fire front walked through a herd, and the size of it all in a save. `ONLY=map,hunt,carcass,camp,stone,alarm,fire,save`.
+- `ecoview.mjs`: a fresh carcass, bones and a stoned rabbit, photographed from whichever side has no trunk in the way.
 - `looktest.mjs`: the look under every light: noon in the woods and the open, dusk, night with and without a moon, the torch, fog, storms by day and night, a cold storm late in a long session, a deer close by, a lightning flash. Each is photographed once the eye has adjusted, and the tool prints the frame's brightness spread (percentiles and how many of 16 value bands are used) and the adapted levels (`ONLY=`, `SEASON=`, `EVAL=` code to run first, `TAG=`)
 - `faunaview.mjs`: each animal held in a pose (walk, graze, alert, flee, bedded, rearing, strut, flight, sitting up, climbing) with its own animation running, photographed up close. `CLEAN=1` turns the ink down to judge colour, `SEQ=n` takes a frame sequence of a gait, and `BIRDS=1` / `BIRDCLOSE=1` shoots the birds
 - `faunascene.mjs`: several animals posed together in the game's own look (`SCENE=herd|rut|bear|strut|small|flight`)

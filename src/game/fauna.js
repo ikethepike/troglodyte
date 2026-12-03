@@ -6,7 +6,7 @@ import { clamp, lerp } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
 // (on the mask layer: the ink pass outlines animals harder and hatches them less - post.js)
 const marked = (o) => { o.traverse((c) => { if (c.isMesh && !c.userData.noMask) c.layers.enable(MASK_LAYER); }); return o; };
-import { makeDeer, makeBear, makeTurkey, makeSquirrel, makeRabbit, GAITS, gait, stride, pose, tube, blob, mix, hash3 } from './creatures.js';
+import { makeDeer, makeBear, makeTurkey, makeSquirrel, makeRabbit, makeCoyote, makeRaccoon, bonesGeometry, GAITS, gait, stride, pose, tube, blob, mix, hash3 } from './creatures.js';
 
 const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
@@ -133,6 +133,8 @@ function trailAhead(x, z, dirX, dirZ, look = 18) {
   return { x: t[k].x, z: t[k].z, onTrail: bd < 3 };
 }
 const timeOfDay = (env) => env.time * 24;
+const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const alive = (a) => a.state !== 'off' && a.state !== 'dead';
 
 // ------------------------------------------------------------------ system
 export class Fauna {
@@ -154,6 +156,20 @@ export class Fauna {
     for (let i = 0; i < 7; i++) this.turkeys.push({ m: null, pos: new THREE.Vector3(), yaw: 0, state: 'off', t: 0, speed: 0, alt: 0, seed: Math.random() * 10 });
     this.dress(game.season || 'autumn');
     this.turkeyT = 20;
+    // the coyote pack (up to four), a raccoon for the camp, and bodies to draw what lies dead nearby:
+    // all in the scene from the start, so the first one you meet costs nothing to draw
+    this.coyotes = [];
+    for (let i = 0; i < 4; i++) { const m = makeCoyote(i); m.visible = false; s.add(marked(m)); this.coyotes.push({ m, i, pos: new THREE.Vector3(), yaw: 0, state: 'off', t: 0, speed: 0, seed: Math.random() * 10 }); }
+    this.pack = { mode: 'off', t: 0, g: null, tgt: null, x: 0, z: 0, think: 0, huntCool: 0, dartT: 15, push: 0, scared: false, a0: 0 };
+    { const m = makeRaccoon(); m.visible = false; s.add(marked(m)); this.coon = { m, pos: new THREE.Vector3(), yaw: 0, state: 'off', t: 0, speed: 0, seed: 1, cool: 30, grab: 0, bag: false }; }
+    this.dead = [0, 1].map((i) => {
+      const m = makeDeer(i ? 'buck' : 'doe', 'autumn', 7 + i), u = m.userData;
+      pose(u.neck, 1.0, 0.25); pose(u.head, 0.4); u.legs.forEach((J, k) => { pose(J[0], k < 2 ? 0.5 : -0.3); pose(J[1], k < 2 ? -0.3 : 0.4); });
+      m.visible = false; s.add(marked(m));
+      return { m, c: null };
+    });
+    { const B = bonesGeometry(); this.boneM = [0, 1].map(() => { const m = new THREE.Mesh(B, mat()); m.visible = false; s.add(m); return { m, c: null }; }); }
+    this.herd = null; this.flockG = null; this.alarmT = 6; this.carcT = 0; this.bearT = 5; this.carr = null; this.carrT = 0;
     // a beaver working its pond at dawn and dusk: just a dark head above the water and a V of wake
     {
       // (the back awash, the blunt head and small round ears up, the nose pushing the wake)
@@ -203,43 +219,77 @@ export class Fauna {
     for (const t of this.turkeys) { t.state = 'off'; t.m.visible = false; }
     this.bear.state = 'off'; this.bear.m.visible = false;
     for (const c of this.critters) { c.state = 'off'; c.m.visible = false; }
+    if (this.pack.mode !== 'off') this.packOff();
+    this.coon.state = 'off'; this.coon.m.visible = false;
+    this.release();
+  }
+  // give the groups that had bodies back to the map, where they stand now
+  release() {
+    const now = this.game.absTime(), B = this.bear;
+    if (this.herd && !this.deer.some(alive)) { const G = this.herd; if (this.herdN) { G.x = this.herdX; G.z = this.herdZ; } G.live = false; G.cool = now + 0.03; this.herd = null; }
+    if (this.flockG && !this.turkeys.some(alive)) { const G = this.flockG; if (this.flockN) { G.x = this.flockX; G.z = this.flockZ; } G.live = false; G.cool = now + 0.04; this.flockG = null; }
+    if (B.grp && B.state === 'off') { B.grp.x = B.pos.x; B.grp.z = B.pos.z; B.grp.live = false; B.grp.cool = now + 0.05; B.grp = null; }
   }
 
   // ---- white-tailed deer: crepuscular. They feed at dawn and dusk in openings and along edges,
   // move between bedding cover and feeding ground single file on their trails, and lie up in
   // thick cover through the middle of the day — invisible until you nearly step on them.
-  spawnHerd() {
-    const g = this.game, P = g.player.pos, hr = timeOfDay(g.env);
+  // A herd is one of the map's (ecology.js): it gets its bodies where that herd is, on the best ground
+  // there for the hour. force: bring the nearest herd in if none is close (tools, events).
+  spawnHerd(force = true) {
+    const g = this.game, eco = g.eco, P = g.player.pos, hr = timeOfDay(g.env);
+    for (const D of this.deer) { D.state = 'off'; D.m.visible = false; }
+    this.release();
+    let G = eco.nearest('deer', P.x, P.z, 230, true);
+    if (!G && force) { G = eco.nearest('deer', P.x, P.z, 1e9, true); const s = G && eco.pick('deer', P.x, P.z, 60, 110); if (s) { G.x = s.x; G.z = s.z; } }
+    if (!G) return false;
     const midday = hr > 9.5 && hr < 16.5;
-    const n = 2 + Math.floor(Math.random() * 4);
+    const n = Math.min(this.deer.length, G.n);
+    let bx = 0, bz = 0, bs = -1e9, mode = '';
     for (let tries = 0; tries < 24; tries++) {
-      const a = Math.random() * 6.28, d = midday ? 40 + Math.random() * 40 : 60 + Math.random() * 60;
-      const x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
-      if (Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40 || g.waterAt(x, z)) continue;
+      const a = Math.random() * 6.28, d = Math.random() * 70;
+      const x = G.x + Math.cos(a) * d, z = G.z + Math.sin(a) * d;
+      if (Math.hypot(x - P.x, z - P.z) < (midday ? 38 : 55) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40 || g.waterAt(x, z)) continue;
       const dens = forestDensity(x, z);
-      let mode;
-      if (midday) { if (dens < 0.65) continue; mode = 'bedded'; }            // lying up in the thick stuff
-      else if ((hr > 17.5 || hr < 7) && Math.random() < 0.35) {            // down to the water at dusk
-        const wd = nearestWaterDist(x, z);
-        if (wd > 6 || wd < 0.5) continue;
-        mode = 'graze';
-      }
-      else if (trailDist(x, z) < 4 && Math.random() < 0.45) mode = 'travel'; // filing along a trail
-      else { if (dens > 0.6 && openAt(x, z) < 0.3 && Math.random() < 0.75) continue; mode = 'graze'; }
-      let k = 0;
-      const goalA = Math.random() * 6.28;
-      for (const D of this.deer) {
-        if (k >= n) break;
-        const off = mode === 'travel' ? k * 3.5 : 0;
-        D.pos.set(x + (mode === 'travel' ? -Math.sin(goalA) * off : (Math.random() - 0.5) * 12), 0, z + (mode === 'travel' ? -Math.cos(goalA) * off : (Math.random() - 0.5) * 12));
-        D.pos.y = g.groundY(D.pos.x, D.pos.z);
-        D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
-        D.leader = k === 0 ? null : this.deer[this.deer.indexOf(D) - 1]; D.heading = goalA; D.decide = 0;
-        if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
-        k++;
-      }
-      return;
+      let m, sc = eco.at('deer', x, z) + Math.random() * 0.4;
+      if (midday) { m = 'bedded'; sc += dens; }                                   // lying up in the thick stuff
+      else if ((hr > 17.5 || hr < 7) && nearestWaterDist(x, z) < 6 && nearestWaterDist(x, z) > 0.5) { m = 'graze'; sc += 0.5; }   // down to the water at dusk
+      else if (trailDist(x, z) < 4 && Math.random() < 0.45) { m = 'travel'; sc += 0.3; }   // filing along a trail
+      else { m = 'graze'; sc += openAt(x, z) - (dens > 0.6 ? 0.4 : 0); }
+      if (sc > bs) { bs = sc; bx = x; bz = z; mode = m; }
     }
+    if (!mode) return false;
+    const x = bx, z = bz;
+    let k = 0;
+    const goalA = Math.random() * 6.28;
+    for (const D of this.deer) {
+      if (k >= n) break;
+      const off = mode === 'travel' ? k * 3.5 : 0;
+      D.pos.set(x + (mode === 'travel' ? -Math.sin(goalA) * off : (Math.random() - 0.5) * 12), 0, z + (mode === 'travel' ? -Math.cos(goalA) * off : (Math.random() - 0.5) * 12));
+      D.pos.y = g.groundY(D.pos.x, D.pos.z);
+      D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
+      D.leader = k === 0 ? null : this.deer[this.deer.indexOf(D) - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
+      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
+      k++;
+    }
+    this.herd = G; G.live = true; this.herdN = 0;
+    // somewhere better within a walk, to drift toward as they feed
+    const q = mode === 'graze' ? eco.pick('deer', x, z, 20, 90, 8) : null;
+    this.herdGoal = q && q.s > eco.at('deer', x, z) + 0.3 ? { x: q.x, z: q.z } : null;
+    return true;
+  }
+  // a deer dies where it stands: one fewer in its herd, and a carcass on the ground
+  killDeer(D, by) {
+    const G = this.herd;
+    D.state = 'off'; D.m.visible = false;
+    if (G) { G.n = Math.max(0, G.n - 1); if (G.n <= 0) G.back = this.game.absTime() + 3; }
+    return this.game.eco.addCarcass('deer', D.pos.x, D.pos.z, by);
+  }
+  // the way up out of rising water: the highest ground a few strides off
+  uphill(p) {
+    let best = 0, bh = -1e9;
+    for (let i = 0; i < 8; i++) { const a = i * 0.785, h = this.game.groundY(p.x + Math.sin(a) * 9, p.z + Math.cos(a) * 9); if (h > bh) { bh = h; best = a; } }
+    return best;
   }
 
   updateDeer(dt) {
@@ -247,24 +297,35 @@ export class Fauna {
     const hr = timeOfDay(g.env);
     const active = hr < 9.5 || hr > 16.5 || Math.random() < 0.6;
     this.herdT -= dt;
-    if (this.herdT < 0 && !this.deer.some((d) => d.state !== 'off')) { this.herdT = 35 + Math.random() * 60; if (g.season !== 'winter' || Math.random() < 0.7) this.spawnHerd(); }
+    if (!this.deer.some(alive)) { this.release(); if (this.herdT < 0) { this.herdT = 5 + Math.random() * 8; this.spawnHerd(false); } }
+    const snow = clamp(((g.env.snowCover || 0) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
+    this.herdN = 0;
     for (const D of this.deer) {
       if (D.state === 'off') continue;
       const dx = D.pos.x - P.pos.x, dz = D.pos.z - P.pos.z, dist = Math.hypot(dx, dz);
       D.t += dt; D.decide -= dt;
+      this.herdX = D.pos.x; this.herdZ = D.pos.z; this.herdN++;
+      // what else it runs from: coyotes (seen further when they come at a run), a fire front, rising water
+      const K = this.nearCoyote(D.pos);
+      if (K && this._kd < (K.speed > 4 ? 60 : 26) && D.state !== 'flee') { D.state = 'flee'; D.t = 0; D.from = K; D.up = false; g.audio?.snort(D.pos, P.pos); }
+      if (g.fire.active && g.fire.nearest < 300 && (D.hc = (D.hc || 0) - dt) < 0) { D.hc = 0.5; if (g.fire.heatAt(D.pos.x, D.pos.z) > 0.5 && Math.random() < 0.3) { this.killDeer(D, 'fire'); continue; } }
+      if (rising && D.state !== 'flee' && nearestWaterDist(D.pos.x, D.pos.z) < 16) { D.state = 'flee'; D.t = 0; D.from = null; D.up = true; }
       // they hear a running person a long way off; a quiet one gets close — and they smell you
       // from twice as far if the wind is carrying your scent to them
       const scent = this.scentFactor(P.pos, D.pos);
-      const fear = (P.noise > 0.8 ? 32 : P.noise > 0.3 ? 20 : 12) * scent + (g.fire.nearest < 200 ? 60 : 0);
+      const fear = (P.noise > 0.8 ? 32 : P.noise > 0.3 ? 20 : 12) * scent * (1 + Math.min(0.4, g.eco.scent * 0.3)) + (g.fire.nearest < 200 ? 60 : 0);
       let want = D.yaw, spd = 0;
       // one deer bolting puts the whole group up
       if (D.state !== 'flee' && this.deer.some((o) => o !== D && o.state === 'flee' && o.t > 0.25 + (D.graze % 0.4) && Math.hypot(o.pos.x - D.pos.x, o.pos.z - D.pos.z) < 45)) { D.state = 'flee'; D.t = 0; }
       if (D.state === 'bedded') {
-        if (dist < fear * 1.1 || g.fire.nearest < 150) { D.state = 'flee'; D.t = 0; g.audio?.snort(D.pos, P.pos); g.audio?.flush?.(D.pos, P.pos); }
+        if (dist < fear * 1.1 || g.fire.nearest < 150) { D.state = 'flee'; D.t = 0; D.from = null; D.up = false; g.audio?.snort(D.pos, P.pos); g.audio?.flush?.(D.pos, P.pos); }
       } else if (D.state === 'graze') {
         spd = Math.sin(D.t * 0.3 + D.graze) > 0.6 ? 0.6 : 0;
         want = D.yaw + Math.sin(D.t * 0.2 + D.graze) * 0.4;
-        if (dist < fear * 1.6) { D.state = 'alert'; D.t = 0; }
+        // feeding their way toward better ground, if there is some in reach
+        const q = this.herdGoal;
+        if (q && Math.hypot(q.x - D.pos.x, q.z - D.pos.z) > 14) want = Math.atan2(q.x - D.pos.x, q.z - D.pos.z) + Math.sin(D.t * 0.2 + D.graze) * 0.6;
+        if (dist < fear * 1.6) { D.state = 'alert'; D.t = 0; D.watch = null; }
       } else if (D.state === 'travel') {
         // the lead doe follows the trail; the rest follow her
         spd = 1.5;
@@ -277,17 +338,21 @@ export class Fauna {
           else want = D.heading;
           D.heading = lerpAngle(D.heading, want, dt * 0.3);
         }
-        if (dist < fear * 1.5) { for (const o of this.deer) if (o.state === 'travel') { o.state = 'alert'; o.t = 0; } }
+        if (dist < fear * 1.5) { for (const o of this.deer) if (o.state === 'travel') { o.state = 'alert'; o.t = 0; o.watch = null; } }
         if (D.t > 90) { D.state = 'graze'; D.t = 0; }
       } else if (D.state === 'alert') {
-        D.yaw = lerpAngle(D.yaw, Math.atan2(-dx, -dz), dt * 3); want = D.yaw;
-        if (dist < fear || (D.t > 6 + Math.random() * 4 && dist < fear * 1.3)) { D.state = 'flee'; D.t = 0; g.audio?.snort(D.pos, P.pos); }
+        // (staring at you, or at whatever the jays are shouting about)
+        const w = D.watch || P.pos;
+        D.yaw = lerpAngle(D.yaw, Math.atan2(w.x - D.pos.x, w.z - D.pos.z), dt * 3); want = D.yaw;
+        if (dist < fear || (D.t > 6 + Math.random() * 4 && dist < fear * 1.3)) { D.state = 'flee'; D.t = 0; D.from = null; D.up = false; g.audio?.snort(D.pos, P.pos); }
         else if (D.t > 8 && dist > fear * 1.6) D.state = active ? 'graze' : 'bedded';
       } else if (D.state === 'flee') {
-        spd = D.t < 0.4 ? 3 : 11;
-        // away from you (and the fire), bending onto a trail or downhill where it can
-        let away = Math.atan2(dx, dz);
+        spd = D.t < 0.4 ? 3 : 11 * (1 - snow * 0.22);   // (belly-deep snow slows a deer, and not much else)
+        // away from you (or the pack, the fire, the water), bending onto a trail or downhill where it can
+        const F = D.from && D.from.state !== 'off' ? D.from.pos : null;
+        let away = F ? Math.atan2(D.pos.x - F.x, D.pos.z - F.z) : Math.atan2(dx, dz);
         if (g.fire.nearestCell && g.fire.nearest < 200) away = Math.atan2(D.pos.x - g.fire.nearestCell.x, D.pos.z - g.fire.nearestCell.z);
+        if (D.up) { away = this.uphill(D.pos); spd = 7; if (D.t > 9 || nearestWaterDist(D.pos.x, D.pos.z) > 45) { D.state = 'alert'; D.t = 0; D.up = false; D.watch = null; } }
         want = away + Math.sin(D.t * 1.3 + D.graze) * 0.35;
         if (dist > 150 && D.t > 4) { D.state = 'off'; D.m.visible = false; continue; }
       }
@@ -459,7 +524,13 @@ export class Fauna {
   // ---- black bear: usually avoids you; surprise it up close and it may bluff-charge — or worse
   updateBear(dt) {
     const g = this.game, P = g.player, B = this.bear;
-    if (B.state === 'off') return;
+    if (B.state === 'off') {
+      if (B.grp) this.release();
+      // one of the map's bears, when its wandering has brought it near
+      if ((this.bearT -= dt) < 0) { this.bearT = 4; if (g.season !== 'winter' && g.eco.nearest('bear', P.pos.x, P.pos.z, 200, true)) this.spawnBear(false); }
+      return;
+    }
+    if (B.grp) { B.grp.x = B.pos.x; B.grp.z = B.pos.z; }
     const dx = P.pos.x - B.pos.x, dz = P.pos.z - B.pos.z, dist = Math.hypot(dx, dz);
     const toP = Math.atan2(dx, dz);
     B.t += dt;
@@ -476,14 +547,30 @@ export class Fauna {
         B.speed = 0; this.animBear(B, dt);
         return;
       }
-      case 'forage':
+      case 'forage': {
         spd = Math.sin(B.t * 0.4) > 0.2 ? 1.0 : 0; want = B.yaw + Math.sin(B.t * 0.3) * 0.5;
-        if (dist < 22 * this.scentFactor(P.pos, B.pos)) {
-          B.state = Math.random() < (dist < 12 ? 0.55 : 0.25) && !fireNear ? 'huff' : 'leave'; B.t = 0;
+        // a carcass on the wind, or the smell of your food (or of the bag you hung), and it stops wandering and comes
+        if ((B.look = (B.look || 0) - dt) < 0) {
+          B.look = 2;
+          const C = g.eco.carrion(B.pos.x, B.pos.z, 170), R = C ? null : g.eco.reach(B.pos.x, B.pos.z);
+          B.goal = !!(C || R); B.gx = C ? C.x : R ? R.x : 0; B.gz = C ? C.z : R ? R.z : 0; B.camp = !C && !!R && !R.bag; B.atBag = !C && !!R && R.bag;
+          if (B.camp && !B.told && dist < 90) { B.told = true; g.toast('A bear, nose up, working the wind toward you. It smells what you are carrying.'); g.learn?.('scent'); }
+        }
+        let eating = false;
+        if (B.goal) {
+          const gd = Math.hypot(B.gx - B.pos.x, B.gz - B.pos.z);
+          if (gd > (B.camp ? 9 : 2.2)) { spd = 1.7; want = Math.atan2(B.gx - B.pos.x, B.gz - B.pos.z); }
+          else { spd = 0; eating = !B.camp; if (B.atBag && (B.bagT = (B.bagT || 0) + dt) > 18) { B.state = 'leave'; B.t = 0; B.bagT = 0; } }   // (it cannot reach the bag, and gives it up)
+        }
+        // a bear with something to lose, or something to gain, does not give way so easily
+        if (dist < (B.camp ? 11 : 22 * this.scentFactor(P.pos, B.pos))) {
+          B.state = Math.random() < (B.camp || eating ? 0.75 : dist < 12 ? 0.55 : 0.25) && !fireNear ? 'huff' : 'leave'; B.t = 0;
           g.audio?.bearHuff(B.pos, P.pos);
           if (B.state === 'huff') g.toast('A black bear rears up, popping its jaws. Stand your ground — don\'t run.');
         }
+        if (g.fire.nearest < 180) { B.state = 'leave'; B.t = 0; }
         break;
+      }
       case 'huff':
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
@@ -505,6 +592,7 @@ export class Fauna {
         break;
       case 'leave':
         want = toP + Math.PI; spd = 5;
+        if (g.fire.nearestCell && g.fire.nearest < 220) want = Math.atan2(B.pos.x - g.fire.nearestCell.x, B.pos.z - g.fire.nearestCell.z);   // (ahead of the front, whatever you are doing)
         if (dist > 120) { B.state = 'off'; B.m.visible = false; return; }
         break;
     }
@@ -518,32 +606,41 @@ export class Fauna {
     if (dist > 260) { B.state = 'off'; B.m.visible = false; return; }
     this.animBear(B, dt);
   }
+  // near: an encounter dealt by the country (the nearest of the map's bears is brought in behind you);
+  // otherwise one whose own wandering has brought it close gets its body where it stands
   spawnBear(near = false) {
-    const g = this.game, P = g.player.pos, B = this.bear;
+    const g = this.game, P = g.player.pos, B = this.bear, eco = g.eco;
     if (g.season === 'winter' && !near) return; // denned up
-    // where a bear would be is where the food is this season: the first green in the meadows,
-    // bottoms and wet coves in spring; berries in the openings, heath and forest edges in summer;
-    // acorns under the oaks on the dry ridges in autumn (hard mast — they gorge before denning)
-    const k = (x, z) => cellIndex(x, z);
-    const food = (x, z) => {
-      const c = k(x, z), tpi = W.tpi[c], m = W.moist[c], open = openAt(x, z), dens = forestDensity(x, z);
-      if (g.season === 'spring') return open * 1.2 + (m > 0.6 && tpi < 0 ? 0.8 : 0);
-      if (g.season === 'summer') return open * 1.0 + (dens > 0.3 && dens < 0.65 ? 0.7 : 0) + (m > 0.5 ? 0.2 : 0);
-      return (tpi > 2 ? 0.9 : 0) + (dens > 0.5 ? 0.5 : 0) + (m < 0.5 ? 0.3 : 0);
-    };
-    let best = null, bs = -1;
+    if (B.state === 'den') return;
+    if (B.grp) { B.grp.live = false; B.grp = null; }
+    const G = eco.nearest('bear', P.x, P.z, near ? 1e9 : 240, !near);
+    if (!G) return;
+    // where a bear would be is where the food is this season (ecology.js: the first green in spring, berries
+    // in the openings and old burns in summer, acorns under the oaks in autumn if the oaks bore)
+    let best = null, bs = -1e9;
     for (let tries = 0; tries < 18; tries++) {
-      const a = g.player.yaw + Math.PI + (Math.random() - 0.5) * 2.4;
-      const d = near ? 26 + Math.random() * 10 : 50 + Math.random() * 40;
-      const x = P.x - Math.sin(a) * d, z = P.z - Math.cos(a) * d;
+      let x, z;
+      if (near) { const a = g.player.yaw + Math.PI + (Math.random() - 0.5) * 2.4, d = 26 + Math.random() * 10; x = P.x - Math.sin(a) * d; z = P.z - Math.cos(a) * d; }
+      else { const a = Math.random() * 6.28, d = Math.random() * 50; x = G.x + Math.sin(a) * d; z = G.z + Math.cos(a) * d; if (Math.hypot(x - P.x, z - P.z) < 60) continue; }
       if (g.waterAt(x, z) || Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) continue;
-      const sc = food(x, z) + Math.random() * 0.3;
+      const sc = eco.at('bear', x, z) + Math.random() * 0.3;
       if (sc > bs) { bs = sc; best = [x, z]; }
     }
     if (!best) return;
     const [x, z] = best;
     B.pos.set(x, g.groundY(x, z), z);
     B.yaw = Math.random() * 6.28; B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null;
+    B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0;
+  }
+  // woken by one with its head in your satchel
+  bearAtCamp(G) {
+    const g = this.game, P = g.player, B = this.bear;
+    if (B.state === 'den') return;
+    if (B.grp && B.grp !== G) B.grp.live = false;
+    const a = Math.random() * 6.28, x = P.pos.x + Math.sin(a) * 7, z = P.pos.z + Math.cos(a) * 7;
+    B.pos.set(x, g.groundY(x, z), z); B.yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
+    B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null; B.grp = G; G.live = true; B.goal = false; B.look = 3;
+    g.audio?.bearHuff(B.pos, P.pos);
   }
   // a winter den at the back of a cave: the bear sleeps until something wakes it
   denBear(cave) {
@@ -563,15 +660,19 @@ export class Fauna {
   // ---- squirrels & rabbits
   updateCritters(dt) {
     const g = this.game, P = g.player.pos;
-    if (g.env.dayFactor < 0.15) { for (const c of this.critters) if (c.state !== 'off') { c.state = 'off'; c.m.visible = false; } return; }
+    if (g.env.dayFactor < 0.15) { for (const c of this.critters) if (alive(c)) { c.state = 'off'; c.m.visible = false; } return; }
+    // with a fire coming, the small things come through ahead of it, and do not stop for you
+    const fc = g.fire.nearest < 240 ? g.fire.nearestCell : null;
     for (const c of this.critters) {
+      if (c.state === 'dead') continue;
       if (c.state === 'off') {
-        if (Math.random() < dt * 0.05) {
-          const a = Math.random() * 6.28, d = 12 + Math.random() * 25;
+        if (Math.random() < dt * (fc ? 0.35 : 0.05)) {
+          const a = fc ? Math.atan2(fc.z - P.z, fc.x - P.x) + (Math.random() - 0.5) * 1.4 : Math.random() * 6.28, d = 12 + Math.random() * 25;
           const x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
           if (g.waterAt(x, z)) continue;
           if (c.kind === 'squirrel' && forestDensity(x, z) < 0.5) continue;
           c.pos.set(x, g.groundY(x, z), z); c.state = 'idle'; c.t = 0; c.climb = 0; c.m.visible = true;
+          if (fc) { const r = Math.atan2(x - fc.x, z - fc.z) + (Math.random() - 0.5) * 0.6, sp = c.kind === 'rabbit' ? 7 : 5.5; c.state = 'run'; c.vx = Math.sin(r) * sp; c.vz = Math.cos(r) * sp; }
         }
         continue;
       }
@@ -651,19 +752,34 @@ export class Fauna {
     const day = g.env.dayFactor;
     this.birdMesh.userData.flap.value = g.time;
     const storm = g.env.weather.storm > 0.5 || g.env.weather.rain > 0.5; // birds sit tight in the rain
+    if ((this.carrT -= dt) < 0) { this.carrT = 2; this.carr = g.eco.carrion(P.x, P.z, 600, true); }
+    const C = this.carr && !this.carr.gone ? this.carr : null;
     for (let fi = 0; fi < this.flocks.length; fi++) {
       const F = this.flocks[fi];
       F.t += dt;
       F.a += dt * [0.2, 0.1, 0.45, 0.12][fi] * (fi % 2 ? 1 : -1);
       const far = Math.hypot(F.c.x - P.x, F.c.z - P.z);
-      if (far > 260 || F.c.y === 0) {
-        F.c.set(P.x + (Math.random() - 0.5) * 300, 0, P.z + (Math.random() - 0.5) * 300);
-        F.c.y = g.groundY(F.c.x, F.c.z) + F.h;
-        F.landed = F.ground;
+      // Something dead within reach of their eyes and noses: the vultures come and turn low over it, and the
+      // ground crows are on it till you walk up. A kettle that holds one place is a signpost.
+      const cd = C ? Math.hypot(C.x - P.x, C.z - P.z) : 1e9, bound = C && (fi === 0 || (fi === 3 && cd < 320));
+      F.tight = bound && fi === 0 ? 0.5 : 1;
+      if (bound && fi === 0) {
+        if (far > 700 || F.c.y === 0) F.c.set(C.x, 1, C.z);
+        F.c.x += (C.x - F.c.x) * Math.min(1, dt * 0.3); F.c.z += (C.z - F.c.z) * Math.min(1, dt * 0.3); F.c.y = C.y + 30;
+        if (cd < 260 && day > 0.5 && !g.inCave) g.learn?.('carrion');
+      } else if (bound) {
+        if (F.landed) F.c.set(C.x, 1, C.z);
+        else if (F.t > 20 && cd > 26) { F.landed = true; F.c.set(C.x, 1, C.z); }
+      } else {
+        if (far > 260 || F.c.y === 0) {
+          F.c.set(P.x + (Math.random() - 0.5) * 300, 0, P.z + (Math.random() - 0.5) * 300);
+          F.c.y = g.groundY(F.c.x, F.c.z) + F.h;
+          F.landed = F.ground;
+        }
+        F.c.x += Math.cos(F.a * 0.3) * dt * 3; F.c.z += Math.sin(F.a * 0.3) * dt * 3;
       }
-      F.c.x += Math.cos(F.a * 0.3) * dt * 3; F.c.z += Math.sin(F.a * 0.3) * dt * 3;
       if (F.ground && F.landed && Math.hypot(F.c.x - P.x, F.c.z - P.z) < 14) { F.landed = false; F.t = 0; g.audio?.flush(); }
-      if (F.ground && !F.landed && F.t > 25) { F.c.set(P.x + (Math.random() - 0.5) * 200, 0, P.z + (Math.random() - 0.5) * 200); F.c.y = 1; F.landed = true; }
+      if (F.ground && !F.landed && F.t > 25 && !bound) { F.c.set(P.x + (Math.random() - 0.5) * 200, 0, P.z + (Math.random() - 0.5) * 200); F.c.y = 1; F.landed = true; }
     }
     const BM = this.birdMesh.userData, e = this._eu || (this._eu = new THREE.Euler(0, 0, 0, 'YXZ')), q = this._q || (this._q = new THREE.Quaternion()), sv = this._sv || (this._sv = new THREE.Vector3());
     for (let i = 0; i < this.NB; i++) {
@@ -683,7 +799,7 @@ export class Fauna {
         b.pk = pk;
       } else {
         const a = F.a + i * 0.63;
-        const rr = F.r * (kind === 1 ? 0.45 + (j % 5) * 0.08 : 0.6 + (i % 5) * 0.1);
+        const rr = F.r * (F.tight || 1) * (kind === 1 ? 0.45 + (j % 5) * 0.08 : 0.6 + (i % 5) * 0.1);
         tx = F.c.x + Math.cos(a) * rr; tz = F.c.z + Math.sin(a) * rr;
         ty = (F.ground ? g.groundY(F.c.x, F.c.z) + 8 + F.t * 2 : F.c.y) + Math.sin(F.t * (kind === 1 ? 0.2 : 1) + i) * (kind === 1 ? 6 : 3);
         const ax = (tx - b.p.x) * 0.8 - b.v.x * 0.6, ay = (ty - b.p.y) * 0.8 - b.v.y * 0.6, az = (tz - b.p.z) * 0.8 - b.v.z * 0.6;
@@ -722,31 +838,42 @@ export class Fauna {
     const g = this.game, P = g.player;
     this.turkeyT -= dt;
     const day = g.env.dayFactor > 0.4 && g.env.weather.rain < 0.5;
-    if (this.turkeyT < 0 && day && !this.turkeys.some((t) => t.state !== 'off')) {
-      this.turkeyT = 60 + Math.random() * 90;
-      for (let tries = 0; tries < 16; tries++) {
-        const a = Math.random() * 6.28, d = 45 + Math.random() * 45, x = P.pos.x + Math.cos(a) * d, z = P.pos.z + Math.sin(a) * d;
+    if (!this.turkeys.some(alive)) {
+      this.release();
+      // one of the map's flocks (ecology.js), if it is scratching about within a couple of hundred metres
+      const G = this.turkeyT < 0 && day ? g.eco.nearest('turkey', P.pos.x, P.pos.z, 200, true) : null;
+      if (this.turkeyT < 0) this.turkeyT = 6 + Math.random() * 8;
+      if (G) for (let tries = 0; tries < 16; tries++) {
+        const a = Math.random() * 6.28, d = Math.random() * 60, x = G.x + Math.cos(a) * d, z = G.z + Math.sin(a) * d;
         const dens = forestDensity(x, z);
-        if (dens < 0.25 || dens > 0.85 || g.waterAt(x, z) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue;
-        const n = 3 + Math.floor(Math.random() * 5);
-        this.turkeys.forEach((T, i) => { if (i >= n) return; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0; });
+        if (Math.hypot(x - P.pos.x, z - P.pos.z) < 45 || dens < 0.25 || dens > 0.85 || g.waterAt(x, z) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue;
+        let n = Math.min(7, G.n);
+        this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0; });
+        this.flockG = G; G.live = true;
         break;
       }
     }
+    const fc = g.fire.nearest < 200 ? g.fire.nearestCell : null;
+    this.flockN = 0;
     for (const T of this.turkeys) {
-      if (T.state === 'off') continue;
+      if (!alive(T)) continue;
       T.t += dt;
+      this.flockX = T.pos.x; this.flockZ = T.pos.z; this.flockN++;
       const dx = T.pos.x - P.pos.x, dz = T.pos.z - P.pos.z, dist = Math.hypot(dx, dz);
       const fear = P.noise > 0.8 ? 40 : P.noise > 0.3 ? 26 : 16;
+      const K = this.nearCoyote(T.pos), hunted = K && this._kd < 22;
+      const away = fc ? Math.atan2(T.pos.x - fc.x, T.pos.z - fc.z) : hunted ? Math.atan2(T.pos.x - K.pos.x, T.pos.z - K.pos.z) : Math.atan2(dx, dz);
       let want = T.yaw, spd = 0;
-      if (T.state === 'feed') {
-        spd = Math.sin(T.t * 0.7 + T.seed) > 0.1 ? 0.5 : 0; want = T.yaw + Math.sin(T.t * 0.4 + T.seed) * 0.8;
-        if (dist < fear || this.turkeys.some((o) => o.state === 'run' || o.state === 'fly')) { T.state = 'run'; T.t = 0; }
+      if (T.state === 'feed' || T.state === 'alert') {
+        // heads up at an alarm call, standing tall and still; back to scratching if nothing comes of it
+        if (T.state === 'feed') { spd = Math.sin(T.t * 0.7 + T.seed) > 0.1 ? 0.5 : 0; want = T.yaw + Math.sin(T.t * 0.4 + T.seed) * 0.8; }
+        else if (T.t > 6) T.state = 'feed';
+        if (dist < fear * (T.state === 'alert' ? 1.3 : 1) || fc || hunted || this.turkeys.some((o) => o.state === 'run' || o.state === 'fly')) { T.state = 'run'; T.t = 0; }
       } else if (T.state === 'run') {
-        spd = 5.5; want = Math.atan2(dx, dz) + Math.sin(T.seed) * 0.5;
-        if (T.t > 1.2 + T.seed % 1 || dist < 8) { T.state = 'fly'; T.t = 0; g.audio?.flush?.(T.pos, P.pos); }
+        spd = 5.5; want = away + Math.sin(T.seed) * 0.5;
+        if (T.t > 1.2 + T.seed % 1 || dist < 8 || hunted) { T.state = 'fly'; T.t = 0; g.audio?.flush?.(T.pos, P.pos); }
       } else if (T.state === 'fly') {
-        spd = 13; want = Math.atan2(dx, dz) + Math.sin(T.seed) * 0.3; T.alt = Math.min(14, T.alt + dt * 7);
+        spd = 13; want = away + Math.sin(T.seed) * 0.3; T.alt = Math.min(14, T.alt + dt * 7);
         if (T.t > 4) { T.state = 'off'; T.m.visible = false; continue; }
       }
       if (T.state !== 'fly' && spd > 0) { T.decide = (T.decide || 0) - dt; if (T.decide <= 0) { T.decide = 0.4; T.sy = steer(g, T, want, spd, { wade: 0.3 }); } want = T.sy ?? want; }
@@ -789,7 +916,7 @@ export class Fauna {
     const peck = T.state === 'feed' && T.speed < 0.2 && !S ? Math.max(0, Math.sin(T.t * 4 + T.seed)) ** 2 : 0;
     const bob = T.speed > 0.1 && !F ? Math.sin(ph * 2) * 0.12 : 0;
     const tw = this.twitch(T, dt, 1.5);
-    pose(u.neck, peck * 1.9 + bob + run * 0.55 + F * 1.0 - S * 0.45, T.twK === 0 ? tw * 0.6 : 0);
+    pose(u.neck, peck * 1.9 + bob + run * 0.55 + F * 1.0 - S * 0.45 - (T.state === 'alert' ? 0.3 : 0), T.twK === 0 ? tw * 0.6 : 0);
     pose(u.head, peck * 0.4 - run * 0.4 - F * 0.9 + S * 0.35);
     // wings: folded; dragged in a strut; out and beating in flight, gliding between bursts
     const beat = F * (Math.sin(T.t * 3) > -0.3 ? Math.sin(T.t * 22) : 0.15);
@@ -846,16 +973,19 @@ export class Fauna {
   // (tools/faunaview.mjs: one animal held in a state, in place, with its animation running)
   stage(s, dt) {
     this.dress(this.game.season);
-    if (Array.isArray(s)) { this._staged = new Set(); for (const o of s) { this._many = true; this.stage(o, dt); } this._many = false; for (const o of [...this.deer, this.bear, ...this.turkeys, ...this.critters]) if (!this._staged.has(o)) { o.m.visible = false; o.state = 'off'; } return; }
+    if (Array.isArray(s)) { this._staged = new Set(); for (const o of s) { this._many = true; this.stage(o, dt); } this._many = false; for (const o of [...this.deer, this.bear, ...this.turkeys, ...this.critters, ...this.coyotes, this.coon]) if (!this._staged.has(o)) { o.m.visible = false; o.state = 'off'; } return; }
     const deer = /buck|doe|fawn|yearling/.test(s.what), turkey = /turkey|tom|hen|poult/.test(s.what);
     const free = (o) => !this._staged || !this._staged.has(o);
-    const A = deer ? this.deer.find((d) => d.m.userData.kind === s.what && free(d)) || this.deer.find(free) : /bear/.test(s.what) ? this.bear : turkey ? this.turkeys.find((t) => t.kind === (s.what === 'turkey' ? 'hen' : s.what) && free(t)) || this.turkeys.find(free) : this.critters.find((c) => c.kind === s.what && free(c));
+    const coy = /coyote/.test(s.what), coon = /raccoon/.test(s.what);
+    const A = coy ? this.coyotes.find(free) : coon ? this.coon : deer ? this.deer.find((d) => d.m.userData.kind === s.what && free(d)) || this.deer.find(free) : /bear/.test(s.what) ? this.bear : turkey ? this.turkeys.find((t) => t.kind === (s.what === 'turkey' ? 'hen' : s.what) && free(t)) || this.turkeys.find(free) : this.critters.find((c) => c.kind === s.what && free(c));
     if (this._many) this._staged.add(A);
-    else for (const o of [...this.deer, this.bear, ...this.turkeys, ...this.critters]) if (o !== A) { o.m.visible = false; o.state = 'off'; }
+    else for (const o of [...this.deer, this.bear, ...this.turkeys, ...this.critters, ...this.coyotes, this.coon]) if (o !== A) { o.m.visible = false; o.state = 'off'; }
     A.pos.set(s.x, this.game.groundY(s.x, s.z), s.z); A.yaw = s.yaw; A.state = s.state === 'walk' ? (turkey ? 'feed' : deer ? 'travel' : 'forage') : s.state === 'run' && !turkey && !deer && /bear/.test(s.what) ? 'charge' : s.state; A.t = s.state === 'huff' ? 1.2 : (A.t || 0) + dt; A.m.visible = true;
     if (s.state === 'strut') A.state = 'strut';
     A.speed = s.speed ?? { walk: deer ? 1.4 : turkey ? 0.6 : 1.1, flee: 10, run: turkey ? 5.5 : /bear/.test(s.what) ? 8 : 5, hop: 1.5, climb: 3.5 }[s.state] ?? 0;
-    if (deer) this.animDeer(A, dt);
+    if (coy) { A.state = 'on'; A.act = s.state === 'feed' ? 1 : 0; if (s.state === 'howl') A.howlT = 1; A.speed = s.speed ?? { walk: 1.4, trot: 3.4, run: 12 }[s.state] ?? 0; this.animCoyote(A, dt); }
+    else if (coon) { A.state = s.state === 'paw' ? 'paw' : 'sneak'; A.speed = s.speed ?? (s.state === 'walk' ? 0.9 : s.state === 'run' ? 4.5 : 0); this.animCoon(A, dt); }
+    else if (deer) this.animDeer(A, dt);
     else if (A === this.bear) this.animBear(A, dt);
     else if (turkey) { A.alt = s.state === 'fly' ? 3 : 0; this.animTurkey(A, dt); }
     else {
@@ -871,8 +1001,12 @@ export class Fauna {
     this.updateDeer(dt);
     this.updateBear(dt);
     this.updateCritters(dt);
+    this.updateCoyotes(dt);
+    this.updateCoon(dt);
     this.updateBirds(dt);
     this.updateBeaver(dt);
+    this.updateAlarm(dt);
+    if ((this.carcT -= dt) < 0) { this.carcT = 0.5; this.syncCarcasses(); }
   }
 
   updateBeaver(dt) {
@@ -905,8 +1039,379 @@ export class Fauna {
     }
   }
 
+  // ---- coyotes: one pack, two to four. Laid up by day; from dusk they travel, hunt deer in earnest,
+  // come to anything dead, and will keep pace with a person who is hurt, bleeding or carrying meat,
+  // just outside the light. Fire they will not come near.
+  nearCoyote(p) {
+    let b = null, bd = 1e9;
+    for (const C of this.coyotes) { if (C.state === 'off') continue; const d = Math.hypot(C.pos.x - p.x, C.pos.z - p.z); if (d < bd) { bd = d; b = C; } }
+    this._kd = bd;
+    return b;
+  }
+  spawnPack(G) {
+    const g = this.game, P = g.player.pos, K = this.pack;
+    let x = G.x, z = G.z; const d = Math.hypot(x - P.x, z - P.z);
+    if (d < 60) { const k = 60 / (d || 1); x = d ? P.x + (x - P.x) * k : P.x + 60; z = P.z + (z - P.z) * k; }   // (never out of thin air beside you)
+    if (g.waterAt(x, z) || Math.abs(x) > HALF - 30 || Math.abs(z) > HALF - 30) return false;
+    let i = 0;
+    for (const C of this.coyotes) {
+      if (i++ >= G.n) break;
+      C.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); C.pos.y = g.groundY(C.pos.x, C.pos.z);
+      C.yaw = Math.random() * 6.28; C.state = 'on'; C.t = Math.random() * 5; C.speed = 0; C.m.visible = true; C.dart = 0; C.act = 0; C.howlT = 0;
+    }
+    K.g = G; G.live = true; K.mode = 'roam'; K.t = 0; K.tgt = null; K.think = 0; K.huntCool = 4; K.push = 0; K.scared = false; K.x = x; K.z = z;
+    return true;
+  }
+  packOff() {
+    const K = this.pack;
+    for (const C of this.coyotes) { C.state = 'off'; C.m.visible = false; }
+    if (K.g) { K.g.x = K.x; K.g.z = K.z; K.g.live = false; K.g.cool = this.game.absTime() + (K.scared ? 0.12 : 0.02); }
+    K.g = null; K.mode = 'off'; K.t = 3; K.tgt = null;
+  }
+  // driven off: a brand in the face, a stone, a person running at them
+  scatter() { const K = this.pack; if (K.mode === 'off') return; K.mode = 'flee'; K.scared = true; K.t = 0; K.tgt = null; for (const C of this.coyotes) C.dart = 0; }
+  howling() { for (const C of this.coyotes) if (C.state !== 'off' && C.speed < 1) C.howlT = 2.5 + Math.random() * 2; }
+  // the one they will try for: the nearest, and a fawn or a yearling before a grown deer
+  pickPrey(p) {
+    let best = null, bs = 140;
+    for (const D of this.deer) {
+      if (D.state === 'off') continue;
+      const k = D.m.userData.kind, s = Math.hypot(D.pos.x - p.x, D.pos.z - p.z) * (k === 'fawn' ? 0.5 : k === 'yearling' ? 0.75 : 1);
+      if (s < bs) { bs = s; best = D; }
+    }
+    return best;
+  }
+  // which way is away from fire, if it is near enough to matter (a campfire's light, a wildfire's front)
+  fireAway(p) {
+    const g = this.game;
+    for (const f of g.fires) if (f.burn > 0 && Math.hypot(p.x - f.x, p.z - f.z) < 13) return Math.atan2(p.x - f.x, p.z - f.z);
+    const n = g.fire.nearestCell;
+    if (n && g.fire.nearest < 300 && Math.hypot(p.x - n.x, p.z - n.z) < 110) return Math.atan2(p.x - n.x, p.z - n.z);
+    return null;
+  }
+  updateCoyotes(dt) {
+    const g = this.game, eco = g.eco, P = g.player, K = this.pack;
+    const night = g.env.dayFactor < 0.5;
+    if (K.mode === 'off') {
+      if ((K.t -= dt) > 0) return;
+      K.t = 3;
+      const G = eco.pack;
+      if (!G || G.n <= 0 || G.live || G.cool > g.absTime()) return;
+      // the map's pack, when it is close: after dark, or by day only if it is on a carcass
+      if (Math.hypot(G.x - P.pos.x, G.z - P.pos.z) < 190 && (night || eco.carrion(G.x, G.z, 60))) this.spawnPack(G);
+      return;
+    }
+    const G = K.g, L = this.coyotes[0], snow = (g.env.snowCover || 0) > 0.5;
+    K.t += dt; K.push = Math.max(0, K.push - dt * 1.5);
+    K.x = L.pos.x; K.z = L.pos.z; G.x = K.x; G.z = K.z;
+    const pd = Math.hypot(L.pos.x - P.pos.x, L.pos.z - P.pos.z);
+    const lit = P.lightLevel > 0, fireNear = g.nearFire(12), bold = !lit && !fireNear;
+    if ((K.think -= dt) <= 0) {
+      K.think = 1; K.huntCool -= 1;
+      if (K.mode === 'flee') { if (K.t > 14 || pd > 190) { this.packOff(); return; } }
+      else if (K.mode !== 'hunt') {
+        const C = eco.carrion(L.pos.x, L.pos.z, 220), B = this.bear;
+        const bearOn = C && B.state !== 'off' && Math.hypot(B.pos.x - C.x, B.pos.z - C.z) < 25;      // (the bear eats first)
+        const tooNear = C && Math.hypot(P.pos.x - C.x, P.pos.z - C.z) < (bold ? 20 : 34);             // (and so, for now, do you)
+        const prey = !C && K.huntCool <= 0 && g.absTime() > (G.fed || 0) ? this.pickPrey(L.pos) : null;
+        const weak = P.stats.health < 45 || (P.bleeding || 0) > 0.05 || eco.scent > 0.45;
+        const was = K.mode;
+        if (prey) { K.mode = 'hunt'; K.t = 0; K.tgt = prey; }
+        else if (C && !bearOn && !tooNear) { K.mode = 'feed'; K.tgt = C; }
+        else if ((weak || tooNear) && pd < 170 && (night || tooNear)) K.mode = 'shadow';
+        else if (!night) { K.mode = 'flee'; K.scared = false; K.t = 0; }                                // daylight: they slip away to lie up
+        else { K.mode = 'roam'; eco.packPlan(G, 0); }
+        if (K.mode === 'shadow' && was !== 'shadow') { K.a0 = Math.atan2(L.pos.x - P.pos.x, L.pos.z - P.pos.z); if (!this.shadowSaid && pd < 60) { this.shadowSaid = true; g.toast(lit ? 'Eyes at the edge of your light, low, more than one pair. Coyotes, keeping pace.' : 'Something is moving with you in the dark, just out of sight. More than one.'); } }
+        // a person nearly done, with no fire and no light: one of them will come in and try you
+        if (K.mode === 'shadow' && P.stats.health < 30 && bold && (K.dartT -= 1) <= 0) { K.dartT = 12 + Math.random() * 14; const C2 = this.nearCoyote(P.pos); if (C2) { C2.dart = 1; C2.dT = 0; } }
+      }
+      // run at them and they give ground
+      if (P.noise > 0.8 && pd < 16 && K.mode === 'shadow') K.push = 22;
+    }
+    K.a0 += dt * 0.05;
+    let caught = false;
+    for (const C of this.coyotes) {
+      if (C.state === 'off') continue;
+      C.t += dt;
+      const dx = C.pos.x - P.pos.x, dz = C.pos.z - P.pos.z, dist = Math.hypot(dx, dz);
+      const side = (C.i % 2 ? 1 : -1) * (1 + (C.i >> 1));
+      let want = C.yaw, spd = 0, face = null;
+      C.act = 0;
+      if (K.mode === 'roam') {
+        if (C === L) {
+          // the leader makes for wherever the pack is bound tonight; the rest trail it in a loose file
+          const gx = G.tx ?? G.hx, gz = G.tz ?? G.hz, d = Math.hypot(gx - C.pos.x, gz - C.pos.z);
+          if (d > 14) { want = Math.atan2(gx - C.pos.x, gz - C.pos.z); spd = 3.3; } else spd = Math.sin(C.t * 0.5) > 0.3 ? 1.2 : 0;
+        } else {
+          const fx = L.pos.x - Math.sin(L.yaw) * 3 * Math.abs(side) + Math.cos(L.yaw) * side * 1.5, fz = L.pos.z - Math.cos(L.yaw) * 3 * Math.abs(side) - Math.sin(L.yaw) * side * 1.5;
+          const d = Math.hypot(fx - C.pos.x, fz - C.pos.z);
+          if (d > 2.5) { want = Math.atan2(fx - C.pos.x, fz - C.pos.z); spd = d > 12 ? 5 : L.speed > 0.5 ? 3.5 : 1.5; }
+        }
+      } else if (K.mode === 'hunt') {
+        // the leader runs it straight down; the others swing wide and ahead, to turn it
+        const D = K.tgt, ed = Math.hypot(D.pos.x - C.pos.x, D.pos.z - C.pos.z);
+        const lead = C === L ? 0 : Math.min(18, ed * 0.6), wide = C === L ? 0 : side * 7;
+        const fx = D.pos.x + Math.sin(D.yaw) * lead + Math.cos(D.yaw) * wide, fz = D.pos.z + Math.cos(D.yaw) * lead - Math.sin(D.yaw) * wide;
+        want = Math.atan2(fx - C.pos.x, fz - C.pos.z); spd = 12.6;
+        const k = D.m.userData.kind;
+        if (ed < 1.8 && D.state !== 'off' && Math.random() < dt * 0.22 * (k === 'fawn' ? 3 : k === 'yearling' ? 1.5 : 1)) caught = true;
+      } else if (K.mode === 'feed') {
+        const T = K.tgt, a = C.i * 1.6, fx = T.x + Math.sin(a) * 1.1, fz = T.z + Math.cos(a) * 1.1, d = Math.hypot(fx - C.pos.x, fz - C.pos.z);
+        if (d > 0.8) { want = Math.atan2(fx - C.pos.x, fz - C.pos.z); spd = d > 20 ? 4.5 : d > 3 ? 2 : 0.8; }
+        else { C.act = Math.sin(C.t * 0.4 + C.i) > -0.5 ? 1 : 0; face = T; }                           // (tearing at it, and looking up between)
+      } else if (K.mode === 'shadow') {
+        // spread round you at the edge of what you can see, moving when you move, standing when you stand
+        const R = (bold ? 22 : 36) + C.i * 3 + K.push, a = K.a0 + C.i * 1.15;
+        const fx = P.pos.x + Math.sin(a) * R, fz = P.pos.z + Math.cos(a) * R, d = Math.hypot(fx - C.pos.x, fz - C.pos.z);
+        if (d > 3) { want = Math.atan2(fx - C.pos.x, fz - C.pos.z); spd = d > 14 ? 6.5 : 2.6; } else face = P.pos;
+        if (C.dart) {
+          C.dT += dt; want = Math.atan2(-dx, -dz); spd = 9; face = null;
+          if (!bold || C.dT > 5) C.dart = 0;
+          else if (dist < 1.5) { C.dart = 0; K.push = 16; P.hurt(7, 'coyote'); P.bleeding = Math.min(1, (P.bleeding || 0) + 0.2); g.audio?.yelp?.(C.pos, P.pos, true); g.toast('Teeth in your calf, and gone again before you can turn. Get a light. Get a fire.'); }
+        }
+      } else { want = Math.atan2(dx, dz) + side * 0.25; spd = K.scared ? 11.5 : 4; }
+      const fa = C.dart ? null : this.fireAway(C.pos);
+      if (fa !== null) { want = fa; spd = Math.max(spd, 6); face = null; }
+      if (spd > 0.3) { C.decide = (C.decide || 0) - dt; if (C.decide <= 0) { C.decide = 0.25; C.sy = steer(g, C, want, spd, { trail: K.mode === 'roam', wade: 0.6 }); } want = C.sy ?? want; }
+      else if (face) want = Math.atan2(face.x - C.pos.x, face.z - C.pos.z);
+      C.yaw = lerpAngle(C.yaw, want, dt * (spd > 6 ? 5 : 3.5));
+      C.speed = lerp(C.speed, spd, dt * 3);
+      const r = resolveCircle(g.colliders, C.pos.x + Math.sin(C.yaw) * C.speed * dt, C.pos.z + Math.cos(C.yaw) * C.speed * dt, 0.35, C.pos.y);
+      C.pos.x = r.x; C.pos.z = r.z; C.pos.y = g.groundY(C.pos.x, C.pos.z);
+      this.animCoyote(C, dt);
+    }
+    if (K.mode === 'hunt') {
+      const D = K.tgt;
+      if (caught) {
+        const near = Math.hypot(D.pos.x - P.pos.x, D.pos.z - P.pos.z);
+        K.tgt = this.killDeer(D, 'coyote'); K.mode = 'feed'; K.huntCool = 120; G.fed = g.absTime() + 1.0;
+        g.audio?.yelp?.(D.pos, P.pos);
+        g.later(5 + Math.random() * 4, () => eco.howl(true));
+        if (near < 110) g.toast('The deer goes down in a knot of grey backs. It is over quickly.');
+        g.learn?.('carrion');
+      } else if (D.state === 'off') {
+        // out of your sight the chase ends one way or the other
+        if (this.herd && Math.random() < (snow ? 0.5 : 0.25)) { K.tgt = eco.die(this.herd, 'coyote', D.pos.x, D.pos.z); K.mode = 'feed'; G.fed = g.absTime() + 1.0; g.later(8, () => eco.howl(true)); }
+        else { K.mode = 'roam'; K.tgt = null; }
+        K.huntCool = 70;
+      } else if (K.t > 24) { K.mode = 'roam'; K.tgt = null; K.huntCool = 70; }                       // winded: most chases end like this
+    }
+    if (pd > 260) this.packOff();
+  }
+  animCoyote(C, dt) {
+    const u = C.m.userData, sk = u.mesh.scale.x, g = this.game, spd = C.speed / sk;
+    gait(C, GAITS.coyote, spd, dt, u.legLen);
+    const run = C.gKind === 2 ? clamp((spd - 5.5) / 4, 0, 1) : 0, walk = clamp(spd / 1.2, 0, 1) * (1 - run);
+    const drop = this.place(C, u.L * sk, dt, 0.16 * sk), ph = C.gPh * TAU;
+    const rock = run * 0.16 * Math.sin(ph + 0.4) + walk * 0.02 * Math.sin(ph * 2);
+    u.body.position.y = u.body.userData.p0[1] + (-drop + (C.fix || 0)) / sk;
+    pose(u.body, -C.pitch + rock, 0, C.roll);
+    const comp = C.pitch - rock;
+    u.legs.forEach((J, i) => {
+      stride(C, i, _st);
+      const sw = _st.sw * C.gAmp, l = _st.lift * clamp(spd / 0.4, 0, 1);
+      if (i < 2) { pose(J[0], sw + comp - l * (0.2 + run * 0.3), 0, -C.roll); pose(J[1], -l * 0.25); pose(J[2], l * (1.2 + run * 0.6)); }
+      else { pose(J[0], sw + comp - l * 0.2, 0, -C.roll); pose(J[1], l * (0.45 + run * 0.3)); pose(J[2], -l * (1.0 + run * 0.5)); }
+      this.bend(C, J, i);
+    });
+    // head low on a trot, down in the carcass, thrown back to howl; watching you when it stands
+    C.howlT = Math.max(0, (C.howlT || 0) - dt);
+    C.fdT = lerp(C.fdT ?? 0, C.act === 1 ? 1 : 0, Math.min(1, dt * 3)); C.hwT = lerp(C.hwT ?? 0, C.howlT > 0 ? 1 : 0, Math.min(1, dt * 4));
+    const look = spd < 0.5 && C.act !== 1 ? clamp(lerpAngle(0, Math.atan2(g.player.pos.x - C.pos.x, g.player.pos.z - C.pos.z) - C.yaw, 1), -1.2, 1.2) : 0;
+    C.lk = lerp(C.lk ?? 0, look, Math.min(1, dt * 3));
+    const tw = this.twitch(C, dt);
+    pose(u.neck, C.fdT * 1.15 - C.hwT * 0.8 + run * 0.25 + walk * 0.18 + walk * 0.04 * Math.sin(ph * 2 + 1), C.lk * 0.6 + (C.twK === 0 ? tw * 0.3 : 0));
+    pose(u.head, C.fdT * 0.5 - C.hwT * 0.7 - run * 0.2 + Math.sin(C.t * 9) * 0.06 * C.fdT, C.lk * 0.4);
+    u.ears.forEach((e, i) => pose(e, run * 0.7 + C.hwT * 0.5 + (C.twK === 1 + i ? -tw * 0.4 : 0)));
+    pose(u.tail, run * 0.8 + (C.twK === 3 ? tw * 0.2 : 0), 0, walk * 0.15 * Math.sin(ph));
+    const shine = g.env.dayFactor < 0.3 && g.player.lightLevel > 0 ? 1 : 0;
+    u.eyeMat.color.setRGB(shine * 2.0, shine * 2.2, shine * 1.2);
+    this.settle(C, [0, 1, 2, 3], 0.03, dt);
+  }
+
+  // ---- a raccoon: after dark, where you have stopped with food, or under the bag you hung. It comes in a
+  // few steps at a time; sit still and it will have its hands in your satchel. Stand up and it is gone.
+  coonRun(gone = false) {
+    const R = this.coon;
+    if (gone) { R.state = 'off'; R.m.visible = false; R.cool = 200; return; }
+    if (R.state === 'off' || R.state === 'run') return;
+    R.state = 'run'; R.t = 0; R.grab = 0;
+    this.game.audio?.coon?.(R.pos, this.game.player.pos);
+  }
+  updateCoon(dt) {
+    const g = this.game, eco = g.eco, P = g.player, R = this.coon;
+    const bag = eco.bag && Math.hypot(eco.bag.x - P.pos.x, eco.bag.z - P.pos.z) < 60 ? eco.bag : null;
+    if (R.state === 'off') {
+      if ((R.cool -= dt) > 0) return;
+      R.cool = 6;
+      if (g.env.dayFactor > 0.25 || g.season === 'winter' || g.env.indoor) return;       // (denned up through the cold months)
+      if (!(bag || (eco.still > 25 && eco.scent > 0.2)) || Math.random() > 0.3) return;
+      const tx = bag ? bag.x : P.pos.x, tz = bag ? bag.z : P.pos.z;
+      for (let t = 0; t < 8; t++) {
+        const a = Math.random() * 6.28, d = 22 + Math.random() * 10, x = tx + Math.sin(a) * d, z = tz + Math.cos(a) * d;
+        if (Math.hypot(x - P.pos.x, z - P.pos.z) < 18 || g.waterAt(x, z)) continue;
+        R.pos.set(x, g.groundY(x, z), z); R.yaw = Math.atan2(tx - x, tz - z); R.state = 'sneak'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = !!bag; R.m.visible = true;
+        break;
+      }
+      return;
+    }
+    R.t += dt;
+    const T = R.bag && eco.bag ? eco.bag : P.pos;
+    const dx = R.pos.x - P.pos.x, dz = R.pos.z - P.pos.z, dist = Math.hypot(dx, dz), ed = Math.hypot(T.x - R.pos.x, T.z - R.pos.z);
+    const seen = P.noise > 0.3 && dist < 9;
+    let want = R.yaw, spd = 0;
+    if (R.state === 'sneak') {
+      want = Math.atan2(T.x - R.pos.x, T.z - R.pos.z);
+      spd = Math.sin(R.t * 0.9 + R.seed) > -0.2 ? 0.9 : 0;                                // a few steps, a look, a few steps
+      if (seen || R.t > 120) this.coonRun();
+      else if (ed < (R.bag ? 1.0 : 1.4)) {
+        spd = 0;
+        if (R.bag) { R.state = 'paw'; R.t = 0; if (dist < 30 && !this.pawSaid) { this.pawSaid = true; g.toast('Something small is scrabbling at the tree where the bag hangs. It can\'t reach.'); } }
+        else if ((R.grab += dt) > 2.5) { const what = eco.steal(1); if (what) g.toast(`A raccoon has had its hands in your satchel, and is gone with ${what}.`); this.coonRun(); }
+      }
+    } else if (R.state === 'paw') { if (seen || R.t > 14 || !eco.bag) this.coonRun(); }
+    else { spd = 4.5; want = Math.atan2(dx, dz); if (R.t > 6 || dist > 45) { R.state = 'off'; R.m.visible = false; R.cool = 150; return; } }
+    if (spd > 0.3) { R.decide = (R.decide || 0) - dt; if (R.decide <= 0) { R.decide = 0.3; R.sy = steer(g, R, want, spd, { wade: 0.3 }); } want = R.sy ?? want; }
+    R.yaw = lerpAngle(R.yaw, want, dt * 4);
+    R.speed = lerp(R.speed, spd, dt * 4);
+    const r = resolveCircle(g.colliders, R.pos.x + Math.sin(R.yaw) * R.speed * dt, R.pos.z + Math.cos(R.yaw) * R.speed * dt, 0.2, R.pos.y);
+    R.pos.x = r.x; R.pos.z = r.z; R.pos.y = g.groundY(R.pos.x, R.pos.z);
+    this.animCoon(R, dt);
+  }
+  animCoon(R, dt) {
+    const u = R.m.userData, g = this.game;
+    gait(R, GAITS.raccoon, R.speed, dt, u.legLen);
+    this.place(R, u.L, dt);
+    const ph = R.gPh * TAU, mv = clamp(R.speed / 0.5, 0, 1), up = R.state === 'paw' ? 1 : 0;
+    R.upT = lerp(R.upT ?? 0, up, Math.min(1, dt * 4));
+    const U = R.upT, flex = mv * 0.12 * Math.sin(ph * 2);
+    u.body.position.y = u.body.userData.p0[1] + (R.fix || 0);
+    pose(u.body, -(R.pitch || 0) + flex - U * 1.05);                                      // (reared against the trunk)
+    const comp = (R.pitch || 0) - flex + U * 1.05;
+    u.legs.forEach((J, i) => {
+      stride(R, i, _st);
+      const sw = _st.sw * R.gAmp, l = _st.lift * mv;
+      if (i < 2) { pose(J[0], sw + comp * (1 - U) - l * 0.4 - U * (0.9 + Math.sin(R.t * 7 + i * 3) * 0.4)); pose(J[1], l * 0.8 + U * 0.5); }
+      else { pose(J[0], sw + comp - l * 0.3); pose(J[1], l * 0.5); }
+    });
+    const tw = this.twitch(R, dt, 1.5);
+    pose(u.head, 0.15 * (1 - mv) - U * 0.4 + (R.grab > 0 ? Math.sin(R.t * 12) * 0.08 + 0.3 : 0), R.twK === 0 ? tw * 0.6 : 0);
+    u.tail.forEach((b, i) => pose(b, 0, Math.sin(ph - i * 0.8) * 0.12 * mv));
+    const shine = g.env.dayFactor < 0.3 && g.player.lightLevel > 0 ? 1 : 0;
+    u.eyeMat.color.setRGB(shine * 2.2, shine * 1.9, shine * 1.0);
+    this.settle(R, U > 0.3 ? [2, 3] : [0, 1, 2, 3], 0, dt);
+  }
+
+  // ---- what lies dead: the carcasses near you get a body (a deer on its side; later, its bones;
+  // small game lies where it dropped), and lose it when you go
+  layDead(S, c) {
+    S.state = 'dead'; S.c = c; c.vis = S; S.pos.set(c.x, c.y, c.z); S.alt = 0; S.climb = 0;
+    S.m.visible = true; S.m.position.set(c.x, c.y + (c.k === 'turkey' ? 0.14 : 0.05), c.z); S.m.rotation.set(0, c.id * 1.7, Math.PI / 2);
+  }
+  syncCarcasses() {
+    const g = this.game, P = g.player.pos;
+    const far = (c) => c.gone || Math.hypot(c.x - P.x, c.z - P.z) > 190;
+    const bones = (c) => c.meat < 0.5 || c.rot > 3.5;
+    for (const V of this.dead) if (V.c && (far(V.c) || bones(V.c))) { V.m.visible = false; V.c.vis = null; V.c = null; }
+    for (const V of this.boneM) if (V.c && far(V.c)) { V.m.visible = false; V.c.vis = null; V.c = null; }
+    for (const S of this.critters) if (S.state === 'dead' && (!S.c || far(S.c))) { if (S.c) S.c.vis = null; S.c = null; S.state = 'off'; S.m.visible = false; }
+    for (const S of this.turkeys) if (S.state === 'dead' && (!S.c || far(S.c))) { if (S.c) S.c.vis = null; S.c = null; S.state = 'off'; S.m.visible = false; }
+    for (const c of g.eco.carcasses) {
+      if (c.vis || Math.hypot(c.x - P.x, c.z - P.z) > 170) continue;
+      if (c.k === 'deer') {
+        const b = bones(c), V = (b ? this.boneM : this.dead).find((v) => !v.c);
+        if (!V) continue;
+        V.c = c; c.vis = V; V.m.visible = true;
+        V.m.position.set(c.x, c.y + (b ? 0.02 : 0.17), c.z); V.m.rotation.set(0, c.id * 2.4, b ? 0 : Math.PI / 2);
+      } else {
+        const S = (c.k === 'turkey' ? this.turkeys : this.critters).find((s) => s.state === 'off' && (c.k === 'turkey' || s.kind === c.k));
+        if (S) this.layDead(S, c);
+      }
+    }
+  }
+
+  // ---- the alarm network. By day the woods have sentries: a squirrel up a trunk, the crows, a jay. They
+  // scold whatever is hunting under them, from where they sit, and follow it as it goes; deer and turkeys
+  // in earshot stop feeding and look that way. You are scolded too, unless you go quietly. And while a
+  // bear or the pack is close, nothing sings at all.
+  updateAlarm(dt) {
+    const g = this.game, eco = g.eco, P = g.player, env = g.env, B = this.bear;
+    let near = 1e9, T = null;
+    if (B.state !== 'off' && B.state !== 'den') { near = hyp(B.pos, P.pos); T = B; }
+    const C = this.nearCoyote(P.pos);
+    if (C && this._kd < near) { near = this._kd; T = C; }
+    if (near < 80) eco.hush = Math.min(1, eco.hush + dt * 0.8);
+    if ((this.alarmT -= dt) > 0) return;
+    this.alarmT = 3 + Math.random() * 4;
+    if (env.dayFactor < 0.35 || env.weather.rain > 0.6 || env.underground) return;        // (the sentries sleep too)
+    let who = null;
+    if (T && near < 170 && T.speed > 0.4) who = T;
+    else if (P.noise > 0.3 && !g.inCave && !env.indoor && Math.random() < (P.noise > 0.8 ? 0.7 : 0.3)) who = P;
+    if (!who) return;
+    const wp = who.pos;
+    if (forestDensity(wp.x, wp.z) < 0.3) return;                                          // (nothing to sit in)
+    let kind = 'jay', sx = 0, sz = 0;
+    const sq = this.critters.find((c) => c.kind === 'squirrel' && alive(c) && hyp(c.pos, wp) < 30), F = this.flocks[1];
+    if (sq) { kind = 'squirrel'; sx = sq.pos.x; sz = sq.pos.z; sq.twK = 1; sq.twT = 0; }
+    else if (hyp(F.c, wp) < 90 && Math.random() < 0.6) { kind = 'crow'; sx = F.c.x; sz = F.c.z; }
+    else { const a = Math.random() * 6.28, d = 8 + Math.random() * 16; sx = wp.x + Math.sin(a) * d; sz = wp.z + Math.cos(a) * d; if (g.season !== 'winter' && Math.random() < 0.35) kind = 'squirrel'; }
+    _v.set(sx, 0, sz);
+    g.audio?.scold?.(kind, _v, P.pos);
+    const heard = this.alarm(sx, sz, wp);
+    if ((who !== P && near < 150) || (heard && Math.hypot(sx - P.pos.x, sz - P.pos.z) < 60)) g.learn?.('alarm');
+  }
+  // an alarm call at (x, z) about something at wp: who hears it and looks up
+  alarm(x, z, wp) {
+    let n = 0;
+    for (const D of this.deer) {
+      if ((D.state !== 'graze' && D.state !== 'travel') || Math.hypot(D.pos.x - x, D.pos.z - z) > 75) continue;
+      D.state = 'alert'; D.t = 0; D.watch = wp; n++;
+    }
+    for (const T of this.turkeys) if (T.state === 'feed' && Math.hypot(T.pos.x - x, T.pos.z - z) < 60) { T.state = 'alert'; T.t = 0; n++; }
+    return n;
+  }
+
+  // ---- a thrown stone, asked every frame of its flight: what did it hit? (pos, vel: THREE.Vector3)
+  // Small game can be killed and lies where it fell, to pick up; a deer bolts; a coyote yelps and the pack
+  // goes; a bear may decide it has had enough of you.
+  stoneHit(pos, vel) {
+    const g = this.game, P = g.player, sp = vel ? vel.length() : 12;
+    const hit = (A, h, r) => alive(A) && Math.abs(pos.y - (A.m.position.y + h)) < r + 0.12 && Math.hypot(pos.x - A.pos.x, pos.z - A.pos.z) < r;
+    const out = this._hit || (this._hit = { kind: '', killed: false });
+    out.killed = false;
+    for (const c of this.critters) if (hit(c, 0.09, 0.3)) {
+      out.kind = c.kind; out.killed = sp > 5 && Math.random() < 0.7;
+      if (out.killed) this.layDead(c, g.eco.addCarcass(c.kind, c.pos.x, c.pos.z, 'stone'));
+      else { const a = Math.atan2(c.pos.x - P.pos.x, c.pos.z - P.pos.z) + (Math.random() - 0.5); c.state = 'run'; c.t = 0; c.vx = Math.sin(a) * 6.5; c.vz = Math.cos(a) * 6.5; g.audio?.chitter(c.kind); }
+      return out;
+    }
+    for (const T of this.turkeys) if (hit(T, 0.4 * T.m.userData.k, 0.42)) {
+      out.kind = 'turkey'; out.killed = sp > 7 && T.state !== 'fly' && Math.random() < 0.5;
+      if (out.killed) { this.layDead(T, g.eco.addCarcass('turkey', T.pos.x, T.pos.z, 'stone')); if (this.flockG) this.flockG.n = Math.max(0, this.flockG.n - 1); }
+      else { T.state = 'fly'; T.t = 0; g.audio?.flush?.(T.pos, P.pos); }
+      for (const o of this.turkeys) if (o.state === 'feed' || o.state === 'alert') { o.state = 'run'; o.t = 0; }
+      return out;
+    }
+    for (const D of this.deer) if (hit(D, 0.75, 0.6)) { out.kind = 'deer'; D.state = 'flee'; D.t = 0; D.from = null; D.up = false; g.audio?.snort(D.pos, P.pos); return out; }
+    for (const C of this.coyotes) if (hit(C, 0.45, 0.45)) { out.kind = 'coyote'; g.audio?.yelp?.(C.pos, P.pos); this.scatter(); return out; }
+    const B = this.bear;
+    if (hit(B, 0.6, 0.8)) {
+      out.kind = 'bear';
+      if (B.state === 'den') B.disturb += 8;
+      else if (B.state !== 'charge') { B.state = Math.random() < 0.45 ? 'charge' : 'leave'; B.t = 0; if (B.state === 'charge') { g.audio?.bearRoar(B.pos, P.pos); g.toast('The stone thumps off its shoulder. The bear turns, and comes.'); } }
+      return out;
+    }
+    if (hit(this.coon, 0.15, 0.3)) { out.kind = 'raccoon'; this.coonRun(); return out; }
+    return null;
+  }
+
   thrust(origin, dir) {
     const B = this.bear;
+    // (a brand, or a hatchet, swung at a coyote or a raccoon inside five metres: it goes)
+    const fx = dir.x, fz = dir.z, fl = Math.hypot(fx, fz) || 1;
+    const front = (p) => { const x = p.x - origin.x, z = p.z - origin.z, d = Math.hypot(x, z); return d < 5 && (x * fx + z * fz) / ((d || 1) * fl) > 0.4; };
+    if (this.pack.mode !== 'off' && this.coyotes.some((C) => C.state !== 'off' && front(C.pos))) { this.scatter(); this.game.toast('They break and go, low and fast, into the dark.'); }
+    if (this.coon.state !== 'off' && front(this.coon.pos)) this.coonRun();
     if (B.state === 'off') return;
     const v = B.pos.clone().sub(origin); v.y = 0;
     if (v.length() < 5 && v.normalize().dot(new THREE.Vector3(dir.x, 0, dir.z).normalize()) > 0.4) {

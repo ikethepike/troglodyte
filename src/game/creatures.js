@@ -488,6 +488,168 @@ export function makeRabbit() {
   return root;
 }
 
+// ------------------------------------------------------------------ coyote
+// The eastern coyote: a lean grey-tan dog on long legs, grizzled dark down the back, pale at the throat
+// and belly, rufous on the legs and behind the big pointed ears, the brush hung low and tipped black.
+export function makeCoyote(seed = 0) {
+  const rig = new Rig();
+  const k = 0.94 + hash3(seed, 3, 1) * 0.14;
+  const C = [0.47, 0.41, 0.33], GRZ = [0.24, 0.21, 0.18], PALE = [0.74, 0.69, 0.6], RUF = [0.56, 0.38, 0.24], D = [0.07, 0.06, 0.055];
+  const HY = 0.55, HZ = -0.3;
+  const body = rig.bone(rig.root, 0, HY, HZ);
+  const rel = (x, y, z) => [x, y - HY, z - HZ];
+  const coat = (u, a, sx, c) => {
+    const aa = A_(a);
+    if (aa > 2.35) return PALE;
+    if (aa < 0.75) return hash3(c[0] * 30, c[1] * 30, c[2] * 30, seed) > 0.45 ? GRZ : C;   // the dark saddle, grizzled
+    return hash3(c[0] * 30, c[1] * 30, c[2] * 30, seed + 2) > 0.8 ? GRZ : aa > 1.9 ? mix(C, PALE, 0.4) : C;
+  };
+  rig.add(body, tube([
+    { x: 0, y: 0.57, z: -0.43, w: 0.045, t: 0.04, b: 0.05 },
+    { x: 0, y: 0.56, z: -0.36, w: 0.09, t: 0.07, b: 0.1 },
+    { x: 0, y: 0.55, z: -0.24, w: 0.105, t: 0.085, b: 0.125 },
+    { x: 0, y: 0.545, z: -0.08, w: 0.098, t: 0.085, b: 0.105 },
+    { x: 0, y: 0.545, z: 0.08, w: 0.108, t: 0.09, b: 0.14 },
+    { x: 0, y: 0.55, z: 0.22, w: 0.11, t: 0.1, b: 0.17 },
+    { x: 0, y: 0.57, z: 0.32, w: 0.09, t: 0.1, b: 0.15 },
+    { x: 0, y: 0.6, z: 0.39, w: 0.06, t: 0.07, b: 0.09 },
+  ].map((p) => ({ ...p, sq: 2.2 })), coat, { n: 12, capA: 0.03, capB: 0.01, vary: 0.09, seed: 81 }), false);
+  // neck carried low and forward; a thick ruff, white at the throat
+  const neck = rig.bone(body, ...rel(0, 0.6, 0.34), 0);
+  rig.add(neck, tube([
+    { x: 0, y: -0.01, z: -0.04, w: 0.085, t: 0.085, b: 0.11 },
+    { x: 0, y: 0.06, z: 0.06, w: 0.07, t: 0.065, b: 0.08 },
+    { x: 0, y: 0.13, z: 0.13, w: 0.058, t: 0.052, b: 0.058 },
+  ], (u, a, sx, c) => (A_(a) > 2.1 ? PALE : coat(u, a, sx, c)), { n: 10, capA: 0, capB: 0.01, vary: 0.1, seed: 82 }));
+  // the head: a broad skull, a long narrow muzzle, pale round the mouth, a black nose
+  const head = rig.bone(neck, 0, 0.13, 0.13, 0.45);
+  const EYE = [0.036, 0.018, 0.03];
+  rig.add(head, tube([
+    { x: 0, y: 0.0, z: -0.055, w: 0.04, t: 0.04, b: 0.04 },
+    { x: 0, y: 0.008, z: -0.01, w: 0.06, t: 0.052, b: 0.046 },
+    { x: 0, y: 0.004, z: 0.04, w: 0.05, t: 0.042, b: 0.042 },
+    { x: 0, y: -0.012, z: 0.09, w: 0.03, t: 0.026, b: 0.03 },
+    { x: 0, y: -0.018, z: 0.15, w: 0.022, t: 0.02, b: 0.022 },
+    { x: 0, y: -0.02, z: 0.19, w: 0.016, t: 0.015, b: 0.014 },
+  ], (u, a, sx, c) => {
+    const aa = A_(a);
+    if (c[2] > 0.175) return D;
+    if (aa > 1.5 && c[2] > 0.05) return PALE;
+    if (aa > 2.2) return PALE;
+    if (c[2] > 0.06) return RUF;
+    return aa < 0.9 ? mix(C, GRZ, 0.4) : C;
+  }, { n: 10, capA: 0.015, capB: 0.008, seed: 83 }));
+  const ears = [];
+  for (const s of [-1, 1]) {
+    const e = rig.bone(head, s * 0.038, 0.04, -0.03, -0.15, s * 0.35, -s * 0.22);
+    rig.add(e, tube([
+      { x: 0, y: 0, z: 0, w: 0.03, t: 0.008, b: 0.012 },
+      { x: 0, y: 0.05, z: -0.004, w: 0.032, t: 0.007, b: 0.014 },
+      { x: 0, y: 0.105, z: 0, w: 0.006, t: 0.004, b: 0.004 },
+    ], (u, a) => (A_(a) > 2.0 ? PALE : RUF), { n: 8, capA: 0, capB: 0.006, seed: 84 + s }));
+    ears.push(e);
+  }
+  // the brush: full, carried low, a black tip
+  const tail = rig.bone(body, ...rel(0, 0.56, -0.43), 0.55);
+  rig.add(tail, tube([
+    { x: 0, y: 0.02, z: 0, w: 0.03, t: 0.03, b: 0.03 },
+    { x: 0, y: -0.1, z: 0, w: 0.048, t: 0.045, b: 0.048 },
+    { x: 0, y: -0.24, z: 0, w: 0.052, t: 0.048, b: 0.05 },
+    { x: 0, y: -0.34, z: 0, w: 0.03, t: 0.03, b: 0.03 },
+  ], (u, a, sx, c) => (u > 0.8 ? D : hash3(c[0] * 30, c[1] * 30, c[2] * 30, 7) > 0.6 ? GRZ : C), { n: 8, capA: 0, capB: 0.03, vary: 0.12, seed: 86 }));
+  const legCol = (u, a) => (A_(a) > 2.2 ? PALE : RUF);
+  const paw = () => tube([{ x: 0, y: 0.01, z: -0.01, w: 0.02, t: 0.02, b: 0.018 }, { x: 0, y: -0.018, z: 0.02, w: 0.024, t: 0.022, b: 0.014 }, { x: 0, y: -0.026, z: 0.045, w: 0.02, t: 0.016, b: 0.01, sq: 2.6 }], flat(mix(RUF, PALE, 0.4)), { n: 6, capA: 0, capB: 0.006, seed: 87 });
+  const legs = [];
+  for (const s of [-1, 1]) legs.push(chain(rig, body, ...rel(s * 0.07, 0.52, 0.26), [
+    { len: 0.2, r0: 0.052, r1: 0.034, rest: 0.25, col: coat, fx: 0.85, seed: 88 },
+    { len: 0.2, r0: 0.028, r1: 0.019, rest: -0.3, col: legCol, fx: 0.8, seed: 89 },
+    { len: 0.1, r0: 0.018, r1: 0.016, rest: 0.05, col: legCol, fx: 0.8, bulge: 1, seed: 90 },
+  ], { g: paw }));
+  for (const s of [-1, 1]) legs.push(chain(rig, body, ...rel(s * 0.075, 0.55, -0.3), [
+    { len: 0.2, r0: 0.075, r1: 0.042, rest: -0.5, col: coat, fx: 0.75, ff: 1.15, fb: 1.2, seed: 91 },
+    { len: 0.21, r0: 0.036, r1: 0.02, rest: 1.1, col: legCol, fx: 0.75, fb: 1.2, seed: 92 },
+    { len: 0.17, r0: 0.018, r1: 0.016, rest: -0.6, col: legCol, fx: 0.8, bulge: 1, seed: 93 },
+  ], { g: paw }));
+  const mesh = rig.build(matFor('deer'), 1.7); // (the deer's material: the same program draws every coat)
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  head.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => new THREE.SphereGeometry(0.011, 6, 4).translate(s * EYE[0], EYE[1], EYE[2]))), eyeMat));
+  mesh.scale.setScalar(k);
+  mesh.position.y = -0.012 * k;
+  const root = new THREE.Group(); root.add(mesh);
+  root.userData = { rig, mesh, body, neck, head, ears, tail, legs, eyeMat, L: 0.56, legLen: 0.52, fold: [[0.9, -1.8, 0.9], [-0.5, 1.2, -0.7]] };
+  return root;
+}
+
+// ------------------------------------------------------------------ raccoon
+// Hunched and round-backed, grey grizzled fur, the black mask between white brows and a white muzzle,
+// a ringed tail. It walks flat-footed, the back higher than the shoulders.
+export function makeRaccoon() {
+  const rig = new Rig();
+  const G = [0.4, 0.38, 0.35], G2 = [0.22, 0.2, 0.19], W = [0.84, 0.82, 0.76], D = [0.06, 0.055, 0.05];
+  const HY = 0.2, HZ = -0.12;
+  const body = rig.bone(rig.root, 0, HY, HZ);
+  const rel = (x, y, z) => [x, y - HY, z - HZ];
+  const fur = (u, a, sx, c) => (A_(a) > 2.4 ? mix(G, W, 0.4) : hash3(c[0] * 40, c[1] * 40, c[2] * 40, 4) > 0.55 ? G2 : G);
+  rig.add(body, tube([
+    { x: 0, y: 0.2, z: -0.22, w: 0.06, t: 0.06, b: 0.06 },
+    { x: 0, y: 0.23, z: -0.16, w: 0.11, t: 0.11, b: 0.1 },
+    { x: 0, y: 0.24, z: -0.06, w: 0.12, t: 0.12, b: 0.11 },
+    { x: 0, y: 0.22, z: 0.05, w: 0.105, t: 0.1, b: 0.1 },
+    { x: 0, y: 0.2, z: 0.14, w: 0.08, t: 0.075, b: 0.08 },
+    { x: 0, y: 0.19, z: 0.19, w: 0.055, t: 0.05, b: 0.055 },
+  ], fur, { n: 12, capA: 0.02, capB: 0, vary: 0.12, seed: 101 }), false);
+  const head = rig.bone(body, ...rel(0, 0.2, 0.2), 0.15);
+  rig.add(head, tube([
+    { x: 0, y: 0, z: -0.04, w: 0.05, t: 0.05, b: 0.05 },
+    { x: 0, y: 0.005, z: 0.0, w: 0.068, t: 0.056, b: 0.05 },
+    { x: 0, y: -0.005, z: 0.045, w: 0.05, t: 0.04, b: 0.04 },
+    { x: 0, y: -0.018, z: 0.085, w: 0.026, t: 0.022, b: 0.024 },
+    { x: 0, y: -0.022, z: 0.115, w: 0.014, t: 0.013, b: 0.012 },
+  ], (u, a, sx, c) => {
+    const aa = A_(a);
+    if (c[2] > 0.1) return D;                                         // nose
+    if (c[2] > 0.06) return W;                                        // muzzle
+    if (c[2] > 0.015 && aa > 0.75 && aa < 2.0) return D;              // the mask, across the eyes
+    if (c[2] > 0.0 && aa <= 0.75 && aa > 0.3) return W;               // brows
+    return fur(u, a, sx, c);
+  }, { n: 10, capA: 0.012, capB: 0.006, seed: 102 }));
+  for (const s of [-1, 1]) rig.add(head, tube([{ x: s * 0.045, y: 0.035, z: -0.015, w: 0.022, t: 0.006, b: 0.008 }, { x: s * 0.055, y: 0.075, z: -0.02, w: 0.016, t: 0.005, b: 0.006 }], (u) => (u > 0.5 ? W : G2), { n: 6, capA: 0, capB: 0.008 }));
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  head.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => new THREE.SphereGeometry(0.009, 5, 3).translate(s * 0.036, 0.012, 0.045))), eyeMat));
+  // the tail: four joints, ringed dark and pale
+  const tl = []; let p = rig.bone(body, ...rel(0, 0.19, -0.22), -0.35);
+  for (let i = 0; i < 4; i++) {
+    const L = 0.07, r = [0.04, 0.045, 0.042, 0.034][i];
+    rig.add(p, tube([{ x: 0, y: 0, z: 0.005, w: r * 0.9, t: r * 0.85, b: r * 0.85 }, { x: 0, y: 0, z: -L * 0.5, w: r, t: r * 0.9, b: r * 0.9 }, { x: 0, y: 0, z: -L - 0.005, w: r * 0.9, t: r * 0.85, b: r * 0.85 }],
+      (u) => ((i * 2 + (u > 0.5 ? 1 : 0)) % 2 ? D : mix(G, W, 0.35)), { n: 8, capA: i ? 0 : 0.01, capB: i === 3 ? 0.025 : 0, vary: 0.1, seed: 103 + i }));
+    tl.push(p); if (i < 3) p = rig.bone(p, 0, 0, -L, 0.12);
+  }
+  const legs = [], hand = () => tube([{ x: 0, y: 0, z: -0.012, w: 0.016, t: 0.01, b: 0.008 }, { x: 0, y: -0.006, z: 0.04, w: 0.018, t: 0.008, b: 0.005 }], flat(D), { n: 5 });
+  for (const s of [-1, 1]) legs.push(chain(rig, body, ...rel(s * 0.06, 0.15, 0.13), [{ len: 0.075, r0: 0.03, r1: 0.02, rest: 0.2, col: fur, n: 6 }, { len: 0.065, r0: 0.018, r1: 0.013, rest: -0.2, col: flat(G2), n: 5 }], { g: hand }));
+  for (const s of [-1, 1]) legs.push(chain(rig, body, ...rel(s * 0.07, 0.17, -0.13), [{ len: 0.085, r0: 0.045, r1: 0.025, rest: -0.4, col: fur, n: 7 }, { len: 0.08, r0: 0.02, r1: 0.014, rest: 0.4, col: flat(G2), n: 5 }], { g: hand }));
+  const mesh = rig.build(matFor('critter'), 2);
+  const root = new THREE.Group(); root.add(mesh);
+  root.userData = { rig, mesh, body, head, tail: tl, legs, eyeMat, L: 0.3, legLen: 0.16 };
+  return root;
+}
+
+// What is left when the meat is gone: a spine, a cage of ribs, a skull and a couple of long bones.
+export function bonesGeometry() {
+  const B = [0.8, 0.77, 0.68], parts = [];
+  const r = (v) => ({ w: v, t: v, b: v });
+  parts.push(tube([{ x: 0, y: 0.06, z: -0.45, ...r(0.02) }, { x: 0, y: 0.12, z: -0.1, ...r(0.024) }, { x: 0, y: 0.1, z: 0.3, ...r(0.022) }, { x: 0.05, y: 0.05, z: 0.5, ...r(0.018) }], flat(B), { n: 5, vary: 0.1 }));
+  for (let i = 0; i < 7; i++) {
+    const z = -0.02 + i * 0.055;
+    parts.push(tube([{ x: 0, y: 0.11, z, ...r(0.008) }, { x: 0.12, y: 0.16, z: z + 0.01, ...r(0.008) }, { x: 0.2, y: 0.08, z: z + 0.02, ...r(0.007) }, { x: 0.19, y: 0.0, z: z + 0.02, ...r(0.006) }], flat(B), { n: 4, vary: 0.12, seed: i }));
+  }
+  parts.push(blob(0.1, 0.05, 0.62, 0.05, 0.045, 0.1, B, { n: 6, rings: 4, vary: 0.1 }));
+  parts.push(tube([{ x: -0.1, y: 0.02, z: -0.4, ...r(0.014) }, { x: -0.3, y: 0.02, z: -0.5, ...r(0.011) }], flat(B), { n: 4 }));
+  parts.push(tube([{ x: 0.08, y: 0.02, z: 0.25, ...r(0.012) }, { x: 0.32, y: 0.02, z: 0.2, ...r(0.01) }], flat(B), { n: 4 }));
+  const g = mergeGeometries(parts, false);
+  g.computeVertexNormals();
+  return g;
+}
+
 // ------------------------------------------------------------------ walking
 // Legs move in a gait: each has a phase in the stride; the foot is down (sweeping back as the body
 // passes over it) for `duty` of it and swings forward, lifted, for the rest. The hip's sweep is set from
@@ -496,6 +658,8 @@ export const GAITS = {
   deer: { walk: { off: [0.25, 0.75, 0, 0.5], duty: 0.64, len: 1.25, top: 2.2 }, trot: { off: [0, 0.5, 0.5, 0], duty: 0.42, len: 1.9, top: 5 }, run: { off: [0.52, 0.6, 0, 0.07], duty: 0.28, len: 3.8 } },
   bird: { walk: { off: [0, 0.5, 0, 0.5], duty: 0.62, len: 0.34, top: 1.4 }, trot: { off: [0, 0.5, 0, 0.5], duty: 0.45, len: 0.8, top: 3 }, run: { off: [0, 0.5, 0, 0.5], duty: 0.36, len: 1.4 } },
   bear: { walk: { off: [0.25, 0.75, 0, 0.5], duty: 0.66, len: 1.15, top: 1.8 }, trot: { off: [0, 0.5, 0.5, 0], duty: 0.45, len: 1.6, top: 4.5 }, run: { off: [0.45, 0.55, 0, 0.1], duty: 0.32, len: 2.6 } },
+  coyote: { walk: { off: [0.25, 0.75, 0, 0.5], duty: 0.62, len: 0.85, top: 1.9 }, trot: { off: [0, 0.5, 0.5, 0], duty: 0.44, len: 1.35, top: 5.5 }, run: { off: [0.5, 0.6, 0, 0.1], duty: 0.3, len: 2.5 } },
+  raccoon: { walk: { off: [0.25, 0.75, 0, 0.5], duty: 0.62, len: 0.3, top: 1.2 }, trot: { off: [0, 0.5, 0.5, 0], duty: 0.42, len: 0.5, top: 2.5 }, run: { off: [0.4, 0.5, 0, 0.05], duty: 0.3, len: 0.8 } },
   small: { walk: { off: [0.25, 0.75, 0, 0.5], duty: 0.6, len: 0.18, top: 0.7 }, trot: { off: [0.4, 0.5, 0, 0], duty: 0.35, len: 0.45, top: 2 }, run: { off: [0.4, 0.5, 0, 0], duty: 0.3, len: 0.9 } },
 };
 const wrap = (x) => x - Math.floor(x);
