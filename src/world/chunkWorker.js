@@ -4,6 +4,7 @@
 import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt } from './worldgen.js';
 import { mulberry32, smoothstep } from '../util/noise.js';
 import { ALL_TYPES, CANOPY } from './floraDefs.js';
+import { waterAt as forageWater, riverRaw as forageReach } from './worldgen.js';
 
 const info = {};
 
@@ -637,6 +638,119 @@ function buildChunk(cx, cz) {
     if (a > 0.32 || clearing(x, z, info) || forestDensity(x, z) < 0.55) return;
     B.sang.push(x, h, z, b * 6.28, 1, 1, 1, 0, 0, 1, 1, 1);
   });
+
+  // ---- forage (game/forage.js): each thing set where it would grow. Habitat only: the calendar, and the
+  // burns that bring morels up thick, are the main thread's to apply (chunks.buildDetail). Kept last, so it
+  // draws no random number anything above depends on.
+  {
+    const put = (t, x, y, z, yaw, s = 1) => B[t].push(x, y, z, yaw, s, s, s, 0, 0, 1, 1, 1);
+    // dry ground beside (x, z) to drop something on, or null
+    const beside = (x, z, d0, d1) => {
+      const a = rnd() * 6.28, d = d0 + rnd() * (d1 - d0), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      if (px < x0 || px >= x0 + CHUNK || pz < z0 || pz >= z0 + CHUNK) return null;
+      const h = sample(px, pz, info);
+      if (info.riverD < 0.6 || info.road > 0.3 || blocked(px, pz, 0.3)) return null;
+      return [px, latH(px, pz, h), pz];
+    };
+    // ramps: colonies on the rich, damp, north-facing floors of the coves, under hardwoods
+    scatter(30, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl || e.ff > 0.15 || e.m < 0.55 || e.r > 0.45 || e.dens < 0.5 || e.north < -0.15 || e.slope > 0.7) return;
+      if (noiseD(x * 0.03 + 70, z * 0.03 - 20) < 0.12 || a > 0.6) return;
+      put('ramps', x, h, z, b * 6.28, 0.85 + b * 0.5);
+    });
+    // morels: anywhere in the woods, thinly (most of these are thinned away again unless the ground has burned);
+    // and at the feet of dead trees and old apple trees
+    scatter(10, (x, h, z, a, b) => {
+      if (a > 0.6 || forestDensity(x, z) < 0.45 || clearing(x, z, info)) return;
+      put('morel', x, h, z, b * 6.28, 0.9 + b * 0.4);
+    });
+    for (const t of ['apple', 'snag', 'chestnut']) {
+      const m = B[t].m;
+      for (let k = 0; k < m.length; k += 16) {
+        if (rnd() > (t === 'apple' ? 0.55 : 0.3)) continue;
+        const q = beside(m[k + 12], m[k + 14], 0.8, 2.6);
+        if (q) put('morel', q[0], q[1], q[2], rnd() * 6.28, 1.1);
+      }
+    }
+    // blackberries: where the light gets in (treefall gaps, old fields going back to brush)
+    scatter(12, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl === 2 || e.slope > 0.6 || e.m > 0.85) return;
+      const gap = noiseC(x * 0.025 + 11, z * 0.025 - 4), field = e.ff > 0.3 && e.fage > 0.25;
+      if (!(field ? a < 0.35 : gap > 0.55 && e.dens > 0.3 && a < 0.6)) return;
+      const s = 0.85 + b * 0.4;
+      put('bramble', x, h - 0.05, z, b * 6.28, s);
+      put('blackberry', x, h, z, b * 6.28 + 1, s);
+      colliders.push(x, z, 1.1 * s, 1, NaN, NaN);
+    });
+    // pawpaws: clonal patches of slim trees on the river bottoms; fruit under some
+    scatter(34, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.fp < 0.25 || e.riverD < 3 || e.cl || e.ff > 0.3) return;
+      if (noiseD(x * 0.02 + 90, z * 0.02 + 13) < 0.18 || a > 0.75) return;
+      const s = 0.8 + b * 0.6;
+      put('pawpawtree', x, h - 0.08, z, b * 6.28, s);
+      col(x, z, 0.1);
+      if (a < 0.3) { const q = beside(x, z, 0.4, 1.2); if (q) put('pawpaw', q[0], q[1], q[2], a * 20); }
+    });
+    // persimmons: old fields and the thin dry woods at their edges; the fruit lies under the tree
+    scatter(9, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl === 2 || e.slope > 0.55 || e.m > 0.75) return;
+      if (!(e.ff > 0.25 ? a < 0.3 : e.dens > 0.15 && e.dens < 0.45 && e.r > 0.3 && a < 0.12)) return;
+      const s = 0.85 + b * 0.5;
+      put('persimmontree', x, h - 0.1, z, b * 6.28, s);
+      col(x, z, 0.13 * s); occupy(x, z, 0.4);
+      const q = beside(x, z, 0.5, 1.6); if (q) put('persimmon', q[0], q[1], q[2], a * 20);
+    });
+    // pokeweed: rank ground (old fields, gaps): the berries pass for the good ones until you know better
+    scatter(7, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl === 2 || e.slope > 0.6) return;
+      if (!(e.ff > 0.3 ? a < 0.3 : noiseC(x * 0.025 + 11, z * 0.025 - 4) > 0.55 && a < 0.3)) return;
+      put('poke', x, h - 0.03, z, b * 6.28, 0.85 + b * 0.4);
+    });
+    // hickory nuts: the dry oak-hickory woods of the mid slopes, in patches (a hickory here and there)
+    scatter(9, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl || e.r < 0.38 || e.m > 0.6 || e.dens < 0.4 || a > 0.5) return;
+      if (noiseD(x * 0.016 + 55, z * 0.016 - 61) < 0.1) return;
+      put('hickory', x, h + 0.01, z, b * 6.28);
+    });
+    // acorns: under the oaks themselves
+    for (const t of ['oak', 'oak_o']) {
+      const m = B[t].m;
+      for (let k = 0; k < m.length; k += 16) {
+        if (rnd() > 0.08) continue;
+        const q = beside(m[k + 12], m[k + 14], 1.4, 4.0);
+        if (q) put('acorn', q[0], q[1] + 0.01, q[2], rnd() * 6.28);
+      }
+    }
+    // teaberry: the dry, acid heath of the ridges, under pine and oak
+    scatter(16, (x, h, z, a, b) => {
+      eco(x, z);
+      if (e.cl || e.r < 0.55 || e.m > 0.45 || e.dens < 0.3 || a > 0.55) return;
+      put('teaberry', x, h, z, b * 6.28, 0.9 + b * 0.4);
+    });
+    // in the water: cattails in the shallow margins of ponds and slow reaches; flat stones in the riffles
+    for (let n = 0; n < 170; n++) {
+      const x = x0 + rnd() * CHUNK, z = z0 + rnd() * CHUNK, ra = rnd(), rb = rnd();
+      if (!inBounds(x, z)) continue;
+      const hb = sample(x, z, info);
+      if (info.riverD > 1.5 || info.road > 0.2 || (info.railD ?? 99) < 3) continue;
+      const amd = info.amd || 0, bar = info.bar || 0;
+      const w = forageWater(x, z);
+      if (!w || w.quarry) continue;
+      const depth = w.level - hb, R = forageReach(x, z), still = w.lake || R.pool, slope = R.slope || 0;
+      if (blocked(x, z, 0.3)) continue;
+      if (depth > -0.05 && depth < 0.3 && (still || slope < 0.012) && amd < 0.3 && ra < (still ? 0.8 : 0.4)) {
+        put('cattail', x, latH(x, z, hb) - 0.05, z, rb * 6.28, 0.85 + rb * 0.4);
+      } else if (!still && depth > 0.06 && depth < 0.45 && slope > 0.008 && R.w > 1.1 && R.w < 10 && bar < 0.5 && ra < 0.7) {
+        put('crawstone', x, latH(x, z, hb) + 0.03, z, rb * 6.28, 0.8 + rb * 0.5);
+      }
+    }
+  }
 
   const inst = {};
   const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer];

@@ -50,7 +50,7 @@ npm run build    # static build in dist/
 
   You may start with one. If not, they turn up at homesteads and shacks.
 - **Field glasses (4):** click to raise them to your eyes (about 5× zoom; you shuffle while they're up). Looking out (Q) through them takes in country about 1.7× further away. The fire towerman always left his.
-- **Bare hands (5):** quiet, free.
+- **Bare hands (5):** quiet, free. Click to throw a stone you are carrying (see *Living off the land*).
 - **Pole & line (6, if you carry cordage):** cast into the water in front of you and wait 25–60 minutes. Trout hold where the river makes cool, deep water:
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.
@@ -145,6 +145,38 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
 - **Shelter:** build a lean-to from sticks, evergreen boughs and cordage. You can sleep there, in a cabin or by a fire. Sleeping in the cold without a fire can kill you.
 - **Food:** forage, set rabbit snares, cook what you catch, and scavenge abandoned homesteads, tumbledown shacks, hunters' camps, moonshine stills, old quarry powder sheds and coal-camp ghost towns. Coats, boots, gloves, caps, blankets, a lantern and kerosene are scattered through them.
 - **Fire lookouts** reveal the country around them on your map.
+
+### Living off the land
+
+What there is to eat follows the land and the calendar. Each plant is placed where it would grow, shows only in its season, and is written into your field notes the first time you find it (`src/world/chunkWorker.js` places them, `src/game/forage.js` is what your hands do with them).
+
+- **Spring:**
+  - **Ramps** (wild leeks) come up in colonies on the damp, north-facing floors of the rich coves, and are gone by summer.
+  - **Morels** stand in the dead leaves, a few in any woods, more at the feet of dead trees and old apple trees, and thick on ground a wildfire went over. About one find in five is a **false morel**. Until you have the note for it you will pick it with the rest, and eating one raw teaches you the note. Frying drives it off.
+- **Summer:**
+  - **Blackberries** fruit where the light gets in: treefall gaps and old fields going back to brush.
+  - **Pokeweed** grows on the same rank ground. Its berries pass for the good ones ("Pick berries") until one makes you sick; after that it is named, and you leave it.
+- **Autumn:**
+  - **Pawpaws** grow as patches of slim trees on the river bottoms and drop their fruit in early autumn.
+  - **Persimmons** stand in old fields and thin dry woods. The fruit turns your mouth to chalk until there has been a frost; after one it is the sweetest thing in the woods, and it hangs on the bare tree into winter.
+  - **Hickory nuts** lie in the dry oak woods of the mid slopes, and **acorns** under the oaks themselves. Acorns are bitter with tannin: leach three of them at running water (a couple of hours' work at a creek) for acorn meal, and bake that into an ash cake at a fire.
+- **Winter:** **teaberry** (wintergreen) keeps its red berries under the snow on the dry ridge heath. Two handfuls and a tin can at a fire make a hot tea.
+- **All year:**
+  - **Cattails** stand in the shallow margins of ponds and slow water. The roots are starch; roast them.
+  - **Crawfish** live under the flat stones in the riffles. Turn a stone (E) in the warm months. Nothing is under them in cold water, in a muddy flood, or below a mine.
+- **Throwing stones:** with bare hands, a click throws a carried stone along your eye at about 22 m/s. It flies a true arc under gravity with a little air drag, and lands where it lands, where you can pick it up again. It will:
+  - ask the animals each step of its flight whether it hit one (`fauna.stoneHit`), and stop there if so
+  - knock apples, persimmons, pawpaws and acorns out of a tree in season, once a day for each tree
+  - skip on still water if thrown flat and hard (under about 20° and faster than 8 m/s), losing a quarter of its speed each touch, and ring on ice
+  - sink for good in deep water
+- **The evening rise** (`src/render/hatch.js`): on a mild, still evening in spring and summer (less in autumn, a little at dawn) mayflies come off the water and dance over the pools, and trout rise to them: rings spreading where a trout holds, which is the same water the pole finds them in. There is no hatch when the water is cold (below about 8 °C) or hot (above about 27 °C), in wind, hard rain or a muddy flood, and no rises below a mine. Fishing a rising pool is up to two and a half times as good.
+- **Biting insects:** mosquitoes by still water on summer evenings and through warm nights; blackflies along running water on spring days. They need warmth (above 11 °C) and still air. A breeze, rain or the cold puts them down, and smoke keeps them off: a fire nearly entirely, a lit torch by half. You hear them and see them about your head, the HUD names them, and they cost you energy, most of all a night's sleep.
+- **Fire-side work:**
+  - A **drying rack** (6 sticks, cordage, built at a fire) takes six strips of meat or fish. Three hours of smoke make jerky and smoked trout, half as fast in rain. Raw meat left on a cold rack turns in about a day, sooner in the heat. Crouch and press E on an empty rack to take it down.
+  - **Tallow** is rendered from meat in a tin can. It refuels the torch, or worked into your boots keeps creek water out of them for three days (not a wade or a swim).
+  - A **raw hide**, scraped with a stone and laced with cordage, is a vest.
+  - A **fish trap** (8 sticks, cordage) is set in shallow running water: a riffle, not a pool. It takes up to three trout, mostly at night, few in winter, none in mine water. A flood takes it. Crouch and press E to take it up.
+- **Sun and shade:** standing in the sun is worth several degrees, most in winter under bare trees; the shaded side of a hollow is that much colder. Sun and wind dry wet clothes, and summer sun raises your thirst.
 
 ## What the backcountry throws at you
 
@@ -621,6 +653,7 @@ Everything is synthesised in WebAudio; there are no samples.
 
 ### Debug and simulation tooling (`src/game/debug.js`, `tools/`)
 
+- **Forage and hands:** `tools/foragemap.mjs` counts what the worker placed of each thing to gather, the habitat it sits in and the seasons it shows, then photographs and picks one of each. `tools/handstest.mjs` throws stones (range against the vacuum arc over the same ground, skips on a pond, apples out of a tree), checks when a hatch is on and where trout rise, when the insects bite, and runs a drying rack and a fish trap through their hours.
 - **F4 inspector:** live state at your feet, from every system:
   - terrain: height, slope, topographic position
   - geology: rock bed, fold

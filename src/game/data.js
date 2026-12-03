@@ -1,5 +1,26 @@
 // Items, recipes and clothing for surviving the backcountry.
 export const ITEMS = {
+  // --- living off the land (game/forage.js). `smell` is how far a food's scent carries (0..1).
+  ramps: { name: 'Ramps', glyph: '❧', desc: 'Wild leeks from a rich cove. Strong enough to smell on you for a day.', use: 'eat', smell: 0.5 },
+  morel: { name: 'Morels', glyph: '♤', desc: 'Honeycombed and hollow from tip to stem. Better fried.', use: 'eat', smell: 0.1 },
+  friedmorel: { name: 'Fried Morels', glyph: '♧', desc: 'The best thing the spring woods give.', use: 'eat', smell: 0.5 },
+  blackberries: { name: 'Blackberries', glyph: '⁑', desc: 'Black and soft when ripe. The canes take their price in scratches.', use: 'eat', smell: 0.2 },
+  pawpaw: { name: 'Pawpaws', glyph: '◖', desc: 'Custard in a green skin, off the river bottoms. Gone in a week.', use: 'eat', smell: 0.5 },
+  persimmon: { name: 'Persimmons', glyph: '●', desc: 'Sweet as dates after a frost. Before one, they turn your mouth inside out.', use: 'eat', smell: 0.3 },
+  apple: { name: 'Apples', glyph: '○', desc: 'Small, hard and scabbed, off somebody\'s grandfather\'s tree.', use: 'eat', smell: 0.3 },
+  acorns: { name: 'Acorns', glyph: '◓', desc: 'Bitter with tannin. Shell them and leach them in running water first.', use: 'eat', smell: 0.05 },
+  acornmeal: { name: 'Acorn Meal', glyph: '▒', desc: 'Leached sweet in the creek. Bake it in the ashes.' },
+  ashcake: { name: 'Ash Cake', glyph: '◉', desc: 'Acorn meal baked in the coals. Dense, plain, and it sticks to your ribs.', use: 'eat', smell: 0.3 },
+  cattail: { name: 'Cattail Roots', glyph: '⌇', desc: 'Starchy rootstock from the pond edge. Edible raw; better roasted.', use: 'eat', smell: 0.05 },
+  bakedroot: { name: 'Roasted Cattail', glyph: '⌇', desc: 'Chew the starch off the fibres.', use: 'eat', smell: 0.2 },
+  crawfish: { name: 'Crawfish', glyph: '♏', desc: 'From under the creek stones. Boil them in a can.', use: 'eat', smell: 0.4 },
+  crawboil: { name: 'Boiled Crawfish', glyph: '♏', desc: 'Red, sweet, and not much on each one.', use: 'eat', smell: 0.5 },
+  teaberry: { name: 'Teaberries', glyph: '∴', desc: 'Wintergreen: red berries and leathery leaves that taste of mint. Steep the leaves at a fire.', use: 'eat', smell: 0.05 },
+  smokedfish: { name: 'Smoked Trout', glyph: '⋗', desc: 'Dried hard over a smoky fire. Keeps.', use: 'eat', smell: 0.5 },
+  tallow: { name: 'Tallow', glyph: '▢', desc: 'Rendered fat. Burns in a torch; worked into boot leather it keeps the water out.', smell: 0.6 },
+  hide: { name: 'Raw Hide', glyph: '▱', desc: 'A green hide. Scrape it with a stone and it will keep the wind off you.', smell: 0.7 },
+  vest: { name: 'Hide Vest', glyph: '▰', desc: 'Stiff, rank and warm.', wear: 'vest', insul: 4 },
+  fishtrap: { name: 'Fish Trap', glyph: '⋔', desc: 'A funnel of sticks. Set it in a riffle (click, standing at shallow running water) and come back in the morning.', use: 'set' },
   sticks: { name: 'Sticks', glyph: '⟋', desc: 'Dry deadfall. Kindling, fuel, and the frame of anything you build.' },
   stone: { name: 'Creek Stone', glyph: '◒', desc: 'A fire ring wants three.' },
   tinder: { name: 'Tinder', glyph: '≈', desc: 'Birch bark and dry grass. A fire won\'t catch without it.' },
@@ -37,6 +58,19 @@ export const ITEMS = {
 };
 
 export const RECIPES = [
+  // --- living off the land (game/forage.js)
+  { id: 'rack', name: 'Drying Rack', needs: { sticks: 6, cordage: 1 }, desc: 'Built beside a fire. Hang meat or fish on it and keep the fire smoking a few hours: jerky.', fire: true },
+  { id: 'weir', name: 'Fish Trap', needs: { sticks: 8, cordage: 1 }, desc: 'A stick funnel to set in a riffle overnight. A flood will take it.' },
+  { id: 'leach', name: 'Leach Acorns', needs: { acorns: 3 }, desc: 'At running water: shelled, pounded and washed until the bitterness is gone. Takes a couple of hours.', water: true },
+  { id: 'ashcake', name: 'Bake Ash Cake', needs: { acornmeal: 1 }, desc: 'At a fire.', fire: true },
+  { id: 'frymorel', name: 'Fry Morels', needs: { morel: 2 }, desc: 'At a fire. Cooking drives off what makes the wrong ones dangerous.', fire: true },
+  { id: 'roastroot', name: 'Roast Cattail Roots', needs: { cattail: 2 }, desc: 'At a fire.', fire: true },
+  { id: 'boilcraw', name: 'Boil Crawfish', needs: { crawfish: 2, tincan: 1 }, keep: ['tincan'], desc: 'At a fire.', fire: true },
+  { id: 'tea', name: 'Teaberry Tea', needs: { teaberry: 2, tincan: 1 }, keep: ['tincan'], desc: 'At a fire. Wintergreen steeped hot: warmth, and something for the aches.', fire: true },
+  { id: 'render', name: 'Render Tallow', needs: { meat: 1, tincan: 1 }, keep: ['tincan'], desc: 'At a fire. The fat cooked out of the meat.', fire: true },
+  { id: 'tallowtorch', name: 'Tallow the Torch', needs: { tallow: 1, sticks: 1 }, desc: 'Fat burns slow and smoky. Refuels the torch.' },
+  { id: 'greaseboots', name: 'Grease Your Boots', needs: { tallow: 1, boots: 1 }, keep: ['boots'], desc: 'Tallow worked into the leather: creek water stays out for a few days.' },
+  { id: 'vest', name: 'Hide Vest', needs: { hide: 1, stone: 1, cordage: 1 }, keep: ['stone'], desc: 'Scraped with a stone and laced up the side.' },
   { id: 'campfire', name: 'Build a Campfire', needs: { sticks: 4, stone: 3, tinder: 1 }, desc: 'Needs a match to light. Burns about two hours; feed it sticks.' },
   { id: 'pitch', name: 'Pitch the Torch', needs: { resin: 1, sticks: 1 }, desc: 'Refuel your torch.' },
   { id: 'torchwrap', name: 'Rag Torch', needs: { cloth: 1, sticks: 1 }, desc: 'A rag soaked in whatever will burn. Refuels the torch a little.' },
@@ -72,6 +106,24 @@ Keep warm. Keep fed. Keep moving.`;
 
 // Field notes: what the country teaches you, written down the first time you learn it.
 export const NOTES = {
+  // --- living off the land (game/forage.js)
+  ramps: 'Ramps come up in the rich, wet coves before the trees leaf out, two broad leaves to a bulb, and are gone by summer.',
+  morel: 'Morels come up in spring: under dying trees, in old orchards, and thickest of all on ground a fire went over.',
+  falsemorel: 'A true morel is hollow from tip to stem, one chamber. Cottony or chambered inside, with a brain-wrinkled cap: leave it.',
+  blackberry: 'Blackberries ripen in high summer wherever the canopy has opened: a treefall gap, an old field, a fence row.',
+  poke: 'Pokeweed: purple berries on a red stalk, in old fields. They look like food and are not.',
+  pawpaw: 'Pawpaws grow in patches in the shade of the river bottoms, and drop their fruit in early autumn.',
+  persimmon: 'A persimmon before the frost draws your mouth shut. After a hard frost it is the sweetest thing in the woods.',
+  acorn: 'Acorns are bitter with tannin. Shelled, pounded and washed in running water, they make meal.',
+  cattail: 'Where there are cattails there is something to eat in any month: the rootstock, under the mud.',
+  crawfish: 'Turn the flat stones in a riffle in the warm months. Not in mine water, and not in a flood.',
+  teaberry: 'Teaberry keeps its red berries all winter on the dry ridges, under the oaks and pines.',
+  hatch: 'On a warm evening the mayflies come off the pools and the trout rise to them. Cast where the rings are.',
+  bugs: 'Mosquitoes and blackflies keep to still air near water at dawn and dusk. Smoke, wind and cold are the cures.',
+  smoke: 'Meat hung in the smoke of a slow fire for a few hours dries to jerky and keeps.',
+  throw: 'A thrown stone will knock fruit out of a tree. A flat one, thrown low, skips on still water.',
+  sun: 'In winter, the sun on a south slope is worth a coat. A north cove never gets it.',
+  weir: 'A stick trap in a riffle fishes all night while you sleep. High water takes it.',
   spring: 'Water that comes straight out of the hill, from a cave or a seep, is the cleanest there is.',
   beaver: 'Never drink below beavers. Still water, and they foul it.',
   river: 'Big-river water has been past every farm upstream. Boil it.',

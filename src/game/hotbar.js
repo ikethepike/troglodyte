@@ -5,7 +5,7 @@
 //   hatchet  – LMB chops: deadwood and dead lower limbs for sticks, a blaze in pine bark for
 //              pitch, hemlock boughs, birch bark for tinder; a hole through ice to the water
 //   glasses  – LMB raises the field glasses to your eyes (zoom); Q while raised scouts far further
-//   hands    – nothing: quiet and free
+//   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js)
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
@@ -170,6 +170,7 @@ export class Hotbar {
       case 'glasses': this.raised = !this.raised; return;
       case 'hatchet': return this.chop();
       case 'line': return this.fish();
+      case 'hands': return g.forage.throwStone(); // (a carried stone, thrown along your eye)
       default: return;
     }
   }
@@ -236,6 +237,9 @@ export class Hotbar {
     // the pool on the outside of a bend, scoured deep: where a trout lies
     const pool = r.curv * r.side < -0.15 && !r.pool;
     if (pool) { p *= 1.7; why = 'You work the deep water under the cut bank.'; }
+    // trout up and feeding on a hatch take almost anything put over them (render/hatch.js)
+    const rising = g.hatch?.risingAt(spot.x, spot.z) || 0;
+    if (rising > 0.12) { p *= 1 + 1.6 * rising; why = 'Rings on the water: they are up and feeding. You drop the bait above the nearest rise.'; }
     const tw = env.valleyTemp;
     p *= (hr > 5 && hr < 8.5) || (hr > 17 && hr < 20.5) ? 1.6 : (hr > 11 && hr < 15.5 && env.season === 'summer') ? 0.55 : 1;
     p *= env.season === 'winter' ? 0.5 : tw > 24 ? 0.6 : 1;                         // warm water holds little oxygen
@@ -254,6 +258,7 @@ export class Hotbar {
         const n = Math.random() < 0.25 ? 2 : 1;
         g.inv.add('fish', n);
         if (pool) g.learn?.('pool');
+        if (rising > 0.12) g.learn?.('hatch');
         g.toast(n > 1 ? `Two brook trout in ${mins | 0} minutes, speckled red and blue.` : `A brook trout after ${mins | 0} minutes: small, cold, beautiful.`);
       } else { if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
     }, 1.2);
