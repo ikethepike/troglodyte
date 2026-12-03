@@ -1,8 +1,7 @@
 node_modules/
 dist/
-# the film's recordings and renders (large: published as an artifact instead)
-film/raw/
-film/*.mp4
+# the film (recordings, renders and its page): published as an artifact, not kept here
+film/
 # stray tool output (a tool run without OUT=)
 undefined/
 .DS_Store
