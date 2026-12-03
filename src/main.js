@@ -5,7 +5,7 @@ import '@fontsource/special-elite/400.css';
 import './style.css';
 import * as THREE from 'three';
 
-import { G, initMaterials } from './render/materials.js';
+import { G, MATS, initMaterials } from './render/materials.js';
 import { InkPost, MASK_LAYER } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
@@ -169,6 +169,10 @@ class Game {
       const ages = W.sites.map((s) => s.age ?? 0.6);
       WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
     }
+    this.env.sunField.init();
+    // buildings and their furniture cast and take shadows
+    this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
+    for (const m of this.water) m.receiveShadow = true;
     this.ui.buildMap();
     // a random time of the year, a random morning
     const rnd = mulberry32(world.seed + 31);
@@ -327,6 +331,8 @@ class Game {
     else { this.chunks.radius = 3; this.chunks.detailRadius = 112; this.post.dpr = Math.min(dpr, 1.5); this.maxScale = 1; G.uPopDist.value = 42; }
     // wildfire smoke volume: a fraction of the scene's resolution and march steps (tools/smokeprof.mjs)
     const sm = this.post.smoke; if (sm) { [sm.res, sm.steps] = q === 'low' ? [0.25, 24] : q === 'high' ? [0.5, 48] : [0.35, 36]; }
+    // the trees' own shadows near you (light.js): none on low; a bigger, sharper map drawn more often on high
+    if (q === 'low') this.env.setShadows(0); else if (q === 'high') this.env.setShadows(2048, 75, 2); else this.env.setShadows(1024, 55, 3);
     this.post.scale = Math.min(this.post.scale, this.maxScale);
     this.post.resize();
     if (this.audio.master) this.audio.master.gain.value = this.settings.vol;
@@ -444,7 +450,7 @@ class Game {
     this.save(true);
   }
   onDuskMoon() {
-    const m = this.env.moonLight ?? 0.5;
+    const m = this.env.moonIllum ?? 0.5;
     if (m > 0.93) this.later(20, () => this.toast('A full moon clears the ridge. You can see your shadow.'));
     else if (m < 0.06) this.later(20, () => this.toast('No moon tonight. It will be black as the inside of a cow under the trees.'));
   }

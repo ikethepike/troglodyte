@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK, SEG, GRID, CELL, HALF, groundAt } from './worldgen.js';
-import { MATS, G } from '../render/materials.js';
+import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
 import { TREES, FAR_OF, UNDER, GROUND, ROCKS, PICKUPS, RESIN, MAT_OF, SEASONAL, BIRCH } from './floraDefs.js';
@@ -167,6 +167,9 @@ export class ChunkManager {
       mesh.boundingSphere = sphere;
       mesh.matrixAutoUpdate = false;
       mesh.userData.type = t;
+      // trees, shrubs and rocks cast their shadows (light.js); everything takes them
+      mesh.receiveShadow = true;
+      if (DEPTH[mat.userData.depth]) { mesh.castShadow = true; mesh.customDepthMaterial = DEPTH[mat.userData.depth]; }
       this.scene.add(mesh);
       b.meshes.push(mesh);
     };
@@ -243,7 +246,7 @@ export class ChunkManager {
     } else g.setIndex(this.index);
     g.computeBoundingSphere();
     const tm = new THREE.Mesh(g, MATS.terrain);
-    tm.matrixAutoUpdate = false;
+    tm.matrixAutoUpdate = false; tm.receiveShadow = true;
     this.scene.add(tm);
     c.terrain = tm;
     const center = new THREE.Vector3((c.cx + 0.5) * CHUNK, g.boundingSphere.center.y, (c.cz + 0.5) * CHUNK);
@@ -352,6 +355,7 @@ export class ChunkManager {
     mesh.boundingSphere = c.sphere;
     mesh.matrixAutoUpdate = false;
     mesh.userData.type = type;
+    mesh.receiveShadow = true;
     this.scene.add(mesh);
     return mesh;
   }

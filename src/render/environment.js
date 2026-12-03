@@ -1,48 +1,87 @@
 import * as THREE from 'three';
-import { G } from './materials.js';
+import { G, CLOUD_GLSL } from './materials.js';
+import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
 import { W } from '../world/worldgen.js';
 
 export const DAY_SECONDS = 1200; // a full day/night cycle
 const S_DRY = (env) => env.S.dry;
+const WG_H = (k) => (W ? W.H[k] : 0);
+const WORLD_LO = () => (W ? W.lo : 0);
 
 const SKY_V = /* glsl */`
 varying vec3 vDir;
 void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; }
 `;
 const SKY_F = /* glsl */`
-uniform vec3 uTop, uHor; uniform float uStars, uCloud, uTime, uStorm; uniform vec3 uMoonDir, uSunDir; uniform float uMoon, uSun;
+uniform vec3 uTop, uHor, uSunCol, uCloudLit, uCloudDark; uniform float uStars, uTime, uStorm, uDusk, uCirrus, uHalo, uMoonPhase;
+uniform vec3 uMoonDir, uSunDir; uniform float uMoon, uSun; uniform vec4 uCloudK; uniform float uCloudAlt;
 varying vec3 vDir;
+` + CLOUD_GLSL + /* glsl */`
 float h31(vec3 p){ p = fract(p*0.3183099+0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
-float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 void main(){
   vec3 d = normalize(vDir);
   float y = d.y;
   vec3 c = mix(uHor, uTop, smoothstep(-0.05, 0.6, y));
-  vec2 cp = d.xz / max(0.08, y + 0.15) * 1.6;
-  float cl = vn(cp + vec2(uTime*0.02, uTime*0.01)) * 0.6 + vn(cp*2.3 - uTime*0.03) * 0.3 + vn(cp*5.1) * 0.1;
-  float cov = smoothstep(0.65 - uCloud*0.55, 0.95 - uCloud*0.4, cl) * smoothstep(-0.05, 0.15, y);
-  // stars
+  float sdd = dot(d, uSunDir), md = dot(d, uMoonDir);
+  // the low sun: the horizon under it glows, the glow reaching round a third of the sky; opposite it the
+  // earth's own shadow rises blue-grey out of the east with a rose band over it
+  float az = dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5));
+  float low = 1.0 - smoothstep(0.0, 0.5, y);
+  c += uSunCol * low * low * smoothstep(-0.3, 1.0, az) * uDusk * 0.55;
+  float anti = smoothstep(0.1, 1.0, -az) * uDusk;
+  c = mix(c, uHor * vec3(0.7, 0.78, 1.05), anti * (1.0 - smoothstep(0.02, 0.14, y)) * 0.6);
+  c += vec3(0.16, 0.07, 0.09) * anti * exp(-pow((y - 0.17) / 0.07, 2.0)) * (0.4 + uSun);
+  // stars; the Milky Way on a moonless night
   vec3 sd = floor(d * 260.0);
-  float st = step(0.9965, h31(sd)) * uStars * smoothstep(0.0, 0.25, y);
+  float tw = 0.75 + 0.25 * sin(uTime * 3.0 + h31(sd + 3.0) * 40.0);
+  float st = step(0.9965, h31(sd)) * uStars * smoothstep(0.0, 0.25, y) * tw;
   c += vec3(1.0, 0.9, 0.7) * st * 1.8;
+  float mw = exp(-pow(dot(d, normalize(vec3(0.55, 0.45, 0.7))) * 4.5, 2.0));
+  c += vec3(0.5, 0.52, 0.62) * mw * (0.35 + 0.65 * hsN(d.xz * 9.0 + d.y * 5.0)) * hsN(d.zy * 23.0 + 4.0) * uStars * (1.0 - uMoon) * 0.22 * smoothstep(0.0, 0.3, y);
   // Polaris, due north at the latitude's height (~36°), and the Big Dipper's pointers below it
   vec3 pol = normalize(vec3(0.0, 0.588, -0.809));
   c += vec3(1.0, 0.95, 0.85) * smoothstep(0.99996, 0.99999, dot(d, pol)) * uStars * 3.0;
   vec3 dub = normalize(vec3(0.18, 0.4, -0.9)), mer = normalize(vec3(0.16, 0.33, -0.93));
   c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99997, 0.99999, dot(d, dub)) + smoothstep(0.99997, 0.99999, dot(d, mer))) * uStars * 2.2;
-  // moon
-  float md = dot(d, uMoonDir);
-  c += vec3(1.0, 0.92, 0.75) * smoothstep(0.9993, 0.9996, md) * uMoon * 2.2;
-  c += vec3(0.5, 0.42, 0.3) * pow(max(md, 0.0), 60.0) * uMoon * 0.4;
-  // sun glow
-  float sdd = dot(d, uSunDir);
-  c += vec3(1.0, 0.7, 0.35) * pow(max(sdd, 0.0), 12.0) * uSun * 0.6;
+  // the moon, as much of it as the sun lights: a crescent after new, the right half at first quarter, the
+  // whole disc at full; the dark of it faintly there (earthshine)
+  vec3 mx = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir)), my = cross(uMoonDir, mx);
+  vec2 mq = vec2(dot(d, mx), dot(d, my)) / 0.03;
+  float r2 = dot(mq, mq);
+  if (r2 < 1.0 && md > 0.0) {
+    float mz = sqrt(1.0 - r2), a = uMoonPhase * 6.2832;
+    float lit = smoothstep(-0.04, 0.12, dot(vec3(mq, mz), vec3(sin(a), 0.0, -cos(a))));
+    float face = 0.78 + 0.22 * smoothstep(0.35, 0.65, hsN(mq * 2.2 + 3.0));
+    c = mix(c, vec3(1.0, 0.93, 0.78) * face * (0.5 + 1.9 * uMoon), lit * smoothstep(1.0, 0.9, r2) * (0.25 + 0.75 * uMoon));
+    c += vec3(0.05, 0.055, 0.07) * (1.0 - lit) * uMoon;
+  }
+  c += vec3(0.5, 0.42, 0.3) * pow(max(md, 0.0), 60.0) * uMoon * 0.35;
+  // sun glow and disc
+  c += uSunCol * pow(max(sdd, 0.0), 12.0) * uSun * 0.6;
   c += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.999, sdd) * uSun * 1.5;
-  vec3 cloudCol = mix(uHor * 0.6, uTop * 1.15 + vec3(0.03), 0.5) * (1.0 - uStorm * 0.5);
-  c = mix(c, cloudCol, cov * 0.9);
+  // mares' tails: ice cloud far up, combed out by the high wind, a day ahead of a front; and through the
+  // veil of it a ring round the sun or the moon
+  vec2 hp = d.xz / (y + 0.14);
+  float ci = hsN(vec2(dot(hp, vec2(0.8, 0.6)) * 0.55, dot(hp, vec2(-0.6, 0.8)) * 4.2) + uCloudK.xy * 2e-5) * (0.4 + 0.6 * hsN(hp * 0.9 + 5.0));
+  float cirr = smoothstep(0.3, 0.62, ci) * uCirrus * smoothstep(0.0, 0.2, y);
+  c = mix(c, c * 0.8 + uCloudLit * 0.5, cirr * 0.55);
+  float hang = acos(clamp(max(sdd * step(0.02, uSunDir.y), md * step(uSunDir.y, 0.02)), -1.0, 1.0));
+  c += (uSun > 0.05 ? uSunCol : vec3(0.6, 0.6, 0.55) * uMoon) * exp(-pow((hang - 0.384) / 0.022, 2.0)) * uHalo * 0.3;
+  // the clouds: the one field over the range (its shadows lie on the ground under it), seen from below.
+  // The side of a cloud toward the sun is lit, its thick middle and far side are in its own shade.
+  float t = (uCloudAlt - cameraPosition.y) / (max(y, 0.0) + 0.07);
+  vec2 cp = cameraPosition.xz + d.xz * t + uCloudK.xy;
+  float n = hCloud(cp), cov = hCover(n, uCloudK.z) * smoothstep(-0.03, 0.08, y);
+  if (cov > 0.002) {
+    vec2 sdir = normalize(uSunDir.xz + 1e-5) * (uSun > 0.02 ? 1.0 : 0.0);
+    float n2 = hCloud(cp + sdir * 320.0);
+    float shade = clamp((n2 - n) * 7.0 + cov * 0.55 + 0.1, 0.0, 1.0);
+    vec3 cc = mix(uCloudLit, uCloudDark, shade);
+    cc += uSunCol * pow(max(sdd, 0.0), 6.0) * (1.0 - cov * 0.8) * uSun * 0.7; // the bright rim of a cloud across the sun
+    cc = mix(cc, uHor, (1.0 - smoothstep(0.0, 0.22, y)) * 0.65);
+    c = mix(c, cc, cov * 0.94);
+  }
   gl_FragColor = vec4(c, 1.0);
 }
 `;
@@ -141,10 +180,15 @@ export class Environment {
 
     this.skyU = {
       uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
-      uStars: { value: 0 }, uCloud: { value: 0.3 }, uTime: G.uTime, uStorm: { value: 0 },
-      uMoonDir: { value: new THREE.Vector3(0.3, 0.6, -0.7).normalize() }, uMoon: { value: 1 },
-      uSunDir: { value: new THREE.Vector3() }, uSun: { value: 0 },
+      uStars: { value: 0 }, uTime: G.uTime, uStorm: { value: 0 },
+      uMoonDir: { value: new THREE.Vector3(0.3, 0.6, -0.7).normalize() }, uMoon: { value: 1 }, uMoonPhase: { value: 0.5 },
+      uSunDir: { value: new THREE.Vector3() }, uSun: { value: 0 }, uSunCol: { value: new THREE.Color(1, 0.7, 0.35) },
+      uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uDusk: { value: 0 }, uCirrus: { value: 0 }, uHalo: { value: 0 },
+      uCloudK: G.uCloudK, uCloudAlt: G.uCloudAlt,
     };
+    this.sunField = new SunField();
+    this.lightDir = new THREE.Vector3(0.3, 0.8, 0.3);
+    this.shadowReach = 0; this.shadowEvery = 2; this.shadowTick = 0;
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12),
       new THREE.ShaderMaterial({ vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
     this.sky.renderOrder = -10;
@@ -353,6 +397,7 @@ export class Environment {
 
   update(dt, player) {
     const g = this.game;
+    this._ldt = dt;
     const prev = this.time;
     this.time += dt / DAY_SECONDS;
     if (this.time >= 1) { this.time -= 1; this.day++; }
@@ -524,6 +569,49 @@ export class Environment {
     this.bolt.geometry = g;
   }
 
+  // The trees', rocks' and buildings' own shadows, near the eye: one shadow map round it (size px a side,
+  // reaching `reach` metres), drawn again every few frames. 0 turns them off (the ground under the trees
+  // then takes the canopy's shade everywhere, as it does beyond the map's reach).
+  setShadows(size, reach = 60, every = 2) {
+    const r = this.game.renderer, sh = this.sun.shadow, on = size > 0;
+    r.shadowMap.enabled = on; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
+    this.sun.castShadow = on;
+    this.shadowReach = on ? reach : 0; this.shadowEvery = every;
+    if (on) {
+      if (sh.mapSize.x !== size) { sh.map?.dispose(); sh.map = null; sh.mapSize.set(size, size); }
+      const c = sh.camera; c.left = -reach; c.right = reach; c.top = reach; c.bottom = -reach; c.near = 1; c.far = 520; c.updateProjectionMatrix();
+      sh.bias = -0.0004; sh.normalBias = 0.06; sh.radius = 1.6;
+    }
+    G.uShadowK.value.x = reach;
+  }
+  // the light stands off from the eye along its direction; the point it looks at is the eye, moved to the
+  // shadow map's own texel grid, so the shadows' edges don't swim as you walk
+  placeLight() {
+    const eye = this.game.camera.position, L = this.lightDir, sun = this.sun;
+    const T = this._lt || (this._lt = { x: new THREE.Vector3(), y: new THREE.Vector3(), t: new THREE.Vector3() });
+    T.t.copy(eye);
+    if (this.shadowReach > 0) {
+      T.x.set(L.z, 0, -L.x).normalize(); T.y.crossVectors(L, T.x);
+      const tx = 2 * this.shadowReach / sun.shadow.mapSize.x, ex = eye.dot(T.x), ey = eye.dot(T.y);
+      T.t.addScaledVector(T.x, Math.round(ex / tx) * tx - ex).addScaledVector(T.y, Math.round(ey / tx) * tx - ey);
+    }
+    sun.target.position.copy(T.t);
+    sun.position.copy(T.t).addScaledVector(L, 260);
+    G.uEye.value.copy(eye);
+    // (the low sun's shadows run off the map: they fade out as it nears the horizon; none underground)
+    const on = this.shadowReach > 0 && !this.underground && sun.intensity > 0.02;
+    G.uShadowK.value.y = on ? smoothstep(0.03, 0.12, L.y) : 0;
+    // leaf-off, the canopy's shade is a lattice of twigs
+    G.uShadowK.value.z = this.season === 'winter' ? 0.4 : 1;
+    if (on && (this.shadowTick++ % this.shadowEvery === 0)) this.game.renderer.shadowMap.needsUpdate = true;
+  }
+  // direct light on the ground at a place, 0..1 (the ridges' shadow, the clouds', the canopy's): by day the
+  // sun's, by night the moon's
+  sunAt(x, z, y) {
+    const k = Math.min(511, Math.max(0, Math.floor((z + 2048) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((x + 2048) / 8)));
+    return this.sunField.at(x, z, y ?? WG_H(k)) * (1 - (this.sunField.data[k * 4 + 1] / 255) * 0.7 * G.uShadowK.value.z);
+  }
+
   applyLighting(player) {
     const t = this.time, W = this.weather;
     const day = this.dayFactor;
@@ -537,14 +625,31 @@ export class Environment {
     this.skyU.uSunDir.value.copy(sunDir);
     this.skyU.uSun.value = day * (1 - W.cloud * 0.8);
     const night = 1 - day;
-    // the moon goes through its month: full nights are silver-bright, new-moon nights black
+    // the moon goes through its month, and keeps its own hours: the full moon comes up as the sun goes
+    // down and stands all night; the first quarter is high at dusk and sets at midnight; the last quarter
+    // doesn't rise till then; the new moon is up only by day. A night is as bright as the moon that is up.
     this.moonPhase = (((this.day + (this.moonOffset ?? (this.moonOffset = Math.random() * 29.5)) + t) % 29.53) / 29.53);
-    const moonLight = 0.5 - 0.5 * Math.cos(this.moonPhase * Math.PI * 2);
+    const mth = (t - 0.25 - this.moonPhase) * Math.PI * 2;
+    const moonDir = this.skyU.uMoonDir.value.set(Math.cos(mth) * 0.8, Math.sin(mth), -0.32).normalize();
+    this.moonIllum = 0.5 - 0.5 * Math.cos(this.moonPhase * Math.PI * 2);
+    this.moonUp = smoothstep(-0.03, 0.14, moonDir.y);
+    const moonLight = this.moonIllum * this.moonUp;
     this.moonLight = moonLight;
-    this.skyU.uMoon.value = night * (1 - W.cloud * 0.9) * (0.15 + moonLight * 0.85);
+    this.skyU.uMoon.value = (0.2 + 0.8 * night) * (1 - W.cloud * 0.5) * (0.15 + this.moonIllum * 0.85) * smoothstep(-0.06, 0.02, moonDir.y);
+    this.skyU.uMoonPhase.value = this.moonPhase;
     this.skyU.uStars.value = smoothstep(0.4, 0.9, night) * (1 - W.cloud);
-    this.skyU.uCloud.value = W.cloud;
     this.skyU.uStorm.value = W.storm;
+    this.skyU.uDusk.value = clamp(dusk, 0, 1) * (1 - W.cloud * 0.7);
+    // the sky a day ahead of a front: mares' tails far up, then a thin veil with a ring round the sun or moon
+    const sy = this.syn, ahead = sy ? (sy.phase === 'prefront' ? 0.35 + 0.65 * sy.t / sy.dur : sy.phase === 'fair' ? smoothstep(0.55, 1, sy.t / sy.dur) * 0.7 : sy.phase === 'postfront' ? 0.15 : 0) : 0;
+    this.cirrus = (this.cirrus ?? 0) + (ahead - (this.cirrus ?? 0)) * 0.002;
+    this.skyU.uCirrus.value = this.cirrus * (1 - smoothstep(0.5, 0.9, W.cloud));
+    this.skyU.uHalo.value = smoothstep(0.55, 0.95, this.cirrus) * (1 - smoothstep(0.45, 0.8, W.cloud));
+    // the clouds drift with the wind, at the pace of the day (a game day is twenty minutes)
+    G.uCloudK.value.x -= G.uWind.value.x * 9 * (this._ldt || 0); G.uCloudK.value.y -= G.uWind.value.y * 9 * (this._ldt || 0);
+    if (Math.abs(G.uCloudK.value.x) > 4e5 || Math.abs(G.uCloudK.value.y) > 4e5) G.uCloudK.value.x = G.uCloudK.value.y = 0;
+    G.uCloudK.value.z = W.cloud; G.uCloudK.value.w = 0.85;
+    G.uCloudAlt.value = (WORLD_LO() + 1500) + 500 * (1 - W.cloud);
 
     const flash = this.flash * (this.game.settings?.flash ?? 1); // (the player can turn the strobe down)
     // the light about, for the shaders that light themselves (waterfalls), and the torch
@@ -558,6 +663,7 @@ export class Environment {
       this.game.scene.fog.density = 0.07;
       this.sky.visible = false;
       this.rain.visible = false;
+      G.uShadowK.value.y = 0; G.uEye.value.copy(this.game.camera.position);
       return;
     }
     this.sky.visible = true;
@@ -566,22 +672,27 @@ export class Environment {
 
     const dayCol = new THREE.Color(1.0, 0.86, 0.66), duskCol = new THREE.Color(1.0, 0.45, 0.16), moonCol = new THREE.Color(0.78, 0.72, 0.62);
     const sunCol = dayCol.clone().lerp(duskCol, clamp(dusk, 0, 1));
+    // one light: the sun by day, the moon by night. The clouds take their share of it where their shadows
+    // fall (vSun in the shaders), not everywhere at once; a storm's own gloom dims it all.
+    const L = this.lightDir;
     if (sunDir.y > 0.02) {
-      this.sun.position.copy(player.pos).addScaledVector(sunDir, 150);
+      L.copy(sunDir);
       this.sun.color.copy(sunCol);
-      this.sun.intensity = (2.4 * day + dusk * 0.8) * stormDim;
+      this.sun.intensity = (2.4 * day + dusk * 0.8) * (1 - W.storm * 0.3) * (1 + W.cloud * 0.25);
     } else {
-      const md = this.skyU.uMoonDir.value;
-      this.sun.position.copy(player.pos).addScaledVector(md, 150);
+      L.copy(moonDir); if (L.y < 0.05) { L.y = 0.05; L.normalize(); }
       this.sun.color.copy(moonCol);
-      this.sun.intensity = (0.03 + 0.38 * this.moonLight) * (1 - W.cloud * 0.6);
+      this.sun.intensity = (0.03 + 0.42 * this.moonLight) * (1 + W.cloud * 0.25);
     }
-    this.sun.target.position.copy(player.pos);
+    G.uSunDirW.value.copy(L);
+    this.placeLight();
+    this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir);
+    this.skyU.uSunCol.value.copy(sunCol);
     this.hemi.color.copy(sunCol).lerp(moonCol, night);
     // white balance for the ink's colour (post.js): the daylight's cast, not the dusk's
     if (this.game.post) { const wb = this.game.post.uniforms.uWB.value, k = clamp(day - clamp(dusk, 0, 1), 0, 1) * 0.45; wb.set(lerp(1, 1 / 1.0, k), lerp(1, 1 / 0.86, k), lerp(1, 1 / 0.66, k)); }
     this.hemi.groundColor.setRGB(0.46, 0.37, 0.26);
-    this.hemi.intensity = (0.05 + 0.09 * this.moonLight * night + 1.55 * day + 0.35 * dusk) * stormDim + flash * 4.5;
+    this.hemi.intensity = (0.05 + 0.09 * this.moonLight * night + 1.55 * day + 0.35 * dusk) * (1 - W.cloud * 0.15 - W.storm * 0.3) + flash * 4.5; // (cloud scatters the light more than it stops it)
     G.uAmb.value = clamp((this.hemi.intensity + this.sun.intensity * 0.35) / 2.3, 0, 1.2);
 
     // fog & sky colours
@@ -605,6 +716,11 @@ export class Environment {
     C.top.setRGB(lerp(0.33, 0.17, clearSky), lerp(0.26, 0.25, clearSky), lerp(0.19, 0.4, clearSky)).multiplyScalar(day * stormDim); // (a clear sky is blue)
     C.top.r += dusk * 0.18; C.top.g += dusk * 0.05;
     C.hor.copy(C.fog);
+    // the clouds: lit by the sun on the side toward it (white by day, fire at dusk, pale under a moon), their
+    // own shade the grey of the air; a storm's are slate
+    const cl = this.skyU.uCloudLit.value, cd = this.skyU.uCloudDark.value;
+    cd.copy(C.hor).multiplyScalar(0.5).lerp(C.top, 0.35).multiplyScalar(1 - W.storm * 0.45 - W.cloud * 0.15);
+    cl.copy(sunCol).multiplyScalar((0.62 * day + clamp(dusk, 0, 1) * 0.5) * (1 - W.storm * 0.5)).add(cd).addScalar(0.05 * this.moonLight * night + flash * 0.4);
     this.skyU.uTop.value.copy(C.top).addScalar(flash * 0.5);
     this.skyU.uHor.value.copy(C.hor);
     G.uSkyCol.value.copy(C.hor).lerp(C.top, 0.65).addScalar(flash * 0.3); // (what still water reflects)

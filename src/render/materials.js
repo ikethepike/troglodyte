@@ -23,6 +23,17 @@ export const G = {
   uLeafTint: { value: new THREE.Vector3(1, 1, 1) }, // seasonal colour of foliage
   uPlayer: { value: new THREE.Vector3(0, -999, 0) },
   uBloom: { value: new THREE.Vector2(0, 0) },  // (spring bloomers, summer bloomers) in flower
+  // the sun on the land (light.js): a map of the whole range (r: direct light reaching the ground past the
+  // ridges, g: canopy overhead), the light's direction, the clouds (xy: their drift in metres, z: cover,
+  // w: how much of the sun a cloud takes), their height, the eye, and the real shadows near it (x: reach in
+  // metres, y: 1 when they are drawn)
+  tSunMap: { value: null },
+  uSunDirW: { value: new THREE.Vector3(0.3, 0.8, 0.3) },
+  uCloudK: { value: new THREE.Vector4(0, 0, 0.2, 0.8) },
+  uCloudAlt: { value: 1500 },
+  uWorldK: { value: 1 / 4096 },
+  uEye: { value: new THREE.Vector3() },
+  uShadowK: { value: new THREE.Vector3(60, 0, 1) },
 };
 
 const NOISE_GLSL = /* glsl */`
@@ -30,6 +41,64 @@ float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 `;
+
+// The clouds are one field over the whole range, in metres at their own height: the sky draws it, and the
+// ground under a cloud is in its shadow (the same field, looked up along the sun's ray).
+export const CLOUD_GLSL = /* glsl */`
+float hsH(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float hsN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hsH(i),hsH(i+vec2(1,0)),f.x), mix(hsH(i+vec2(0,1)),hsH(i+vec2(1,1)),f.x), f.y); }
+float hCloud(vec2 p){ p *= 0.0006; return hsN(p) * 0.5 + hsN(p * 2.3 + 11.0) * 0.28 + hsN(p * 5.1 + 3.0) * 0.14 + hsN(p * 11.3 + 7.0) * 0.08; }
+float hCover(float n, float c){ return smoothstep(0.66 - c * 0.5, 0.9 - c * 0.42, n); }
+`;
+// How much of the sun (or the moon) reaches a point: the ridges between it and the light (the range's own
+// shadow, light.js SunField), and the clouds. Worked out at the vertices: both are broad.
+const SUN_VERT = CLOUD_GLSL + /* glsl */`
+uniform sampler2D tSunMap; uniform vec3 uSunDirW; uniform vec4 uCloudK; uniform float uCloudAlt, uWorldK;
+varying vec2 vSun;
+vec2 hSunAt(vec3 wp){
+  vec4 m = texture2D(tSunMap, wp.xz * uWorldK + 0.5);
+  vec2 cp = wp.xz + uSunDirW.xz * ((uCloudAlt - wp.y) / max(uSunDirW.y, 0.12)) + uCloudK.xy;
+  return vec2(m.r * (1.0 - hCover(hCloud(cp), uCloudK.z) * uCloudK.w), m.g);
+}
+`;
+const SUN_FRAG = /* glsl */`
+varying vec2 vSun; uniform vec3 uEye; uniform vec3 uShadowK;
+`;
+// three's own directional-light loop, with the sun taken down by vSun, and the shadow map's shadows (cast by
+// the trees, rocks and buildings near you) faded at their reach into HFAR: for the ground, the shade of the
+// canopy that stands over it; for everything else, none
+const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /getDirectionalLightInfo\( directionalLight, directLight \);[\s\S]*?#endif/,
+  `getDirectionalLightInfo( directionalLight, directLight );
+		directLight.color *= vSun.x;
+		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+		directionalLightShadow = directionalLightShadows[ i ];
+		directLight.color *= mix( hFar, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity * HSHADE, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0, hFade );
+		#else
+		directLight.color *= hFar;
+		#endif`);
+if (!LIGHTS_BEGIN.includes('hFar')) console.error('materials: three\'s directional light loop has changed; the sun patch did not apply');
+// ground: canopy shade beyond the shadows' reach, and less of the sky under the trees; leaf: foliage takes
+// its own shadows lightly (a leaf card shadowing its neighbour is noise, not form)
+export function sunPatch(sh, { ground = false, leaf = false } = {}) {
+  for (const k of ['tSunMap', 'uSunDirW', 'uCloudK', 'uCloudAlt', 'uWorldK', 'uEye', 'uShadowK']) sh.uniforms[k] = G[k];
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\n' + SUN_VERT)
+    .replace('#include <worldpos_vertex>', `
+      #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
+        vec4 worldPosition = vec4(vWPos, 1.0); // (as drawn: the instance's packed matrix row left out, the wind's lean in)
+      #endif
+      vSun = hSunAt(vWPos);`);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + SUN_FRAG + `#define HSHADE ${leaf ? '0.7' : '1.0'}\n`)
+    .replace('#include <lights_fragment_begin>', `
+      float hFade = uShadowK.y * (1.0 - smoothstep(uShadowK.x * 0.72, uShadowK.x, distance(vWPos.xz, uEye.xz)));
+      float hFar = ${ground ? '1.0 - vSun.y * uShadowK.z * (0.62 + 0.2 * vn(vWPos.xz * 0.35) - 0.12 * step(0.62, vn(vWPos.xz * 0.9 + 3.0)))' : '1.0'};
+      ` + LIGHTS_BEGIN)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      ${ground ? 'reflectedLight.indirectDiffuse *= 1.0 - vSun.y * uShadowK.z * 0.3;' : ''}`);
+}
 
 // snow settles on up-facing surfaces above the snow line; rain darkens everything
 const SNOW_PARS = /* glsl */`
@@ -71,6 +140,7 @@ float vnv(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 const HEAD = HEAD_NOISE + /* glsl */`
 uniform vec2 uWindOff;
 uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
+uniform vec3 uEye; // (the eye, not whichever camera is drawing: the shadow pass draws from the sun)
 varying float vIRand; varying float vBloom; varying float vPop;
 varying vec3 vWPos;
 float easeBack(float x){ float c1=1.70158; float c3=c1+1.0; float y=x-1.0; return 1.0 + c3*y*y*y + c1*y*y; }
@@ -99,7 +169,7 @@ vPop = 1.0;
   float pp;
   if (iMode > 0.5) {
     float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
-    float dc = distance(iPos, cameraPosition);
+    float dc = distance(iPos, uEye);
     pp = clamp((R * (0.75 + iRand * 0.5) - dc) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);
   } else {
     pp = clamp((uTime - iSpawn) / 1.1, 0.0, 1.0);
@@ -135,7 +205,7 @@ vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   mat4 iM = instanceMatrix; iM[0][3] = 0.0; iM[1][3] = 0.0; iM[2][3] = 0.0;
   mvPosition = iM * mvPosition;
-  if (uHideR > 0.0 && length(iPos.xz - cameraPosition.xz) < uHideR) mvPosition.xyz = vec3(1e5); // (film: out of the way)
+  if (uHideR > 0.0 && length(iPos.xz - uEye.xz) < uHideR) mvPosition.xyz = vec3(1e5); // (film: out of the way)
   mvPosition.xz += windOff;
   mvPosition.y -= dot(windOff, windOff) * 0.5 / max(1.0, max(position.y, 0.0) * length(iM[1].xyz));
   if (uPushK > 0.0) {
@@ -195,7 +265,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     if (leaf) {
       // foliage right in front of your eyes dissolves (dithered) instead of filling the screen
       sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
-        float dc = length(vWPos - cameraPosition);
+        float dc = length(vWPos - uEye);
         float hn = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
         bool bark = false;
         #ifdef USE_MAP
@@ -206,8 +276,10 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
       #include <alphatest_fragment>`);
     }
     if (extraFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + extraFrag);
+    sh.uniforms.uEye = G.uEye;
+    sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst2' + sway + key + push;
   return mat;
 }
 
@@ -218,8 +290,9 @@ export function patchSnow(mat, key) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     addSnowFrag(sh);
+    sunPatch(sh);
   };
-  mat.customProgramCacheKey = () => 'snow' + key;
+  mat.customProgramCacheKey = () => 'snow2' + key;
   return mat;
 }
 
@@ -254,8 +327,9 @@ export function makeTerrainMaterial() {
           diffuseColor.rgb *= 1.0 - face * (plane * 0.42 + joint * 0.38 - blk * 0.22);
         }
         diffuseColor.rgb *= 0.62 + ln * 0.55 + leaf * 0.18;`);
+    sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain3';
+  m.customProgramCacheKey = () => 'terrain4';
   return m;
 }
 
@@ -270,7 +344,7 @@ export function makeWaterMaterial() {
     sh.uniforms.uDrought = G.uDrought;
     sh.uniforms.uSkyCol = G.uSkyCol;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         vFlow = aFlow; vFlow2 = aFlow2;
         float rise = uFlash * aRise.x + uFlood * aRise.y - uDrought * aRise.z; // (worldgen riseK)
@@ -287,9 +361,10 @@ export function makeWaterMaterial() {
         vDepth = position.y + rise - aBank.y; // water over the bed here (the ground under this vertex)
         vAcross = aAcross; vStain = aStain;
         // the water can't get over the bank to here at this stage: keep the sheet under the ground
-        if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);`);
+        if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
+        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol;\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol;\n' + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
@@ -346,8 +421,9 @@ export function makeWaterMaterial() {
           ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(uSnow * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
         }`);
+    sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water11';
+  m.customProgramCacheKey = () => 'water12';
   return m;
 }
 
@@ -355,6 +431,25 @@ export const GLINT = /* glsl */`
   float gl = pow(max(0.0, sin(uTime * 2.2 + vIRand * 40.0)), 18.0);
   totalEmissiveRadiance += vec3(1.0, 0.85, 0.5) * gl * 0.9;
 `;
+
+// What casts a shadow is drawn once more from the sun, as depth only: the same packed instances, the same
+// lean in the wind and the same leaf shapes (the atlas's alpha) as the plant that is drawn.
+function depthMat(sway, map = null) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: map ? 0.5 : 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
+    sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <begin_vertex>', BEGIN)
+      .replace('#include <project_vertex>', PROJECT);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPop;\n')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop >= 0.0 && vPop < 0.5) discard; // (not yet inked in: no shadow yet)');
+  };
+  m.customProgramCacheKey = () => 'depth' + sway + (map ? 'm' : '');
+  return m;
+}
+export const DEPTH = {};
 
 export const MATS = {};
 export function initMaterials(leafAtlas) {
@@ -369,5 +464,7 @@ export function initMaterials(leafAtlas) {
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
+  DEPTH.tree = depthMat(0.00095, leafAtlas); DEPTH.bush = depthMat(0.04, leafAtlas); DEPTH.tall = depthMat(0.12, leafAtlas); DEPTH.static = depthMat(0);
+  for (const k of Object.keys(DEPTH)) MATS[k].userData.depth = k; // (the small ground plants cast none)
   return MATS;
 }
