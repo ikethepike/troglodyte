@@ -372,6 +372,34 @@ Also:
 - **Freezing rain** falls when a warm layer aloft meets ground below freezing. It glazes the woods, makes footing treacherous and snaps limbs.
 - **Ice** grows on still and slow water with freezing degree-time. At 4 cm and up it holds you; thinner ice creaks and can break. Fast water stays open, and waterfalls freeze into curtains in a long cold.
 
+### Light and the sky (`src/render/light.js`, `environment.js`, `materials.js` sunPatch)
+
+Three things stand between a place and the sun, and all three are drawn and all three are felt (`env.sunAt(x, z)`):
+- **The range itself.** Every cell of the world marches a ray over the height grid toward the light, a few rows a frame, the whole map every second or so. At dawn the hollows lie in the shadow of the ridge to the east while the west walls are lit; a north cove may not see the low winter sun all day. The shadow's edge is a penumbra, so it creeps instead of stepping.
+- **The clouds.** One drifting field, in metres at its own height, moving with the wind. The sky draws it and the ground under a cloud is in its shadow, so on a fair-weather day shadows cross the far ridges and come on over you.
+- **What stands near you.** Trees, rocks, cabins and fences cast real shadows from a map kept round the eye (off on Low quality). Beyond its reach the shade of the canopy overhead carries on, by how thick the woods are there; leaf-off, both thin to a lattice of twigs.
+
+The sky has its weather in it: clouds lit on their sunward side and shaded beneath, a glow where the sun went down and the earth's shadow rising opposite, stars that twinkle and a Milky Way on a dark night, the moon in its true phase rising about fifty minutes later each night and giving light by how full it is. A day ahead of a front, mares' tails comb out far up and a ring stands round the sun or moon.
+
+### The far range (`src/render/farland.js`)
+
+Chunks draw a few hundred metres of woods tree by tree. Beyond them the rest of the world is drawn from the height grid as one mesh (and a skirt of further mountains past the world's edge, so the land never ends at a line), shaded as woods are from far off:
+- crown by crown near its inner edge, melting into the stand's own mottling further out; hemlock dark in the north coves, pine on the dry ridges, spruce on the highest summits, each in its groves;
+- meadows, balds and old fields pale between the woods; cliffs the colour of rock; rivers and ponds bright with the sky;
+- the same seasons as the ground you stand on: the turn tree by tree, bare twigs with the snow showing through, the snow line across a mountainside;
+- the same sun: ridge shadows and cloud shadows cross it;
+- a wildfire's black scar and, at night, its line of fire seen from across the valley.
+
+The air does the rest. A clear day's haze is thin, so ridge stands behind ridge, each paler and bluer; a humid summer afternoon takes the far ones away, and rain, fog, snow and smoke close in as before.
+
+### The year (`environment.js` turnYear)
+
+The season you start in doesn't stay. Six days make a season, and the figures behind the weather (warmth, day length, how wet, how dry the fuel) are blended between the neighbouring seasons by the day, so October's days shorten and cool toward winter's instead of stepping there. The woods keep the calendar:
+- **Leaf-out** over the first weeks of spring, then the dogwood's and laurel's flowering, then rhododendron in early summer.
+- **The turn**, tree by tree: the first scarlet maple in a green wood, the last green in a gold one.
+- **The fall of the leaf.** Each tree drops in its own week. Oaks and beeches hold a third of theirs, brown, till spring. The leaves lie where they fell: the floor of an autumn wood is scarlet, gold and russet, browning as winter comes on.
+- **Bare woods**: light reaches the floor, the shadows are trunks and twigs, and you see further through the trees. The hemlocks, pines, laurel and rhododendron stay green.
+
 ### Cloud on the ridges (`src/main.js` updateMist, `src/render/post.js`)
 In moist weather the cloud base comes down onto the ridgetops: ahead of a front, in the rain and for a while after. The high ground goes up into the cloud while the valleys stay clear, the opposite of the dawn fog that pools in the hollows. Standing inside it you see grey on every side, and looking out (Q) is no use until it lifts or you get below it.
 
@@ -625,6 +653,8 @@ Everything is synthesised in WebAudio; there are no samples.
 - **`window.WG`:** world queries for the console (`WG.sample`, `WG.riverAt`, `WG.waterAt`, `WG.W()`).
 
 `tools/` holds the Playwright scripts used against a running dev server (`npx vite --port 5199`):
+- `_launch.mjs`: the one browser launcher the tools share (Chrome on Metal on a Mac, the bundled Chromium on SwiftShader anywhere else)
+- `gallery.mjs`: many photographs from one loaded world: `SHOTS=` a module of shots, each a camera, season, hour, weather, snow, flood and anything to run first (`tools/shots/survey.mjs` is a tour of the range in every light)
 - `audit.mjs`: runs `game.audit()` across several seeds (`SEEDS="1 2 3"`)
 - `simsuite.mjs`: four seasons of weather and hydrology, flagging physical nonsense (summer frost, winter thunderstorms, unbounded floods, frozen-up summers)
 - `maplayers.mjs`: screenshots of the debug map layers, plus a top-down crop of any place at any flood stage (`CROP=x,z,r FLOOD=1`)

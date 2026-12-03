@@ -333,7 +333,7 @@ export class Environment {
     const T = this.target;
     if (kind === 'clear') Object.assign(T, { rain: 0, wind: 0.15, storm: 0, cloud: 0.15, fog: 0 });
     if (kind === 'fog') Object.assign(T, { rain: 0, wind: 0.05, storm: 0, cloud: 0.6, fog: 1 });
-    if (kind === 'overcast') Object.assign(T, { rain: 0, wind: 0.35, storm: 0, cloud: 0.7, fog: 0.2 });
+    if (kind === 'overcast') Object.assign(T, { rain: 0, wind: 0.35, storm: 0, cloud: 0.7, fog: 0.05 });
     if (kind === 'rain') Object.assign(T, { rain: 0.55, wind: 0.45, storm: 0, cloud: 0.9, fog: 0.3 });
     if (kind === 'storm') Object.assign(T, { rain: 1, wind: 1, storm: 1, cloud: 1, fog: 0.2 });
     if (kind === 'blizzard') Object.assign(T, { rain: 1, wind: 1.2, storm: 0, cloud: 1, fog: 0.9 });
@@ -724,7 +724,7 @@ export class Environment {
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
     // summer afternoon's haze takes the far ones away)
     const haze = 0.00034 + (this.syn?.humid ?? 0.3) * 0.0005 * (this.season === 'summer' ? 1 : 0.5);
-    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.003 + W.fog * 0.02 + snowFog + smoke * 0.02;
+    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, day) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02;
     if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
     C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
     // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,
@@ -732,7 +732,7 @@ export class Environment {
     if (!this.precipSnow && W.rain > 0.02) C.fog.lerp((this._veil || (this._veil = new THREE.Color())).setRGB(0.5, 0.47, 0.43).multiplyScalar(0.12 + day * 0.78 + dusk * 0.1), clamp(W.rain * 0.6, 0, 0.6));
     if (smoke > 0) C.fog.lerp(new THREE.Color(0.36, 0.22, 0.12).multiplyScalar(0.4 + day * 0.6), smoke * 0.6);
     this.game.scene.fog.color.copy(C.fog);
-    C.top.setRGB(lerp(0.33, 0.17, clearSky), lerp(0.26, 0.25, clearSky), lerp(0.19, 0.4, clearSky)).multiplyScalar(day * stormDim); // (a clear sky is blue)
+    C.top.setRGB(lerp(0.33, 0.21, clearSky), lerp(0.26, 0.37, clearSky), lerp(0.19, 0.72, clearSky)).multiplyScalar(day * stormDim); // (a clear sky is blue)
     C.top.r += dusk * 0.18; C.top.g += dusk * 0.05;
     C.hor.copy(C.fog);
     // the clouds: lit by the sun on the side toward it (white by day, fire at dusk, pale under a moon), their
