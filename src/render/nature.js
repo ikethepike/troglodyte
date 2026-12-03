@@ -167,7 +167,10 @@ export class Nature {
     this.flyU.uOn.value += (fly - this.flyU.uOn.value) * Math.min(1, dt * 0.5);
     this.flies.visible = this.flyU.uOn.value > 0.01;
     // leaves: autumn, more in the wind; a few in a summer storm
-    let lf = (s === 'autumn' ? 0.25 + W_.wind * 0.75 : s === 'summer' ? W_.storm * 0.15 : 0) * (indoor ? 0.2 : 1);
+    // (by the calendar: a few from the first turned trees, a steady fall once the woods are in colour, thickest
+    // in the week they come down, none once the twigs are bare)
+    const hung = G.uAutumn.value * (1 - G.uBare.value), falling = 4 * G.uBare.value * (1 - G.uBare.value) * G.uAutumn.value;
+    let lf = Math.min(1, hung * (0.2 + W_.wind * 0.8) + falling * 0.6 + (s === 'summer' ? W_.storm * 0.15 : 0)) * (indoor ? 0.2 : 1);
     const ash = this.ash || 0;
     if (ash > 0.05) lf = Math.max(lf, ash * 0.8);
     this.leafU.uAsh.value += ((ash > 0.05 ? 1 : 0) - this.leafU.uAsh.value) * Math.min(1, dt);
