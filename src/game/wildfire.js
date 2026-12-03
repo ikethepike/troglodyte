@@ -154,7 +154,11 @@ export class Wildfire {
   moisture(k) {
     const env = this.game.env;
     const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowCover * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
-    return base + W.moist[k] * 0.08 + this.north[k] * 0.05;
+    // the sun itself: litter the light is on dries through the day, and what lies in a ridge's shadow keeps
+    // its damp, so a fire works round a mountain with the sun; with the leaves down nothing shades the
+    // floor at all, which is why the fire seasons here are the fall and the early spring
+    const sun = (env.sunField?.ready ? env.sunField.data[k * 4] / 255 : 1) * env.dayFactor * (1 - env.weather.cloud * 0.7);
+    return Math.max(0.02, base + W.moist[k] * 0.08 + this.north[k] * 0.05 - sun * (0.02 + 0.035 * G.uBare.value));
   }
 
   ignite(x, z, force = false) {

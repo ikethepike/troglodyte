@@ -584,7 +584,7 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
   - laurel and rhododendron thickets
   - damp hemlock coves
   - rock and water, which don't burn
-- **Fuel moisture:** set by drought, recent rain, snow, night humidity, slope aspect and cove damp. Each fuel has a moisture of extinction above which it won't carry fire.
+- **Fuel moisture:** set by drought, recent rain, snow, night humidity, slope aspect and cove damp, and by the sun itself: litter the light is on dries through the day while a ridge's shadow keeps its damp, so a fire works round a mountain with the sun. With the leaves down nothing shades the floor, so the fire seasons are the fall and the early spring. Each fuel has a moisture of extinction above which it won't carry fire.
 - **Spread:**
   - wind at flame height under the canopy drives fire downwind into an elongated ellipse
   - fire backs slowly against the wind
