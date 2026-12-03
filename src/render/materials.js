@@ -449,7 +449,12 @@ export function makeWaterMaterial() {
         float refl = (0.22 + 0.6 * fres) * (1.0 - shallow * 0.45) * (1.0 - clamp(white, 0.0, 1.0));
         // (the reflection is light the water sends back, not lit again by the sun: it goes in as emitted light)
         diffuseColor.rgb *= 1.0 - refl;
-        totalEmissiveRadiance += uSkyCol * refl * 0.9 * (0.85 + 0.3 * streak);
+        // what a low look at water sends back is the far bank: under trees, the dark of the woods standing
+        // on their heads in it, its edge broken by the ripples; the open sky from the middle of a wide river
+        float graze = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
+        float bank = smoothstep(0.84, 0.965, graze + (vn(vec2(am0 * 0.6 - uTime * sp * 0.3, xm0 * 2.3)) - 0.5) * 0.07) * clamp(vSun.y * 1.4, 0.0, 1.0);
+        vec3 woods = vec3(0.16, 0.2, 0.1) * dot(uSkyCol, vec3(0.4));
+        totalEmissiveRadiance += mix(uSkyCol, woods, bank * 0.85) * refl * 0.9 * (0.85 + 0.3 * streak);
         #endif
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), clamp(flood * 0.55, 0.0, 0.6));
         // ice on still and slow water: grey, cracked, dusted with snow; fast water stays open
@@ -462,9 +467,15 @@ export function makeWaterMaterial() {
           ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(uSnow * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
         }`);
+    // the surface is never flat: small ripples carried on the current break the sun on it into glitter
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      { float wsp = vFlow2.x * 0.8 + 0.15; vec2 wp = vec2(vFlow.x / 0.3 - uTime * wsp, vAcross.x) * vec2(2.1, 3.3);
+        float w0 = vn(wp) + vn(wp * 2.7 + 3.0) * 0.5;
+        vec3 wg = vec3(vn(wp + vec2(0.3, 0.0)) + vn(wp * 2.7 + vec2(3.81, 3.0)) * 0.5 - w0, 0.0, vn(wp + vec2(0.0, 0.3)) + vn(wp * 2.7 + vec2(3.0, 3.81)) * 0.5 - w0);
+        normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * 0.55 * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water12';
+  m.customProgramCacheKey = () => 'water13';
   return m;
 }
 
