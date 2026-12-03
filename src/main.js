@@ -9,6 +9,7 @@ import { G, MATS, initMaterials } from './render/materials.js';
 import { InkPost, MASK_LAYER } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
 import { FarLand } from './render/farland.js';
+import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
 import { Navigator, dirWord } from './game/navigation.js';
@@ -115,6 +116,7 @@ class Game {
     this.aftermath = new Aftermath(this);
     this.fire = new Wildfire(this);
     this.far = new FarLand(this);
+    this.beacons = new Beacons(this);
     this.ui = new UI(this);
     this.debug = new Debug(this);
     this.hotbar = new Hotbar(this);
@@ -173,6 +175,7 @@ class Game {
     }
     this.env.sunField.init();
     this.far.init();
+    this.beacons.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -1098,6 +1101,7 @@ class Game {
     this.env.indoor = !!this.inside(this.indoors, P.pos.x, P.pos.z) || !!this.inCave;
     this.env.update(dt, P);
     this.far.update(dt);
+    this.beacons.update(dt);
     // ash falls downwind of a big fire
     { const F = this.fire; let ash = 0; if (F.active && F.nearestCell) { const wv = this.windVec, wl = Math.hypot(wv.x, wv.z) || 1; const dx = P.pos.x - F.nearestCell.x, dz = P.pos.z - F.nearestCell.z; const down = (dx * wv.x + dz * wv.z) / (wl * (Math.hypot(dx, dz) || 1)); ash = clamp(1 - F.nearest / 400, 0, 1) * clamp(down + 0.3, 0, 1) * clamp(F.burning.size / 30, 0, 1); } this.nature.ash = ash; }
     this.nature.cam = this.camera; this.nature.temp = this.inCave ? 12 : this.env.tempAt(P.pos.y);

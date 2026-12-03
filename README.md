@@ -392,6 +392,12 @@ Chunks draw a few hundred metres of woods tree by tree. Beyond them the rest of 
 
 The air does the rest. A clear day's haze is thin, so ridge stands behind ridge, each paler and bluer; a humid summer afternoon takes the far ones away, and rain, fog, snow and smoke close in as before.
 
+### Seen from far off (`src/render/beacons.js`)
+
+With the far country there to look at, the signs of people carry across it:
+- **Smoke by day.** The depot's stove at the railroad stands a column up out of the river valley, and so does any fire of yours: it is how you find your camp again from the ridge. A column leans with the wind and shears off flat on a windy day; on a still, clear dawn it stops at the inversion's lid and lies along it.
+- **Light by night.** The lamp by the depot's door, the operator's window, your fire. A light carries through thin haze, goes in fog and rain, and any ridge between hides it.
+
 ### The year (`environment.js` turnYear)
 
 The season you start in doesn't stay. Six days make a season, and the figures behind the weather (warmth, day length, how wet, how dry the fuel) are blended between the neighbouring seasons by the day, so October's days shorten and cool toward winter's instead of stepping there. The woods keep the calendar:
