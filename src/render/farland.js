@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, sunPatch } from './materials.js';
+import { G, MATS, sunPatch } from './materials.js';
 import { W, HALF, fieldAt } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
 
@@ -179,6 +179,21 @@ export class FarLand {
     this.mesh.visible = !g.env.underground;
     // where the chunks' ground is sure to be there: inside every wanted chunk's reach, less a margin
     this.U.uFarR.value = Math.max(60, (g.chunks.radius + 0.6) * 80 - 57 - 95);
+    // what people built is drawn whole at any distance, and there is a great deal of it: a thing too small
+    // to see from where you stand (a door past half a kilometre, a cabin past one, a trestle past three) is
+    // left out, and comes back as you near it
+    this.cullT = (this.cullT || 0) - dt;
+    if (this.cullT <= 0) {
+      this.cullT = 0.7;
+      if (!this.built || (this.builtN !== g.scene.children.length)) { this.builtN = g.scene.children.length; this.built = g.scene.children.filter((o) => o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)); }
+      const E = g.camera.position;
+      for (const o of this.built) {
+        const bs = o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
+        const e = o.matrixWorld.elements, c = bs.center, x = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12], z = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14];
+        const far = Math.hypot(x - E.x, z - E.z) > 420 + bs.radius * 70;
+        if (far && o.visible) { o.visible = false; o.userData.farHid = true; } else if (!far && o.userData.farHid) { o.visible = true; o.userData.farHid = false; }
+      }
+    }
     // the fire's scar and its burning edge (the fire's own 8 m grid)
     this.fireT -= dt;
     const F = g.fire;
