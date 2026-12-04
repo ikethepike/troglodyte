@@ -322,9 +322,9 @@ export function makeTerrainMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nvarying float vTrail;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail;');
     addSnowFrag(sh, true);
-    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare;
+    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime; uniform vec3 uSkyCol; float hPuddle;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
         float leaf = step(0.78, vn(vWPos.xz * 2.7 + 7.0));
@@ -350,6 +350,15 @@ export function makeTerrainMaterial() {
         // the litter, near enough to see it leaf by leaf: under the trees the ground is last year's leaves,
         // each lying its own way, leached pale or still dark with damp; when the leaves turn and come
         // down the floor is theirs: scarlet, gold and russet where they fell, browning as winter comes on
+        // puddles: rain stands in the flat places, most of all in a road's ruts and a trail's worn tread, and
+        // holds the sky till it soaks away; while it rains they are dimpled all over
+        hPuddle = 0.0;
+        if (uWet > 0.15 && wn.y > 0.975) {
+          float pw = min(1.0, uWet * 1.7), pn = vn(vWPos.xz * 0.55) * 0.6 + vn(vWPos.xz * 1.7 + 5.0) * 0.4;
+          hPuddle = smoothstep(0.64 - pw * 0.14 - TRAILK * 0.16, 0.7 - pw * 0.14 - TRAILK * 0.16, 1.0 - pn) * smoothstep(0.975, 0.992, wn.y) * smoothstep(0.25, 0.6, pw) * (1.0 - smoothstep(60.0, 110.0, distance(vWPos, uEye)));
+          hPuddle *= 1.0 - clamp(uSnow * 2.0 * smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y), 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35, hPuddle);
+        }
         float dE = distance(vWPos, uEye), nearK = (1.0 - smoothstep(16.0, 42.0, dE)) * (1.0 - face) * (1.0 - TRAILK * 0.8);
         if (nearK > 0.0) {
           float fresh = clamp(uAutumn * 1.5 - 0.35, 0.0, 1.0) * (1.0 - uBare * 0.75), lie = vSun.y * (0.3 + 0.6 * max(fresh, uBare));
@@ -363,6 +372,11 @@ export function makeTerrainMaterial() {
             diffuseColor.rgb *= mix(vec3(1.0), mix(old, fl, fresh * step(0.3, r2) * (0.45 + 0.55 * r3)), lf * step(1.0 - lie, r3 * 0.999) * nearK);
           }
         }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (hPuddle > 0.0) {
+          vec2 rp = vWPos.xz * 9.0; float ring = sin(length(fract(rp) - 0.5) * 30.0 - uTime * 9.0 - h21(floor(rp)) * 6.283);
+          totalEmissiveRadiance += uSkyCol * hPuddle * (0.55 + 0.25 * ring * smoothstep(0.4, 0.6, uWet) * step(0.6, h21(floor(rp) + floor(uTime * 1.3))));
+        }`)
       // the ground's own roughness, for the low sun to rake across
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
@@ -370,7 +384,7 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)))); }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain5';
+  m.customProgramCacheKey = () => 'terrain6';
   return m;
 }
 

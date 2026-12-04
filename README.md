@@ -402,6 +402,7 @@ Also:
 - Wind is stronger on ridges and summits and dies away in the sheltered coves. That changes your wind chill and how fast a fire runs.
 - Thunderheads with anvils and rain shafts build on the horizon upwind on stormy afternoons and ahead of cold fronts. Watch for them from high ground.
 - In a dry spell the small headwater creeks shrink back to their stones; big rivers barely change.
+- Rain stands in the flat places, most of all in a road's ruts and a trail's tread, and holds the sky till it soaks away.
 - **Lightning finds the high ground.** Of a few places in the storm's reach, the highest takes the strike, so bolts, and the fires a dry storm starts, favour ridges, knobs and summits. Strikes land at about the 87th height percentile of the ground around you.
 - A storm is named by what falls where you stand. The same cold front brings a thunderstorm to the valley and **thundersnow** to a ridge above the snow line, or heavy rain under a winter inversion.
 - **Freezing rain** falls when a warm layer aloft meets ground below freezing. It glazes the woods, makes footing treacherous and snaps limbs.
