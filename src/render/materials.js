@@ -6,6 +6,7 @@ export const G = {
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
+  uFarR: { value: 1e6 },       // where the far range has fully taken over from the chunks (farland.js)
   uSunUp: { value: 0 },        // the sun's own strength on what it reaches, 0 at night
   uBare: { value: 0 },         // leaf-off: the far woods as grey twigs
   uAutumn: { value: 0 },       // fall colour: species palette across the canopy
@@ -397,7 +398,7 @@ export function makeWaterMaterial() {
     sh.uniforms.uIce = G.uIce;
     sh.uniforms.uSnow = G.uSnow;
     sh.uniforms.uDrought = G.uDrought;
-    sh.uniforms.uSkyCol = G.uSkyCol;
+    sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
@@ -419,8 +420,10 @@ export function makeWaterMaterial() {
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol;\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        // (past the chunks the far range draws the rivers itself; the sheet out there would only fight it for the depth)
+        if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
         float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
         bool running = vFlow2.x >= 0.1;
@@ -489,7 +492,7 @@ export function makeWaterMaterial() {
         normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * 0.55 * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water13';
+  m.customProgramCacheKey = () => 'water14';
   return m;
 }
 

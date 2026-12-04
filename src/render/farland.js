@@ -179,6 +179,7 @@ export class FarLand {
     this.mesh.visible = !g.env.underground;
     // where the chunks' ground is sure to be there: inside every wanted chunk's reach, less a margin
     this.U.uFarR.value = Math.max(60, (g.chunks.radius + 0.6) * 80 - 57 - 95);
+    G.uFarR.value = this.U.uFarR.value + 90;
     // what people built is drawn whole at any distance, and there is a great deal of it: a thing too small
     // to see from where you stand (a door past half a kilometre, a cabin past one, a trestle past three) is
     // left out, and comes back as you near it
