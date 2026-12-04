@@ -1,0 +1,486 @@
+import * as THREE from 'three';
+import { merge } from '../geometries.js';
+import { groundAt } from '../worldgen.js';
+import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners, obbDist } from './obb.js';
+
+// ------------------------------------------------------------------ a structure, member by member
+// Everything built in the hills is made of members: a sill, a stud, a log, the daub between two logs, a
+// course of clapboard on one wall, a course of shakes on one side of the roof, a rafter, a stone course of a
+// chimney, a sash, a bed. Each keeps what it is made of, how sound it is (cond), how weathered its surface
+// is (wx), and whether it still stands. What touches what (the contact graph, found from the members' own
+// boxes) carries the load down to what sits on the ground; take members out (a tree through the roof, the
+// creek under the sills, the rot, a fire, a man with a pry bar) and whatever no longer has a way down to the
+// ground, or has lost the end it rested on, comes down after them. The drawn building is the members still
+// standing, merged into one mesh again when they change; its walls, floors and rooms (what you bump into,
+// stand on, shelter in) are found from the members that make them, so the building you see and the one you
+// walk in are the same building however much of it is left.
+
+export const STANDING = 0, FALLEN = 1, GONE = 2;
+const BRACE = { siding: 1, sheathing: 1, batten: 1, blocking: 1, gable: 1, slat: 1, lath: 1, daub: 1, log: 1, facade: 1 };
+const COVERS = { roofing: 1, deck: 1, ceiling: 1, floor: 1, ridgecap: 1, facade: 0 };
+// what each material weighs (kg/m³, of the member's box: a board or a log fills most of its box) and how it burns
+export const MATS = {
+  log: { rho: 520, fuel: 1, char: 0.7 }, hewn: { rho: 560, fuel: 1, char: 0.7 }, board: { rho: 450, fuel: 1, char: 0.9 },
+  paint: { rho: 450, fuel: 1, char: 0.9 }, shake: { rho: 420, fuel: 1.15, char: 1 }, daub: { rho: 1500, fuel: 0.05, char: 0 },
+  stone: { rho: 2300, fuel: 0, char: 0 }, brick: { rho: 1900, fuel: 0, char: 0 }, tin: { rho: 600, fuel: 0, char: 0 },
+  iron: { rho: 3000, fuel: 0, char: 0 }, glass: { rho: 2500, fuel: 0, char: 0 }, cloth: { rho: 250, fuel: 1.3, char: 1 },
+  paper: { rho: 300, fuel: 1.4, char: 1 }, earth: { rho: 1600, fuel: 0, char: 0 }, dark: { rho: 0, fuel: 0, char: 0 },
+};
+// what a part is made of, read from its colour and shape (for the builders that only say a colour)
+export function guessMat(g) {
+  const col = g.attributes.color; if (!col) return 'board';
+  let r = 0, gg = 0, b = 0; const m = Math.min(6, col.count); for (let k = 0; k < m; k++) { r += col.getX(k); gg += col.getY(k); b += col.getZ(k); } r /= m; gg /= m; b /= m;
+  if (r + gg + b < 0.2) return 'dark';
+  if (b > r * 1.02) return b > 0.5 ? 'paint' : 'glass';
+  const lum = (r + gg + b) / 3, grey = Math.abs(r - b) < 0.06 + lum * 0.08;
+  g.computeBoundingBox(); const s = new THREE.Vector3(); g.boundingBox.getSize(s);
+  if (grey && lum < 0.3) return 'iron';
+  if (grey && lum < 0.4 && s.y < 0.15 && Math.max(s.x, s.z) > 2) return 'tin';
+  if (grey) return 'stone';
+  if (r > 0.45 && gg < 0.26 || lum > 0.58) return 'paint';
+  return 'board';
+}
+
+export class Member {
+  constructor(i, geo, o = {}) {
+    this.i = i; this.geo = geo;
+    this.mat = o.mat || guessMat(geo);
+    this.kind = o.kind || 'part';
+    this.obb = o.obb || obbOfGeometry(geo);
+    this.vol = obbVolume(this.obb);
+    this.mass = Math.max(0.5, this.vol * (MATS[this.mat]?.rho ?? 500) * (o.fill ?? (this.mat === 'log' ? 0.75 : 1)));
+    this.state = STANDING;
+    this.cond = o.cond ?? 1;          // how sound it is: 1 new .. 0 rotted through
+    this.wx = o.wx ?? 0;              // how weathered its face is
+    this.char = 0;                    // how burnt
+    this.heat = 0; this.burn = 0;     // (game/housefire.js)
+    this.anchor = !!o.anchor;         // set on or into the ground (a pier, a post set in the earth, a sill on a stone)
+    this.layer = o.layer || 'frame';  // outer (siding, roofing), inner (sheathing, daub), frame, content
+    this.strength = o.strength ?? (this.mat === 'stone' || this.mat === 'brick' ? 3 : this.mat === 'iron' ? 4 : 1);
+    this.links = null;                // the members it touches (prepare)
+    this.sides0 = 0;                  // which ends it rested on when sound (bit 1: −, bit 2: +)
+    this.salvage = !!o.salvage;
+    this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
+  }
+  get standing() { return this.state === STANDING; }
+  get long() { return 2 * Math.max(this.obb.h[0], this.obb.h[1], this.obb.h[2]); }
+}
+
+const _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+let SID = 0;
+export class Structure {
+  constructor(game, x, y, z, yaw, o = {}) {
+    this.game = game; this.x = x; this.y = y; this.z = z; this.yaw = yaw;
+    this.id = o.id || `s${SID++}`; this.kind = o.kind || 'building'; this.site = o.site || null;
+    this.members = []; this.mesh = null; this.dirty = false; this.rev = 0;
+    this.prepared = false; this.mat = null;
+  }
+  add(geo, o) { const m = new Member(this.members.length, geo, o); this.members.push(m); return m; }
+  // the members as one mesh, placed in the world
+  finish(mat) {
+    this.mat = mat;
+    const m = new THREE.Mesh(this.merged(), mat);
+    m.position.set(this.x, this.y, this.z); m.rotation.set(0, this.yaw, 0);
+    m.updateMatrix(); m.matrixAutoUpdate = false;
+    m.userData.structure = this;
+    this.mesh = m;
+    this.game.scene.add(m);
+    this.game.structures?.add(this);
+    return m;
+  }
+  merged() { return this.mergedOf(this.members.filter((m) => m.state === STANDING)); }
+  mergedOf(list) {
+    const parts = list.map((m) => m.geo);
+    if (!parts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); return g; }
+    const g = merge(parts);
+    // under the roof: no snow, rain or frost on these faces (render/materials.js patchSnow)
+    const cov = new Float32Array(g.attributes.position.count); let o = 0;
+    for (const m of list) { const n = m.geo.attributes.position.count, c = this.covered(m) ? 1 : 0; if (c) cov.fill(1, o, o + n); o += n; }
+    g.setAttribute('aCover', new THREE.BufferAttribute(cov, 1));
+    return g;
+  }
+  // is there roof over a point (structure space) above height top?
+  coveredAt(lp, top) {
+    for (const i of this.restCell2(lp.x, lp.z)) { const r = this.members[i]; if (r.state !== STANDING || !COVERS[r.kind]) continue; if (obbAabb(r.obb).y0 > top - 0.05 && obbContainsXZ(r.obb, lp.x, lp.z, 0.05)) return true; }
+    return false;
+  }
+  // is there roof (or a ceiling, a loft floor) over a member, still standing?
+  covered(m) {
+    if (m.layer === 'outer' || m.kind === 'roofing' || m.kind === 'ridgecap' || !this.restCells && !this.age) return false;
+    const c = m.obb.c, top = obbAabb(m.obb).y1;
+    for (const i of this.restCell2(c.x, c.z)) { const r = this.members[i]; if (r === m || r.state !== STANDING || !COVERS[r.kind]) continue; if (obbAabb(r.obb).y0 > top - 0.05 && obbContainsXZ(r.obb, c.x, c.z, 0.05)) return true; }
+    return false;
+  }
+  remesh() {
+    if (!this.mesh) return;
+    const old = this.mesh.geometry; this.mesh.geometry = this.merged(); old.dispose();
+    this.dirty = false; this.rev++;
+  }
+  // structure space <-> the world (the mesh's own matrix: some builders move their mesh after finishing it)
+  get M() { if (this.mesh.matrixAutoUpdate) this.mesh.updateMatrix(); return this.mesh.matrix; }
+  toWorld(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.M); }
+  toLocal(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.Mi); }
+  get Mi() { const M = this.M, e = M.elements; if (!this._mi || this._mk !== e[12] + e[13] * 7 + e[14] * 13 + e[0] * 3 + e[2] * 5) { this._mi = (this._mi || new THREE.Matrix4()).copy(M).invert(); this._mk = e[12] + e[13] * 7 + e[14] * 13 + e[0] * 3 + e[2] * 5; } return this._mi; }
+  get radius() { const g = this.mesh?.geometry; if (!g) return 1; if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.radius; }
+  get center() { const g = this.mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); return this.toWorld(g.boundingSphere.center); }
+
+  // ---------------------------------------------------------------- what touches what (first time it's needed)
+  prepare() {
+    if (this.prepared) return; this.prepared = true;
+    const PT = (this.game.prepT ||= { contact: 0, ground: 0, sides: 0, link: 0 }); let t0 = performance.now();
+    const ms = this.members, n = ms.length;
+    // broad phase: a half-metre grid of the members' bounds (a board running the width of the house is in a
+    // row of cells, not in every pair), then the boxes themselves
+    const bb = ms.map((m) => obbAabb(m.obb)), Cs = 0.5, eps = 0.035, cells = new Map(), stamp = new Int32Array(n).fill(-1);
+    for (const m of ms) m.links = [];
+    for (let i = 0; i < n; i++) {
+      const A = bb[i];
+      for (let a = Math.floor((A.x0 - eps) / Cs); a <= Math.floor((A.x1 + eps) / Cs); a++) for (let c = Math.floor((A.y0 - eps) / Cs); c <= Math.floor((A.y1 + eps) / Cs); c++) for (let d = Math.floor((A.z0 - eps) / Cs); d <= Math.floor((A.z1 + eps) / Cs); d++) {
+        const k = (a * 73856093) ^ (c * 19349663) ^ (d * 83492791); let L = cells.get(k); if (!L) cells.set(k, L = []);
+        for (const j of L) {
+          if (stamp[j] === i) continue; stamp[j] = i;
+          const B = bb[j];
+          if (B.x0 > A.x1 + eps || A.x0 > B.x1 + eps || B.y0 > A.y1 + eps || A.y0 > B.y1 + eps || B.z0 > A.z1 + eps || A.z0 > B.z1 + eps) continue;
+          if (!obbTouch(ms[i].obb, ms[j].obb, eps)) continue;
+          ms[i].links.push(j); ms[j].links.push(i);
+        }
+        L.push(i);
+      }
+    }
+    PT.contact += performance.now() - t0; t0 = performance.now();
+    // on the ground: the lowest corners at or under the ground as drawn
+    const M = this.M, cs = [];
+    // (only what reaches down to the highest ground under the building can be on the ground: five samples)
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const A of bb) { x0 = Math.min(x0, A.x0); x1 = Math.max(x1, A.x1); z0 = Math.min(z0, A.z0); z1 = Math.max(z1, A.z1); }
+    let gMax = -1e9; for (const [a, c] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]]) { const w = this.toWorld(_v.set(a, 0, c)); gMax = Math.max(gMax, this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y); }
+    // (the ground under a corner, remembered: the boards of a course share their corners)
+    const gmemo = new Map(), gAt = (x, z) => { const k = Math.round(x * 50) * 1048576 + Math.round(z * 50); let h = gmemo.get(k); if (h === undefined) gmemo.set(k, h = groundAt(x, z)); return h; };
+    for (const m of ms) {
+      if (m.anchor || bb[m.i].y0 > gMax + 0.2) continue;
+      obbCorners(m.obb, cs); let lo = 1e9; for (const c of cs) { c.applyMatrix4(M); lo = Math.min(lo, c.y); }
+      for (const c of cs) if (c.y < lo + 0.06 && c.y <= gAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
+    }
+    PT.ground += performance.now() - t0; t0 = performance.now();
+    // (what it was when the world was made: a save keeps only what has changed since; age.js sets it after the years)
+    if (!this.age && !this.gen) this.gen = Uint8Array.from(ms, (m) => m.state);
+    // the ends each long member rests on, sound; and whether anything rests on it
+    for (const m of ms) m.sides0 = this.sides(m);
+    for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
+    for (const m of ms) m.y0 = obbAabb(m.obb).y0;
+    for (const m of ms) { const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2; m.upright = Math.abs(o.u[k].y) > 0.85 && o.h[k] > 0.5 && m.layer !== 'content'; }
+    PT.sides += performance.now() - t0; t0 = performance.now();
+    this.linkWorld();
+    PT.link += performance.now() - t0;
+  }
+  // which ends of a long lying member are held: by a member below it or beside it at that end
+  sides(m) {
+    const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, ax = o.u[k];
+    if (Math.abs(ax.y) > 0.75 || o.h[k] < 0.6) return 0; // (upright, or short: not a span)
+    let s = 0;
+    for (const j of m.links) {
+      const n = this.members[j]; if (n.state !== STANDING) continue;
+      if (n.obb.c.y > o.c.y + o.h[1] * 0.5 + 0.25 && !n.anchor) continue; // (what lies on it does not hold it up)
+      const t = _v.subVectors(n.obb.c, o.c).dot(ax), tt = Math.max(-o.h[k], Math.min(o.h[k], t));
+      if (tt < -o.h[k] * 0.3) s |= 1; else if (tt > o.h[k] * 0.3) s |= 2; else s |= 4;
+    }
+    return s;
+  }
+  // ---------------------------------------------------------------- what stands and what comes down
+  // From the members on the ground, through what still stands, to everything held; then each long lying
+  // member that has lost an end it rested on. Returns the members that came down this time.
+  settle(cause = 'settle') {
+    this.prepare();
+    const ms = this.members, fell = [];
+    for (let round = 0; round < 5; round++) {
+      let n0 = fell.length;
+      for (let pass = 0; pass < 12; pass++) {
+        // the load goes down: support passes from a member to what stands on it or beside it, not to what hangs
+        // under it, except a light piece nailed on below (a ceiling board, a sash, a shutter), which holds
+        // nothing up itself
+        const held = new Uint8Array(ms.length), depth = new Int32Array(ms.length).fill(1 << 30), q = [];
+        for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; depth[m.i] = 0; q.push(m.i); }
+        for (let qi = 0; qi < q.length; qi++) {
+          const i = q[qi], a = ms[i], ay = a.obb.c.y;
+          for (const j of a.links) {
+            const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
+            if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
+            if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
+            else if (b.layer === 'content' || b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing; what hangs on a wall, papers, pegs, a shelf)
+          }
+        }
+        // the load on each, from the top down: its own weight and what rests on it, passed on to what holds it
+        // nearer the ground (those of its neighbours fewer steps from the ground, shared evenly); what carries
+        // more than it can bear gives way (four porch posts under the roof of a house whose walls have gone)
+        const over = this.overloaded(held, depth, cause);
+        let any = false;
+        for (const m of ms) {
+          if (m.state !== STANDING) continue;
+          let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
+          if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+          if (down) { this.fall(m, cause); fell.push(m); any = true; }
+        }
+        if (!any) break;
+      }
+      // and the assemblies: a stud wall stripped of its bracing (the boards nailed across it) or of most of its
+      // studs racks and goes over; a log wall that has lost half its logs goes; a roof side that has lost most
+      // of its rafters comes down as a slab. Then what they held is looked at again.
+      if (cause !== 'audit' && cause !== 'load') this.rack(cause, fell);
+      if (fell.length === n0) break;
+    }
+    if (fell.length) { this.dirty = true; this.derive(); }
+    this.flush();
+    return fell;
+  }
+  overloaded(held, depth, cause) {
+    const out = new Set(); if (cause === 'audit') return out;
+    const ms = this.members, order = [...q2(held)].sort((a, b) => ms[b].obb.c.y - ms[a].obb.c.y), load = new Float32Array(ms.length); // (from the top down)
+    function* q2(h) { for (let i = 0; i < h.length; i++) if (h[i] === 1) yield i; }
+    for (const i of order) {
+      const m = ms[i]; load[i] += m.mass + (m.extLoad || 0); // (and what lies on it from outside: a tree)
+      // (shared by what holds it, each as much as it can bear: the stiff members take the load, not the trim;
+      // what is on the ground takes it straight down; a chimney's weight goes down the chimney)
+      const sup = []; let W = 0;
+      for (const j of m.links) {
+        if (held[j] !== 1) continue;
+        const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it) if ((m.kind === 'chimney') !== (n.kind === 'chimney') && n.kind !== 'lintel' && m.kind !== 'lintel') continue;
+        const w = n.anchor ? 1e9 : this.capacity(n); sup.push([j, w]); W += w;
+      }
+      if (!sup.length) continue;
+      for (const [j, w] of sup) load[j] += load[i] * w / W;
+    }
+    // (only the uprights are judged so: a post, a stud, a leg; what lies along on many supports has its span rule)
+    for (const i of order) { const m = ms[i]; if (m.anchor || m.mat === 'stone' || m.mat === 'brick' || !m.upright) continue; if (load[i] * 9.8 > this.columnCapacity(m)) out.add(i); }
+    return out;
+  }
+  // what an upright (a post, a stud, a leg) bears before it buckles or crushes (N): Euler's load for a column
+  // of its section and length, π²EI/L², where the length that counts is shortened by every board still
+  // nailed across it (a stud in a sheathed wall can't bow; a bare one five metres tall goes at a few kN);
+  // crushing (about 20 MPa on its section) the most it ever takes; rot weakens both
+  columnCapacity(m) {
+    const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, d = [0, 1, 2].filter((j) => j !== k).map((j) => 2 * o.h[j]).sort((a, b) => a - b);
+    const L = 2 * o.h[k], I = d[1] * d[0] ** 3 / 12, area = d[0] * d[1];
+    let braces = 0; for (const j of m.links) { const n = this.members[j]; if (n.state === STANDING && BRACE[n.kind]) braces++; }
+    const Le = L / (1 + braces), E = 1e10 * m.strength;
+    const sound = Math.max(0.05, m.cond) ** 1.3;
+    return Math.min(Math.PI * Math.PI * E * I / (Le * Le), 2e7 * area * m.strength) * sound;
+  }
+  // what a member bears before it gives (N): by what it is, how big, how sound
+  capacity(m) { return 30000 * m.strength * Math.max(0.08, m.cond) ** 1.3 * Math.sqrt(Math.max(1, m.mass) / 20); }
+  groups() {
+    if (this._groups) return this._groups;
+    const G = new Map();
+    for (const m of this.members) if (m.group) { let g = G.get(m.group); if (!g) G.set(m.group, g = []); g.push(m); }
+    return (this._groups = G);
+  }
+  rack(cause, fell) {
+    const share = (L, test) => { const all = L.filter(test); return all.length ? all.filter((m) => m.state === STANDING).length / all.length : 1; };
+    for (const [id, L] of this.groups()) {
+      if (!L.some((m) => m.state === STANDING)) continue;
+      if (L.some((m) => m.held) && cause !== 'tree' && cause !== 'struck' && cause !== 'flood' && cause !== 'slide' && cause !== 'wind') continue; // (it stood when it was let go: held by what it is nailed to)
+      let go = false;
+      if (id[0] === 'w') {
+        const logs = L.some((m) => m.kind === 'log');
+        if (logs) go = share(L, (m) => m.kind === 'log') < 0.5;
+        else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
+      } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
+      if (!go) continue;
+      for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
+    }
+  }
+  // a member comes away (to the debris: game/debris.js), with what it was given. Struck (given a velocity) it
+  // goes at once; let go (its support gone) it waits for the rest of what goes with it, to fall as one
+  fall(m, cause, vel = null, spin = null) {
+    if (m.state !== STANDING) return;
+    m.state = FALLEN; m.cause = cause; this.dirty = true;
+    if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
+    if (vel) { for (const k of this.members) k.held = false; this.shock = new THREE.Vector3(vel.x, 0, vel.z); m._vel = vel; m._spin = spin; if (!this.game.collapse?.ready) { this.game.debris?.spawn(this, m, vel, spin); return; } } // (struck: it goes with what goes with it, joined as built: game/collapse.js)
+    (this.pend ||= []).push(m);
+  }
+  // what let go together, connected, falls together: one body, tipping about its foot
+  flush() {
+    const P = this.pend; if (!P || !P.length) return; this.pend = [];
+    const inP = new Set(P), seen = new Set(), dbr = this.game.debris; if (!dbr) return;
+    const c = this.center, sh = this.shock && this.shock.lengthSq() > 1e-4 ? this.shock.clone().normalize() : null;
+    for (const m of P) {
+      if (seen.has(m)) continue;
+      const comp = [], q = [m]; seen.add(m);
+      while (q.length) { const a = q.pop(); comp.push(a); for (const j of a.links || []) { const b = this.members[j]; if (inP.has(b) && !seen.has(b) && (b.group === a.group || !a.group || !b.group)) { seen.add(b); q.push(b); } } }
+      // (physics, joined as built: game/collapse.js; the old way if it isn't ready)
+      if (this.game.collapse?.add(this, comp, comp.some((k) => k._rack) ? 'rack' : 'loose')) continue;
+      if (comp.length === 1) { dbr.spawn(this, m, null, null); continue; }
+      // (which way it goes over: the way it was pushed, else outward from the middle of the house)
+      let cx = 0, cz = 0; for (const k of comp) { const w = this.toWorld(_v.copy(k.obb.c)); cx += w.x; cz += w.z; } cx /= comp.length; cz /= comp.length;
+      const out = sh || new THREE.Vector3(cx - c.x, 0, cz - c.z); if (out.lengthSq() < 1e-4) out.set(Math.random() - 0.5, 0, Math.random() - 0.5); out.normalize();
+      dbr.spawnCluster(this, comp, out);
+    }
+  }
+  // burnt: the char in its colours
+  charMember(m) {
+    const c = m.geo.attributes.color, k = Math.min(1, m.char) * 0.6; if (!c) return;
+    if (!m.col0) m.col0 = c.array.slice();
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, m.col0[i * 3] + (0.07 - m.col0[i * 3]) * k, m.col0[i * 3 + 1] + (0.065 - m.col0[i * 3 + 1]) * k, m.col0[i * 3 + 2] + (0.06 - m.col0[i * 3 + 2]) * k);
+    c.needsUpdate = true; this.dirty = true;
+  }
+  // gone for good (salvaged, burnt to nothing)
+  remove(m, cause) { if (m.state === STANDING) { m.state = GONE; m.cause = cause; this.dirty = true; } }
+
+  // ---------------------------------------------------------------- the gameplay building, from the members
+  // Every wall collider, floor, room, door, shelter and sleeping place near the building is tied, the first
+  // time the building is touched, to the members that make it (by where they are, whoever built them), and
+  // from then on stands only as long as enough of them do.
+  linkWorld() {
+    const g = this.game, c = this.center, r = this.radius + 2, Mi = this.Mi;
+    const ms = this.members;
+    const loc = (x, y, z) => _w.set(x, y, z).applyMatrix4(Mi);
+    const inRect = (f, fn, step = 0.35) => { // sample points over a rotated rectangle (boxCollider form)
+      const nx = Math.max(1, Math.ceil(f.hx * 2 / step)), nz = Math.max(1, Math.ceil(f.hz * 2 / step));
+      for (let a = 0; a <= nx; a++) for (let b = 0; b <= nz; b++) {
+        const lx = -f.hx + (2 * f.hx * a) / nx, lz = -f.hz + (2 * f.hz * b) / nz;
+        fn(f.x + lx * f.ca - lz * f.sa, f.z + lx * f.sa + lz * f.ca);
+      }
+    };
+    this.cols = []; this.floorL = []; this.rooms = [];
+    if (!this.restCells) this.restGrid();
+    const cand = (lx, lz) => this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || [];
+    // walls: the members inside the collider's box, up to head height
+    const seen = new Set();
+    g.colliders.query(c.x, c.z, r, (col) => {
+      if (seen.has(col) || col.kind === 2) return; seen.add(col);
+      const y0 = Math.max(col.y0 ?? -1e9, -1e8), y1 = Math.min(col.y1 ?? 1e9, 1e8);
+      const hit = new Set();
+      const test = (x, z) => {
+        const p0 = loc(x, 0, z), px = p0.x, pz = p0.z;
+        for (const i of cand(px, pz)) {
+          const m = ms[i];
+          if (m.state !== STANDING || m.layer === 'content' || hit.has(m.i)) continue;
+          const p = _w.set(px, 0, pz);
+          if (!obbContainsXZ(m.obb, p.x, p.z, 0.04)) continue;
+          const wy = this.toWorld(m.obb.c, _v).y, hy = Math.max(m.obb.h[0] * Math.abs(m.obb.u[0].y), m.obb.h[1] * Math.abs(m.obb.u[1].y), m.obb.h[2] * Math.abs(m.obb.u[2].y));
+          if (wy + hy < y0 || wy - hy > y1) continue;
+          hit.add(m.i);
+        }
+      };
+      if (col.box) inRect(col, test, 0.3); else test(col.x, col.z);
+      if (!hit.size) return;
+      // (only what stands from the floor to head height makes a wall: a roof over a collider's box doesn't)
+      const lo = this.toLocal(_v.set(col.x, 0, col.z)), base = this.baseY(lo.x, lo.z);
+      const wall = [...hit].filter((i) => { const o = ms[i].obb, A = obbAabb(o); return A.y0 < base + 1.8 && A.y1 > base + 0.3; });
+      if (!wall.length) return;
+      this.cols.push({ col, ms: wall, v0: wall.reduce((s, i) => s + ms[i].vol, 0), y10: col.y1, on: true });
+    });
+    // floors: the boards (or the stones) whose top is at the floor's height
+    for (const f of g.floors) {
+      if (Math.hypot(f.x - c.x, f.z - c.z) > r + f.br) continue;
+      const hit = new Set(); let pts = 0;
+      inRect(f, (x, z) => {
+        pts++;
+        const p0 = loc(x, f.y, z), px = p0.x, py = p0.y, pz = p0.z;
+        for (const i of cand(px, pz)) {
+          const m = ms[i];
+          if (m.state !== STANDING || hit.has(m.i)) continue;
+          const p = _w.set(px, py, pz), A = obbAabb(m.obb);
+          if (A.y1 < p.y - 0.3 || A.y1 > p.y + 0.12 || A.y1 - A.y0 > 1.5) continue;
+          if (obbContainsXZ(m.obb, p.x, p.z, 0.02)) hit.add(m.i);
+        }
+      }, 0.5);
+      if (hit.size) { const L = { f, ms: [...hit], on: true, pts }; this.floorL.push(L); f.solid = (x, z) => this.floorSolid(L, x, z); }
+    }
+    // rooms: what is over them (the roof, a ceiling, a loft floor), sampled on a grid
+    for (const f of g.indoors) {
+      if (Math.hypot(f.x - c.x, f.z - c.z) > r + f.br) continue;
+      const lo = this.toLocal(_v.set(f.x, 0, f.z)), floorY = this.baseY(lo.x, lo.z);
+      const cells = [];
+      inRect(f, (x, z) => {
+        const p = loc(x, 0, z), over = []; p.y = floorY + 1.9; // (structure space: the plan point, at head height over the floor)
+        for (const i of cand(p.x, p.z)) { const m = ms[i], A = obbAabb(m.obb); if (A.y0 < p.y || A.y0 > p.y + 9 || m.layer === 'content') continue; if (obbContainsXZ(m.obb, p.x, p.z, 0.0) && Math.max(A.x1 - A.x0, A.z1 - A.z0) > 0.3) over.push(m.i); }
+        cells.push({ x, z, over });
+      }, 0.5);
+      const cov0 = cells.filter((k) => k.over.length).length / Math.max(1, cells.length);
+      if (cov0 < 0.3) continue; // (not this building's room)
+      this.rooms.push({ f, cells, cov0, on: true, cover: 1 });
+    }
+  }
+  // is there still a board of this floor under a point (world)?
+  floorSolid(L, x, z) {
+    if (L.ms.every((i) => this.members[i].state === STANDING)) return true;
+    const lp = this.toLocal(_w.set(x, L.f.y, z));
+    for (const i of this.restCell2(lp.x, lp.z)) { const m = this.members[i]; if (m.state !== STANDING) continue; const A = obbAabb(m.obb); if (Math.abs(A.y1 - lp.y) < 0.12 && A.y1 - A.y0 < 0.6 && obbContainsXZ(m.obb, lp.x, lp.z, 0.1)) return true; }
+    return false;
+  }
+  // the floor (structure space) at a point: the highest floor member a body would stand on near ground level
+  // the floor (structure space) at a point: the lowest floorboard over the ground there (a house on a slope
+  // stands on tall piers: its floor can be well above its own origin); else the ground
+  baseY(lx, lz) {
+    const w = this.toWorld(_v.set(lx, 0, lz)), gl = this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y;
+    let y = 1e9, any = -1e9;
+    for (const i of this.restCell2(lx, lz)) {
+      const m = this.members[i], A = obbAabb(m.obb); if (A.y1 < gl - 0.2 || A.y1 - A.y0 > 1.2 || !obbContainsXZ(m.obb, lx, lz, 0.1)) continue;
+      if (m.kind === 'floor') y = Math.min(y, A.y1); else if (m.kind === 'sill' || m.kind === 'hearth' || m.kind === 'joist') any = Math.max(any, A.y1);
+    }
+    return y < 1e8 ? y : any > -1e8 ? any : gl;
+  }
+  derive() {
+    if (!this.prepared) return;
+    const g = this.game, ms = this.members, standing = (i) => ms[i].state === STANDING;
+    for (const L of this.cols) {
+      if (!L.on) continue;
+      const v = L.ms.reduce((s, i) => s + (standing(i) ? ms[i].vol : 0), 0) / (L.v0 || 1);
+      if (v < 0.35) { g.colliders.remove(L.col); L.on = false; }
+      else if (v < 0.75) { // (half down: what's left is rubble and a broken wall you can step over in places)
+        let top = -1e9; for (const i of L.ms) if (standing(i)) top = Math.max(top, this.toWorld(_v.copy(ms[i].obb.c), _v).y + 0.3);
+        if (top < (L.col.y1 ?? 1e9)) { g.colliders.remove(L.col); L.col.y1 = top; g.colliders.insert(L.col); }
+      }
+    }
+    for (const L of this.floorL) {
+      if (!L.on) continue;
+      // (a floor stays: you stand where a board still is, floorSolid, and fall through where none is)
+    }
+    for (const R of this.rooms) {
+      if (!R.on) continue;
+      R.cover = R.cells.filter((k) => k.over.some(standing)).length / Math.max(1, R.cells.length) / Math.max(0.01, R.cov0);
+      if (R.cover < 0.55) {
+        R.on = false; const i = g.indoors.indexOf(R.f); if (i >= 0) g.indoors.splice(i, 1);
+        const inR = (x, z) => g.inside([R.f], x, z);
+        for (let k = g.shelters.length - 1; k >= 0; k--) if (inR(g.shelters[k].x, g.shelters[k].z)) g.shelters.splice(k, 1);
+        g.interactables.query(R.f.x, R.f.z, R.f.br + 0.5, (o) => { if (o.kind === 'sleep' && inR(o.x, o.z)) g.interactables.remove(o); });
+      }
+    }
+    // a door whose wall has gone comes off its hinges
+    for (const D of g.doors || []) {
+      if (D.gone || D.S && D.S !== this) continue;
+      const L = this.cols.find((k) => !k.on && Math.hypot(k.col.x - D.interact.x, k.col.z - D.interact.z) < (k.col.br ?? 1) + 0.6);
+      if (L) g.debris?.dropDoor?.(D, this.ageRnd || null);
+    }
+  }
+  // how much roof is over a point (0..1): for the rain, the snow, the shelter, the smoke
+  roofAt(x, z) {
+    for (const R of this.rooms || []) {
+      if (!this.game.inside([R.f], x, z)) continue;
+      let best = null, bd = 1e9; for (const k of R.cells) { const d = (k.x - x) ** 2 + (k.z - z) ** 2; if (d < bd) { bd = d; best = k; } }
+      return best && best.over.some((i) => this.members[i].state === STANDING) ? 1 : 0;
+    }
+    return null;
+  }
+  // a plan grid of which members lie over each half-metre cell (what a falling piece can come to rest on)
+  restGrid() {
+    const C = 0.5, cells = new Map();
+    for (const m of this.members) {
+      const A = obbAabb(m.obb);
+      for (let i = Math.floor(A.x0 / C); i <= Math.floor(A.x1 / C); i++) for (let j = Math.floor(A.z0 / C); j <= Math.floor(A.z1 / C); j++) {
+        const k = i * 4099 + j; let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(m.i);
+      }
+    }
+    this.restCells = cells;
+  }
+  restCell2(lx, lz) { if (!this.restCells) this.restGrid(); return this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || []; }
+  restCell(x, z) {
+    if (!this.restCells) this.restGrid();
+    const l = this.toLocal(_w.set(x, 0, z)); return this.restCells.get(Math.floor(l.x / 0.5) * 4099 + Math.floor(l.z / 0.5));
+  }
+  // the members a point in the world is in or near (for a strike)
+  near(p, r, out = []) {
+    const lp = this.toLocal(p, new THREE.Vector3());
+    for (const m of this.members) if (m.state === STANDING && obbDist(m.obb, lp) < r) out.push(m);
+    return out;
+  }
+}

@@ -117,7 +117,7 @@ const SNOW_FRAG = /* glsl */`
   vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
   float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
-  float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25);
+  float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
   // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
   // north-facing coves hold it longest (world +z is south)
   s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
@@ -125,18 +125,18 @@ const SNOW_FRAG = /* glsl */`
   // open sunny ground and lies on in the hollows the winter sun never reaches)
   s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
   s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
-  diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y);
+  diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
   // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
   // (it goes first where the morning sun reaches, and lies on in the ridge's shadow and the north coves)
-  float fr = uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
+  float fr = SKYK * uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
   // freezing rain: a clear glassy rind on every twig and stone, catching the light
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7 * SKYK);
 }
 `;
-function addSnowFrag(sh, trail = false) {
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0'));
+function addSnowFrag(sh, trail = false, cover = false) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
   sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
@@ -312,11 +312,14 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
 
 // plain (non-instanced) materials that should also take snow & rain
 export function patchSnow(mat, key) {
+  // (a building's faces under its own roof take no snow, rain or frost: aCover, world/structure/structure.js;
+  // a mesh without it is out in the weather)
+  const cover = key === 'build' || key === 'buildDS';
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    addSnowFrag(sh);
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;' + (cover ? '\nattribute float aCover;\nvarying float vCover;' : ''))
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (cover ? '\nvCover = aCover;' : ''));
+    addSnowFrag(sh, false, cover);
     sunPatch(sh);
   };
   mat.customProgramCacheKey = () => 'snow2' + key;

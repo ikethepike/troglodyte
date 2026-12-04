@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -679,6 +679,21 @@ function buildChunk(cx, cz) {
         B.apple.push(x, h - 0.1, z, ks * 6.28, sc, sc * (0.9 + kr * 0.2), sc, 0, 0, 1, 1, 1);
         col(x, z, 0.22 * sc + 0.05); occupy(x, z, 0.5);
       }
+    }
+    // the old shade trees: an oak or a maple left in the yard when the place was cleared, or a poplar come up by
+    // the house since nobody kept it cut; big, near, and over the roof (a storm brings them down on it:
+    // world/aftermath.js). Their draws come before the fence's, whose count depends on the chunk.
+    const nY = P.kind === 'homestead' ? 1 + Math.floor(pr() * 2.2) : pr() < 0.75 ? 1 : 2, yard = [];
+    for (let k = 0; k < nY; k++) yard.push([pr() * 6.28, P.kind === 'homestead' ? 8.5 + pr() * 5 : 5.5 + pr() * 2.5, pr(), pr()]);
+    for (const [a, dist, ks, kr] of yard) {
+      const x = P.x + Math.cos(a) * dist, z = P.z + Math.sin(a) * dist;
+      if (x < x0 || x >= x0 + CHUNK || z < z0 || z >= z0 + CHUNK || !inBounds(x, z)) continue;
+      const hc = latH(x, z, sample(x, z, info));
+      if (info.riverD < 2 || info.road > 0.2 || inFootprint(x, z) || inFootprint(x + 1.2, z) || inFootprint(x - 1.2, z) || inFootprint(x, z + 1.2) || inFootprint(x, z - 1.2) || blocked(x, z, 1.2)) continue;
+      const type = ks < 0.45 ? 'oak_o' : ks < 0.75 ? 'maple_o' : 'poplar', base = type.replace('_o', ''), sc = 1.12 + kr * 0.38;
+      const fr = TRUNK_R[base] * sc * 1.35 + 0.1; let gmin = hc; for (let q = 0; q < 6; q++) gmin = Math.min(gmin, latH(x + Math.cos(q * 1.047) * fr, z + Math.sin(q * 1.047) * fr, hc));
+      B[type].push(x, Math.min(hc - 0.1, gmin + 0.4 * sc - 0.12), z, kr * 6.28, sc, sc, sc, 0, 0, 1, 1, 1);
+      col(x, z, TRUNK_R[base] * sc * 0.95 + 0.05); occupy(x, z, TRUNK_R[base] * sc * 1.1 + 0.1);
     }
     // the fence round the fields: posts every 3 m, the wire to the next; whole runs down, here and there
     const Rf = R + 4 + pr() * 8, n = Math.floor((Rf * 6.283) / 3), a0 = pr() * 6.28;

@@ -6,7 +6,7 @@ const seeds = (process.env.SEEDS || '9009').split(/\s+/);
 const browser = await launch();
 for (const seed of seeds) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
-  await page.goto(`http://localhost:5199/?seed=${seed}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${seed}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   const r = await page.evaluate(() => {
     const g = game, out = [];

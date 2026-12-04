@@ -452,32 +452,49 @@ A footbridge hung over the big river, as the hollows built them:
 - a plank deck on two stringers, with hand cables;
 - a deck high enough to clear a flood, and where it stands above the bank, a log crib landing and plank steps down.
 
-### Age and decay (`landmarks.js` weatherParts)
+### Structures (`src/world/structure/`, `game/structures.js`, `game/debris.js`)
 
-Nothing has been kept up the same. Every structure gets an age from 0 (new) to 1 (falling down), from what it is and chance:
-- the town 0.1–0.5;
-- homesteads 0.35–0.9;
-- coal camps 0.6–1;
-- mills and shacks about 0.5–0.9;
-- log bridges rot faster than covered ones;
-- steel only rusts.
+Every building is made of **members** (`structure.js`): a sill, a stud, a log, the daub between two logs, a course of clapboard on one wall, a course of shakes on one side of a roof, a rafter, a course of a chimney's stones, a sash, a pane, a bed. Each member keeps:
+- what it is made of (log, hewn, board, paint, shake, tin, stone, brick, glass, cloth…);
+- how sound it is (`cond`) and how weathered its face is (`wx`);
+- whether it still stands.
 
-`Build.finish()` then weathers every part:
-- **Colour:**
-  - paint peels to grey boards;
-  - timber silvers and some boards go dark with rot;
-  - iron and tin rust;
-  - the damp creeps up from the ground;
-  - moss and lichen grow on upper faces.
-- **Boards:**
-  - boards, planks, rails and shingle courses warp, break off short or go missing;
-  - in a wall, a missing board shows as the dark behind it;
-  - posts and other upright members always stay.
-- **Old roofs:** holes in their sheets, and a ridge that sags between the gables.
-- **Spans:** sag between their abutments; the floor you walk sags with them.
-- **The oldest:** buildings settle out of true. The worst log bridges have a hole rotted through the deck.
+**What holds it up.** What touches what (found from the members' own boxes) carries the load down to what sits on the ground. The load only goes down: a member is held by what it stands on or beside, and only a light piece nailed on below (a ceiling board, a sash) can hang. Take members out and `settle()` brings down whatever has lost its way to the ground, or has lost the end of a span it rested on.
 
-Water, glass, haint-blue paint and dark openings are left alone. `?noage` in the URL builds everything new, for comparison.
+**What you walk in comes from the same members.** The wall colliders, floors, rooms, shelters, sleeping places and doors near a building are tied to the members that make them, by where they are. They stand only while enough of those members do. Under a hole in the roof you are out in the weather (`roofedAt`).
+
+**Built the way they were built** (`kit.js`, `dwellings.js`):
+- stone piers, hewn sills, joists and floorboards;
+- hewn or round log pens, notched at the corners, the daub filling every course gap;
+- stud walls sheathed inside and clapboarded (lapped) or board-and-battened outside;
+- windows in their casings, with two sashes, muntins and glass, sometimes shutters;
+- rafters, a deck, and shakes laid in courses (or 5-V tin, or tar paper);
+- gables boarded up to the underside of the deck, blocking between the rafters at the eaves;
+- fieldstone chimneys with a firebox open to the room, brick flues, stovepipes;
+- porches, lofts and ladders, an I-house's centre hall and stair;
+- what people kept inside.
+
+The types are the single-pen cabin, the dogtrot, the I-house, the company house, the store with a false front, the church with its belfry, the shacks, and the outbuildings. Light only gets in where something is missing: `tools/lighttight.mjs` looks out from every room and counts what shows through.
+
+**The years** (`age.js`) are lived through, not painted on. Each year the weather works on what it reaches:
+- the roofing first;
+- under a hole, the deck, rafters and floors rot several times faster;
+- the sills and the bottom logs rot from the damp of the ground;
+- daub falls out, paint goes, glass breaks.
+
+Whatever rots through gives way and brings down what it held. What fell lies where it fell, and most of what lay longest is gone. A ridge sags as its rafters go soft, and a house racks as its sills do. The colours of age come last. A homeplace "burned" years ago is the same house with everything that burns gone; the chimney stands. `?noage` builds everything new.
+
+**What brings them down now:**
+- **Trees** (`aftermath.js`): a falling trunk is swept against the members it passes through, breaks what it can, and lies on what holds it. Storms favour the trees over a roof, and homeplaces keep their old yard trees.
+- **Floodwater** (`floodwreck.js`): the drag and the lift under the wood work members loose, the current scours piers, and floors and contents float off. A house light enough lifts off whole and drifts until it grounds and breaks up. A slide dam's outburst can take a bridge.
+- **Landslides** (`slides.js`): what the toe comes up over is buried, what it strikes is shoved down the slope, and what stood over the chute goes with it.
+- **Fire** (`housefire.js`): a fire built on a floor first fills the room with smoke from the ceiling down (`render/roomsmoke.js`), unless the roof over it is open. Then it heats the boards under it until they catch. Fire climbs what touches what, chars it and brings it down. Bad chimneys smoke and throw sparks, and wildfire and lightning take houses.
+- **The weather** (`weathering.js`): gales strip loose shakes and tin, snow brings in a soft roof, a rotten porch drops. There is a little more rot each dawn.
+- **You:** loose boards pried off for the fire, and what they held may come with them.
+
+What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumble, float and drift. They come to rest on the ground or on what still stands, and the big ones lie in your way. A save keeps only what has changed since the world was made (`Structures.toJSON`).
+
+Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|slide`), `housefiretest.mjs`, `buildperf.mjs`, `destructionfilm.mjs`.
 
 ### The land's history (`worldgen.js` fieldAt, `chunkWorker.js`)
 - **Old fields go back to woods by how long they've stood empty.** Each homeplace's or camp's age (the decay `ageFor` gives its buildings) reaches both threads (`setSiteAges`), and its fields grow back in order:
@@ -516,7 +533,7 @@ Old homeplaces are built the way people here built them. The house faces down th
 - a single-pen log cabin
 - a dogtrot (two log pens with an open breezeway between them)
 - a two-storey frame I-house with fieldstone chimneys at both ends
-- a burned farm where only the chimney still stands
+- a burned farm where only the chimney still stands (the same house, burned: world/structure/age.js)
 
 Around a swept yard stand:
 - a log barn with a loft
@@ -527,7 +544,7 @@ Around a swept yard stand:
 
 There is often a family cemetery on the rise behind, with fieldstone markers.
 
-Shacks are board-and-batten, tar-paper, small log cabins or half collapsed, with woodpiles, clotheslines and trap stakes.
+Shacks are board-and-batten, tar-paper, small log cabins or half collapsed, with woodpiles, clotheslines and trap stakes. Homeplaces and shacks keep an old shade tree or two in the yard, near enough to come down on the roof.
 
 Coal camps are rows of identical company houses with a company store and a church.
 

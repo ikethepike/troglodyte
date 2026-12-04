@@ -215,7 +215,7 @@ export class Work {
     ITEMS.sticks.name = this.wet > 0.55 ? 'Sticks (wet)' : this.wet > 0.25 ? 'Sticks (damp)' : 'Sticks';
     if (this.wet > 0.4) g.learn('wetwood');
   }
-  covered(x, z) { const g = this.game; return !!(g.shelterAt(x, z) || g.inside?.(g.indoors, x, z) || (g.caves?.length && g.caveAt?.(x, z, height(x, z))?.u > 1)); }
+  covered(x, z) { const g = this.game; return !!(g.shelterAt(x, z) || (g.roofedAt ? g.roofedAt(x, z) : g.inside?.(g.indoors, x, z)) || (g.caves?.length && g.caveAt?.(x, z, height(x, z))?.u > 1)); }
   get bare() { return G.uBare.value; } // (how far the woods are out of leaf, for the tools)
   dryWood(n) { this.dry += n; } // (the next n sticks to come into the satchel are dry ones)
 

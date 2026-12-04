@@ -7,7 +7,7 @@ const E = process.env, SEED = E.SEED || 9009;
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +(E.H || 540) } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}${E.NOAGE ? '&noage' : ''}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}${E.NOAGE ? '&noage' : ''}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 const k = await page.evaluate(([body, t]) => {
   game.newGame(); game.ui.hide(); const st = document.createElement('style'); st.textContent = 'body > *:not(#c) { display: none !important; }'; document.head.appendChild(st); game.godMode = true; game.env.time = +t; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);

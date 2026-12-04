@@ -228,7 +228,7 @@ export class Slides {
     for (const c of near) { E.chunks.push(this.grab(c, fin, i)); g.chunks.refresh(c, true); this.sweep(c, E); }
     for (let u = 0; u <= S.Ls + S.Ld; u += (S.Ls + S.Ld) / 6) { const x = S.x + S.ux * u, z = S.z + S.uz * u, s = new Smoke(g, new THREE.Vector3(x, groundAt(x, z) - 1, z), 4); s.rate = 0; E.dust.push({ s, u }); }
     g.toast?.(d < 400 ? 'A crack like a rifle shot up the slope, then a roar. The hillside is coming down!' : 'A crack, then a roar off across the hollow: the hillside is coming down.', d < 400);
-    if (wrecks.length && d < 700) g.later?.(5, () => g.toast?.('It has come down on the old place below. The roof is racked over and the yard is buried to the sills.'));
+    if (wrecks.length && d < 700) { g.later?.(5, () => g.toast?.('It has come down on the old place below. The walls went over and the yard is buried to the sills.')); g.tell?.('the hill came down on an old house and buried it to the sills.', 'slide'); }
     else if (S.hits?.rail && d < 700) g.later?.(5, () => g.toast?.('It has come down across the railroad. The track is buried under it.'));
     else if (S.hits?.road && d < 700) g.later?.(5, () => g.toast?.('It has come down across the old road.'));
     return null;
@@ -310,6 +310,7 @@ export class Slides {
       this.finishMove(R, smoothstep(0.1, 0.7, pe));
     }
     for (const B of E.wrecks) this.wreck(B, S, smoothstep(0.25, 0.85, pe));
+    if ((E.rg = (E.rg || 0) - dt) <= 0) { E.rg = 0.5; g.collapse?.regroundAll?.(); } // (the ground under what is coming down moves with it)
     // the trees: over, and down with the ground
     const now = G.uTime.value;
     for (const T of E.trees) {
@@ -402,69 +403,36 @@ export class Slides {
   }
 
   // ------------------------------------------------------------------ what it came down on
-  // The buildings of a homeplace, shack, camp, still or springhouse (landmarks.js keeps what each is made of)
-  // that this slide's ground reaches.
+  // The buildings (world/structure: member by member) that this slide's ground reaches. As it comes, each
+  // member it gets to goes with it: what the toe's earth comes up over is buried where it stands, what it
+  // strikes is shoved off down the slope with it (game/debris.js), what stood over the chute goes down with
+  // the ground; and the building settles round what is left (its rooms, floors, walls with it).
   wrecks(S) {
     const g = this.game, out = [], fin = { ...S, p: 1 }, mx = (S.x0 + S.x1) / 2, mz = (S.z0 + S.z1) / 2;
-    for (const [site, parts] of g.siteParts || []) {
-      if (Math.hypot(site.x - mx, site.z - mz) > 260) continue;
-      for (const m of parts.meshes) {
-        if (!m.isMesh || m.userData.wrecked) continue;
-        const geo = m.geometry; if (!geo.boundingSphere) geo.computeBoundingSphere();
-        if (m.matrixAutoUpdate) m.updateMatrix();
-        _v.copy(geo.boundingSphere.center).applyMatrix4(m.matrix);
-        const r = Math.min(geo.boundingSphere.radius, 9);
-        let w = 0;
-        const y0 = m.matrix.elements[13]; // (a dam's ridge reaches a building only if it stands over its foot)
-        for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { at(fin, _v.x + a * r * 0.6, _v.z + b * r * 0.6, y0); w = Math.max(w, O.ovD, O.ovS); }
-        if (w < 0.35) continue;
-        const thick = Math.max(0, at(fin, _v.x, _v.z));
-        out.push({ m, site, parts, x: _v.x, z: _v.z, r, w, thick, y0: m.matrix.elements[13] });
-      }
-    }
+    g.structures?.near(mx, mz, 260, (T) => {
+      const c = T.center, r = Math.min(T.radius, 9);
+      let w = 0; for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { at(fin, c.x + a * r * 0.6, c.z + b * r * 0.6); w = Math.max(w, O.ovD, O.ovS, O.zone === 1 && O.in > 0.3 ? 1 : 0); }
+      if (w < 0.35) return;
+      T.prepare();
+      // (each member's lot, worked out once: how much the ground there rises or falls, and when the slide reaches it)
+      const ms = T.members.map((m) => { const p = T.toWorld(m.obb.c.clone()); const dh = at(fin, p.x, p.z); const ov = Math.max(O.ovD, O.ovS), chute = O.zone === 1 && O.in > 0.3; const u = ((p.x - S.x) * S.ux + (p.z - S.z) * S.uz) / (S.Ls + S.Ld); return { m, dh, ov, chute, turn: clamp(u, 0, 1) * 0.75 + 0.15 }; }).filter((q) => q.ov > 0.25 || q.chute);
+      out.push({ T, ms, x: c.x, z: c.z, r, w });
+    });
     return out;
   }
-  // What it was for goes: no roof over you, no door to shut, no floor to stand on; some of what was in it is
-  // under the dirt. What stood in the way is shoved with it.
-  strip(B, S) {
-    const g = this.game, P = B.parts, near = (x, z, pad = 1) => Math.hypot(x - B.x, z - B.z) < B.r + pad;
-    if (B.stripped) return;
-    B.stripped = true; B.m.userData.wrecked = true;
-    const shove = 0.5 + B.thick * 0.5, doorCols = new Set(P.doors.map((D) => D.collider));
-    for (const c of P.cols) if (c._cells && near(c.x, c.z)) {
-      g.colliders.remove(c);
-      if (c.box && !doorCols.has(c)) g.colliders.insert({ ...c, _cells: null, x: c.x + S.ux * shove, z: c.z + S.uz * shove, y1: Math.min(c.y1, B.y0 + 1.7) });
-    }
-    const drop = (arr, test) => { for (let k = arr.length - 1; k >= 0; k--) if (test(arr[k])) arr.splice(k, 1); };
-    drop(g.indoors, (o) => P.indoors.includes(o) && near(o.x, o.z));
-    drop(g.floors, (o) => P.floors.includes(o) && near(o.x, o.z));
-    drop(g.shelters, (o) => P.shelters.includes(o) && near(o.x, o.z, 3));
-    drop(g.fireRings, (o) => P.rings.includes(o) && near(o.x, o.z, 3));
-    drop(g.lightSources, (o) => P.lights.includes(o) && near(o.pos.x, o.pos.z, 3));
-    for (const D of P.doors) if (near(D.interact.x, D.interact.z)) {
-      const i = (g.doors || []).indexOf(D); if (i >= 0) g.doors.splice(i, 1);
-      g.colliders.remove(D.collider); g.interactables.remove(D.interact);
-      B.parts.meshes.includes(D.mesh) || (B.extra ||= []).push(D.mesh);
-    }
-    for (const o of P.ints) if (o._cells && near(o.x, o.z)) {
-      if (o.kind === 'door') continue;
-      // (a sleeping place is gone; half of what could be searched is buried, the rest is shoved with the walls)
-      if (o.kind === 'sleep' || (o.kind === 'loot' && hashf(o.x, o.z) < 0.5)) { g.interactables.remove(o); continue; }
-      g.interactables.remove(o); o.x += S.ux * shove; o.z += S.uz * shove; g.interactables.insert(o);
-    }
-  }
-  // racked over down the slope, shoved along it and settled into the earth: k from standing (0) to wrecked (1)
+  strip() {} // (what was for living in goes with the members that made it: Structure.derive)
   wreck(B, S, k) {
-    for (const m of [B.m, ...(B.extra || [])]) {
-      if (!m.userData.wreck0) { if (m.matrixAutoUpdate) m.updateMatrix(); m.userData.wreck0 = m.matrix.clone(); m.matrixAutoUpdate = false; }
-      const rack = (0.18 + 0.2 * B.w) * k, shove = (0.5 + B.thick * 0.5) * k;
-      _m.makeShear(0, 0, S.ux * rack, S.uz * rack, 0, 0);
-      _t.makeTranslation(0, B.y0, 0); _ti.makeTranslation(0, -B.y0, 0);
-      _m.premultiply(_t).multiply(_ti);
-      _r.makeTranslation(S.ux * shove, -0.35 * k, S.uz * shove);
-      m.matrix.copy(m.userData.wreck0).premultiply(_m).premultiply(_r);
-      m.matrixWorldNeedsUpdate = true;
+    const T = B.T, quiet = k >= 1 && !this.ev;
+    if (quiet) T.quiet = true;
+    let any = false;
+    for (const q of B.ms) {
+      const m = q.m; if (m.state !== 0 || k < q.turn) continue;
+      const A = m.obb, yLo = A.c.y - Math.max(A.h[0] * Math.abs(A.u[0].y), A.h[1] * Math.abs(A.u[1].y), A.h[2] * Math.abs(A.u[2].y)), yHi = 2 * A.c.y - yLo;
+      if (q.dh > 0 && yHi < q.dh * 0.85) { m.state = 2; m.cause = 'slide'; T.dirty = true; any = true; continue; } // (under the new ground)
+      if (q.chute || q.dh > 0 && yLo < q.dh + 0.3) { T.fall(m, 'slide', new THREE.Vector3(S.ux * (2 + q.ov * 3), 0.6, S.uz * (2 + q.ov * 3)), new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)); any = true; }
     }
+    if (any || k >= 1) T.settle('slide');
+    if (quiet) { T.quiet = false; const rnd = (() => { let t = 1; return () => (t = (t * 16807) % 2147483647) / 2147483647; })(); for (const m of T.quietFell || []) if (m.state === 1) this.game.debris?.lay(T, m, rnd); T.quietFell = null; T.derive(); }
   }
 
   // ------------------------------------------------------------------ slide dams
