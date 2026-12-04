@@ -7,6 +7,10 @@ export const ITEMS = {
   syrup: { name: 'Maple Syrup', glyph: '◕', desc: 'A winter\'s sugar. A great deal of wood went into this.', use: 'eat', smell: 0.5 },
   spile: { name: 'Spile', glyph: '⌐', desc: 'A hollow elder spout. With a bark bucket and a hatchet in your hand, tap a sugar maple (E at the trunk).' },
   sapbucket: { name: 'Bark Bucket', glyph: '⊔', desc: 'Folded bark pinned with a thorn. Hangs under a spile.' },
+  // --- fire without a match
+  chert: { name: 'Chert', glyph: '◆', desc: 'A flint nodule out of the limestone, glassy where it breaks. Struck hard on steel it throws sparks: a fire steel, or the back of a hatchet. Lasts as long as you have it.' },
+  firesteel: { name: 'Fire Steel', glyph: '⊃', desc: 'An old C-shaped striker, somebody\'s grandfather\'s. Struck on chert it throws fat sparks.' },
+  charcloth: { name: 'Char Cloth', glyph: '▪', desc: 'Cloth baked black in a closed can. A spark caught on it glows and spreads: blow it into a tinder bundle. One to a try.' },
   fatwood: { name: 'Fatwood', glyph: '♆', desc: 'Pitch-soaked heartwood from an old pine stump. Lights wet wood, in the rain, first match.' },
   // --- living off the land (game/forage.js). `smell` is how far a food's scent carries (0..1).
   ramps: { name: 'Ramps', glyph: '❧', desc: 'Wild leeks from a rich cove. Strong enough to smell on you for a day.', use: 'eat', smell: 0.5 },
@@ -86,7 +90,9 @@ export const RECIPES = [
   { id: 'tallowtorch', name: 'Tallow the Torch', needs: { tallow: 1, sticks: 1 }, desc: 'Fat burns slow and smoky. Refuels the torch.' },
   { id: 'greaseboots', name: 'Grease Your Boots', needs: { tallow: 1, boots: 1 }, keep: ['boots'], desc: 'Tallow worked into the leather: creek water stays out for a few days.' },
   { id: 'vest', name: 'Hide Vest', needs: { hide: 1, stone: 1, cordage: 1 }, keep: ['stone'], desc: 'Scraped with a stone and laced up the side.' },
-  { id: 'campfire', name: 'Build a Campfire', needs: { sticks: 4, stone: 3, tinder: 1 }, desc: 'Needs a match to light. Burns about two hours; feed it sticks.' },
+  { id: 'campfire', name: 'Build a Campfire', needs: { sticks: 4, stone: 3, tinder: 1 }, desc: 'Lit with a match, a lit torch, or chert struck on steel into char cloth. Burns about two hours; feed it sticks.' },
+  { id: 'charcloth', name: 'Char Cloth', needs: { cloth: 1, tincan: 1 }, keep: ['tincan'], desc: 'At a fire: a rag baked black in the closed can. Three pieces, each one a try at striking a light.', fire: true },
+  { id: 'bowdrill', name: 'Fire by Bow Drill', needs: { sticks: 6, stone: 3, tinder: 1, cordage: 1 }, keep: ['cordage'], desc: 'No match: a bow, a spindle and a hearth board, and a long hard spell on your knees. Only dry wood makes a coal.' },
   { id: 'pitch', name: 'Pitch the Torch', needs: { resin: 1, sticks: 1 }, desc: 'Refuel your torch.' },
   { id: 'torchwrap', name: 'Rag Torch', needs: { cloth: 1, sticks: 1 }, desc: 'A rag soaked in whatever will burn. Refuels the torch a little.' },
   { id: 'leanto', name: 'Lean-to Shelter', needs: { sticks: 8, boughs: 6, cordage: 1 }, desc: 'Keeps off rain, snow and wind. Sleep here. Best with a fire in front.' },
@@ -180,6 +186,10 @@ export const NOTES = {
   whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
   boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
   slide: 'A raw scar of red earth down a steep hollow, a lip of torn sod at its head and a heap of broken ground and trees below, is where the hill let go. They go in a long soaking rain, the steep shale hollows first, and soonest where a fire has killed the roots. In a wet spell keep off the foot of one, and do not camp under it.',
+  chert: 'Chert weathers out of the limestone, and every creek out of limestone country rolls it down: the dark glassy stone among the rest. Struck on steel it throws a spark.',
+  charcloth: 'A rag baked in a closed can at the fire comes out black: char cloth. It is what catches a spark and holds it.',
+  flint: 'Chert, steel and char cloth light a fire that no rain soaks the matches of. A fire steel throws a better spark than the back of a hatchet, and the damp still makes it hard.',
+  bowdrill: 'A bow drill will make fire out of nothing but cord and dry wood, and a great deal of your strength. Wet wood, or a spindle off the ground, only polishes the board.',
   climb: 'The big white pines, hemlocks and red spruce carry a ladder of limbs to the top. Stand at the trunk and look out (Q): from up there you see over the woods, and what you look at goes on your map. Through the glasses, held steady, it goes on far out.',
   footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Go slow on it, or go down with a hand on the ground; do not run.',
   // --- other people (game/folk.js)

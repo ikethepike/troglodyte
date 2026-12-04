@@ -395,9 +395,10 @@ function lootTables(seed, sites) {
     const L = {};
     const n = 2 + Math.floor(rnd() * 3);
     for (let k = 0; k < n; k++) {
-      const it = pick(['matches', 'matches', 'canned', 'canned', 'cordage', 'cloth', 'tincan', 'jerky', 'kerosene']);
-      L[it] = (L[it] || 0) + (it === 'matches' ? 2 + Math.floor(rnd() * 3) : 1);
+      const it = pick(['matches', 'cloth', 'canned', 'canned', 'cordage', 'cloth', 'tincan', 'jerky', 'kerosene']);
+      L[it] = (L[it] || 0) + (it === 'matches' ? 1 + Math.floor(rnd() * 3) : 1);
     }
+    if (rnd() < 0.3) L.firesteel = 1; // (an old striker in a drawer, from before matches were cheap)
     if (i < clothes.length) L[clothes[i]] = 1;
     if (i === clothes.length) L.lantern = 1;
     if (i === 1) L.hatchet = 1;
@@ -412,9 +413,10 @@ function lootTables(seed, sites) {
       const L = {};
       const n = 1 + Math.floor(rnd() * 3);
       for (let k = 0; k < n; k++) {
-        const it = pick(['matches', 'matches', 'canned', 'jerky', 'cordage', 'cloth', 'tincan', 'tinder', 'bandage', 'salve', 'coffee', 'kerosene']);
-        L[it] = (L[it] || 0) + (it === 'matches' ? 2 + Math.floor(rnd() * 3) : 1);
+        const it = pick(['matches', 'cloth', 'canned', 'jerky', 'cordage', 'cloth', 'tincan', 'tinder', 'bandage', 'salve', 'coffee', 'kerosene']);
+        L[it] = (L[it] || 0) + (it === 'matches' ? 1 + Math.floor(rnd() * 3) : 1);
       }
+      if (rnd() < 0.15) L.firesteel = 1;
       if (rnd() < 0.25) L[pick(['gloves', 'cap', 'boots', 'blanket'])] = 1;
       if (rnd() < 0.2) L.hatchet = 1;
       s.loot = L;
@@ -786,7 +788,7 @@ function buildTown(game, L) {
 
 // ------------------------------------------------------------- abandoned coal camps
 const COMPANY_PAINT = [[0.62, 0.58, 0.5], [0.6, 0.56, 0.5], [0.55, 0.42, 0.33], [0.5, 0.48, 0.44]];
-const TOWN_POOL = ['canned', 'canned', 'canned', 'matches', 'matches', 'cloth', 'cordage', 'tincan', 'jerky', 'kerosene', 'bandage', 'coat', 'boots', 'gloves', 'cap', 'blanket', 'coffee', 'salve'];
+const TOWN_POOL = ['canned', 'canned', 'canned', 'matches', 'cloth', 'cloth', 'cordage', 'tincan', 'jerky', 'kerosene', 'bandage', 'coat', 'boots', 'gloves', 'cap', 'blanket', 'coffee', 'salve'];
 function townLoot(rnd, n) {
   const L = {};
   for (let k = 0; k < n; k++) {
