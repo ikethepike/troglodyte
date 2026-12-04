@@ -730,8 +730,19 @@ export function sample(x, z, out) {
     if (u < -12 || u > 30 || Math.abs(v) > 9) continue;
     if (C.shelter) {
       // rock shelter: the soft bed weathered back under its sandstone cap, a wide shallow recess
+      // The cap is a bed in the hill, not a slab laid on it: around and behind the recess the hill stands up
+      // to the cap's top (the drawn cap is 13 m across, reaching 8 m into the hill, its top ~5 m over the floor),
+      // so the ledge only ever shows as a lip over the hollow, never as a block with daylight under it.
+      const av = Math.abs(v);
+      const inBed = (1 - smoothstep(6.8, 9, av)) * smoothstep(-2.6, -0.6, u) * (1 - smoothstep(10, 15, u));
+      if (inBed > 0) h = Math.max(h, lerp(h, C.floor + 4.6 + Math.max(0, u - 9) * 0.3, inBed));
+      // talus: blocks fallen from the lip pile below it, so the floor runs out onto a slope, not off a ledge
+      if (u < -1) {
+        const apron = (1 - smoothstep(4.5, 8.8, av + Math.max(0, -u - 3) * 0.3)) * smoothstep(-12, -3, u);
+        h = Math.max(h, lerp(h, C.floor - 0.1 - (-1 - u) * 0.55, apron));
+      }
       if (u > 6) continue;
-      const across = 1 - smoothstep(4.8, 6.5, Math.abs(v)), along = 1 - smoothstep(3.2, 5.5, u), front = smoothstep(-12, -2, u);
+      const across = 1 - smoothstep(4.2, 5.8, av), along = 1 - smoothstep(3.2, 5.5, u), front = smoothstep(-12, -2, u);
       h = Math.min(h, lerp(h, C.floor + Math.max(0, -u) * 0.12, across * along * front));
       continue;
     }

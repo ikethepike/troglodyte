@@ -1365,7 +1365,12 @@ function buildRockShelter(game, L) {
   b.geom(jitter(new THREE.BoxGeometry(12, 0.5, 6, 6, 1, 3), 0.2, 5), UNDER, M(0, 3.25, -1.0), 0.1);
   // thin bedding lines on the lip, and blocks fallen from it
   for (let i = 0; i < 3; i++) b.geom(jitter(new THREE.BoxGeometry(13.2, 0.12, 0.3, 6, 1, 1), 0.08, 7 + i), [0.48, 0.42, 0.33], M(0, 3.6 + i * 0.4, 1.85), 0.05);
-  for (let i = 0; i < 4; i++) { const s = 0.5 + rnd() * 0.7; b.geom(jitter(new THREE.DodecahedronGeometry(s, 0), s * 0.3, i), CAP, M((rnd() - 0.5) * 10, s * 0.4, 2.5 + rnd() * 3, 0, rnd() * 3, 0, 1.3, 0.7, 1), 0.12); }
+  // (each settled into the talus where it came to rest: a block lies on the ground, not at the floor's height)
+  for (let i = 0; i < 4; i++) {
+    const s = 0.5 + rnd() * 0.7, lx = (rnd() - 0.5) * 10, lz = 2.5 + rnd() * 3, ry = rnd() * 3;
+    let g = 1e9; for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const [wx, wz] = b.w(lx + ox * s, lz + oz * s); g = Math.min(g, groundAt(wx, wz)); }
+    b.geom(jitter(new THREE.DodecahedronGeometry(s, 0), s * 0.3, i), CAP, M(lx, g - C.floor + s * 0.25, lz, 0, ry, 0, 1.3, 0.7, 1), 0.12);
+  }
   // soot on the ceiling, an old fire ring
   b.box(3.0, 0.05, 2.2, 0.6, 2.98, -1.2, [0.08, 0.07, 0.06]);
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; b.geom(jitter(new THREE.IcosahedronGeometry(0.16, 0), 0.06, i), STONE, M(0.6 + Math.cos(a) * 0.5, 0.08, -0.8 + Math.sin(a) * 0.5)); }
