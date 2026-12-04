@@ -18,7 +18,7 @@ export let W = null;          // the world
 export let GEO = null;        // the rock (geology.js)
 let segHash = null;           // river segment spatial hash
 const SH = 32;                // hash cell (m)
-let pads = [];
+let pads = [], overlookPads = [];
 let townPad = null;
 let quarries = [];
 let plunges = [];
@@ -228,6 +228,7 @@ export function initWorld(data) {
   // rock shelters: the soft bed weathered back under the sandstone cap — a wide shallow recess
   for (const c of W.shelters || []) caveCuts.push({ ...c, shelter: true });
   W.pads = pads;
+  overlookPads = pads.filter((p) => p.kind === 'overlook');
   townPad = pads.find((P) => P.kind === 'town') || null;
   baked = (W.slides || []).map((S) => prepSlide({ ...S })); live = []; slideList = baked;
   // old roads: segment hash carrying the road-bed height
@@ -1069,7 +1070,11 @@ export function forestDensity(x, z) {
   const glade = smoothstep(0.6, 0.74, nC(x * 0.011 + 7, z * 0.011 - 3)) * 0.85;
   const dryRidge = smoothstep(4, 14, W.tpi[k]) * (1 - W.moist[k]) * 0.4;
   const open = W.open ? W.open[k] / 255 : 0; // beaver meadows and heath sods
-  return clamp(d * (1 - meadow) * (1 - bald) * (1 - field * 0.85) * (1 - glade) * (1 - dryRidge) * (1 - open * 0.92), 0, 1);
+  // a rock overlook: bare ledge rock at the rim, nothing growing on it but a few stunted things (the trees
+  // below the drop stand under your eye: navigation's canopy reads this too, so what you see is what is drawn)
+  let ledge = 0;
+  for (const P of overlookPads) { const dd = Math.hypot(x - P.x, z - P.z); if (dd < 34) ledge = Math.max(ledge, 1 - smoothstep(14, 34, dd)); }
+  return clamp(d * (1 - meadow) * (1 - bald) * (1 - field * 0.85) * (1 - glade) * (1 - dryRidge) * (1 - open * 0.92) * (1 - ledge * 0.95), 0, 1);
 }
 
 // How much of a cleared field (0..1) a point lies in, and how long that field has been let go: the

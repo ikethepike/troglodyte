@@ -3,6 +3,8 @@ import * as THREE from 'three';
 // Global shader uniforms shared by every patched material.
 export const G = {
   uTime: { value: 0 },
+  uWash: { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) }, // (country just fixed in your head: game/navigation.js)
+  uWorldInv: { value: 1 / 4096 },
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
@@ -328,9 +330,9 @@ export function makeTerrainMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nvarying float vTrail;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail;');
     addSnowFrag(sh, true);
-    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol;
+    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uWash = G.uWash; sh.uniforms.uWorldInv = G.uWorldInv;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime; uniform vec3 uSkyCol; float hPuddle;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; float hPuddle;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
         float leaf = step(0.78, vn(vWPos.xz * 2.7 + 7.0));
@@ -379,6 +381,7 @@ export function makeTerrainMaterial() {
           }
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float wsh = texture2D(uWash, vWPos.xz * uWorldInv + 0.5).r; totalEmissiveRadiance += vec3(0.95, 0.84, 0.62) * wsh * 0.7; } // (a pale wash of ink over the country as it is fixed in your head)
         if (hPuddle > 0.0) {
           vec2 rp = vWPos.xz * 9.0; float ring = sin(length(fract(rp) - 0.5) * 30.0 - uTime * 9.0 - h21(floor(rp)) * 6.283);
           totalEmissiveRadiance += uSkyCol * hPuddle * (0.55 + 0.25 * ring * smoothstep(0.4, 0.6, uWet) * step(0.6, h21(floor(rp) + floor(uTime * 1.3))));
@@ -390,7 +393,7 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)))); }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain6';
+  m.customProgramCacheKey = () => 'terrain7';
   return m;
 }
 

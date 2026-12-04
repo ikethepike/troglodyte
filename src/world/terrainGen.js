@@ -2209,10 +2209,14 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan) {
   }, 2, 380, 'quarry');
   // tumbledown shacks: trappers, squatters, sang diggers — anywhere a person could stand
   scan((x, y, k) => (slopeAt(x, y) < 0.22 ? 0.3 + rnd() + (nearWater(x, y, 6, 70) ? 0.4 : 0) : 0), 11, 300, 'shack');
-  // rock overlooks: open ledges on the high ground where you can see the country
+  // rock overlooks: open ledges on the high ground where you can see the country: standing ground at the rim of
+  // a drop (the ground three cells out falls ten metres and more), so the crowns below are under your eye
+  const dropAt = (x, y) => { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { const xx = x + dx * 3, yy = y + dy * 3; if (xx > 0 && yy > 0 && xx < N && yy < N) m = Math.max(m, H[y * N + x] - H[yy * N + xx]); } return m; };
   scan((x, y, k) => {
     const s = slopeAt(x, y);
-    return tpi[k] > 4 && s > 0.15 && s < 0.45 && H[k] > hiH * 0.45 ? tpi[k] / 20 + H[k] / hiH + rnd() * 0.3 : 0;
+    if (!(tpi[k] > 3 && s < 0.45 && H[k] > hiH * 0.4)) return 0;
+    const drop = dropAt(x, y);
+    return drop > 10 ? tpi[k] / 20 + H[k] / hiH + Math.min(1, drop / 30) + rnd() * 0.3 : 0;
   }, 7, 450, 'overlook');
   return sites;
 }

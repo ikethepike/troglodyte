@@ -104,10 +104,13 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
 ## Finding your way
 
 - **Your map starts blank.** It holds only the ground you have seen. Walking reveals your surroundings: plenty in the open, little under the trees.
-- **Get up high and look out (Q).** This casts a real line-of-sight survey over the terrain from your eye, with the canopy in the way. Cove forest stands about 25 m tall and ridgetop oak and pine about 11 m, so the view is best from:
-  - rock overlooks, balds and cliff edges
-  - fire towers (use the fire-finder in the cab)
-  - the top of a tall pine, hemlock or spruce: stand at the trunk and press Q (it costs energy, and a wet limb can snap)
+- **Get up high and look out (Q).** You are really up there (`main.js` lookOut, `navigation.js` gaze):
+  - **A tree:** at the trunk of a big white pine, hemlock or red spruce the prompt says so ("Climb the hemlock and look out", and a field note the first time). Q climbs it: your eye goes up the trunk to where the crown thins, over the cove forest's 25 m if the tree is a big one, and sways with the gusts up there. It costs energy and wind, and a wet limb can snap on the way down.
+  - **Open high ground:** anywhere else Q stands you up to look about where you are. Rock overlooks stand at the rim of a ledge with the trees below under your eye; fire towers (the ladder) put you over everything. In close woods you are told so, and of the nearest tree you could climb.
+  - **What you look at goes on your map, and only that.** Up there you look about freely; the country in front of you is cast against the real terrain, the canopy in the way, a cone at a time, and each cell fixed in your head brightens with a pale wash of ink on the land itself and settles. Places are named as your eye crosses them, one at a time. Q again, or a step, brings you down.
+  - **The field glasses** (held steady half a second: a sweep is a blur) take a narrow line of country out to five kilometres in clear air, on the ground or up top, and a far glimpse fixes the lie of the land round it (a ridge's face seen across the country tells you the ridge). From a fire tower the eye and the glasses between them take in about a third of the map.
+  - The view is best from fire towers, rock overlooks, balds and cliff edges, and the top of a tall conifer. Fog, cloud, rain and the dark close it in (a moonlit night lets you make out a little).
+  - (The eye is never put under the 8 m height grid's own cell: on a knob or a ledge that cell can stand a metre or two above the drawn ground, which used to blind every look-out from a rock overlook.) `tools/lookouttest.mjs` climbs the nearest pine and checks all of this.
 - **Sightings are named:** chimney smoke at the railroad, fire towers on knobs, quarry scars, coal camps, the big creek in the valley and which way it runs.
 - **The compass marks the railroad only once you have sighted it.** Until then you know only roughly which way it lies, and that the creeks run down to it.
 - **Trapper's maps:** a pencil map tacked up in some shacks fills in the hollows around it.
