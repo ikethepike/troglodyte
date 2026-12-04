@@ -4,7 +4,7 @@ import { launch } from './_launch.mjs';
 const E = process.env, SEED = E.SEED || 9009;
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 const sites = await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
