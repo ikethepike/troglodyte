@@ -450,14 +450,15 @@ export class ChunkManager {
   applyBurns(c) {
     const st = this.game.fire?.state;
     if (!st) return;
-    for (const k of this.cellsOf(c)) if (st[k] === 2) this.charInChunk(c, k, false);
+    for (const k of this.cellsOf(c)) if (st[k] === 2) this.charInChunk(c, k, false); else if (st[k] === 3) this.charInChunk(c, k, false, true);
   }
   charCell(k) {
     const x = -HALF + ((k % GRID) + 0.5) * CELL, z = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
     const c = this.chunks.get(this.key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
     if (c && c.state === 'ready') this.charInChunk(c, k, true);
   }
-  charInChunk(c, k, live) {
+  // green: the scar a summer on. The timber stands dead and grey, but the floor has come back brighter than it was
+  charInChunk(c, k, live, green = false) {
     const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL;
     const inCell = (x, z) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL;
     const touched = new Set();
@@ -467,7 +468,8 @@ export class ChunkManager {
       for (let i = 0; i < m.length / 16; i++) {
         const o = i * 16;
         if (!inCell(m[o + 12], m[o + 14])) continue;
-        if (ground && t !== 'log' && t !== 'stump') m.fill(0, o, o + 16);
+        if (green) { if (TREES.includes(t)) { const g = (it.c[i * 3] + it.c[i * 3 + 1] + it.c[i * 3 + 2]) * 0.14; it.c[i * 3] = g * 1.05; it.c[i * 3 + 1] = g; it.c[i * 3 + 2] = g * 0.95; } }
+        else if (ground && t !== 'log' && t !== 'stump') m.fill(0, o, o + 16);
         else if (!ROCKS.includes(t)) { it.c[i * 3] *= 0.16; it.c[i * 3 + 1] *= 0.14; it.c[i * 3 + 2] *= 0.13; }
         touched.add(t);
       }
@@ -482,6 +484,13 @@ export class ChunkManager {
       if (dd > CELL * 1.25) continue;
       const rag = (Math.sin(vx * 1.7 + vz * 0.9) + Math.sin(vx * 0.53 - vz * 1.31) + Math.sin(vz * 2.3 + 1.1)) * 0.8;
       const f = 1 - Math.max(0, Math.min(1, (dd + rag - CELL * 0.55) / (CELL * 0.6)));
+      if (green) {
+        if (!c.greened) c.greened = new Float32Array(tp.count);
+        if (f <= c.greened[v]) continue;
+        const a = (f - c.greened[v]) / (1 - c.greened[v] + 1e-3), l = (tc.getX(v) + tc.getY(v) + tc.getZ(v)) / 3;
+        tc.setXYZ(v, tc.getX(v) + (l * 0.72 + 0.02 - tc.getX(v)) * a, tc.getY(v) + (l * 1.16 + 0.04 - tc.getY(v)) * a, tc.getZ(v) + (l * 0.42 - tc.getZ(v)) * a);
+        c.greened[v] = f; continue;
+      }
       if (f <= c.charred[v]) continue;
       // darken only by the new part, relative to what was already darkened
       const was = 1 - c.charred[v] * 0.72, now = 1 - f * 0.72, k = now / was;
@@ -497,6 +506,9 @@ export class ChunkManager {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
+
+  // the scars have turned (wildfire.greenUp): the loaded ground that holds any is fetched again and made as it now is
+  regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c).some((q) => st[q] === 3)) this.unload(k, c); }
 
   hidePickup(o) {
     o.mesh.instanceMatrix.array.fill(0, o.index * 16, o.index * 16 + 16);

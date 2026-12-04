@@ -161,7 +161,9 @@ export class FarLand {
           c = mix(c, vec3(0.93, 0.93, 0.9), clamp(snow * 1.25, 0.0, 1.0));
           c *= 1.0 - uWet * 0.2;
           // a burn: black where the fire has been
-          c = mix(c, vec3(0.035, 0.03, 0.028), smoothstep(0.15, 0.45, burn));
+          c = mix(c, vec3(0.035, 0.03, 0.028), smoothstep(0.2, 0.45, burn));
+          // a summer on: the scar green again, brighter than the woods round it, under grey dead timber
+          c = mix(c, vec3(0.2, 0.27, 0.08) * (1.0 - 0.5 * uBare), smoothstep(0.07, 0.14, burn) * (1.0 - smoothstep(0.2, 0.3, burn)) * 0.7);
           // water shows the sky
           c = mix(c, vec3(0.05, 0.05, 0.05), smoothstep(0.25, 0.6, water));
           diffuseColor.rgb = c;`)
@@ -207,7 +209,7 @@ export class FarLand {
     if (F && this.fireT <= 0) {
       this.fireT = 0.7;
       const st = F.state, land = this.land; let ch = false;
-      for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
+      for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : st[k] === 3 ? 40 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
       if (ch) this.landTex.needsUpdate = true;
     }
   }

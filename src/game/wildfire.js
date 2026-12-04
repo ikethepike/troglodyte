@@ -148,7 +148,12 @@ export class Wildfire {
       this.fuelType[k] = t;
     }
   }
-  fuel(k) { if (!this.fuelType) this.buildFuels(); return this.state[k] === 0 ? this.fuelType[k] : 0; }
+  // (a scar that has greened over, state 3, carries a light grass fire and nothing more till the woods come back)
+  fuel(k) { if (!this.fuelType) this.buildFuels(); const s = this.state[k]; return s === 0 ? this.fuelType[k] : s === 3 && this.fuelType[k] ? 1 : 0; }
+  // The summer after a fire the black ground is green again: grass, fireweed and sprouts up through the
+  // ash under the dead standing timber. Deer come to it (ecology counts it as the best of browse), and
+  // it will burn again, fast and light. Returns how many cells turned.
+  greenUp() { let n = 0; const st = this.state; for (let k = 0; k < st.length; k++) if (st[k] === 2) { st[k] = 3; n++; } return n; }
 
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
@@ -163,7 +168,7 @@ export class Wildfire {
 
   ignite(x, z, force = false) {
     const k = cellIndex(x, z);
-    if (this.state[k] !== 0) return false;
+    if (this.state[k] !== 0 && this.state[k] !== 3) return false;
     const t = this.fuel(k);
     if (!t && !force) return false;
     const M = Wildfire.MODELS[t || 2];
@@ -200,7 +205,7 @@ export class Wildfire {
           const nx = x + dx, ny = y + dy;
           if (nx < 1 || ny < 1 || nx >= GRID - 1 || ny >= GRID - 1) continue;
           const q = ny * GRID + nx;
-          if (this.state[q] !== 0) continue;
+          if (this.state[q] !== 0 && this.state[q] !== 3) continue;
           const t = this.fuel(q);
           if (!t) continue;
           const M = Wildfire.MODELS[t];

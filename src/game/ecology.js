@@ -74,8 +74,8 @@ export class Ecology {
     const st = this.game.fire.state, j = this.row, q = GRID / EN;
     for (let i = 0; i < EN; i++) {
       let b = 0;
-      for (let v = 0; v < q; v++) for (let u = 0; u < q; u++) if (st[(j * q + v) * GRID + i * q + u] === 2) b++;
-      this.burn[j * EN + i] = b / (q * q);
+      for (let v = 0; v < q; v++) for (let u = 0; u < q; u++) if (st[(j * q + v) * GRID + i * q + u] >= 2) b += st[(j * q + v) * GRID + i * q + u] === 3 ? 1.6 : 0.6; // (black ground is poor feed; the green flush after it is the best there is)
+      this.burn[j * EN + i] = Math.min(1.6, b / (q * q));
     }
     this.row++;
   }

@@ -457,6 +457,7 @@ class Game {
   // the year has turned into a new season (environment.js turnYear)
   onSeason(name) {
     this.season = name;
+    if (name === 'summer' && this.fire?.greenUp() > 0) { this.chunks.regrow(); this.later(6, () => this.toast('Where the fire went the ground is green again under the dead timber.')); }
     this.chunks.refreshDetail?.(); // (what grows only in its season)
     if (this.forage) { this.forage.gone.clear(); if (name === 'spring') this.forage.frosted = false; } // (a new season's picking)
     this.toast({ spring: 'The buds are breaking. Spring.', summer: 'The woods have closed in green. Summer.', autumn: 'A first red maple on the ridge. Autumn.', winter: 'The last leaves are down. Winter.' }[name], true);
@@ -938,7 +939,7 @@ class Game {
     if (this.state !== 'playing' || this.player.dead) return;
     const P = this.player;
     const burnt = [];
-    for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k);
+    for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k); else if (this.fire.state[k] === 3) burnt.push(-k - 1); // (negative: greened over)
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
@@ -962,7 +963,7 @@ class Game {
     this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
-    for (const k of d.burnt || []) this.fire.state[k] = 2;
+    for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
     this.nav.fromJSON(d.seen);
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
