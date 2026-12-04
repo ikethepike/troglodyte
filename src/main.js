@@ -41,6 +41,7 @@ import * as WG from './world/worldgen.js';
 window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
 window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
+window.__DATA = { ITEMS, RECIPES }; // (tools/yeartest.mjs: what there is to carry and to make)
 
 const SAVE_KEY = 'backcountry-save-v2';
 const SET_KEY = 'backcountry-settings-v2';
@@ -544,7 +545,7 @@ class Game {
       if (night && !r.lines.length) { this.toast('Too dark to make anything out. Only the black shapes of the ridges.'); return; }
       if (r.lines.length) r.lines.slice(0, 3).forEach((l, i) => this.later(i * 2.2, () => this.toast(l, i === 0 && r.found.some((s) => s.kind === 'town'))));
       if (r.area < 0.04 && !r.lines.length) this.toast('Trees close in on every side. You need higher, more open ground — a ledge, a bald, a tall pine.');
-      else this.later(r.lines.length * 2.2, () => this.toast(`You fix the lie of the land in your head (${r.area.toFixed(2)} km² on your map).`));
+      else this.later(r.lines.length * 2.2, () => this.toast(r.area < 0.005 ? 'The same country as before. Nothing here that is not on your map already.' : `You fix the lie of the land in your head (${r.area.toFixed(2)} km² on your map).`));
       if (r.found.some((s) => s.kind === 'town')) this.later(7, () => this.toast('Now you know where you are going.'));
     }, 0.5);
   }
@@ -738,9 +739,11 @@ class Game {
         this.audio.hiss();
         return;
       }
-      const f = makeCampfire(this, fx, height(fx, fz), fz);
+      // (a cold ring of your own where you would have built it is built in again, not built beside)
+      const old = this.fires.find((q) => !q.folk && q !== this.titleFire && q.burn <= 0 && Math.hypot(q.x - fx, q.z - fz) < 2.5);
+      const f = old || makeCampfire(this, fx, height(fx, fz), fz);
+      if (old) { old.burn = 210; old.smoky = 0; } else this.fires.push(f);
       this.work.lit(f);
-      this.fires.push(f);
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
       this.audio.ignite();
     }
