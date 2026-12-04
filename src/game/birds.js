@@ -213,7 +213,7 @@ export class Birds {
     S.want = want; S.bats = want > 0.05 ? bats : S.bats;
     // how high: with the flies. Over a hatch, on the water; damp air, skimming; a settled day, well up
     S.low = Math.max(this.damp(), lvl > 0.1 && spots.length ? 1 : 0, bats ? 0.6 : 0);
-    if (S.on > 0.5 && !bats && hyp(S.x - P.x, S.z - P.z) < 90 && day > 0.5) g.learn?.('swallows');
+    if (S.on > 0.5 && !bats && hyp(S.x - P.x, S.z - P.z) < 90 && day > 0.5) g.learn?.('swallows', { x: S.x, y: (S.y ?? groundAt(S.x, S.z)) + (S.h || 6) * 0.6, z: S.z });
 
     // -- the hawks: over the sunniest slope about, when there is lift
     const H = this.hk, lift = this.lift();
@@ -234,7 +234,7 @@ export class Birds {
       if (H.on < 0.05) { H.x = bx; H.z = bz; } else { H.tx = bx; H.tz = bz; }
       H.gy = groundAt(bx, bz);
     }
-    if (H.on > 0.6 && hyp(H.x - P.x, H.z - P.z) < 450) g.learn?.('thermal');
+    if (H.on > 0.6 && hyp(H.x - P.x, H.z - P.z) < 450) g.learn?.('thermal', { x: H.x, y: (H.y ?? (H.gy || 0) + 60), z: H.z });
 
     // -- the heron: a stand in slow shallow water, not too near
     const R = this.hr;
@@ -254,7 +254,7 @@ export class Birds {
       const d = hyp(R.x - P.x, R.z - P.z);
       if (d > 320 || day < 0.15 || under) R.state = 'none';
       else if (d < (g.player.crouch ? 30 : 58)) this.heronUp();
-      else if (d < 140) g.learn?.('heron');
+      else if (d < 140) g.learn?.('heron', { x: R.x, y: R.y + 0.8, z: R.z });
     }
 
     // -- geese: a skein now and then in the weeks of passage, day or night (at night you only hear them)
@@ -290,7 +290,7 @@ export class Birds {
     const d = hyp(x - P.x, z - P.z);
     g.audio?.flutter?.(F, P);
     if (d < 90 && g.eco) g.eco.hush = Math.min(1, g.eco.hush + 0.5);   // (near enough that the woods round you go quiet with them)
-    if (by !== 'you' && d < 420) g.learn?.('flush');
+    if (by !== 'you' && d < 420) g.learn?.('flush', { x, y: F.y, z });
     return true;
   }
   heronUp() {
@@ -426,7 +426,7 @@ export class Birds {
       }
       const d = hyp(lx - P.x, lz - P.z);
       if ((Gs.honk -= dt) < 0 && d < 1100) { Gs.honk = 1.2 + Math.random() * 2.6; _t.set(lx, Gs.y, lz); g.audio?.honk?.(_t, P); }
-      if (d < 650) g.learn?.('geese');
+      if (d < 650) g.learn?.('geese', { x: lx, y: Gs.y, z: lz });
       if (Gs.t * 17 > 2700) { Gs.on = false; for (let i = 0; i < GS; i++) this.off(I_GS + i); }
     }
 

@@ -189,7 +189,7 @@ export class Hatch {
         this.flies.visible = this.level > 0.05 && this.spots.length > 0;
         this.biters.visible = this.bite > 0.12;
         this.biteU.uBite.value = this.bite;
-        if (this.level > 0.35 && this.spots.length) { let d = 99; for (const s of this.spots) d = Math.min(d, Math.hypot(s.x - P.pos.x, s.z - P.pos.z)); if (d < 22) g.learn('hatch'); }
+        if (this.level > 0.35 && this.spots.length) { let d = 99, n = null; for (const s of this.spots) { const e = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (e < d) { d = e; n = s; } } if (d < 22) g.learn('hatch', n && { x: n.x, y: (n.y ?? P.pos.y) + 0.3, z: n.z }); }
       }
     }
     // what the biters cost you: they wear you down awake, and they will not let you sleep

@@ -85,7 +85,7 @@ export class Slides {
     if ((this.noteT -= dt) <= 0 && !g.sleeping) {
       this.noteT = 2;
       const P = g.player.pos;
-      for (const S of slidesAll()) if (S.age < 8 && S.p >= 1 && Math.hypot(S.x + S.ux * S.Ls * 0.8 - P.x, S.z + S.uz * S.Ls * 0.8 - P.z) < S.Ls * 0.5 + 35) { g.learn?.('slide'); break; }
+      for (const S of slidesAll()) if (S.age < 8 && S.p >= 1 && Math.hypot(S.x + S.ux * S.Ls * 0.8 - P.x, S.z + S.uz * S.Ls * 0.8 - P.z) < S.Ls * 0.5 + 35) { g.learn?.('slide', { x: S.x + S.ux * S.Ls * 0.5, z: S.z + S.uz * S.Ls * 0.5 }); break; }
     }
     return woke;
   }
@@ -329,7 +329,7 @@ export class Slides {
     for (const T of E.trees) { const a = T.mesh.instanceMatrix.array; a[11] = 3; a[3] = now; T.mesh.instanceMatrix.needsUpdate = true; }
     g.far?.paintSlide?.(E.S);
     const P = g.player.pos;
-    if (Math.hypot(E.mx - P.x, E.mz - P.z) < 500) g.learn?.('slide');
+    if (Math.hypot(E.mx - P.x, E.mz - P.z) < 500) g.learn?.('slide', { x: E.mx, z: E.mz });
   }
   clean() {
     const g = this.game, E = this.ev;

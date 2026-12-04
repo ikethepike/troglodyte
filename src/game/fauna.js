@@ -554,7 +554,7 @@ export class Fauna {
           B.look = 2;
           const C = g.eco.carrion(B.pos.x, B.pos.z, 170), R = C ? null : g.eco.reach(B.pos.x, B.pos.z);
           B.goal = !!(C || R); B.gx = C ? C.x : R ? R.x : 0; B.gz = C ? C.z : R ? R.z : 0; B.camp = !C && !!R && !R.bag; B.atBag = !C && !!R && R.bag;
-          if (B.camp && !B.told && dist < 90) { B.told = true; g.toast('A bear, nose up, working the wind toward you. It smells what you are carrying.'); g.learn?.('scent'); }
+          if (B.camp && !B.told && dist < 90) { B.told = true; g.toast('A bear, nose up, working the wind toward you. It smells what you are carrying.'); g.learn?.('scent', { x: B.pos.x, y: B.pos.y + 0.8, z: B.pos.z }); }
         }
         let eating = false;
         if (B.goal) {
@@ -766,7 +766,7 @@ export class Fauna {
       if (bound && fi === 0) {
         if (far > 700 || F.c.y === 0) F.c.set(C.x, 1, C.z);
         F.c.x += (C.x - F.c.x) * Math.min(1, dt * 0.3); F.c.z += (C.z - F.c.z) * Math.min(1, dt * 0.3); F.c.y = C.y + 30;
-        if (cd < 260 && day > 0.5 && !g.inCave) g.learn?.('carrion');
+        if (cd < 260 && day > 0.5 && !g.inCave) g.learn?.('carrion', { x: F.c.x, y: F.c.y, z: F.c.z }); // (the kettle turning over it)
       } else if (bound) {
         if (F.landed) F.c.set(C.x, 1, C.z);
         else if (F.t > 20 && cd > 26) { F.landed = true; F.c.set(C.x, 1, C.z); }
@@ -1188,7 +1188,7 @@ export class Fauna {
         g.audio?.yelp?.(D.pos, P.pos);
         g.later(5 + Math.random() * 4, () => eco.howl(true));
         if (near < 110) g.toast('The deer goes down in a knot of grey backs. It is over quickly.');
-        g.learn?.('carrion');
+        g.learn?.('carrion', near < 300 ? { x: D.pos.x, y: D.pos.y + 0.5, z: D.pos.z } : null);
       } else if (D.state === 'off') {
         // out of your sight the chase ends one way or the other
         if (this.herd && Math.random() < (snow ? 0.5 : 0.25)) { K.tgt = eco.die(this.herd, 'coyote', D.pos.x, D.pos.z); K.mode = 'feed'; G.fed = g.absTime() + 1.0; g.later(8, () => eco.howl(true)); }
@@ -1358,7 +1358,7 @@ export class Fauna {
     _v.set(sx, 0, sz);
     g.audio?.scold?.(kind, _v, P.pos);
     const heard = this.alarm(sx, sz, wp);
-    if ((who !== P && near < 150) || (heard && Math.hypot(sx - P.pos.x, sz - P.pos.z) < 60)) g.learn?.('alarm');
+    if ((who !== P && near < 150) || (heard && Math.hypot(sx - P.pos.x, sz - P.pos.z) < 60)) g.learn?.('alarm', { x: sx, y: (kind === 'crow' ? F.c.y : g.groundY(sx, sz) + 6), z: sz }); // (where the scolding comes from)
   }
   // an alarm call at (x, z) about something at wp: who hears it and looks up
   alarm(x, z, wp) {
