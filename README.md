@@ -10,6 +10,8 @@ npm run dev      # http://localhost:5173
 npm run build    # static build in dist/
 ```
 
+Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` rebuilds and redeploys it (`.github/workflows/pages.yml`).
+
 ## Controls
 
 | Key | Action |
