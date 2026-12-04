@@ -16,6 +16,7 @@ import { Navigator, dirWord } from './game/navigation.js';
 import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
 import { Forage } from './game/forage.js';
+import { Work } from './game/work.js';
 import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
@@ -126,6 +127,7 @@ class Game {
     this.hotbar = new Hotbar(this);
     this.tracks = new Tracks(this.scene);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
+    this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
     this.sim = (days, step) => this.debug.sim(days, step);
@@ -182,6 +184,7 @@ class Game {
     this.env.sunField.init();
     this.far.init();
     this.beacons.init();
+    this.work.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -554,7 +557,7 @@ class Game {
       const s = dot * 2 - d * 0.15 + (o.kind === 'resin' || o.kind === 'bark' ? -0.4 : 0);
       if (s > bs) { bs = s; best = o; }
     });
-    if (!best) best = this.eco.hangSpot();   // (a tree to hang the bear bag from, if you carry one)
+    if (!best) best = this.eco.hangSpot() || this.work.tapSpot();   // (a tree to hang the bear bag from, if you carry one)
     this.focus = best;
     this.waterFocus = null;
     if (!best && !P.swimming) {
@@ -567,6 +570,7 @@ class Game {
   }
 
   labelFor(o) {
+    const wl = this.work.label(o); if (wl != null) return wl;
     switch (o.kind) {
       case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
@@ -581,6 +585,7 @@ class Game {
   }
 
   interact(o) {
+    if (this.work.interact(o)) return;
     if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
     switch (o.kind) {
@@ -645,6 +650,7 @@ class Game {
         }
         this.inv.remove('sticks', 2);
         f.burn = Math.min(1200, f.burn + 160);
+        this.work.fed(f);
         this.audio.ignite();
         this.toast('The fire takes the wood.');
         break;
@@ -695,14 +701,16 @@ class Game {
       if (!this.inv.has('matches') && !P.torchLit) { this.toast('You have nothing to light it with.'); return; }
       const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
       const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1) + this.env.weather.wind * 0.25;
+      const wetWood = this.work.wetLight(wetness); // (wet sticks; fatwood answers it)
       if (!P.torchLit) this.inv.remove('matches');
-      if (Math.random() < wetness * 0.6) {
+      if (Math.random() < (wetness + wetWood) * 0.6) {
         this.inv.remove('tinder');
         this.toast('The match flares and dies in the wet. (-1 match, -1 tinder)');
         this.audio.hiss();
         return;
       }
       const f = makeCampfire(this, fx, height(fx, fz), fz);
+      this.work.lit(f);
       this.fires.push(f);
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
       this.audio.ignite();
@@ -723,7 +731,7 @@ class Game {
       case 'roast': this.inv.add('roasted'); break;
       case 'coffee': st.warmth = Math.min(100, st.warmth + 15); st.energy = Math.min(100, st.energy + 25); st.thirst = Math.min(100, st.thirst + 10); this.toast('Black coffee, boiled in a can. You could walk all night.'); break;
       case 'lanternfill': st.oil = Math.min(100, st.oil + 60); this.toast('The lantern is filled. L to light it.'); break;
-      default: this.forage.crafted(id);
+      default: this.work.crafted(id) || this.forage.crafted(id);
     }
   }
 
@@ -748,7 +756,7 @@ class Game {
     const it = ITEMS[k];
     if (it.wear) { if (this.worn.has(k)) this.worn.delete(k); else this.worn.add(k); this.toast(this.worn.has(k) ? `You put on the ${it.name.toLowerCase()}.` : `You take off the ${it.name.toLowerCase()}.`); return; }
     const eat = (h, msg, extra) => { st.hunger = Math.min(100, st.hunger + h); this.audio.eat(); this.toast(msg); extra?.(); this.inv.remove(k); };
-    if (this.forage.use(k)) return;
+    if (this.forage.use(k) || this.work.use(k)) return;
     switch (k) {
       case 'berries': return eat(10, 'Tart and seedy.');
       case 'nuts': return eat(14, 'You crack them on a rock. Slow going, but good.');
@@ -851,7 +859,7 @@ class Game {
         env.update(dt, this.player);
         for (const f of this.fires) updateFire(f, dt);
         this.fire.update(dt);
-        this.forage.tick(dt); this.hatch.update(dt);
+        this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
@@ -947,6 +955,7 @@ class Game {
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
+    d.work = this.work.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -972,6 +981,7 @@ class Game {
     this.aftermath.fromJSON(d.after);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
+    this.work.fromJSON(d.work);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1162,7 +1172,7 @@ class Game {
         if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
       }
     }
-    this.updateSnares(dt);
+    this.work.update(dt); // (after the fires: it has the last word on their smoke; and it runs the snares)
     if (this.falling) {
       const F = this.falling; F.t += dt;
       F.g.rotation.x = Math.min(Math.PI / 2 - 0.05, F.t * F.t * 2.2);
@@ -1198,13 +1208,6 @@ class Game {
     if (day && this.env.season !== 'winter') { if (Math.random() < 0.5) this.audio.crow(); else this.audio.woodpecker(); }
     else if (day) this.audio.crow();
     else if (Math.random() < 0.15) this.audio.bobcat();
-  }
-
-  updateSnares(dt) {
-    this.snareT = (this.snareT || 0) + dt;
-    if (this.snareT < 5) return;
-    for (const s of this.snares) if (!s.caught && this.absTime() - s.setAt > 0.08 && Math.random() < 0.012 * this.snareT * s.habitat) { s.caught = true; s.mesh.material.color.setHex(0xb08a60); }
-    this.snareT = 0;
   }
 
   // how far to still water: ponds, millponds, beaver ponds, flooded quarries (frogs live there)

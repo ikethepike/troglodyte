@@ -181,6 +181,30 @@ What there is to eat follows the land and the calendar. Each plant is placed whe
   - A **fish trap** (8 sticks, cordage) is set in shallow running water: a riffle, not a pool. It takes up to three trout, mostly at night, few in winter, none in mine water. A flood takes it. Crouch and press E to take it up.
 - **Sun and shade:** standing in the sun is worth several degrees, most in winter under bare trees; the shaded side of a hollow is that much colder. Sun and wind dry wet clothes, and summer sun raises your thirst.
 
+### The year's work
+
+Some things can only be done when the calendar, the weather and the land all say so (`src/game/work.js`; `tools/worktest.mjs` runs each of them to its ends).
+
+- **Bee-lining.** A few hollow snags deep in the grown woods are bee trees, and the old fields and balds within about 750 m of one have flowers in them while anything is in bloom (spring, summer, and the goldenrod of early autumn).
+  - On a warm, dry day (above about 11 °C, no rain, not too much wind) **E** at the flowers cups a bee and lets it go. It circles and lines out for home: you are told the bearing to sixteen points, and how long it is gone, which is how far.
+  - One line is a direction. A second bee from a second patch gives a second line, and the tree is where they cross.
+  - A hatchet opens the tree. With **smoke** (a lit torch in your hand, or a fire within 5 m) the bees gorge and let you work: about three-quarters of the store. Without it you take less than half and are badly stung.
+  - The store builds through the bloom and is eaten down over winter. A tree you have robbed will give no more until it has built back above one comb; a tree opened in winter dies.
+  - Bears know the bee trees too. Any tree with honey in it and a bear within 600 m (off the food web's map) may be torn open while you are elsewhere, most often in autumn.
+  - Honey keeps, feeds you well, and smells (0.8): it draws what meat draws, so it goes in the bear bag.
+- **Sugaring.** A **spile** (a stick and the hatchet) and a **bark bucket** (tinder and cordage), with the hatchet in your hand at the trunk of a big maple: **E** taps it. Up to six taps.
+  - The sap runs on freeze and thaw. A spell below −1 °C in the valley loads the trees (about a fifth of a day fills them); when it then stands between 1 and about 12 °C the sap comes down, and the run spends what the freeze put by. No freeze behind the thaw, no run; frozen, no run; a warm spell stops it and uses up the charge.
+  - Only in bare woods: a maple in leaf gives nothing, and a run in the fall is a third of one in late winter.
+  - A bucket holds four. Sap is clean drink as it is. Four of sap and four sticks at a fire boil down to one of **maple syrup**. Crouch and **E** on an empty bucket pulls the tap.
+- **Snares catch by sign.** Where a snare is set now decides what it does: the brushy edge between woods and open (forest cover 0.2 to 0.65), damp ground and hollows are good; the bare floor of big timber is poor. You are told which when you set it.
+  - It is baited from your satchel if you carry fruit, nuts or honey (1.8 times the catch), catches more at night, and half as much within 450 m of where the coyote pack is hunting.
+  - A catch left hanging is found by something else, mostly at night, and sooner on the pack's ground. It is safe while you are within 25 m and awake. A robbed snare reads "sprung and empty".
+- **Wet wood and dry.** Rain soaks the dead wood on the ground in about an hour, and it takes a day or two of sun and wind to dry (melting snow keeps it half wet).
+  - Sticks **picked up off the ground** come as wet as the ground is. Wood you **cut** (hatchet in hand), **break off** dead timber, or take out of a building is dry in any weather. The satchel shows "Sticks (damp)" or "(wet)": the armful is as wet as its mix.
+  - Wet wood adds up to 48 points to the chance a match is wasted, starts a fire that lasts as much as 40% less, gives as little as half the burn when fed, and makes the fire **smoke**: `fire.smoky` (0..1) multiplies its smoke for a couple of minutes.
+  - Sticks dry in a few minutes by a fire, slowly under a roof. A **woodpile** (six sticks; up to four piles) under a lean-to, a roof or a rock house stays dry and dries out; one in the open takes the weather.
+  - **Fatwood**: the stumps of old pines on the dry ridges, about seventy to a world, split with the hatchet for two pieces each, once. One in the satchel is burnt to light a fire whenever the wood or the weather is wet, and it cancels both. It also feeds the torch.
+
 ## What the backcountry throws at you
 
 Events are drawn at random, weighted by season, weather and where you are standing.

@@ -1,5 +1,12 @@
 // Items, recipes and clothing for surviving the backcountry.
 export const ITEMS = {
+  // --- the year's work (game/work.js)
+  honey: { name: 'Wild Honey', glyph: '⬡', desc: 'Dark comb honey out of a bee tree. It keeps for ever, and everything with a nose wants it.', use: 'eat', smell: 0.8 },
+  sap: { name: 'Maple Sap', glyph: '◔', desc: 'Thin, cold and faintly sweet. Drink it as it is, or boil four down to a cup of syrup.', use: 'drink', smell: 0.05 },
+  syrup: { name: 'Maple Syrup', glyph: '◕', desc: 'A winter\'s sugar. A great deal of wood went into this.', use: 'eat', smell: 0.5 },
+  spile: { name: 'Spile', glyph: '⌐', desc: 'A hollow elder spout. With a bark bucket and a hatchet in your hand, tap a sugar maple (E at the trunk).' },
+  sapbucket: { name: 'Bark Bucket', glyph: '⊔', desc: 'Folded bark pinned with a thorn. Hangs under a spile.' },
+  fatwood: { name: 'Fatwood', glyph: '♆', desc: 'Pitch-soaked heartwood from an old pine stump. Lights wet wood, in the rain, first match.' },
   // --- living off the land (game/forage.js). `smell` is how far a food's scent carries (0..1).
   ramps: { name: 'Ramps', glyph: '❧', desc: 'Wild leeks from a rich cove. Strong enough to smell on you for a day.', use: 'eat', smell: 0.5 },
   morel: { name: 'Morels', glyph: '♤', desc: 'Honeycombed and hollow from tip to stem. Better fried.', use: 'eat', smell: 0.1 },
@@ -59,6 +66,12 @@ export const ITEMS = {
 };
 
 export const RECIPES = [
+  // --- the year's work (game/work.js)
+  { id: 'spile', name: 'Spile', needs: { sticks: 1, hatchet: 1 }, keep: ['hatchet'], desc: 'A spout for tapping a maple. The sap runs in the bare woods when a freezing night is followed by a thaw.' },
+  { id: 'sapbucket', name: 'Bark Bucket', needs: { tinder: 2, cordage: 1 }, desc: 'To hang under a spile. Empty it before it brims.' },
+  { id: 'syrup', name: 'Boil Sap to Syrup', needs: { sap: 4, sticks: 4 }, desc: 'A long boil and a lot of wood for one cup.', fire: true },
+  { id: 'woodpile', name: 'Stack a Woodpile', needs: { sticks: 6 }, desc: 'Six sticks stacked off the ground behind you. Under a lean-to, a roof or a rock house they keep dry, and dry out.' },
+  { id: 'fattorch', name: 'Fatwood the Torch', needs: { fatwood: 1 }, desc: 'Pitch pine splinters bound to the torch: a third of a torch more.' },
   // --- living off the land (game/forage.js)
   { id: 'rack', name: 'Drying Rack', needs: { sticks: 6, cordage: 1 }, desc: 'Built beside a fire. Hang meat or fish on it and keep the fire smoking a few hours: jerky.', fire: true },
   { id: 'weir', name: 'Fish Trap', needs: { sticks: 8, cordage: 1 }, desc: 'A stick funnel to set in a riffle overnight. A flood will take it.' },
@@ -108,6 +121,13 @@ Keep warm. Keep fed. Keep moving.`;
 
 // Field notes: what the country teaches you, written down the first time you learn it.
 export const NOTES = {
+  // --- the year's work (game/work.js)
+  beeline: 'A bee with a full load flies straight home. Let one go from a flower and mark the line; let another go from somewhere else. Where the lines cross is the bee tree. The longer one is gone, the farther it is.',
+  beesmoke: 'Smoke sends bees down into the comb to gorge, and a gorged bee does not sting. Carry a lit torch to a bee tree, and leave them some, or there is no tree next year.',
+  sugar: 'Maple sap runs in the bare woods when a night below freezing is followed by a day above it. No freeze, no run; no thaw, no run. A warm spell ends it.',
+  wetwood: 'Sticks off wet ground are wet: they waste matches, burn short and smoke. Dead limbs still on the tree are dry in any rain. Wood stacked under cover keeps, and wood by a fire dries.',
+  fatwood: 'An old pine stump on a dry ridge rots away from its heart and leaves the heart, heavy with pitch. A splinter of it lights in a downpour.',
+  snaresign: 'A snare catches where rabbits already go: the brushy edge of a field or a thicket, near water, not the open floor of big timber. Bait helps. And check it at first light, before something else does.',
   // --- living off the land (game/forage.js)
   ramps: 'Ramps come up in the rich, wet coves before the trees leaf out, two broad leaves to a bulb, and are gone by summer.',
   morel: 'Morels come up in spring: under dying trees, in old orchards, and thickest of all on ground a fire went over.',

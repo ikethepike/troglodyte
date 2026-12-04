@@ -4,7 +4,8 @@ import { site, groundAt } from '../world/worldgen.js';
 
 // What a person sees of other people from a long way off, now that the far country is there to look at:
 //   - by day, smoke: the depot's stove at the railroad, standing up out of the river valley; your own
-//     fire's, which is how you find your camp again from the ridge (and how anyone would find you);
+//     fire's, which is how you find your camp again from the ridge (and how anyone would find you), and
+//     the bigger for wet wood on it (work.js smoky);
 //   - by night, light: the lamp on its bracket by the depot's door, the operator's window, your fire.
 // A column leans with the wind and shears off flat on a windy day; on a still cold morning it stands
 // straight up and spreads under the inversion. A light is a point: it carries through thin haze, goes in
@@ -108,7 +109,7 @@ export class Beacons {
       out.push({ x: d.x - 2.8, y: y + 3.0, z: d.z + 1.2, smoke: 0, light: 1, flame: 0 }); // the lamp by its door
       out.push({ x: d.x + 1.5, y: y + 2.2, z: d.z - 1.0, smoke: 0, light: 0.5, flame: 0 }); // the operator's window
     }
-    for (const f of g.fires) if (f.burn > 0 && f !== g.titleFire) out.push({ x: f.x, y: f.y + 0.5, z: f.z, smoke: 45 + Math.min(1, f.burn / 60) * 30, light: 0.55 + Math.min(1, f.burn / 60) * 0.45, flame: 1 });
+    for (const f of g.fires) if (f.burn > 0 && f !== g.titleFire) out.push({ x: f.x, y: f.y + 0.5, z: f.z, smoke: (45 + Math.min(1, f.burn / 60) * 30) * (1 + (f.smoky || 0) * 0.7), light: 0.55 + Math.min(1, f.burn / 60) * 0.45, flame: 1 });
     return out;
   }
 
