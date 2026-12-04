@@ -113,6 +113,19 @@ export class Ecology {
     return s;
   }
   at(k, x, z) { if (!this.built) this.build(); return this.score(k, ci(x, z)); }
+  // Send the nearest group of a kind (within reach of its home range) to the best of its own ground near a
+  // point: the director's nudge. Returns the group, or null if none would truthfully go there.
+  lure(k, x, z, within = 1100) {
+    if (!this.built) this.build();
+    let best = null, bd = within;
+    for (const G of this.groups) { if (G.k !== k || G.n <= 0) continue; const d = hyp(G.x, G.z, x, z); if (d < bd && hyp(x, z, G.hx, G.hz) < RANGE[k] * 1.8) { bd = d; best = G; } } // (held loosely to its range, as it is)
+    if (!best) return null;
+    let bs = -1e9, bx = x, bz = z;
+    for (let n = 0; n < 24; n++) { const a = n * 2.4, r = 20 + n * 6, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, s = this.score(k, ci(px, pz)); if (s > bs) { bs = s; bx = px; bz = pz; } }
+    if (bs < 0.35) return null; // (nothing there it wants)
+    best.lure = { x: bx, z: bz, until: this.game.time + 300 };
+    return best;
+  }
   // the best ground for k in a ring round a point (dry land, inside the world); null if there is none
   pick(k, x, z, r0, r1, tries = 14) {
     if (!this.built) this.build();
@@ -214,6 +227,8 @@ export class Ecology {
       const C = G.k === 'bear' ? this.carrion(G.x, G.z, 600) : null, R = G.k === 'bear' && !C ? this.reach(G.x, G.z) : null;
       if (C) { tx = C.x; tz = C.z; go = hyp(tx, tz, G.x, G.z) > 8; }
       else if (R && hyp(R.x, R.z, G.x, G.z) > 70) { tx = R.x; tz = R.z; go = true; }
+      // (bound for good ground it would go to anyway, which happens to lie across your way: main.js director)
+      else if (G.lure && g.time < G.lure.until && hyp(G.lure.x, G.lure.z, G.x, G.z) > 20) { tx = G.lure.x; tz = G.lure.z; go = true; }
       else {
         let bs = -1e9, bi = c;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {

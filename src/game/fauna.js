@@ -272,7 +272,7 @@ export class Fauna {
       if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
-    this.herd = G; G.live = true; this.herdN = 0;
+    this.herd = G; G.live = true; this.herdN = 0; g.moment?.("deer");
     // somewhere better within a walk, to drift toward as they feed
     const q = mode === 'graze' ? eco.pick('deer', x, z, 20, 90, 8) : null;
     this.herdGoal = q && q.s > eco.at('deer', x, z) + 0.3 ? { x: q.x, z: q.z } : null;
@@ -630,7 +630,7 @@ export class Fauna {
     const [x, z] = best;
     B.pos.set(x, g.groundY(x, z), z);
     B.yaw = Math.random() * 6.28; B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null;
-    B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0;
+    B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0; this.game.moment?.("bear");
   }
   // woken by one with its head in your satchel
   bearAtCamp(G) {
@@ -639,7 +639,7 @@ export class Fauna {
     if (B.grp && B.grp !== G) B.grp.live = false;
     const a = Math.random() * 6.28, x = P.pos.x + Math.sin(a) * 7, z = P.pos.z + Math.cos(a) * 7;
     B.pos.set(x, g.groundY(x, z), z); B.yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
-    B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null; B.grp = G; G.live = true; B.goal = false; B.look = 3;
+    B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null; B.grp = G; G.live = true; B.goal = false; B.look = 3;  this.game.moment?.("bear");
     g.audio?.bearHuff(B.pos, P.pos);
   }
   // a winter den at the back of a cave: the bear sleeps until something wakes it
@@ -849,7 +849,7 @@ export class Fauna {
         if (Math.hypot(x - P.pos.x, z - P.pos.z) < 45 || dens < 0.25 || dens > 0.85 || g.waterAt(x, z) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue;
         let n = Math.min(7, G.n);
         this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0; });
-        this.flockG = G; G.live = true;
+        this.flockG = G; G.live = true; this.game.moment?.("turkeys");
         break;
       }
     }

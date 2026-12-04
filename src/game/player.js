@@ -584,6 +584,7 @@ export class Player {
   hurt(amount, cause) {
     if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
+    if (amount > 3) this.game.moment?.('hurt');
     this.stats.health -= amount;
     this.hurtT = 1;
     this.game.shake = Math.max(this.game.shake || 0, Math.min(0.35, amount * 0.012));
