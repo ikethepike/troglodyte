@@ -306,7 +306,8 @@ export class ChunkManager {
     const col = d.colliders;
     for (let i = 0; i < col.length; i += 6) {
       const o = { x: col[i], z: col[i + 1], r: col[i + 2], kind: col[i + 3], nat: true }; // (nat: grown or lying there, not built)
-      if (Number.isFinite(col[i + 4])) { o.y0 = col[i + 4]; o.y1 = col[i + 5]; }
+      if (o.kind === 1) { if (Number.isFinite(col[i + 4])) o.slowAmt = col[i + 4]; } // (brush: how hard it drags at you)
+      else if (Number.isFinite(col[i + 4])) { o.y0 = col[i + 4]; o.y1 = col[i + 5]; }
       this.game.colliders.insert(o);
       c.colliders.push(o);
     }

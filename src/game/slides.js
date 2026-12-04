@@ -39,6 +39,15 @@ export class Slides {
     this.bev = null;    // a dam breaking out right now
   }
   reset() { this.soil = 0; this.gone = []; this.ev = null; }
+  // how much of a fresh slide's raw earth is under a point (0..1): slick as greased clay when it is wet
+  rawAt(x, z) {
+    let raw = 0;
+    for (const S of slidesAll()) {
+      if (S.p < 0.5 || S.age > 20 || slideDist(S, x, z) > 0) continue;
+      at(S, x, z); raw = Math.max(raw, (O.bare || 0) * (1 - smoothstep(4, 20, S.age)));
+    }
+    return raw;
+  }
   toJSON() { return { soil: +this.soil.toFixed(3), gone: this.gone }; }
   fromJSON(d) { this.soil = d?.soil || 0; this.gone = (d?.gone || []).filter((g) => W.slideSites?.[g.k]); this.install(); }
   // (a dam that has broken out has the creek's channel cut back down through it: worldgen sample)
@@ -253,13 +262,20 @@ export class Slides {
     }
     // dust: up off the moving ground, thick while it runs, then hanging and thinning
     for (const D of E.dust) D.s.rate = clamp(pe * 3 - D.u / (S.Ls + S.Ld), 0, 1) * (1 - smoothstep(0.7, 1.6, E.t / E.T));
-    // caught on it: the ground goes out from under you
+    // caught on it: the ground goes out from under you and you go down with it, as the trees on it do (the
+    // further up the chute you stood, the further it takes you), until it lets you go on the toe
     const P = g.player.pos;
     if (!E.knocked && pe > 0.05 && pe < 0.85 && !g.godMode && this.dist(S, P.x, P.z) < 0) {
       E.knocked = true;
-      const pl = g.player; pl.slipT = 8; pl.vel.x += S.ux * 6; pl.vel.z += S.uz * 6; pl.slow = Math.max(pl.slow || 0, 0.9);
-      pl.hurt?.(6 + Math.random() * 10, 'fall'); g.audio?.thud?.();
+      const u = (P.x - S.x) * S.ux + (P.z - S.z) * S.uz;
+      E.carry = { on: true, ux: S.ux, uz: S.uz, vx: 0, vz: 0, s: 0, ride: Math.max(3, (S.Ls + S.Ld * 0.55 - u) * 0.6), delay: clamp(u / (S.Ls + S.Ld), 0, 1) * 0.3 };
+      g.player.startSlide?.({ carry: E.carry, cause: 'slide' });
       g.toast?.('The ground goes out from under you and carries you down with it.', true);
+    }
+    if (E.carry?.on) {
+      const C = E.carry, k = clamp((pe - C.delay) / (1 - C.delay), 0, 1), s = C.ride * smoothstep(0, 1, k), v = (s - C.s) / Math.max(dt, 1e-3);
+      C.s = s; C.vx = S.ux * v; C.vz = S.uz * v;
+      if (k >= 1 || pe >= 0.97 || !g.player.slide) C.on = false;
     }
     if (E.t >= E.T) this.settle();
     if (E.t > E.T * 1.6) this.clean();

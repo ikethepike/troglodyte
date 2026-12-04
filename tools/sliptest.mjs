@@ -17,13 +17,13 @@ const R = await page.evaluate(() => {
   }
   if (!S) return { err: 'no slope' };
   const run = (name, setup, keys) => {
-    setup(); let falls = 0, sprains = 0, dist = 0; const t0 = g.toast; g.toast = (m) => { if (/feet go out/.test(m)) { falls++; if (/ankle/.test(m)) sprains++; } };
+    setup(); let falls = 0, sprains = 0, dist = 0, slid = 0, vmax = 0; const t0 = g.toast; g.toast = (m) => { if (/feet go out/.test(m)) falls++; if (/ankle/.test(m)) sprains++; };
     for (let lap = 0; lap < 40; lap++) {
       P.spawn(S.x + S.gx * 12, S.z + S.gz * 12, 0); P.yaw = Math.atan2(S.gx, S.gz); P.sprain = 0; P.slipT = 0; P.stats.health = 100; P.stats.stamina = 100; P.vel.set(0, 0, 0); P.onGround = true;
       inp.down.clear(); keys.forEach((k) => inp.down.add(k));
-      for (let i = 0; i < 240; i++) { const x = P.pos.x, z = P.pos.z; P.update(1 / 60, inp); dist += Math.hypot(P.pos.x - x, P.pos.z - z); }
+      for (let i = 0; i < 240; i++) { const x = P.pos.x, z = P.pos.z, sl = !!P.slide; P.update(1 / 60, inp); const d = Math.hypot(P.pos.x - x, P.pos.z - z); dist += d; if (sl) { slid += d; vmax = Math.max(vmax, d * 60); } }
     }
-    inp.down.clear(); g.toast = t0; return { name, falls, sprains, m: Math.round(dist) };
+    inp.down.clear(); g.toast = t0; return { name, falls, sprains, m: Math.round(dist), slidPerFall: falls ? +(slid / falls).toFixed(1) : 0, vmax: +vmax.toFixed(1) };
   };
   const G = window.__G, base = () => { G.uWet.value = 0; env.glaze = 0; env.setSeason('summer', 0.5); env.turnYear?.(0); env.snowCover = 0; };
   return { slope: +S.sl.toFixed(2), runs: [
@@ -41,5 +41,7 @@ chk('wet leaves put a runner down', r[1]?.falls >= 2);
 chk('walking is far safer than running', r[2]?.falls < r[1]?.falls / 2);
 chk('crouched, you keep your feet', r[3]?.falls === 0);
 chk('glaze puts a runner down', r[4]?.falls >= 2);
+chk('a fall takes you down the hill (metres slid per fall on wet leaves)', r[1]?.slidPerFall > 2);
+chk('…and not to the bottom of it', r[1]?.slidPerFall < 40);
 chk('no page errors', !errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
 await browser.close(); process.exit(bad ? 1 : 0);
