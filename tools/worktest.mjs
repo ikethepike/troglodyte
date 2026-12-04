@@ -158,13 +158,21 @@ report(await page.evaluate(() => {
   let hi = null, lo = null; for (let i = 0; i < 4000; i++) { const x = (Math.random() - 0.5) * 3600, z = (Math.random() - 0.5) * 3600; if (g.waterAt(x, z)) continue; const s = w.sign(x, z); if (!hi || s > hi.s) hi = { x, z, s }; if (!lo || s < lo.s) lo = { x, z, s }; }
   R.push(['sign differs across the country', hi.s > lo.s * 2, `best ${hi.s.toFixed(2)} (forest ${WG.forestDensity(hi.x, hi.z).toFixed(2)}), worst ${lo.s.toFixed(2)} (forest ${WG.forestDensity(lo.x, lo.z).toFixed(2)})`]);
   const pk = g.eco.pack; g.eco.pack = null; P.spawn(0, 0, 0);
+  // (the rabbits held at an ordinary number while the trials run: three hundred snares on one spot would empty it)
+  const small0 = g.eco.small, took0 = g.eco.took; let thick = 0.8; g.eco.small = () => thick; g.eco.took = () => {};
   const mk = (o, extra) => ({ x: o.x, z: o.z, setAt: -9, caught: false, sign: o.s, mesh: fake(), ...extra });
   const trial = (o, extra, secs = 240) => { g.snares = []; for (let i = 0; i < 300; i++) g.snares.push(mk(o, extra)); for (let t = 0; t < secs; t += 30) w.snares(30); return g.snares.filter((s) => s.caught).length; };
   const good = trial(hi), poor = trial(lo), plain = trial(hi, null, 60), bait = trial(hi, { bait: 1 }, 60);
   R.push(['good sign catches more than poor', good > poor * 2, `${good} against ${poor} of 300 in a fifth of a day`]);
   R.push(['bait helps', bait > plain * 1.2, `${bait} against ${plain} in a twentieth of a day`]);
-  const free = trial(hi, null, 60); g.eco.pack = { x: hi.x, z: hi.z, n: 4 }; const hunted = trial(hi, null, 60); g.eco.pack = null;
-  R.push(['ground the pack hunts is thin ground', hunted < free * 0.75, `${hunted} against ${free} in the same while`]);
+  const free = trial(hi, null, 60); thick = 0.15; const thin = trial(hi, null, 60); thick = 0.8;
+  R.push(['ground the rabbits have gone from is thin ground', thin < free * 0.5, `${thin} against ${free} in the same while`]);
+  g.eco.small = small0; g.eco.took = took0;
+  { const e = g.eco, c0 = e.ci(hi.x, hi.z), n = e.block(c0, 10), B = [...e._blk.slice(0, n)]; for (const c of B) e.rab[c] = Math.max(e.rab[c], 1.2);
+    const before = e.small('rabbit', hi.x, hi.z, 10), K = e.group('coyote', hi.x, hi.z, 4, 0.4); for (let i = 0; i < 60; i++) e.lifeCoyote(K, 0.1);
+    const after = e.small('rabbit', hi.x, hi.z, 10);
+    R.push(['a pack holds its country\'s rabbits down', after < before * 0.8, `${before.toFixed(2)} a cell, six days of four coyotes later ${after.toFixed(2)}`]); }
+  g.eco.small = () => thick; g.eco.took = () => {};
   g.snares = []; for (let i = 0; i < 300; i++) g.snares.push(mk(hi, { setAt: g.absTime() })); w.snares(30);
   R.push(['a snare just set has caught nothing', g.snares.every((s) => !s.caught)]);
   // a catch left hanging
@@ -182,7 +190,7 @@ report(await page.evaluate(() => {
   R.push(['a robbed snare says so', /sprung/.test(g.labelFor(io)), g.labelFor(io)]);
   const m0 = g.inv.count('meat'); g.interact(io); R.push(['and gives nothing but is reset', g.inv.count('meat') === m0 && !s.robbed && !s.caught]);
   s.caught = true; g.interact(io); R.push(['a catch still in it is a rabbit', g.inv.count('meat') === m0 + 1]);
-  g.eco.pack = pk;
+  g.eco.pack = pk; g.eco.small = small0; g.eco.took = took0;
   return R;
 }));
 

@@ -179,6 +179,7 @@ export const NOTES = {
   cave: 'Inside the hill it is the same in winter and summer, cool, still and dry.',
   alarm: 'When the jays and squirrels start scolding, something is walking under them, and the side it comes from is where. When the whole woods go quiet at once, it is close.',
   carrion: 'Vultures turning low over one place, day after day, mean something is dead under them. Crows on the ground mean there is still meat on it.',
+  cycle: 'The woods run on what there is to eat. A rabbit year feeds the coyotes fat and lazy and they let you be; when the rabbits fail, or the snow lies deep, they go thin and come in close to a fire. The oaks feed everything in the autumn they bear, and the spring after a failed mast the bears are lean and bold. A hard winter starves the deer in their yards, and what dies feeds the pack and the crows.',
   scent: 'Meat, fish, blood and cooking carry a long way downwind, and everything with a nose comes to see. Hang food in a tree, away from your bed, and keep a fire.',
   flush: 'Small birds going up out of the trees on a far slope, all at once: something is walking under them. Watch the place. The way they go is the way it is going.',
   swallows: 'Swallows hunt where the flies are. High up on a settled day; skimming the grass and the water when the air turns damp and rain is coming. Over a pool at evening they are on the same hatch the trout are.',

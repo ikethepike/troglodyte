@@ -448,11 +448,13 @@ export class Work {
         s.baitAt = s.setAt;
         if (!s.bait) { const b = BAIT.find((k) => g.inv.has(k)); if (b) { g.inv.remove(b); s.bait = 1; g.toast(`Baited with ${ITEMS[b].name.toLowerCase()}.`); } }
       }
-      const pack = K && K.n > 0 && hyp(K.x, K.z, s.x, s.z) < 450 ? 0.5 : 1; // (hunted ground is thin ground)
-      if (!s.caught && !s.robbed && now - s.setAt > 0.08 && Math.random() < 5.5 * days * s.sign * (s.bait ? 1.8 : 1) * pack * (g.env.isNight ? 1.4 : 0.8)) { s.caught = true; s.at = now; s.bait = 0; s.mesh.material.color.setHex(0xb08a60); }
+      // how many rabbits use the ground about it (ecology.js: a rabbit year, or ground a pack has hunted thin), and
+      // how hard the pack is hunting it
+      const thick = clamp((g.eco?.small?.('rabbit', s.x, s.z) ?? 0.8) / 0.8, 0.08, 2.2), pack = K && K.n > 0 && hyp(K.x, K.z, s.x, s.z) < 450 ? 1 + 2 * (1 - (K.fat ?? 0.5)) : 0;
+      if (!s.caught && !s.robbed && now - s.setAt > 0.08 && Math.random() < 5.5 * days * s.sign * (s.bait ? 1.8 : 1) * thick * (g.env.isNight ? 1.4 : 0.8)) { s.caught = true; s.at = now; s.bait = 0; s.mesh.material.color.setHex(0xb08a60); g.eco?.took?.('rabbit', s.x, s.z); }
       // a catch hanging in the dark is found by something else; nearer you it keeps a little longer
       else if (s.caught && now - (s.at ?? now) > 0.2 && (hyp(s.x, s.z, g.player.pos.x, g.player.pos.z) > 25 || g.sleeping)
-        && Math.random() < days * (g.env.isNight ? 2.2 : 0.5) * (pack < 1 ? 2 : 1)) { s.caught = false; s.robbed = true; s.mesh.material.color.setHex(0x5a4a3a); }
+        && Math.random() < days * (g.env.isNight ? 2.2 : 0.5) * (1 + pack)) { s.caught = false; s.robbed = true; s.mesh.material.color.setHex(0x5a4a3a); }
     }
   }
 
