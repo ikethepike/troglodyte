@@ -7,6 +7,7 @@ import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
 import { mulberry32, lerp, smoothstep } from '../util/noise.js';
 import { Structure } from './structure/structure.js';
+import { obbFromMatrix } from './structure/obb.js';
 import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
@@ -149,7 +150,9 @@ class Build {
   w(lx, lz) { return [this.x + lx * this.c + lz * this.s, this.z - lx * this.s + lz * this.c]; }
   push(g) { this.parts.push(g); if (this.meta || this.group) g.userData.meta = { ...(this.meta || {}), group: this.group || this.meta?.group }; return this; }
   box(w, h, d, x, y, z, col, rx = 0, ry = 0, rz = 0, vary = 0.12) {
-    return this.push(prep(new THREE.BoxGeometry(w, h, d), col, M(x, y, z, rx, ry, rz), vary));
+    const m = M(x, y, z, rx, ry, rz), g = prep(new THREE.BoxGeometry(w, h, d), col, m, vary);
+    g.userData.obb = obbFromMatrix(w, h, d, m); // (its box exactly, not fitted)
+    return this.push(g);
   }
   cyl(rt, rb, h, x, y, z, col, rx = 0, ry = 0, rz = 0, seg = 7) {
     return this.push(prep(new THREE.CylinderGeometry(rt, rb, h, seg), col, M(x, y, z, rx, ry, rz)));
@@ -272,7 +275,8 @@ class Build {
       }
     }
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
-    for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor }); }
+    const exact = !tilt && this.parts.some((g) => g.userData.meta); // (the old builders' weathering and a lean move the parts: their boxes are fitted)
+    for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined }); }
     // (built with the kit: its years are lived through after everything is built, world/structure/age.js)
     if (this.parts.some((g) => g.userData.meta)) { S.age = this.age; S.burned = this.burned; }
     for (const D of this.doors || []) D.S = S;

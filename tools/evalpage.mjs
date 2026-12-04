@@ -4,7 +4,7 @@ const [seed, code] = process.argv.slice(2);
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${seed}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${seed}${process.env.NOAGE ? "&noage" : ""}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 12, null, { timeout: 120000 });
 await page.evaluate(() => window.game.newGame());
 await page.waitForTimeout(1500);

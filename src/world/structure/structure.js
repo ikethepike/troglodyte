@@ -16,6 +16,7 @@ import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners,
 // walk in are the same building however much of it is left.
 
 export const STANDING = 0, FALLEN = 1, GONE = 2;
+const BRACE = { siding: 1, sheathing: 1, batten: 1, blocking: 1, gable: 1, slat: 1, lath: 1, daub: 1, log: 1, facade: 1 };
 const COVERS = { roofing: 1, deck: 1, ceiling: 1, floor: 1, ridgecap: 1, facade: 0 };
 // what each material weighs (kg/m³, of the member's box: a board or a log fills most of its box) and how it burns
 export const MATS = {
@@ -163,6 +164,8 @@ export class Structure {
     // the ends each long member rests on, sound; and whether anything rests on it
     for (const m of ms) m.sides0 = this.sides(m);
     for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
+    for (const m of ms) m.y0 = obbAabb(m.obb).y0;
+    for (const m of ms) { const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2; m.upright = Math.abs(o.u[k].y) > 0.85 && o.h[k] > 0.5 && m.layer !== 'content'; }
     PT.sides += performance.now() - t0; t0 = performance.now();
     this.linkWorld();
     PT.link += performance.now() - t0;
@@ -192,21 +195,25 @@ export class Structure {
         // the load goes down: support passes from a member to what stands on it or beside it, not to what hangs
         // under it, except a light piece nailed on below (a ceiling board, a sash, a shutter), which holds
         // nothing up itself
-        const held = new Uint8Array(ms.length), q = [];
-        for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; q.push(m.i); }
-        while (q.length) {
-          const i = q.pop(), a = ms[i], ay = a.obb.c.y;
+        const held = new Uint8Array(ms.length), depth = new Int32Array(ms.length).fill(1 << 30), q = [];
+        for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; depth[m.i] = 0; q.push(m.i); }
+        for (let qi = 0; qi < q.length; qi++) {
+          const i = q[qi], a = ms[i], ay = a.obb.c.y;
           for (const j of a.links) {
             const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
             if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
-            if (b.obb.c.y >= ay - 0.12 || b.anchor) { held[j] = 1; q.push(j); }
-            else if (b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
+            if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
+            else if ((b.mass < 45 || b.layer === 'content') && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
           }
         }
+        // the load on each, from the top down: its own weight and what rests on it, passed on to what holds it
+        // nearer the ground (those of its neighbours fewer steps from the ground, shared evenly); what carries
+        // more than it can bear gives way (four porch posts under the roof of a house whose walls have gone)
+        const over = this.overloaded(held, depth, cause);
         let any = false;
         for (const m of ms) {
           if (m.state !== STANDING) continue;
-          let down = !held[m.i] || m.cond <= 0.04;
+          let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
           if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
           if (down) { this.fall(m, cause); fell.push(m); any = true; }
         }
@@ -222,6 +229,41 @@ export class Structure {
     this.flush();
     return fell;
   }
+  overloaded(held, depth, cause) {
+    const out = new Set(); if (cause === 'audit') return out;
+    const ms = this.members, order = [...q2(held)].sort((a, b) => ms[b].obb.c.y - ms[a].obb.c.y), load = new Float32Array(ms.length); // (from the top down)
+    function* q2(h) { for (let i = 0; i < h.length; i++) if (h[i] === 1) yield i; }
+    for (const i of order) {
+      const m = ms[i]; load[i] += m.mass + (m.extLoad || 0); // (and what lies on it from outside: a tree)
+      // (shared by what holds it, each as much as it can bear: the stiff members take the load, not the trim;
+      // what is on the ground takes it straight down; a chimney's weight goes down the chimney)
+      const sup = []; let W = 0;
+      for (const j of m.links) {
+        if (held[j] !== 1) continue;
+        const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it) if ((m.kind === 'chimney') !== (n.kind === 'chimney') && n.kind !== 'lintel' && m.kind !== 'lintel') continue;
+        const w = n.anchor ? 1e9 : this.capacity(n); sup.push([j, w]); W += w;
+      }
+      if (!sup.length) continue;
+      for (const [j, w] of sup) load[j] += load[i] * w / W;
+    }
+    // (only the uprights are judged so: a post, a stud, a leg; what lies along on many supports has its span rule)
+    for (const i of order) { const m = ms[i]; if (m.anchor || m.mat === 'stone' || m.mat === 'brick' || !m.upright) continue; if (load[i] * 9.8 > this.columnCapacity(m)) out.add(i); }
+    return out;
+  }
+  // what an upright (a post, a stud, a leg) bears before it buckles or crushes (N): Euler's load for a column
+  // of its section and length, π²EI/L², where the length that counts is shortened by every board still
+  // nailed across it (a stud in a sheathed wall can't bow; a bare one five metres tall goes at a few kN);
+  // crushing (about 20 MPa on its section) the most it ever takes; rot weakens both
+  columnCapacity(m) {
+    const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, d = [0, 1, 2].filter((j) => j !== k).map((j) => 2 * o.h[j]).sort((a, b) => a - b);
+    const L = 2 * o.h[k], I = d[1] * d[0] ** 3 / 12, area = d[0] * d[1];
+    let braces = 0; for (const j of m.links) { const n = this.members[j]; if (n.state === STANDING && BRACE[n.kind]) braces++; }
+    const Le = L / (1 + braces), E = 1e10 * m.strength;
+    const sound = Math.max(0.05, m.cond) ** 1.3;
+    return Math.min(Math.PI * Math.PI * E * I / (Le * Le), 2e7 * area * m.strength) * sound;
+  }
+  // what a member bears before it gives (N): by what it is, how big, how sound
+  capacity(m) { return 30000 * m.strength * Math.max(0.08, m.cond) ** 1.3 * Math.sqrt(Math.max(1, m.mass) / 20); }
   groups() {
     if (this._groups) return this._groups;
     const G = new Map();
@@ -239,7 +281,7 @@ export class Structure {
         else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
       } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
       if (!go) continue;
-      for (const m of L) if (m.state === STANDING && !m.anchor) { this.fall(m, cause); fell.push(m); }
+      for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
     }
   }
   // a member comes away (to the debris: game/debris.js), with what it was given. Struck (given a velocity) it
@@ -248,7 +290,7 @@ export class Structure {
     if (m.state !== STANDING) return;
     m.state = FALLEN; m.cause = cause; this.dirty = true;
     if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
-    if (vel) { this.shock = new THREE.Vector3(vel.x, 0, vel.z); this.game.debris?.spawn(this, m, vel, spin); return; }
+    if (vel) { this.shock = new THREE.Vector3(vel.x, 0, vel.z); m._vel = vel; m._spin = spin; if (!this.game.collapse?.ready) { this.game.debris?.spawn(this, m, vel, spin); return; } } // (struck: it goes with what goes with it, joined as built: game/collapse.js)
     (this.pend ||= []).push(m);
   }
   // what let go together, connected, falls together: one body, tipping about its foot
@@ -260,6 +302,8 @@ export class Structure {
       if (seen.has(m)) continue;
       const comp = [], q = [m]; seen.add(m);
       while (q.length) { const a = q.pop(); comp.push(a); for (const j of a.links || []) { const b = this.members[j]; if (inP.has(b) && !seen.has(b) && (b.group === a.group || !a.group || !b.group)) { seen.add(b); q.push(b); } } }
+      // (physics, joined as built: game/collapse.js; the old way if it isn't ready)
+      if (this.game.collapse?.add(this, comp, comp.some((k) => k._rack) ? 'rack' : 'loose')) continue;
       if (comp.length === 1) { dbr.spawn(this, m, null, null); continue; }
       // (which way it goes over: the way it was pushed, else outward from the middle of the house)
       let cx = 0, cz = 0; for (const k of comp) { const w = this.toWorld(_v.copy(k.obb.c)); cx += w.x; cz += w.z; } cx /= comp.length; cz /= comp.length;

@@ -9,6 +9,7 @@ import { G, MATS, initMaterials } from './render/materials.js';
 import { Structures } from './game/structures.js';
 import { Debris } from './game/debris.js';
 import { FloodWreck } from './game/floodwreck.js';
+import { Collapse } from './game/collapse.js';
 import { HouseFire } from './game/housefire.js';
 import { RoomSmoke } from './render/roomsmoke.js';
 import { Weathering } from './game/weathering.js';
@@ -141,6 +142,7 @@ class Game {
     this.aftermath = new Aftermath(this);
     this.structures = new Structures(this); // every building, member by member (world/structure/structure.js)
     this.debris = new Debris(this);         // what falls out of them (game/debris.js)
+    this.collapse = new Collapse(this);     // and how it comes down: physics (game/collapse.js)
     this.floodWreck = new FloodWreck(this); // floodwater against them (game/floodwreck.js)
     this.houseFire = new HouseFire(this);   // and fire in them (game/housefire.js)
     this.roomSmoke = new RoomSmoke(this);   // the smoke filling a room (render/roomsmoke.js)
@@ -1556,6 +1558,7 @@ class Game {
     this.fauna.update(dt);
     this.aftermath.update(dt);
     this.structures.update(dt);
+    this.collapse.update(dt);
     this.floodWreck.update(dt);
     this.houseFire.update(dt); this.roomSmoke.update(); this.weathering.update(dt);
     this.slides.update(dt);

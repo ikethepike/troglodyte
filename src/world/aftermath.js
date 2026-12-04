@@ -169,6 +169,8 @@ export class Aftermath {
         }
       }
     });
+    // (the trunk, as an obstacle in the physics of what is coming down: game/collapse.js)
+    { const key = ev.cx + ',' + ev.cz + ',' + ev.i, foot = at(th1, 0.05), tip = at(th1, 0.92); g.structures?.near(ev.x + ev.fx * H / 2, ev.z + ev.fz * H / 2, H / 2 + 4, (S) => g.collapse?.trunk(S, key, foot, tip, 0.3 * sc + 0.05)); }
     if (!hits.size) return th1;
     const list = [...hits].sort((p, q) => q[1].f - p[1].f); // (the crown comes down first)
     const torque = mass * 9.8 * (H / 2) * Math.sin(th1);
@@ -185,13 +187,21 @@ export class Aftermath {
     }
     const tv = (f) => new THREE.Vector3(ev.fx * Math.cos(th1), -Math.sin(th1), ev.fz * Math.cos(th1)).multiplyScalar(A.w * H * f * 0.6);
     const touched = new Set();
-    for (const [m, h] of broke) { h.S.fall(m, 'tree', tv(h.f), new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3)); touched.add(h.S); }
+    for (const [m, h] of broke) { h.S.fall(m, 'tree', tv(h.f), null); touched.add(h.S); } // (the trunk's own motion where it struck: the physics does the rest)
     for (const S of touched) S.settle('tree');
     if (broke.size) { g.audio?.crash?.(); if (!A.struck) { A.struck = true; g.tell?.('a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); } }
     A.w = Math.sqrt(Math.max(0, 2 * KE / I));
     if (held.length) {
       // (what holds it: the tree stops against it, or slows hard if the swing is still breaking things)
-      if (A.w < 0.25 || held.length > 3) { A.stopped = true; A.w = 0; A.heldBy = held; return th0; }
+      if (A.w < 0.25 || held.length > 3) {
+        A.stopped = true; A.w = 0; A.heldBy = held;
+        // its weight now lies on what holds it (a share each, by where it bears): the house carries it, or gives way
+        // under it, and if it gives the tree goes on down (update: leaning)
+        const Ss = new Set();
+        for (const m of held) { const h = hits.get(m); m.extLoad = (m.extLoad || 0) + torque / Math.max(1, h.f * H) / 9.8 / held.length; Ss.add(h.S); }
+        for (const S of Ss) S.settle('tree');
+        return th0;
+      }
       A.w *= 0.5;
     }
     return th1;

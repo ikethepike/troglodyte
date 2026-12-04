@@ -40,13 +40,13 @@ await page.evaluate(() => { game.aftermath.blowDown(window.__T, window.__D); win
 const track = [];
 for (let k = 1; k <= 12; k++) {
   await page.waitForTimeout(450);
-  track.push(await page.evaluate(() => { const A = window.__A, S = window.__S; return [+A.th.toFixed(2), +(A.w || 0).toFixed(2), S.members.filter((m) => m.cause === 'tree').length, !!A.stopped, +A.H?.toFixed(1)]; }));
+  track.push(await page.evaluate(() => { const A = window.__A, S = window.__S, E = game.collapse.events.find((e) => e.S === S); return [+A.th.toFixed(2), +(A.w || 0).toFixed(2), S.members.filter((m) => m.cause === 'tree').length, !!A.stopped, E ? E.bodies.size : 0, E ? E.joints.length : 0]; })); // (physics: bodies, joints)
   if (k % 2 === 0) await page.screenshot({ path: `${OUT}/ts_${k}.png` });
 }
-await page.waitForTimeout(4000);
+await page.waitForTimeout(9000);
 await page.screenshot({ path: `${OUT}/ts_after.png` });
 const end = await page.evaluate(() => { const A = window.__A, S = window.__S; return { th: +A.ev.th.toFixed(2), stopped: !!A.stopped, broke: S.members.filter((m) => m.cause === 'tree').length, fell: S.members.filter((m) => m.state !== 0).length, rooms: S.rooms.filter((r) => r.on).length }; });
-console.log('track [th, w, broke, stopped, H]', JSON.stringify(track));
+console.log('track [th, w, broke, stopped, bodies, joints]', JSON.stringify(track));
 console.log('end', JSON.stringify(end));
 console.log(logs.join('\n') || 'ok');
 await browser.close();

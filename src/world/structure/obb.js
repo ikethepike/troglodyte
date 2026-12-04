@@ -28,9 +28,17 @@ export function obbOfGeometry(g) {
   if (lam < tr * 0.45) { u0 = new THREE.Vector3(1, 0, 0); u1 = new THREE.Vector3(0, 1, 0); u2 = new THREE.Vector3(0, 0, 1); } // (no long direction: a stone, a stove)
   else {
     u0 = a.clone();
-    // the second axis: as near the vertical as it can be (boards lie flat, posts stand, so up is the natural frame)
-    const up = Math.abs(u0.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
-    u1 = up.clone().sub(u0.clone().multiplyScalar(up.dot(u0))).normalize();
+    // the second axis: the most spread across the first (a sloped roof board's width, not the vertical), by the
+    // same iteration on what is left of the spread once the first is taken out
+    const C = [[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]], b = new THREE.Vector3(0.3, 1, 0.2);
+    for (let k = 0; k < 24; k++) {
+      b.sub(u0.clone().multiplyScalar(b.dot(u0)));
+      const l0 = b.length(); if (l0 < 1e-9) { b.set(0, 1, 0).sub(u0.clone().multiplyScalar(u0.y)); break; } b.multiplyScalar(1 / l0);
+      b.set(C[0][0] * b.x + C[0][1] * b.y + C[0][2] * b.z, C[1][0] * b.x + C[1][1] * b.y + C[1][2] * b.z, C[2][0] * b.x + C[2][1] * b.y + C[2][2] * b.z);
+    }
+    b.sub(u0.clone().multiplyScalar(b.dot(u0)));
+    if (b.lengthSq() < 1e-12) { const up = Math.abs(u0.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0); b.copy(up).sub(u0.clone().multiplyScalar(up.dot(u0))); }
+    u1 = b.normalize().clone();
     u2 = new THREE.Vector3().crossVectors(u0, u1);
   }
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], U = [u0, u1, u2];
