@@ -18,6 +18,7 @@ import { Tracks } from './render/tracks.js';
 import { Forage } from './game/forage.js';
 import { Work } from './game/work.js';
 import { Folk } from './game/folk.js';
+import { Boat } from './game/boat.js';
 import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
@@ -131,6 +132,7 @@ class Game {
     this.tracks = new Tracks(this.scene);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
+    this.boat = new Boat(this);     // a johnboat on the big river (game/boat.js)
     this.folk = new Folk(this);     // other people in the hills: seasonal camps, barter, news (game/folk.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
     this.birds = new Birds(this);   // birds and small life as signs (game/birds.js)
@@ -192,6 +194,7 @@ class Game {
     this.beacons.init();
     this.work.init();
     this.folk.init();
+    this.boat.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -385,6 +388,7 @@ class Game {
     return null;
   }
   surfaceInfo(x, z, y = 1e9) {
+    if (this.boat?.aboard && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.boat.deckY, onFloor: true, boat: true }; // (you are sitting in it)
     const cv = this.caves.length ? this.caveAt(x, z, y) : null;
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
     let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
@@ -574,11 +578,11 @@ class Game {
       if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
       else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
-    this.ui.prompt(best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
   labelFor(o) {
-    const wl = this.work.label(o) ?? this.folk.label(o); if (wl != null) return wl;
+    const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o); if (wl != null) return wl;
     switch (o.kind) {
       case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
@@ -593,7 +597,7 @@ class Game {
   }
 
   interact(o) {
-    if (this.folk.interact(o) || this.work.interact(o)) return;
+    if (this.folk.interact(o) || this.work.interact(o) || this.boat.interact(o)) return;
     if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
     switch (o.kind) {
@@ -987,6 +991,7 @@ class Game {
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.folk = this.folk.toJSON();
+    d.boat = this.boat.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -1017,6 +1022,7 @@ class Game {
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
     this.folk.fromJSON(d.folk);
+    this.boat.fromJSON(d.boat);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1154,7 +1160,7 @@ class Game {
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
     if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
-    if (inp.pressed('KeyE')) { if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyE')) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
     if (inp.pressed('KeyF')) this.toggleTorch();
     if (inp.pressed('KeyL')) this.toggleLantern();
@@ -1183,7 +1189,7 @@ class Game {
     if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
-    if (this.fly) this.updateFly(dt); else P.update(dt, inp);
+    if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); P.update(dt, inp); this.boat.late(); }
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
     if (moved < 5) this.distanceWalked += moved;
     const lt = this.trail[this.trail.length - 1];

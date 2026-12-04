@@ -172,6 +172,10 @@ export const NOTES = {
   geese: 'Geese go over high in a line when the year turns: south ahead of the cold, north behind it. They keep to the big river\'s valley. Their heading is a compass, by night as well: you hear them.',
   butterflies: 'Butterflies work a meadow that is in flower with the sun on it and no wind. Where they are, so are the bees, and what is in bloom is worth knowing.',
   rainfire: 'Rain beats an open fire down two and three times as fast as it burns in the dry, and a hard rain puts it out. Build it under something: a lean-to, a roof, a rock house, or at the least under thick timber, and keep dry wood by.',
+  boat: 'A flat-bottomed boat goes where the river goes, and no faster, unless you pole her. The thread of the current runs; the shallow edges and the insides of bends hardly move. Keep her bow downstream and stay off the bars.',
+  aground: 'A boat draws a hand of water. Where the river runs thin over a bar she grounds, and has to be shoved off with the pole, a hand at a time. Read the water ahead: smooth and dark is deep, broken and bright is shallow.',
+  whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
+  boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
   footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Go slow on it, or go down with a hand on the ground; do not run.',
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',

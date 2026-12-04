@@ -160,11 +160,12 @@ export class Player {
     if (input.key('KeyS') || input.key('ArrowDown')) fz += 1;
     if (input.key('KeyA') || input.key('ArrowLeft')) fx -= 1;
     if (input.key('KeyD') || input.key('ArrowRight')) fx += 1;
+    if (g.boat?.aboard) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js)
     const len = Math.hypot(fx, fz) || 1;
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
-    this.crouch = input.key('KeyC') && !this.swimming; // (not Ctrl: Ctrl+W would close the tab)
+    this.crouch = (input.key('KeyC') || !!g.boat?.aboard) && !this.swimming; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
     if (sprint) speed = 6.6;
