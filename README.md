@@ -215,6 +215,19 @@ Some things can only be done when the calendar, the weather and the land all say
   - Sticks dry in a few minutes by a fire, slowly under a roof. A **woodpile** (six sticks; up to four piles) under a lean-to, a roof or a rock house stays dry and dries out; one in the open takes the weather.
   - **Fatwood**: the stumps of old pines on the dry ridges, about seventy to a world, split with the hatchet for two pieces each, once. One in the satchel is burnt to light a fire whenever the wood or the weather is wet, and it cancels both. It also feeds the torch.
 
+### On the river
+
+An old flat-bottomed **johnboat** lies pulled up on the bank of the big river in two places, a mile or so of water apart (`src/game/boat.js`; found from the seed: a slow, wide reach with a bank low enough to drag a boat up). **E** at it shoves it down the bank and puts you in it; **E** again, with a bank in reach, steps you out and pulls it up. Where you leave it is where it stays, and is saved.
+
+- **It goes where the river goes.** The boat rides the water that is drawn, and is carried by the same current the river model gives the spot it floats on (Manning's equation on the depth and slope there): the thread runs, typically 1.5–1.9 m/s on the trunk, the pools above a ledge crawl at under half a metre a second, and the shallow edges and the insides of bends hardly move at all. Left alone it drifts.
+- **The pole.** **W** leans on the pole, a shove every couple of seconds, good for about 1.5 m/s through the water where it finds bottom and less than half that where it doesn't (over about 2.6 m it is only a paddle); **S** backs her; **A** and **D** turn her, and your eye turns with her. The hull holds its line along its length and slips sideways only slowly. It costs a little wind. With empty hands you see the pole in them; take up the fishing pole or the glasses and she drifts while you use them.
+- **Shoal water.** She draws about 14 cm. On a bar she grinds to a stop and has to be shoved along the bottom a hand at a time, or you get out and walk. At ordinary water most of the river's ledges and riffles are too thin to float her: she fetches up on the lip and is shoved over, which is slow; a river well up carries her over them, and that is when they are white. Banks, rocks and standing timber stop her.
+- **White water** throws her about and comes in over the side; the bilge fills as the square of how rough it is, and you bail it slowly in quiet water. Half full she warns you. Full, or over the lip of a fall, she rolls: you are in the river, wet through and swimming, and the empty boat goes on down with the current until it grounds or the river slackens under it, where it can be found again. A river in spate is white water from bank to bank.
+- **Ice** holds her where she lies until it goes out.
+- You sit low, your eye a little over a metre off the water, and she rocks.
+
+`tools/boattest.mjs` finds the boats, pushes one out and leaves it alone for a minute (downstream, on the water, at about the water's speed), poles and turns it, lands it, takes it through a save, grounds it on a bar, ices it in and fills it until it goes over (`SHOTS=dir` photographs the river from the boat).
+
 ### Other people in the hills
 
 **This is a setting, and it is off unless you turn it on** (Settings: *Other people in the hills*). Off, there are no camps, no barter and no visitor: the hills are yours alone, which is the game as it is meant. Turning it on or off takes effect at once.
@@ -836,6 +849,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `errs.mjs`: loads a world and prints console, page and worker errors (a module worker that fails to load is otherwise silent)
 - `yeartest.mjs`: a year in the life: a bot lives one whole turning year through the game's own entry points with the frame stepped by hand (about a minute a day): goes round a creek, a pond, the flower fields, bee trees, sang coves, a ridge, pine stumps, maples and the camps, puts a hand to everything in reach, throws, fishes, chops, taps, snares, makes and eats what it can, lights a fire and sleeps by the real sleep, saves and reloads once a season and checks what came back, with a fire set in the first spring so the summer greens a scar. Reports page errors, numbers that are not numbers, toasts that read wrong, what a save lost, and a line a season of what happened (`TOASTS=1` lists every toast seen)
 - `snaketest.mjs`: snakes: when they lie out and when they do not, the rattle, the strike, the bite's course, the torch and the light
+- `boattest.mjs`: the johnboat: where the boats lie, the drift against the river's own current, pole and turn, landing, the save, a bar, ice, and going over
 - `sliptest.mjs`: footing: runs, walks and crouches down a steep wooded slope dry, on wet autumn leaves and on glaze, and counts the falls
 - `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks

@@ -296,7 +296,7 @@ export class Hotbar {
     if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
     // bare hands show only when there is a stone in them (and through the throw of the last one)
     const hasStone = this.held === 'hands' && g.inv.has('stone');
-    this.stoneHand.visible = this.held === 'hands' && !g.hideVM && (hasStone || P.thrustT > 0) && !P.swimming;
+    this.stoneHand.visible = this.held === 'hands' && !g.hideVM && (hasStone || P.thrustT > 0) && !P.swimming && !g.boat?.aboard;
     if (this.stoneHand.visible) {
       this.stone.visible = hasStone && th < 0.5; // (it leaves the hand at the top of the throw; the next one comes up after)
       this.stoneHand.position.set(0.23 + bx * 0.4 - th * 0.05, -0.2 + by * 0.3 - sw + th * 0.13, -0.4 - th * 0.22);
