@@ -25,8 +25,32 @@ export class Debris {
     const M = S.M, pos = c.clone().applyMatrix4(M), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(M));
     this.add({ S, m, g, mat: S.mat, pos, q, u: m.obb.u, h: m.obb.h, mass: m.mass, wood: (SMATS[m.mat]?.rho ?? 500) < 950, vel, spin, burn: m.burn > 0 });
   }
+  // laid where it fell, years ago (world/structure/age.js): lying down (its thin side down), turned, off the
+  // walls a little, on whatever is under it
+  lay(S, m, rnd) {
+    const c = m.obb.c, g = m.geo.clone(); g.translate(-c.x, -c.y, -c.z);
+    const pos = S.toWorld(c.clone()), qS = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(S.M));
+    this.layPiece({ S, m, g, mat: S.mat, pos, qS, u: m.obb.u, h: m.obb.h, mass: m.mass, outward: m.layer === 'outer' ? 0.9 : 0.25, center: S.center }, rnd);
+  }
+  layPiece(o, rnd) {
+    const k = o.h[0] <= o.h[1] && o.h[0] <= o.h[2] ? 0 : o.h[1] <= o.h[2] ? 1 : 2;
+    const qL = new THREE.Quaternion().setFromUnitVectors(o.u[k].clone().multiplyScalar(rnd() < 0.5 ? 1 : -1), new THREE.Vector3(0, 1, 0));
+    // (lying nearly flat, every which way across the others)
+    const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.12, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12), 'YXZ');
+    const q = o.qS.clone().multiply(tilt).multiply(qL);
+    const pos = o.pos.clone();
+    const away = new THREE.Vector3(pos.x - o.center.x, 0, pos.z - o.center.z); if (away.lengthSq() > 1e-4) away.normalize();
+    pos.addScaledVector(away, o.outward * rnd()).add(new THREE.Vector3((rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.4));
+    const p = { S: o.S, m: o.m, g: o.g, mat: o.mat, pos, q, u: o.u, h: o.h, mass: o.mass, burn: 0 };
+    p.mesh = new THREE.Mesh(o.g, o.mat); p.mesh.position.copy(pos); p.mesh.quaternion.copy(q);
+    const box = { c: pos, u: o.u.map((u) => u.clone().applyQuaternion(q)), h: o.h }; obbCorners(box, _c);
+    let lo = 1e9, top = -1e9; for (const cc of _c) lo = Math.min(lo, cc.y);
+    for (const cc of _c) top = Math.max(top, this.support(cc.x, cc.z, o.pos.y, o.m, true)); // (onto a floor under where it was)
+    p.pos.y += top - lo; p.mesh.position.copy(p.pos);
+    this.rest(p);
+  }
   // a door torn off its hinges
-  dropDoor(D) {
+  dropDoor(D, rnd = null) {
     if (D.gone) return; D.gone = true;
     const g = this.game, i = (g.doors || []).indexOf(D); if (i >= 0) g.doors.splice(i, 1);
     g.colliders.remove(D.collider); g.interactables.remove(D.interact);
@@ -34,6 +58,7 @@ export class Debris {
     const s = new THREE.Vector3(); geo.boundingBox.getSize(s); geo.translate(-c.x, -c.y, -c.z);
     D.mesh.updateMatrixWorld(); const pos = c.clone().applyMatrix4(D.mesh.matrixWorld), q = D.mesh.getWorldQuaternion(new THREE.Quaternion());
     g.scene.remove(D.mesh);
+    if (rnd) { const S = D.S; this.layPiece({ S: S || null, m: null, g: geo, mat: D.mesh.material, pos, qS: q, u: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)], h: [s.x / 2, s.y / 2, s.z / 2], mass: 25, outward: 0.5, center: S ? S.center : pos }, rnd); return; }
     this.add({ S: D.S || null, m: null, g: geo, mat: D.mesh.material, pos, q, u: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)], h: [s.x / 2, s.y / 2, s.z / 2], mass: 25, wood: true, vel: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5), spin: new THREE.Vector3(0.5, 0, 0.3) });
   }
   add(o) {
@@ -48,7 +73,8 @@ export class Debris {
   }
   // where a falling corner meets something: the ground as drawn, the water's floor, or the top of a member
   // still standing in a building under it
-  support(x, z, y, self) {
+  support(x, z, y, self, low = false) {
+    const FLOORY = low ? { floor: 1, sill: 1, foundation: 1, pier: 1, hearth: 1, trough: 1, stair: 1 } : null;
     let top = groundAt(x, z);
     const g = this.game;
     g.structures?.near(x, z, 2, (S) => {
@@ -56,7 +82,7 @@ export class Debris {
       const cell = S.restCell?.(x, z); if (!cell) return;
       const lp = S.toLocal(_a.set(x, y + 0.05, z)), lq = S.toLocal(_b.set(x, top - 0.05, z));
       for (const i of cell) {
-        const m = S.members[i]; if (m.state !== STANDING || m === self) continue;
+        const m = S.members[i]; if (m.state !== STANDING || m === self || FLOORY && !FLOORY[m.kind]) continue;
         const t = segObb(m.obb, lp, lq); if (t < 0) continue;
         const yy = lp.y + (lq.y - lp.y) * t, wy = S.toWorld(_a.set(lp.x, yy, lp.z)).y; if (wy > top) top = wy;
       }

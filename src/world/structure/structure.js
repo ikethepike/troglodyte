@@ -106,17 +106,22 @@ export class Structure {
   prepare() {
     if (this.prepared) return; this.prepared = true;
     const ms = this.members, n = ms.length;
-    const bb = ms.map((m) => obbAabb(m.obb)), order = [...ms.keys()].sort((a, b) => bb[a].x0 - bb[b].x0);
+    // broad phase: a half-metre grid of the members' bounds (a board running the width of the house is in a
+    // row of cells, not in every pair), then the boxes themselves
+    const bb = ms.map((m) => obbAabb(m.obb)), Cs = 0.5, eps = 0.035, cells = new Map(), seen = new Set();
     for (const m of ms) m.links = [];
-    const eps = 0.035;
-    for (let ii = 0; ii < n; ii++) {
-      const a = order[ii], A = bb[a];
-      for (let jj = ii + 1; jj < n; jj++) {
-        const b = order[jj], B = bb[b];
-        if (B.x0 > A.x1 + eps) break;
-        if (B.y0 > A.y1 + eps || A.y0 > B.y1 + eps || B.z0 > A.z1 + eps || A.z0 > B.z1 + eps) continue;
-        if (!obbTouch(ms[a].obb, ms[b].obb, eps)) continue;
-        ms[a].links.push(b); ms[b].links.push(a);
+    for (let i = 0; i < n; i++) {
+      const A = bb[i];
+      for (let a = Math.floor((A.x0 - eps) / Cs); a <= Math.floor((A.x1 + eps) / Cs); a++) for (let c = Math.floor((A.y0 - eps) / Cs); c <= Math.floor((A.y1 + eps) / Cs); c++) for (let d = Math.floor((A.z0 - eps) / Cs); d <= Math.floor((A.z1 + eps) / Cs); d++) {
+        const k = (a * 73856093) ^ (c * 19349663) ^ (d * 83492791); let L = cells.get(k); if (!L) cells.set(k, L = []);
+        for (const j of L) {
+          const key = j * n + i; if (seen.has(key)) continue; seen.add(key);
+          const B = bb[j];
+          if (B.x0 > A.x1 + eps || A.x0 > B.x1 + eps || B.y0 > A.y1 + eps || A.y0 > B.y1 + eps || B.z0 > A.z1 + eps || A.z0 > B.z1 + eps) continue;
+          if (!obbTouch(ms[i].obb, ms[j].obb, eps)) continue;
+          ms[i].links.push(j); ms[j].links.push(i);
+        }
+        L.push(i);
       }
     }
     // on the ground: the lowest corners at or under the ground as drawn
@@ -126,8 +131,9 @@ export class Structure {
       obbCorners(m.obb, cs); let lo = 1e9; for (const c of cs) { c.applyMatrix4(M); lo = Math.min(lo, c.y); }
       for (const c of cs) if (c.y < lo + 0.06 && c.y <= groundAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
     }
-    // the ends each long member rests on, sound
+    // the ends each long member rests on, sound; and whether anything rests on it
     for (const m of ms) m.sides0 = this.sides(m);
+    for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
     this.linkWorld();
   }
   // which ends of a long lying member are held: by a member below it or beside it at that end
@@ -150,9 +156,19 @@ export class Structure {
     this.prepare();
     const ms = this.members, fell = [];
     for (let pass = 0; pass < 12; pass++) {
+      // the load goes down: support passes from a member to what stands on it or beside it, not to what hangs
+      // under it, except a light piece nailed on below (a ceiling board, a sash, a shutter), which holds
+      // nothing up itself
       const held = new Uint8Array(ms.length), q = [];
       for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; q.push(m.i); }
-      while (q.length) { const i = q.pop(); for (const j of ms[i].links) if (!held[j] && ms[j].state === STANDING && ms[j].cond > 0.04) { held[j] = 1; q.push(j); } }
+      while (q.length) {
+        const i = q.pop(), a = ms[i], ay = a.obb.c.y;
+        for (const j of a.links) {
+          const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
+          if (b.obb.c.y >= ay - 0.12 || b.anchor) { held[j] = 1; q.push(j); }
+          else if (b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
+        }
+      }
       let any = false;
       for (const m of ms) {
         if (m.state !== STANDING) continue;
@@ -169,6 +185,7 @@ export class Structure {
   fall(m, cause, vel = null, spin = null) {
     if (m.state !== STANDING) return;
     m.state = FALLEN; m.cause = cause; this.dirty = true;
+    if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
     this.game.debris?.spawn(this, m, vel, spin);
   }
   // gone for good (salvaged, burnt to nothing)
@@ -190,6 +207,8 @@ export class Structure {
       }
     };
     this.cols = []; this.floorL = []; this.rooms = [];
+    if (!this.restCells) this.restGrid();
+    const cand = (lx, lz) => this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || [];
     // walls: the members inside the collider's box, up to head height
     const seen = new Set();
     g.colliders.query(c.x, c.z, r, (col) => {
@@ -197,9 +216,11 @@ export class Structure {
       const y0 = Math.max(col.y0 ?? -1e9, -1e8), y1 = Math.min(col.y1 ?? 1e9, 1e8);
       const hit = new Set();
       const test = (x, z) => {
-        for (const m of ms) {
+        const p0 = loc(x, 0, z), px = p0.x, pz = p0.z;
+        for (const i of cand(px, pz)) {
+          const m = ms[i];
           if (m.state !== STANDING || m.layer === 'content' || hit.has(m.i)) continue;
-          const p = loc(x, m.obb.c.y, z); // (structure space: the member's own height, then checked against the collider's span)
+          const p = _w.set(px, 0, pz);
           if (!obbContainsXZ(m.obb, p.x, p.z, 0.04)) continue;
           const wy = this.toWorld(m.obb.c, _v).y, hy = Math.max(m.obb.h[0] * Math.abs(m.obb.u[0].y), m.obb.h[1] * Math.abs(m.obb.u[1].y), m.obb.h[2] * Math.abs(m.obb.u[2].y));
           if (wy + hy < y0 || wy - hy > y1) continue;
@@ -220,9 +241,11 @@ export class Structure {
       const hit = new Set(); let pts = 0;
       inRect(f, (x, z) => {
         pts++;
-        for (const m of ms) {
+        const p0 = loc(x, f.y, z), px = p0.x, py = p0.y, pz = p0.z;
+        for (const i of cand(px, pz)) {
+          const m = ms[i];
           if (m.state !== STANDING || hit.has(m.i)) continue;
-          const p = loc(x, f.y, z), A = obbAabb(m.obb);
+          const p = _w.set(px, py, pz), A = obbAabb(m.obb);
           if (A.y1 < p.y - 0.3 || A.y1 > p.y + 0.12 || A.y1 - A.y0 > 1.5) continue;
           if (obbContainsXZ(m.obb, p.x, p.z, 0.02)) hit.add(m.i);
         }
@@ -236,7 +259,7 @@ export class Structure {
       const cells = [];
       inRect(f, (x, z) => {
         const p = loc(x, 0, z), over = []; p.y = floorY + 1.9; // (structure space: the plan point, at head height over the floor)
-        for (const m of ms) { const A = obbAabb(m.obb); if (A.y0 < p.y || A.y0 > p.y + 9 || m.layer === 'content') continue; if (obbContainsXZ(m.obb, p.x, p.z, 0.0) && Math.max(A.x1 - A.x0, A.z1 - A.z0) > 0.3) over.push(m.i); }
+        for (const i of cand(p.x, p.z)) { const m = ms[i], A = obbAabb(m.obb); if (A.y0 < p.y || A.y0 > p.y + 9 || m.layer === 'content') continue; if (obbContainsXZ(m.obb, p.x, p.z, 0.0) && Math.max(A.x1 - A.x0, A.z1 - A.z0) > 0.3) over.push(m.i); }
         cells.push({ x, z, over });
       }, 0.5);
       const cov0 = cells.filter((k) => k.over.length).length / Math.max(1, cells.length);
@@ -247,7 +270,8 @@ export class Structure {
   // the floor (structure space) at a point: the highest floor member a body would stand on near ground level
   baseY(lx, lz) {
     let y = -1e9;
-    for (const m of this.members) { const A = obbAabb(m.obb); if (A.y1 > 1.6 || A.y1 - A.y0 > 1.2) continue; if (obbContainsXZ(m.obb, lx, lz, 0.1)) y = Math.max(y, A.y1); }
+    if (!this.restCells) this.restGrid();
+    for (const i of this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || []) { const m = this.members[i]; const A = obbAabb(m.obb); if (A.y1 > 1.6 || A.y1 - A.y0 > 1.2) continue; if (obbContainsXZ(m.obb, lx, lz, 0.1)) y = Math.max(y, A.y1); }
     if (y < -1e8) { const w = this.toWorld(_v.set(lx, 0, lz)); y = this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y; }
     return y;
   }
@@ -282,7 +306,7 @@ export class Structure {
     for (const D of g.doors || []) {
       if (D.gone || D.S && D.S !== this) continue;
       const L = this.cols.find((k) => !k.on && Math.hypot(k.col.x - D.interact.x, k.col.z - D.interact.z) < (k.col.br ?? 1) + 0.6);
-      if (L) g.debris?.dropDoor?.(D);
+      if (L) g.debris?.dropDoor?.(D, this.ageRnd || null);
     }
   }
   // how much roof is over a point (0..1): for the rain, the snow, the shelter, the smoke
@@ -305,6 +329,7 @@ export class Structure {
     }
     this.restCells = cells;
   }
+  restCell2(lx, lz) { if (!this.restCells) this.restGrid(); return this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || []; }
   restCell(x, z) {
     if (!this.restCells) this.restGrid();
     const l = this.toLocal(_w.set(x, 0, z)); return this.restCells.get(Math.floor(l.x / 0.5) * 4099 + Math.floor(l.z / 0.5));

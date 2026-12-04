@@ -8,6 +8,7 @@ import { makeFlame } from '../render/fx.js';
 import { mulberry32, lerp, smoothstep } from '../util/noise.js';
 import { Structure } from './structure/structure.js';
 import * as DW from './structure/dwellings.js';
+import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
 
 
@@ -271,6 +272,8 @@ class Build {
     }
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
     for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor }); }
+    // (built with the kit: its years are lived through after everything is built, world/structure/age.js)
+    if (this.parts.some((g) => g.userData.meta)) { S.age = this.age; S.burned = this.burned; }
     for (const D of this.doors || []) D.S = S;
     return S.finish(mat);
   }
@@ -598,6 +601,7 @@ function buildHomestead(game, L) {
   else H = DW.frameHouse(b, { hw: 4.2, hd: 2.6, H: 5.4, rooms: 'hall', chimney: 'ends', siding: 'clap', paint: rnd() < 0.6 ? DW.PAINT.white : DW.PAINT.cream, roofing: 'tin', porch: true, porchD: 2.2, stoneFound: true, decay });
   if (kind === 'burned') b.burned = true; // (world/structure/age.js: burned out, years ago; the chimney stands)
   b.finish();
+  if (kind === 'burned') indoorShelter = false;
   lootPos = H.loot; sleepPos = H.sleep;
   const b0 = new Build(game, L.x, L.h, L.z, L.yaw);
   if (kind === 'burned') b0.interact(H.hearth ? H.hearth.x : -3.2, 0.6, H.hearth ? H.hearth.z : 0.2, 'loot', { id: L.id + '-hearth', loot: L.loot, label: 'Dig through the ashes by the hearth' });
@@ -850,7 +854,7 @@ function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
   };
   const H = DW.frameHouse(b, plan);
   b.finish();
-  if (opt.collapsed) b.S.collapsed = true; // (world/structure/age.js: the roof in, a wall down)
+  if (opt.collapsed) { b.S.collapsed = true; if (b.S.age) b.S.age = { ...b.S.age, decay: Math.max(b.S.age.decay, 0.85) }; } // (world/structure/age.js: the roof in, a wall down)
   b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: id + '-a', loot: opt.lootA, label: store ? 'Search behind the counter' : 'Search the cupboard' });
   if (opt.lootB !== null) b.interact(H.trunk[0], H.trunk[1], H.trunk[2], 'loot', { id: id + '-b', loot: opt.lootB, label: 'Open the trunk' });
   if (!church && !store) {
@@ -1943,6 +1947,7 @@ export function buildLandmarks(game) {
     if (before) game.siteParts.set(s, partsAdded(game, before));
     AGE = null;
   }
+  ageAll(game);
 }
 const WRECKABLE = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);
 const allIn = (hash) => { const out = new Set(); for (const a of hash.map.values()) for (const o of a) out.add(o); return out; };
