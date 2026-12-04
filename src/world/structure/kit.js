@@ -163,8 +163,10 @@ export function logPen(b, x0, x1, z0, z1, y0, H, o = {}) {
     { f: wallFrame('z', x1, z0, z1, 1), ops: o.right || [], half: 0.5 },
   ];
   const top = y0 + n * pitch - gap;
+  const g0 = b.group;
   for (const W of walls) {
     const { f } = W, courses = [];
+    b.group = 'w' + f.axis + f.fixed.toFixed(2) + ':' + f.a0.toFixed(1); // (one wall: logs, daub, jambs)
     if (W.half) { courses.push([y0, y0 + pitch / 2 - gap]); for (let i = 0; i < n - 1; i++) courses.push([y0 + (i + 0.5) * pitch, y0 + (i + 0.5) * pitch + lh]); courses.push([y0 + (n - 0.5) * pitch, top]); }
     else for (let i = 0; i < n; i++) courses.push([y0 + i * pitch, y0 + i * pitch + lh]);
     courses.forEach(([ly0, ly1], ci) => {
@@ -195,7 +197,7 @@ export function logPen(b, x0, x1, z0, z1, y0, H, o = {}) {
       f.boxAt(b, op.c - op.w / 2 - 0.06, op.c + op.w / 2 + 0.06, op.y1, op.y1 + 0.06, -T / 2, T / 2, C.sill, 0.06);
     }
   }
-  b.as(null);
+  b.as(null); b.group = g0;
   return { top, T, pitch, walls };
 }
 
@@ -203,6 +205,7 @@ export function logPen(b, x0, x1, z0, z1, y0, H, o = {}) {
 // A stud wall on the line `f` from y0 to y1: studs, a plate, sheathing boards inside (wall boards, papered
 // or painted), and outside either clapboard (courses lapping the one below, butts out) or board and batten.
 export function frameWall(b, f, y0, y1, ops, o = {}) {
+  const g0 = b.group; b.group = 'w' + f.axis + f.fixed.toFixed(2) + ':' + f.a0.toFixed(1) + ':' + y0.toFixed(1); // (one wall: studs, plate, sheathing, siding)
   const rnd = b.rnd, T = 0.1, cut = (lo, hi) => ops.filter((op) => hi > op.y0 && lo < op.y1).map((op) => [op.c - op.w / 2, op.c + op.w / 2]);
   // studs and the plate
   b.as({ mat: 'board', kind: 'stud' });
@@ -260,7 +263,7 @@ export function frameWall(b, f, y0, y1, ops, o = {}) {
     b.as({ mat: o.paint ? 'paint' : 'board', kind: 'trim', layer: 'outer' });
     for (const t of [f.a0 - T / 2 - 0.03, f.a1 + T / 2 + 0.03]) f.boxAt(b, t - 0.06, t + 0.06, y0 - 0.1, y1, T / 2 + 0.02, T / 2 + 0.05, tint(o.trimC || o.paint || C.board, 0.95), 0.03);
   }
-  b.as(null);
+  b.as(null); b.group = g0;
 }
 
 // ---------------------------------------------------------------- openings
@@ -328,6 +331,7 @@ export function hangDoor(b, f, op, o = {}) {
 // boards over the rafters, the roofing over the deck (shakes, laid in courses; tin; or tarpaper), a ridge
 // cap, fascia and rake boards. Blocking between the rafters closes the eaves over the walls.
 export function gableRoof(b, x0, x1, zc, half, yPlate, p, o = {}) {
+  const g0 = b.group, side = (sd) => { b.group = 'r' + zc.toFixed(1) + yPlate.toFixed(1) + (sd > 0 ? '+' : '-'); }; // (each side of the roof an assembly: it goes as one)
   const rnd = b.rnd, ov = o.ov ?? 0.4, gov = o.gov ?? 0.3, rd = 0.14, dk = 0.025, kind = o.roofing || 'shake';
   const yR = yPlate + half * p; // (the top of the rafters at the ridge, over the wall line at yPlate)
   const top = (z) => yR - Math.abs(z - zc) * p; // the top of the rafters at z
@@ -337,7 +341,8 @@ export function gableRoof(b, x0, x1, zc, half, yPlate, p, o = {}) {
   const nr = Math.max(2, Math.round((x1 - x0) / 0.6));
   for (let i = 0; i <= nr; i++) {
     const x = x0 + (x1 - x0) * i / nr;
-    for (const sd of [-1, 1]) beam(b, new THREE.Vector3(x, top(zc + sd * (half + ov)) - rd / cosA / 2, zc + sd * (half + ov)), new THREE.Vector3(x, yR - rd / cosA / 2, zc + sd * 0.03), 0.06, rd, C.frame, 0.05);
+    for (const sd of [-1, 1]) { side(sd); beam(b, new THREE.Vector3(x, top(zc + sd * (half + ov)) - rd / cosA / 2, zc + sd * (half + ov)), new THREE.Vector3(x, yR - rd / cosA / 2, zc + sd * 0.03), 0.06, rd, C.frame, 0.05); }
+    b.group = g0;
   }
   b.as({ mat: 'board', kind: 'ridge' });
   b.box(x1 - x0 + 0.06, rd * 1.3, 0.05, (x0 + x1) / 2, yR - rd * 0.65, zc, C.frame, 0, 0, 0, 0.05);
@@ -351,22 +356,24 @@ export function gableRoof(b, x0, x1, zc, half, yPlate, p, o = {}) {
   b.as({ mat: 'board', kind: 'deck', layer: 'inner', salvage: true });
   const run = half + ov, slopeL = run / cosA, nd = Math.ceil(slopeL / 0.24);
   for (const sd of [-1, 1]) {
+    side(sd);
     for (let i = 0; i < nd; i++) {
       const s0 = i * slopeL / nd, s1 = (i + 1) * slopeL / nd + 0.006, sm = (s0 + s1) / 2;
       const z = zc + sd * (run - sm * cosA), y = top(z) + dk / 2 / cosA;
       b.box(x1 - x0 + 2 * gov, dk, s1 - s0, (x0 + x1) / 2, y, z, tint(C.board, 0.9 + rnd() * 0.15), sd * Math.atan(p), 0, 0, 0.04);
     }
   }
+  b.group = g0;
   // the roofing
-  const R = { rnd, x0: x0 - gov, x1: x1 + gov, zc, run, p, cosA, top: (z) => top(z) + dk / cosA, col: o.roofC };
+  const R = { side, g0, rnd, x0: x0 - gov, x1: x1 + gov, zc, run, p, cosA, top: (z) => top(z) + dk / cosA, col: o.roofC };
   if (kind === 'shake') shakes(b, R);
   else if (kind === 'tin') tinRoof(b, R);
   else tarRoof(b, R);
   // fascia along the eaves, rake boards up the gables
   b.as({ mat: 'board', kind: 'fascia', layer: 'outer' });
-  for (const sd of [-1, 1]) { const z = zc + sd * run; b.box(x1 - x0 + 2 * gov, 0.18, 0.03, (x0 + x1) / 2, top(z) - 0.05, z + sd * 0.02, tint(o.trimC || C.board, 0.85), 0, 0, 0, 0.05); }
-  for (const xe of [x0 - gov, x1 + gov]) for (const sd of [-1, 1]) beam(b, new THREE.Vector3(xe, top(zc + sd * run) - 0.02, zc + sd * run), new THREE.Vector3(xe, yR + 0.04, zc), 0.03, 0.2, tint(o.trimC || C.board, 0.85), 0.05);
-  b.as(null);
+  for (const sd of [-1, 1]) { side(sd); const z = zc + sd * run; b.box(x1 - x0 + 2 * gov, 0.18, 0.03, (x0 + x1) / 2, top(z) - 0.05, z + sd * 0.02, tint(o.trimC || C.board, 0.85), 0, 0, 0, 0.05); }
+  for (const xe of [x0 - gov, x1 + gov]) for (const sd of [-1, 1]) { side(sd); beam(b, new THREE.Vector3(xe, top(zc + sd * run) - 0.02, zc + sd * run), new THREE.Vector3(xe, yR + 0.04, zc), 0.03, 0.2, tint(o.trimC || C.board, 0.85), 0.05); }
+  b.as(null); b.group = g0;
   return { yR, top, yRoof: (z) => top(z) + dk / cosA + 0.03 };
 }
 // shakes: rived boards ~0.6 long laid in courses up the roof, each course over the last; one member per
@@ -377,6 +384,7 @@ function shakes(b, R) {
   const nC = Math.ceil(slopeL / exp);
   const n = new THREE.Vector3(), u = new THREE.Vector3();
   for (const sd of [-1, 1]) {
+    R.side?.(sd);
     u.set(0, p, -sd).normalize();      // up the roof
     n.set(0, 1, sd * p).normalize();   // off its face
     const xm = (x0 + x1) / 2;
@@ -406,6 +414,7 @@ function shakes(b, R) {
     }
     // the ridge cap: two boards along the top
   }
+  b.group = R.g0;
   b.as({ mat: 'shake', kind: 'ridgecap', layer: 'outer' });
   for (const sd of [-1, 1]) b.box(x1 - x0, 0.022, 0.2, (x0 + x1) / 2, R.top(zc) + 0.07 - 0.05 * 0.5, zc + sd * 0.07, tint(base, 0.85), sd * Math.atan(p) * 0.85, 0, 0, 0.06);
   b.as(null);
@@ -415,6 +424,7 @@ function tinRoof(b, R) {
   const { rnd, x0, x1, zc, run, p, cosA } = R, sw = 0.61, slopeL = run / cosA + 0.08;
   const base = R.col || C.tin;
   for (const sd of [-1, 1]) {
+    R.side?.(sd);
     const u = new THREE.Vector3(0, p, -sd).normalize(), n = new THREE.Vector3(0, 1, sd * p).normalize();
     const zE = zc + sd * (run + 0.05), E = new THREE.Vector3(0, R.top(zE), zE).addScaledVector(n, 0.005);
     for (let x = x0; x < x1 - 0.02; x += sw - 0.04) {
@@ -429,6 +439,7 @@ function tinRoof(b, R) {
       b.member({ mat: 'tin', kind: 'roofing', layer: 'outer' }, () => b.raw(T.geo()));
     }
   }
+  b.group = R.g0;
   b.as({ mat: 'tin', kind: 'ridgecap', layer: 'outer' });
   for (const sd of [-1, 1]) b.box(x1 - x0, 0.01, 0.22, (x0 + x1) / 2, R.top(zc) + 0.05, zc + sd * 0.08, tint(base, 0.9), sd * Math.atan(p), 0, 0, 0.04);
   b.as(null);
@@ -444,6 +455,7 @@ function tarRoof(b, R) {
 }
 // A shed roof (a porch, a lean-to): from the wall at z = zW (height yW) falling to z = zE (height yE)
 export function shedRoof(b, x0, x1, zW, yW, zE, yE, o = {}) {
+  const g0 = b.group; b.group = 's' + zW.toFixed(1) + yW.toFixed(1); // (a porch's roof, a lean-to's: one assembly)
   const rnd = b.rnd, sd = Math.sign(zE - zW), run = Math.abs(zE - zW), p = (yW - yE) / run, cosA = 1 / Math.hypot(1, p);
   const top = (z) => yW - Math.abs(z - zW) * p;
   b.as({ mat: 'board', kind: 'rafter' });
@@ -466,7 +478,7 @@ export function shedRoof(b, x0, x1, zW, yW, zE, yE, o = {}) {
       });
     }
   }
-  b.as(null);
+  b.as(null); b.group = g0;
   return { top };
 }
 // a gable end, closed: vertical boards (or clapboard) from the plate at yP up to the underside of the deck,

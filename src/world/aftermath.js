@@ -45,6 +45,11 @@ export class Aftermath {
       this.stormT -= dt * (wind - 0.6) * 1.6;
       if (this.stormT <= 0) { this.stormT = 30 + Math.random() * 60; this.blowDown(); }
     }
+    // a tree lying on a house goes on down when what held it gives way
+    if (this.leaning?.length) for (const A of [...this.leaning]) if (A.heldBy.some((m) => m.state !== 0)) {
+      this.leaning.splice(this.leaning.indexOf(A), 1);
+      A.done = false; A.rest = false; A.stopped = false; A.heldBy = null; A.w = 0.08; A.ev.th = A.thGround; this.anim.push(A);
+    }
     for (const A of this.anim) this.fall(A, dt);
     this.anim = this.anim.filter((A) => !A.done);
     // ---- floods: the stage at its crest; once it has fallen back by half, the flood has left its mark
@@ -108,7 +113,7 @@ export class Aftermath {
     const ev = A.ev;
     // over a building it falls as a body (game/structures.js takes the blows); in the open, slow to start
     // and then fast, as it always has
-    if (A.dyn === undefined) A.dyn = this.overBuilding(A);
+    if (A.dyn === undefined) { A.dyn = this.overBuilding(A); A.thGround = ev.th; }
     if (!A.rest) {
       if (A.dyn) {
         const H = this.height(A), al = 1.5 * 9.8 / H * Math.sin(Math.max(0.04, A.th)); // (a pole toppling about its foot)
@@ -125,7 +130,7 @@ export class Aftermath {
     } else {
       // a small rebound where it lands, then still
       A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);
-      if (A.k > 1.2) { A.th = ev.th; A.done = true; }
+      if (A.k > 1.2) { A.th = ev.th; A.done = true; if (A.stopped && A.heldBy) (this.leaning ||= []).push(A); }
     }
     this.pose(A.L, A.ev, A.th);
   }
@@ -186,7 +191,7 @@ export class Aftermath {
     A.w = Math.sqrt(Math.max(0, 2 * KE / I));
     if (held.length) {
       // (what holds it: the tree stops against it, or slows hard if the swing is still breaking things)
-      if (A.w < 0.25 || held.length > 3) { A.stopped = true; A.w = 0; return th0; }
+      if (A.w < 0.25 || held.length > 3) { A.stopped = true; A.w = 0; A.heldBy = held; return th0; }
       A.w *= 0.5;
     }
     return th1;

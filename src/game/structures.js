@@ -110,6 +110,7 @@ export class Structures {
     }
   }
   update(dt) {
+    for (const S of this.list) if (S.pend?.length) S.flush(); // (anything let go outside a settle)
     // the buildings that have changed are drawn again (a few a frame)
     let budget = 3;
     for (const S of this.list) if (S.dirty && budget-- > 0) S.remesh();

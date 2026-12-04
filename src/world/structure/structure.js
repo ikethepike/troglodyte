@@ -59,6 +59,7 @@ export class Member {
     this.links = null;                // the members it touches (prepare)
     this.sides0 = 0;                  // which ends it rested on when sound (bit 1: −, bit 2: +)
     this.salvage = !!o.salvage;
+    this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
   }
   get standing() { return this.state === STANDING; }
   get long() { return 2 * Math.max(this.obb.h[0], this.obb.h[1], this.obb.h[2]); }
@@ -185,38 +186,86 @@ export class Structure {
   settle(cause = 'settle') {
     this.prepare();
     const ms = this.members, fell = [];
-    for (let pass = 0; pass < 12; pass++) {
-      // the load goes down: support passes from a member to what stands on it or beside it, not to what hangs
-      // under it, except a light piece nailed on below (a ceiling board, a sash, a shutter), which holds
-      // nothing up itself
-      const held = new Uint8Array(ms.length), q = [];
-      for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; q.push(m.i); }
-      while (q.length) {
-        const i = q.pop(), a = ms[i], ay = a.obb.c.y;
-        for (const j of a.links) {
-          const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
-          if (b.obb.c.y >= ay - 0.12 || b.anchor) { held[j] = 1; q.push(j); }
-          else if (b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
+    for (let round = 0; round < 5; round++) {
+      let n0 = fell.length;
+      for (let pass = 0; pass < 12; pass++) {
+        // the load goes down: support passes from a member to what stands on it or beside it, not to what hangs
+        // under it, except a light piece nailed on below (a ceiling board, a sash, a shutter), which holds
+        // nothing up itself
+        const held = new Uint8Array(ms.length), q = [];
+        for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; q.push(m.i); }
+        while (q.length) {
+          const i = q.pop(), a = ms[i], ay = a.obb.c.y;
+          for (const j of a.links) {
+            const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
+            if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
+            if (b.obb.c.y >= ay - 0.12 || b.anchor) { held[j] = 1; q.push(j); }
+            else if (b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
+          }
         }
+        let any = false;
+        for (const m of ms) {
+          if (m.state !== STANDING) continue;
+          let down = !held[m.i] || m.cond <= 0.04;
+          if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+          if (down) { this.fall(m, cause); fell.push(m); any = true; }
+        }
+        if (!any) break;
       }
-      let any = false;
-      for (const m of ms) {
-        if (m.state !== STANDING) continue;
-        let down = !held[m.i] || m.cond <= 0.04;
-        if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
-        if (down) { this.fall(m, cause); fell.push(m); any = true; }
-      }
-      if (!any) break;
+      // and the assemblies: a stud wall stripped of its bracing (the boards nailed across it) or of most of its
+      // studs racks and goes over; a log wall that has lost half its logs goes; a roof side that has lost most
+      // of its rafters comes down as a slab. Then what they held is looked at again.
+      if (cause !== 'audit' && cause !== 'load') this.rack(cause, fell);
+      if (fell.length === n0) break;
     }
     if (fell.length) { this.dirty = true; this.derive(); }
+    this.flush();
     return fell;
   }
-  // a member comes away (to the debris: game/debris.js), with what it was given
+  groups() {
+    if (this._groups) return this._groups;
+    const G = new Map();
+    for (const m of this.members) if (m.group) { let g = G.get(m.group); if (!g) G.set(m.group, g = []); g.push(m); }
+    return (this._groups = G);
+  }
+  rack(cause, fell) {
+    const share = (L, test) => { const all = L.filter(test); return all.length ? all.filter((m) => m.state === STANDING).length / all.length : 1; };
+    for (const [id, L] of this.groups()) {
+      if (!L.some((m) => m.state === STANDING)) continue;
+      let go = false;
+      if (id[0] === 'w') {
+        const logs = L.some((m) => m.kind === 'log');
+        if (logs) go = share(L, (m) => m.kind === 'log') < 0.5;
+        else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
+      } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
+      if (!go) continue;
+      for (const m of L) if (m.state === STANDING && !m.anchor) { this.fall(m, cause); fell.push(m); }
+    }
+  }
+  // a member comes away (to the debris: game/debris.js), with what it was given. Struck (given a velocity) it
+  // goes at once; let go (its support gone) it waits for the rest of what goes with it, to fall as one
   fall(m, cause, vel = null, spin = null) {
     if (m.state !== STANDING) return;
     m.state = FALLEN; m.cause = cause; this.dirty = true;
     if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
-    this.game.debris?.spawn(this, m, vel, spin);
+    if (vel) { this.shock = new THREE.Vector3(vel.x, 0, vel.z); this.game.debris?.spawn(this, m, vel, spin); return; }
+    (this.pend ||= []).push(m);
+  }
+  // what let go together, connected, falls together: one body, tipping about its foot
+  flush() {
+    const P = this.pend; if (!P || !P.length) return; this.pend = [];
+    const inP = new Set(P), seen = new Set(), dbr = this.game.debris; if (!dbr) return;
+    const c = this.center, sh = this.shock && this.shock.lengthSq() > 1e-4 ? this.shock.clone().normalize() : null;
+    for (const m of P) {
+      if (seen.has(m)) continue;
+      const comp = [], q = [m]; seen.add(m);
+      while (q.length) { const a = q.pop(); comp.push(a); for (const j of a.links || []) { const b = this.members[j]; if (inP.has(b) && !seen.has(b) && (b.group === a.group || !a.group || !b.group)) { seen.add(b); q.push(b); } } }
+      if (comp.length === 1) { dbr.spawn(this, m, null, null); continue; }
+      // (which way it goes over: the way it was pushed, else outward from the middle of the house)
+      let cx = 0, cz = 0; for (const k of comp) { const w = this.toWorld(_v.copy(k.obb.c)); cx += w.x; cz += w.z; } cx /= comp.length; cz /= comp.length;
+      const out = sh || new THREE.Vector3(cx - c.x, 0, cz - c.z); if (out.lengthSq() < 1e-4) out.set(Math.random() - 0.5, 0, Math.random() - 0.5); out.normalize();
+      dbr.spawnCluster(this, comp, out);
+    }
   }
   // burnt: the char in its colours
   charMember(m) {

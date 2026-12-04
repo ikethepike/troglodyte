@@ -3,7 +3,7 @@ import { groundAt, waterAt } from '../world/worldgen.js';
 import { boxCollider } from '../util/spatial.js';
 import { merge } from '../world/geometries.js';
 import { MATS as SMATS, STANDING } from '../world/structure/structure.js';
-import { obbCorners, segObb, obbContainsXZ, obbTouch } from '../world/structure/obb.js';
+import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../world/structure/obb.js';
 
 // What comes down: every member that falls out of a building (a rafter, a course of shakes, a door, a stone
 // of the chimney) becomes a piece that falls, strikes, tumbles and comes to rest: on the ground, on the floor
@@ -24,6 +24,20 @@ export class Debris {
     const c = m.obb.c, g = m.geo.clone(); g.translate(-c.x, -c.y, -c.z);
     const M = S.M, pos = c.clone().applyMatrix4(M), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(M));
     this.add({ S, m, g, mat: S.mat, pos, q, u: m.obb.u, h: m.obb.h, mass: m.mass, wood: (SMATS[m.mat]?.rho ?? 500) < 950, vel, spin, burn: m.burn > 0 });
+  }
+  // what went together (a wall racked over, a roof side come down as a slab) falls as one body: its box from
+  // the spread of all its parts, given a start over about its foot, outward (out: the way it goes)
+  spawnCluster(S, ms, out) {
+    const parts = ms.map((m) => m.geo), g = merge(parts.map((x) => x.clone()), false);
+    const o = obbOfGeometry(g); g.translate(-o.c.x, -o.c.y, -o.c.z); g.computeVertexNormals();
+    const M = S.M, pos = o.c.clone().applyMatrix4(M), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(M));
+    const mass = ms.reduce((a, m) => a + m.mass, 0);
+    // (tipping: about the horizontal line square to the way it goes; a slab mostly drops, a wall goes over)
+    const wall = ms.some((m) => m.kind === 'stud' || m.kind === 'log'), axis = new THREE.Vector3(out.z, 0, -out.x);
+    const spin = axis.multiplyScalar(wall ? 0.9 : 0.35), vel = out.clone().multiplyScalar(wall ? 0.3 : 0.6);
+    const p = this.add({ S, m: null, cluster: ms, g, mat: S.mat, pos, q, u: o.u, h: o.h, mass, wood: true, vel, spin, burn: ms.some((m) => m.burn > 0) });
+    p.oc = o.c.clone();
+    return p;
   }
   // laid where it fell, years ago (world/structure/age.js): lying down (its thin side down), turned, off the
   // walls a little, on whatever is under it
@@ -178,7 +192,7 @@ export class Debris {
       }
     }
     // the walls and what else still stands: pushed out of it, the speed into it lost
-    if (p.m !== undefined) {
+    {
       const pts = [..._c, p.pos];
       for (const c of pts) {
         const push = this.pushOut(c, p.m); if (!push) continue;
@@ -248,6 +262,8 @@ export class Debris {
     W.pieces.push({ g: p.g, m: p.mesh.matrix.clone(), mi: p.m ? p.m.i : -1, burn: p.burn, cov });
     g.scene.remove(p.mesh);
     if (p.m) p.m.rest = { p: p.pos.toArray().map((v) => +v.toFixed(3)), q: p.q.toArray().map((v) => +v.toFixed(4)) };
+    // (a body of many: each part where it lies in it, for a save)
+    if (p.cluster) for (const m of p.cluster) { const w = m.obb.c.clone().sub(p.oc).applyQuaternion(p.q).add(p.pos); m.rest = { p: w.toArray().map((v) => +v.toFixed(3)), q: p.q.toArray().map((v) => +v.toFixed(4)) }; }
     W.dirty = true;
     // a big piece lying high enough to be in your way
     const box = { c: p.pos, u: p.u.map((u) => u.clone().applyQuaternion(p.q)), h: p.h }; obbCorners(box, _c);

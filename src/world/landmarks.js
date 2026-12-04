@@ -147,7 +147,7 @@ class Build {
   }
   groundY(x, z) { return groundAt(x, z); }
   w(lx, lz) { return [this.x + lx * this.c + lz * this.s, this.z - lx * this.s + lz * this.c]; }
-  push(g) { this.parts.push(g); if (this.meta) g.userData.meta = this.meta; return this; }
+  push(g) { this.parts.push(g); if (this.meta || this.group) g.userData.meta = { ...(this.meta || {}), group: this.group || this.meta?.group }; return this; }
   box(w, h, d, x, y, z, col, rx = 0, ry = 0, rz = 0, vary = 0.12) {
     return this.push(prep(new THREE.BoxGeometry(w, h, d), col, M(x, y, z, rx, ry, rz), vary));
   }
@@ -165,7 +165,7 @@ class Build {
     const ps = this.parts.splice(n0); this.meta = prev;
     if (!ps.length) return this;
     const g = ps.length === 1 ? ps[0] : mergeG(ps);
-    g.userData.meta = meta; this.parts.push(g); return this;
+    g.userData.meta = { ...meta, group: this.group || meta?.group }; this.parts.push(g); return this;
   }
   // a stone pier from the drawn ground under it (sunk a little) up to `top`: on a slope the downhill
   // piers stand tall and the house never hangs in the air
