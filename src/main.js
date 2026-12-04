@@ -25,7 +25,7 @@ import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
-import { SpatialHash } from './util/spatial.js';
+import { SpatialHash, rockTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
@@ -110,6 +110,7 @@ class Game {
     initMaterials(makeLeafAtlas());
     this.flora = buildFlora();
     this.colliders = new SpatialHash(8);
+    this.rockTops = new SpatialHash(8); // (rocks, stumps and fallen trunks as drawn: ground you stand on, flanks that stop you - world/rocktops.js)
     this.interactables = new SpatialHash(6);
     this.floors = []; this.indoors = []; this.caves = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
     this.fires = []; this.smokes = []; this.snares = []; this.trail = [];
@@ -415,6 +416,8 @@ class Game {
       const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
       if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65) { gnd = f.y; onFloor = true; }
     }
+    // a boulder's top is ground when your feet are within a step of it (or above it, coming down); a stump's, a log's
+    if (!onFloor) { const r = rockTopAt(this.rockTops, x, z, y); if (r > gnd) return { ground: r, onFloor: false, rock: true, wood: rockTopAt.wood }; }
     return { ground: gnd, onFloor };
   }
   inside(list, x, z) {

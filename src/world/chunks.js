@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CHUNK, SEG, GRID, CELL, HALF, groundAt } from './worldgen.js';
+import { CAP_CELL } from '../util/spatial.js';
+import { TOPPED } from './rocktops.js';
 import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
@@ -36,6 +38,10 @@ export class ChunkManager {
       w.onmessage = (e) => this.onMessage(e.data);
       this.workers.push(w);
     }
+    // the models whose tops are ground (rocks, stumps, fallen trunks): the workers rasterise each instance (rocktops.js)
+    const geo = {};
+    for (const t of TOPPED) { const g = this.flora.near[t]; if (g) geo[t] = { p: new Float32Array(g.attributes.position.array), i: g.index ? new Uint32Array(g.index.array) : null }; }
+    for (const w of this.workers) w.postMessage({ type: 'geo', geo });
     this.mapCallbacks = [];
     const N = SEG + 1;
     const idx = [];
@@ -266,6 +272,8 @@ export class ChunkManager {
     if (c.terrain) { this.scene.remove(c.terrain); c.terrain.geometry.dispose(); c.terrain = null; }
     for (const o of c.colliders) this.game.colliders.remove(o);
     c.colliders = [];
+    for (const o of c.caps || []) this.game.rockTops.remove(o);
+    c.caps = [];
     const detail = !!c.detail; if (detail) this.dropDetail(c);
     c.data = d; c.charred = null; c.greened = null; c.floodsDone = null;
     this.finalize(c, true);
@@ -320,12 +328,19 @@ export class ChunkManager {
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }
 
-  // Rocks are solid where they are drawn, and nowhere else: each boulder and outcrop is sliced at
+  // (For the player a rock is its drawn shape: the tops rocktops.js builds. These circles are for everything else
+  // that walks: fauna, the boat.) Rocks are solid where they are drawn, and nowhere else: each boulder and outcrop is sliced at
   // body height (ground + 0.45 … 1.8 m) as it actually stands (scaled, turned, sunk on its slope), and
   // the slice is covered with one to four circles laid along its long axis. Its top is its real top,
   // so a low rock is one you step over.
   rockColliders(c, d) {
     const F = this.flora;
+    c.caps = c.caps || [];
+    // the tops (built in the worker: rocktops.js), filed for surfaceInfo and the player
+    for (const cp of d.caps || []) {
+      cp.x = cp.x0 + (cp.nx - 1) * CAP_CELL / 2; cp.z = cp.z0 + (cp.nz - 1) * CAP_CELL / 2; cp.br = Math.hypot(cp.nx, cp.nz) * CAP_CELL / 2;
+      this.game.rockTops.insert(cp); c.caps.push(cp);
+    }
     for (const t of ['rock', 'mrock', 'outcrop']) {
       const it = d.inst[t]; if (!it) continue;
       const geo = F.near[t];
@@ -583,6 +598,7 @@ export class ChunkManager {
     if (c.terrain) { this.scene.remove(c.terrain); c.terrain.geometry.dispose(); }
     if (c.detail) this.dropDetail(c);
     for (const o of c.colliders) this.game.colliders.remove(o);
+    for (const o of c.caps || []) this.game.rockTops.remove(o);
     this.chunks.delete(k);
     if (c.tier) this.dirty(c);
   }

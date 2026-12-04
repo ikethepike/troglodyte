@@ -8,6 +8,7 @@
 // as each chunk becomes ready, the way wildfire scars are).
 import * as THREE from 'three';
 import { W, waterAt, groundAt, nearestWaterDist } from './worldgen.js';
+import { settle } from './settle.js';
 import { TREES, MAT_OF } from './floraDefs.js';
 import { MATS, G } from '../render/materials.js';
 import { CHUNK } from './worldgen.js';
@@ -218,12 +219,13 @@ export class Aftermath {
     for (const t of ['wrack', 'logjam']) {
       const L = add[t]; if (!L.length) continue;
       const it = c.data.inst[t] || { m: new Float32Array(0), c: new Float32Array(0) }, n = L.length / 7;
-      const m = new Float32Array(it.m.length + n * 16), col = new Float32Array(it.c.length + n * 3);
+      const m = new Float32Array(it.m.length + n * 16), col = new Float32Array(it.c.length + n * 3), bk = { m, done: new Set() };
       m.set(it.m); col.set(it.c);
       for (let k = 0; k < n; k++) {
         const [x, y, z, yaw, s] = L.slice(k * 7, k * 7 + 5), cc = Math.cos(yaw), ss = Math.sin(yaw), o = it.m.length + k * 16;
         m.set([cc * s, 0, -ss * s, 0, 0, s, 0, 0, ss * s, 0, cc * s, 0, x, y, z, 1], o);
         col.set([1, 1, 1], it.c.length + k * 3);
+        settle(bk, t, o / 16, groundAt); // (along the ground under it, not level over it)
       }
       c.data.inst[t] = { m, c: col };
       any = true;

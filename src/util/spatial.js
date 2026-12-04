@@ -50,11 +50,12 @@ export class SpatialHash {
 const STEP = 0.5;
 // Resolve a circle (x,z,rad) against colliders. Returns {x,z,slow}.
 const out = { x: 0, z: 0, slow: 0 };
-export function resolveCircle(hash, x, z, rad, y = 0) {
+// (noRock: leave the rocks' circles out - the player meets rocks by their drawn shape: chunks.js rockBlocked)
+export function resolveCircle(hash, x, z, rad, y = 0, noRock = false) {
   out.slow = 0;
   for (let iter = 0; iter < 2; iter++) {
     hash.query(x, z, rad + 3, (c) => {
-      if (c.kind === 2) return; // tree limbs: see resolveLimbs
+      if (c.kind === 2 || (noRock && c.rock)) return; // tree limbs: see resolveLimbs
       // you step over anything under about knee height (small rocks, low logs, stumps)
       if (c.y0 !== undefined && (y + STEP > c.y1 || y + 1.6 < c.y0)) return;
       if (c.kind === 1) {
@@ -164,4 +165,49 @@ export function resolveLimbs(hash, x, z, y, rad, head = HEAD) {
   }
   lout.x = x; lout.z = z;
   return lout;
+}
+
+// ---- rocks as drawn (world/rocktops.js): the heightfield cell (m), standing on them and being stopped by them
+export const CAP_CELL = 0.2;
+// The highest rock top at (x, z) that is within a step (STEP) of feet at y, or -Infinity. Bilinear where the four
+// cells round it are all rock you could step onto, else the highest of those that are: so its edge is a clean step,
+// not a ramp, and the ground under you never disagrees with rockBlocked about a cell (you can't be beside a top you
+// could step onto and fall past it).
+export function rockTopAt(hash, x, z, y, STEP = 0.5) {
+  let best = -Infinity;
+  const lim = y + STEP;
+  hash.query(x, z, 0, (cp) => {
+    const gx = (x - cp.x0) / CAP_CELL, gz = (z - cp.z0) / CAP_CELL, i = Math.floor(gx), j = Math.floor(gz);
+    if (i < 0 || j < 0 || i >= cp.nx - 1 || j >= cp.nz - 1) return;
+    const H = cp.s, n = cp.nx, a = H[j * n + i], b = H[j * n + i + 1], c = H[(j + 1) * n + i], d = H[(j + 1) * n + i + 1];
+    const ok = (v) => v > -1e8 && v <= lim;
+    let h;
+    if (ok(a) && ok(b) && ok(c) && ok(d)) { const fx = gx - i, fz = gz - j; h = (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz; }
+    else h = Math.max(ok(a) ? a : -1e9, ok(b) ? b : -1e9, ok(c) ? c : -1e9, ok(d) ? d : -1e9);
+    if (h > -1e8 && h > best) { best = h; rockTopAt.wood = cp.wood; }
+  });
+  return best;
+}
+rockTopAt.wood = false; // (what the last top found is: a stump or a log, else rock)
+// How far is a body of radius r with its feet at y, standing at (x, z), into rock (0: clear)? A cell of rock is in
+// your way where it rises past your ankle (feet + ANKLE) and comes down below your head (feet + 1.6), unless it is
+// top you could step onto from there (within STEP). `out` (if given) gets the way out: away from what you're in,
+// weighted by how far (px, pz).
+export function rockBlocked(hash, x, z, y, r, out = null, STEP = 0.5, ANKLE = 0.15) {
+  let pen = 0, px = 0, pz = 0;
+  hash.query(x, z, r, (cp) => {
+    if (cp.top < y + ANKLE) return;
+    const n = cp.nx, i0 = Math.max(0, Math.ceil((x - r - cp.x0) / CAP_CELL)), i1 = Math.min(n - 1, Math.floor((x + r - cp.x0) / CAP_CELL));
+    const j0 = Math.max(0, Math.ceil((z - r - cp.z0) / CAP_CELL)), j1 = Math.min(cp.nz - 1, Math.floor((z + r - cp.z0) / CAP_CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const q = j * n + i, t = cp.t[q];
+      if (t < y + ANKLE || cp.b[q] > y + 1.6 || cp.s[q] > -1e8 && cp.s[q] <= y + STEP) continue;
+      const dx = x - (cp.x0 + i * CAP_CELL), dz = z - (cp.z0 + j * CAP_CELL), d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= r) continue;
+      if (r - d > pen) pen = r - d;
+      if (out && d > 1e-4) { px += dx / d * (r - d); pz += dz / d * (r - d); }
+    }
+  });
+  if (out) { out.px = px; out.pz = pz; }
+  return pen;
 }
