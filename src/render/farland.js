@@ -37,7 +37,7 @@ export class FarLand {
       land[k * 4 + 2] = Math.round(255 * Math.min(1, (1 - can) * (0.55 + 0.45 * Math.max(F.f, W.open ? W.open[k] / 255 : 0))));
       // evergreens (the sun map's spare channel): hemlock in the moist north coves, pine on the dry ridges
       // and south faces, spruce on the highest summits, each in its groves
-      const north = -sz / (slope + 0.2), m = W.moist[k], r = smoothstep(-4, 12, W.tpi[k]);
+      const north = sz / (slope + 0.2), m = W.moist[k], r = smoothstep(-4, 12, W.tpi[k]);
       const grove = 0.55 + 0.9 * smoothstep(-0.4, 0.5, nz(x * 0.004, z * 0.004));
       const ever = (0.12 + Math.max(0, m * 0.9 + north * 0.5 - 0.55) + Math.max(0, r - 0.45) * (1 - m) * 0.9 + smoothstep(0.68, 0.86, elev) * 0.85) * grove;
       sun[k * 4 + 2] = Math.round(255 * Math.min(1, ever));
@@ -197,15 +197,15 @@ export class FarLand {
       for (const o of this.built) {
         const bs = o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
         const e = o.matrixWorld.elements, c = bs.center, x = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12], z = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14];
-        const far = Math.hypot(x - E.x, z - E.z) > 420 + bs.radius * 70;
+        const far = Math.hypot(x - E.x, z - E.z) > (420 + bs.radius * 70) * 74 / Math.min(74, g.camera.fov); // (the field glasses bring it back)
         if (far && o.visible) { o.visible = false; o.userData.farHid = true; } else if (!far && o.userData.farHid) { o.visible = true; o.userData.farHid = false; }
       }
     }
     // the fire's scar and its burning edge (the fire's own 8 m grid)
     this.fireT -= dt;
     const F = g.fire;
-    if (F && this.fireT <= 0 && (F.active || !this.fireSeen)) {
-      this.fireT = 0.7; this.fireSeen = true;
+    if (F && this.fireT <= 0) {
+      this.fireT = 0.7;
       const st = F.state, land = this.land; let ch = false;
       for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
       if (ch) this.landTex.needsUpdate = true;

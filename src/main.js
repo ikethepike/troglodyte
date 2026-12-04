@@ -1078,6 +1078,7 @@ class Game {
     const cy = Math.max(height(cx, cz), height(f.x, f.z)) + 1.8;
     this.camera.position.set(cx, cy, cz);
     this.camera.lookAt(f.x, f.y + 1.6, f.z);
+    this.far?.update(dt);
     this.player.pos.set(cx, cy - 1.8, cz);
     this.player.vm.visible = false; this.player.flame.visible = false;
     this.player.torchLight.intensity = 0;

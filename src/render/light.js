@@ -37,7 +37,7 @@ export class SunField {
     const H = W.H, ins = this.ins = new Float32Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const k = j * N + i, j0 = Math.max(0, j - 1), j1 = Math.min(N - 1, j + 1), sz = (H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL);
-      ins[k] = Math.min(1, Math.max(0, 0.55 + sz * 0.45)); d[k * 4 + 3] = Math.round(ins[k] * 255); // (the sun stands to the south, +z: ground falling that way faces it)
+      ins[k] = Math.min(1, Math.max(0, 0.55 - sz * 0.45)); d[k * 4 + 3] = Math.round(ins[k] * 255); // (the sun stands to the south, +z: ground falling that way faces it)
     }
     this.ready = true; this.row = 0; this.sweep(N);
   }

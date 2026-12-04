@@ -31,13 +31,13 @@ void main(){
   c += uSunCol * low * low * smoothstep(-0.3, 1.0, az) * uDusk * 0.55;
   float anti = smoothstep(0.1, 1.0, -az) * uDusk;
   c = mix(c, uHor * vec3(0.7, 0.78, 1.05), anti * (1.0 - smoothstep(0.02, 0.14, y)) * 0.6);
-  c += vec3(0.16, 0.07, 0.09) * anti * exp(-pow((y - 0.17) / 0.07, 2.0)) * (0.4 + uSun);
+  c += vec3(0.16, 0.07, 0.09) * anti * exp(-(y - 0.17) * (y - 0.17) / 0.0049) * (0.4 + uSun);
   // stars; the Milky Way on a moonless night
   vec3 sd = floor(d * 260.0);
   float tw = 0.75 + 0.25 * sin(uTime * 3.0 + h31(sd + 3.0) * 40.0);
   float st = step(0.9965, h31(sd)) * uStars * smoothstep(0.0, 0.25, y) * tw;
   c += vec3(1.0, 0.9, 0.7) * st * 1.8;
-  float mw = exp(-pow(dot(d, normalize(vec3(0.55, 0.45, 0.7))) * 4.5, 2.0));
+  float mwd = dot(d, normalize(vec3(0.55, 0.45, 0.7))) * 4.5; float mw = exp(-mwd * mwd);
   c += vec3(0.5, 0.52, 0.62) * mw * (0.35 + 0.65 * hsN(d.xz * 9.0 + d.y * 5.0)) * hsN(d.zy * 23.0 + 4.0) * uStars * (1.0 - uMoon) * 0.22 * smoothstep(0.0, 0.3, y);
   // Polaris, due north at the latitude's height (~36°), and the Big Dipper's pointers below it
   vec3 pol = normalize(vec3(0.0, 0.588, -0.809));
@@ -78,7 +78,7 @@ void main(){
   float cirr = smoothstep(0.3, 0.62, ci) * uCirrus * smoothstep(0.0, 0.2, y);
   c = mix(c, c * 0.8 + uCloudLit * 0.5, cirr * 0.55);
   float hang = acos(clamp(max(sdd * step(0.02, uSunDir.y), md * step(uSunDir.y, 0.02)), -1.0, 1.0));
-  c += (uSun > 0.05 ? uSunCol : vec3(0.6, 0.6, 0.55) * uMoon) * exp(-pow((hang - 0.384) / 0.022, 2.0)) * uHalo * 0.3;
+  c += (uSun > 0.05 ? uSunCol : vec3(0.6, 0.6, 0.55) * uMoon) * exp(-(hang - 0.384) * (hang - 0.384) / 0.000484) * uHalo * 0.3;
   // the clouds: the one field over the range (its shadows lie on the ground under it), seen from below.
   // The side of a cloud toward the sun is lit, its thick middle and far side are in its own shade.
   float t = (uCloudAlt - cameraPosition.y) / (max(y, 0.0) + 0.07);
@@ -734,7 +734,7 @@ export class Environment {
       P.uniforms.uShaftCol.value.copy(this.sun.color).multiplyScalar(2.2 * this.sun.intensity);
     }
     this.placeLight();
-    this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir, 1.2, sunDir.y > 0.02 ? (this._ldt || 0) / DAY_SECONDS : 0);
+    if (!this.game.sleeping) this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir, 1.2, sunDir.y > 0.02 ? (this._ldt || 0) / DAY_SECONDS : 0);
     this.skyU.uSunCol.value.copy(sunCol);
     this.hemi.color.copy(sunCol).lerp(moonCol, night);
     // white balance for the ink's colour (post.js): the daylight's cast, not the dusk's
