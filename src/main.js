@@ -102,7 +102,7 @@ class Game {
     let saved = {}; try { saved = JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { saved = {}; }
     this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && !matchMedia('(pointer: fine)').matches);
     // (a phone: light settings to start with)
-    this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1, folk: false }, saved);
+    this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1, folk: false, glance: true }, saved);
     // what you have learned outlives you: the field notes are kept apart from any one walk
     try { this.notes = new Set(JSON.parse(store.get(NOTES_KEY) || '[]')); } catch (e) { this.notes = new Set(); }
 
@@ -378,7 +378,7 @@ class Game {
     this.post.uniforms.uHatch.value = this.settings.hatch * 2;
   }
   setSetting(k, v) {
-    this.settings[k] = k === 'quality' ? v : k === 'folk' ? v === 'on' : parseFloat(v);
+    this.settings[k] = k === 'quality' ? v : k === 'folk' || k === 'glance' ? v === 'on' : parseFloat(v);
     if (k === 'folk' && this.folk && this.worldReady !== false) this.folk.init(); // (the camps come and go with the setting, there and then)
     store.set(SET_KEY, JSON.stringify(this.settings));
     this.applyQuality();
@@ -644,7 +644,7 @@ class Game {
       else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
-    if (climb) { this.learn('climb'); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
+    if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
     this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
@@ -898,11 +898,41 @@ class Game {
     return info.bar > 0.25 || (info.wet > 0.35 && info.riverD > -0.2 && info.riverD < 3);
   }
   // write down a lesson the first time the country teaches it
-  learn(id) {
+  // (at: what taught it, where it is: { x, y, z } or anything with a pos. The view turns to it a moment, if it
+  // can be seen from here and nothing is happening to you, so you see what the note is about)
+  learn(id, at) {
     if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
     this.notes.add(id);
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.later(2.5, () => this.toast('Field notes: ' + NOTES[id]));
+    const looked = at && this.glanceAt(at);
+    this.later(looked ? 0.7 : 2.5, () => this.toast('Field notes: ' + NOTES[id]));
+  }
+  // The glance: the view eases round to a thing (0.6 s), holds on it (1.6 s), and eases back. Not when you are
+  // running, swimming, sliding, hurt a moment ago or in white water, not if a ridge stands between, not for a
+  // thing at your feet; any move of the mouse takes it back at once. Settings: "Turn to what you learn from".
+  glanceAt(at) {
+    const P = this.player, p = at.pos || at;
+    if (this.settings.glance === false || this.state !== 'playing' || this.glance || this.ui.mode) return false;
+    if (P.swimming || P.slide || P.hurtT > 0.2 || Math.hypot(P.vel.x, P.vel.z) > 4.5 || this.boat?.roughNow || this.fly) return false;
+    const x = p.x, z = p.z, y = p.y ?? (groundAt(x, z) + 0.6);
+    const ex = this.camera.position.x, ey = this.camera.position.y, ez = this.camera.position.z, d = Math.hypot(x - ex, z - ez);
+    if (d < 1.4 || d > 2500) return false;
+    // a ridge in the way (the ground only: through trees you still turn toward the sound of it)
+    const n = Math.floor(d / 8);
+    for (let s = 1; s < n; s++) { const f = s / n; if (W.H[WG.cellIndex(ex + (x - ex) * f, ez + (z - ez) * f)] > ey + (y - ey) * f + 2) return false; }
+    const yaw1 = Math.atan2(-(x - ex), -(z - ez)), pitch1 = Math.atan2(y - ey, d);
+    let dy = yaw1 - P.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.glance = { t: 0, yaw0: P.yaw, pitch0: P.pitch, dy, pitch1: Math.max(-1.2, Math.min(1.2, pitch1)), glass: d > 160 && this.hotbar.held === 'glasses' };
+    return true;
+  }
+  updateGlance(dt) {
+    const Gl = this.glance, P = this.player; if (!Gl) return;
+    Gl.t += dt;
+    const ease = (u) => u * u * (3 - 2 * u), T1 = 0.6, T2 = 2.2, T3 = 2.7;
+    const k = Gl.t < T1 ? ease(Gl.t / T1) : Gl.t < T2 ? 1 : Gl.t < T3 ? 1 - ease((Gl.t - T1 - (T2 - T1)) / (T3 - T2)) : 0;
+    P.yaw = Gl.yaw0 + Gl.dy * k; P.pitch = Gl.pitch0 + (Gl.pitch1 - Gl.pitch0) * k;
+    if (Gl.glass) this.hotbar.raised = Gl.t > T1 * 0.5 && Gl.t < T2;
+    if (Gl.t >= T3) this.glance = null;
   }
   quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'ashcake', 'friedmorel', 'roasted', 'smokedfish', 'jerky', 'crawboil', 'bakedroot', 'pawpaw', 'nuts', 'apple', 'blackberries', 'berries', 'cattail', 'ramps', 'teaberry', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
   quickDrink() { if (this.inv.has('water')) return this.useItem('water'); this.toast('No clean water. Drink from a creek (E), or boil some.'); }
@@ -1243,6 +1273,7 @@ class Game {
     if (inp.pressed('KeyE')) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
     if (this.look) this.updateLook(dt); else this.glassGaze(dt);
+    this.updateGlance(dt);
     this.nav.updateWash(dt);
     if (inp.pressed('KeyF')) this.toggleTorch();
     if (inp.pressed('KeyL')) this.toggleLantern();
@@ -1457,7 +1488,7 @@ class Game {
       if (Math.hypot(s.x - P.x, s.z - P.z) < (s.kind === 'ghosttown' ? 110 : s.kind === 'lookout' ? 120 : s.kind === 'falls' ? 70 : s.kind === 'ford' ? 45 : 60)) {
         this.discovered.add(s.id);
         if (s.kind !== 'start') this.toast(SITE_NAME[s.kind], true);
-        const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout' }[s.kind]; if (lesson) this.learn(lesson);
+        const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout' }[s.kind]; if (lesson) this.learn(lesson, { x: s.x, z: s.z });
         if (s.note) this.later(2.5, () => this.toast(s.note));
         if (s.kind === 'overlook') this.later(2.5, () => this.toast('Open rock and a long view. A good place to look out (Q).'));
         if (s.kind === 'quarry') this.later(2.5, () => this.toast(W.ice > 4 ? 'Cut faces of grey stone, and the old pit frozen over, white and silent. How thick is that ice?' : 'Cut faces of grey stone drop into still black water. Mind the edge.'));

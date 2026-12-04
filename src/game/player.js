@@ -148,6 +148,7 @@ export class Player {
   }
 
   look(dx, dy) {
+    if (this.game.glance && Math.abs(dx) + Math.abs(dy) > 2) this.game.glance = null; // (you look where you like)
     const s = this.game.settings.sens * 0.0022 * (this.game.lookScale ?? 1);
     this.yaw -= dx * s; this.yawAcc -= dx * s;
     this.pitch = clamp(this.pitch - dy * s, -1.45, 1.45);

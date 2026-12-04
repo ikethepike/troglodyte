@@ -169,10 +169,10 @@ export class Snakes {
       if (prod && d < 2.6) { this.away(s, s.kind === 'rattler' ? 'It gives ground before the torch, uncoils and pours itself away under the rock.' : 'It slides off through the leaves ahead of the torch.'); continue; }
       if (s.kind === 'rattler') {
         // going slow and low you see it before it minds you; walking, it tells you first
-        if (P.crouch && d < 5.5 && s.seen !== today) { s.seen = today; g.toast('A rattlesnake, coiled on the stone ahead: you had almost not seen it. It has not moved.'); g.learn?.('rattler'); }
+        if (P.crouch && d < 5.5 && s.seen !== today) { s.seen = today; g.toast('A rattlesnake, coiled on the stone ahead: you had almost not seen it. It has not moved.'); g.learn?.('rattler', { x: s.px, y: height(s.px, s.pz) + 0.15, z: s.pz }); }
         if (d < (P.crouch && this.spd < 2 ? 2 : K.warn) && s.rat <= 0) {
           s.rat = 1.45; g.audio?.rattle?.({ x: s.px, z: s.pz }, pp);
-          if (s.told !== today) { s.told = today; g.toast('A dry buzzing, close. Stop. Find it before you take another step.', true); g.learn?.('rattler'); }
+          if (s.told !== today) { s.told = today; g.toast('A dry buzzing, close. Stop. Find it before you take another step.', true); g.learn?.('rattler', { x: s.px, y: height(s.px, s.pz) + 0.15, z: s.pz }); }
         }
       } else if (lit && d < 3 && d > K.strike && e_night(g)) { this.away(s, 'Something slides off through the leaves ahead of your light.'); g.learn?.('copperhead'); continue; }
       if (d < K.strike && s.cool <= 0) this.strike(s, false);
