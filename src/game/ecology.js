@@ -112,6 +112,8 @@ export class Ecology {
     if (S.flood > 0.3) s -= w * S.flood * 1.5;
     return s;
   }
+  // a bear that is a sow with cubs this year (from her home and the year: one or two, out of the den in spring)
+  cubsOf(G) { if (!G || G.k !== 'bear' || this.game.season === 'winter') return 0; const h = Math.abs(Math.sin(G.hx * 12.99 + G.hz * 78.23 + (this.game.env.yearN || 0) * 3.1) * 43758.5) % 1; return h < 0.45 ? (h < 0.2 ? 2 : 1) : 0; }
   at(k, x, z) { if (!this.built) this.build(); return this.score(k, ci(x, z)); }
   // Send the nearest group of a kind (within reach of its home range) to the best of its own ground near a
   // point: the director's nudge. Returns the group, or null if none would truthfully go there.

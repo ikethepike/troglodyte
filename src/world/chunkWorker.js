@@ -1,6 +1,7 @@
 // Web Worker: builds terrain + an ecologically placed forest for each chunk, off the main thread.
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
+import { setCracks } from './worldgen.js';
 import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
@@ -193,7 +194,7 @@ function buildChunk(cx, cz) {
     const F = fieldAt(x, z); e.ff = F.f; e.fage = F.age; e.fkind = F.P?.kind;
     // a landslide's chute grows back the way an old field does (raw ground; broomsedge and blackberry;
     // then a crowded stand of tulip poplar and pine, every stem the same age), as long as it has been open
-    e.slide = info.slide || 0; e.slideBare = info.slideBare || 0; e.slideZone = info.slideZone || 0; e.slideAge = info.slideAge || 0; e.slideField = false;
+    e.slide = info.slide || 0; e.slideBare = info.slideBare || 0; e.slideZone = info.slideZone || 0; e.slideAge = info.slideAge || 0; e.slideField = false; e.slidePre = info.slidePre || 0;
     if (e.slide > 0.25 && e.slideZone === 1 && e.slideAge < 90) {
       const k = e.slide * (1 - smoothstep(50, 90, e.slideAge));
       if (k > e.ff) { e.ff = k; e.fage = clamp(0.3 + e.slideAge / 100, 0, 1); e.fkind = 'slide'; e.slideField = true; e.dens = Math.min(e.dens, 0.55); }
@@ -419,6 +420,8 @@ function buildChunk(cx, cz) {
       const lean = (0.26 - 0.18 * smoothstep(10, 120, e.slideAge)) * e.slide, a = noiseD(x * 1.7 - 3, z * 1.7 + 11) * 6.28;
       tx += Math.cos(a) * lean; tz += Math.sin(a) * lean;
     }
+    // a hollow about to go: the trees on the sheet lean out downhill, the roots starting to let go
+    if (e.slidePre > 0.2) { const gl = Math.hypot(e.gx || 0, e.gz || 0) || 1, lean = 0.11 * e.slidePre * (0.7 + 0.6 * rnd()); tx += -(e.gx || 0) / gl * lean; tz += -(e.gz || 0) / gl * lean; }
     // tints: a late-summer canopy just starting to turn
     const br = 0.86 + rnd() * 0.28;
     let cr = br, cg = br, cb = br * 0.95;
@@ -928,6 +931,7 @@ self.onmessage = (ev) => {
   if (d.type === 'init') { initWorld(d.world); return; }
   if (d.type === 'foot') { setFootprints(d.list); if (d.ages) setSiteAges(d.ages); return; }
   if (d.type === 'slides') { setSlides(d.list); return; }
+  if (d.type === 'cracks') { setCracks(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);
     msg.type = 'chunk'; msg.gen = d.gen;

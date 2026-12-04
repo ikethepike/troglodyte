@@ -13,6 +13,7 @@
 // up. When it settles the new build is swapped in: everything outside the slide is laid out as it was, so
 // nothing else changes.
 import * as THREE from 'three';
+import { setCracks, crackList } from '../world/worldgen.js';
 import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, setSurge, riseK, riverRaw } from '../world/worldgen.js';
 import { slideShape, slideDist } from '../world/slides.js';
 import { TREES, MAT_OF } from '../world/floraDefs.js';
@@ -82,6 +83,7 @@ export class Slides {
     if (this.bev) this.stepBreach(dt);
     if (this.ev) this.step(dt);
     else if ((this.checkT -= dt) <= 0) { this.checkT = 50; if (!frozen && !this.bev) woke = this.consider() || woke; }
+    if ((this.crackT = (this.crackT || 0) - dt) <= 0) { this.crackT = 15; this.openCracks(); }
     // the first raw scar you come close to (an old one, or one you heard go)
     if ((this.noteT -= dt) <= 0 && !g.sleeping) {
       this.noteT = 2;
@@ -120,6 +122,28 @@ export class Slides {
       return this.go(k);
     }
     return null;
+  }
+  // The cracks: when the ground is soaked near through, the heads of the waiting hollows round you begin to
+  // part from the hill (world/slides.js crackShape), so you can see it from below and go round. Each opened
+  // hollow goes to every thread and the chunks over it are built again with it in them; they close again
+  // when the ground drains, and one that lets go takes its cracks with it.
+  openCracks() {
+    const g = this.game, P = g.player.pos, sites = W.slideSites || [];
+    this.cracked ||= new Set();
+    const want = new Set(this.soil > 0.76 ? [...this.cracked] : []);
+    if (this.soil > 0.76) {
+      const near = [];
+      for (let k = 0; k < sites.length; k++) { if (this.gone.some((q) => q.k === k)) continue; const d = Math.hypot(sites[k].x - P.x, sites[k].z - P.z); if (d < 500) near.push([d, k]); }
+      near.sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, k]) => want.add(k));
+    }
+    for (const k of [...want]) if (this.gone.some((q) => q.k === k)) want.delete(k);
+    if (want.size === this.cracked.size && [...want].every((k) => this.cracked.has(k))) return;
+    const changed = [...want, ...this.cracked].filter((k) => want.has(k) !== this.cracked.has(k));
+    this.cracked = want;
+    const list = [...want].map((k) => ({ ...sites[k], k, pre: 1 }));
+    setCracks(list); g.chunks.cracks?.(list);
+    // build again the chunks the cracks open or close in
+    for (const k of changed) { const S = sites[k], r = (S.Ls || 30) + 20; for (const c of g.chunks.chunks.values()) { const cx = (c.cx + 0.5) * CHUNK, cz = (c.cz + 0.5) * CHUNK; if (Math.abs(cx - S.x) < r + CHUNK && Math.abs(cz - S.z) < r + CHUNK) g.chunks.refresh(c); } }
   }
   // What the ground says before it goes: walking under a waiting hollow when the soil is near failure, you
   // see the cracks opened across the slope at its head and the trees leaning out, hear the roots and the

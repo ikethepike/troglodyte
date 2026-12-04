@@ -148,7 +148,7 @@ export class Player {
   }
 
   look(dx, dy) {
-    if (this.game.glance && Math.abs(dx) + Math.abs(dy) > 2) this.game.glance = null; // (you look where you like)
+    if (this.game.glance && Math.abs(dx) + Math.abs(dy) > 2) { this.game.glance = null; const r = document.getElementById('glanceRing'); if (r) r.style.opacity = 0; } // (you look where you like)
     const s = this.game.settings.sens * 0.0022 * (this.game.lookScale ?? 1);
     this.yaw -= dx * s; this.yawAcc -= dx * s;
     this.pitch = clamp(this.pitch - dy * s, -1.45, 1.45);
@@ -267,7 +267,9 @@ export class Player {
     if (this.wedged && this.wedgeAt && Math.hypot(this.pos.x - this.wedgeAt.x, this.pos.z - this.wedgeAt.z) > 0.8) this.wedged = 0; // (held up against something: until you move off it)
     if (!this.slide && natural && this.onGround && slope > 1.0 && !this.wedged && !(this.getupT > 0) && !g.godMode && !g.boat?.aboard) {
       const dx = -gx / slope, dz = -gz / slope;
-      if (ground - gAt(this.pos.x + dx * 1.6, this.pos.z + dz * 1.6) > 1.5) this.startSlide({ how: 'steep', run: false });
+      // (a face over 50° holds nobody; between 45° and 50° it is going down it that takes you: climbing, you scramble)
+      const down = moving ? (ahead.x * dx + ahead.z * dz) : 1;
+      if ((down > 0.2 || slope > 1.19) && ground - gAt(this.pos.x + dx * 1.6, this.pos.z + dz * 1.6) > 1.5) this.startSlide({ how: 'steep', run: false });
     }
 
     const slowF = this.slow || 0;
@@ -541,11 +543,11 @@ export class Player {
   }
   slideImpact(v) {
     const S = this.slide; if (!S) return;
-    const hit = Math.max(0, v - 2.6);
+    const hit = Math.max(0, v - 3.0);
     if (hit > 0.3) {
-      this.hurt(hit * 6, S.cause);
+      this.hurt(hit * 3.5, S.cause); // (a bruising, mostly: it is the drop off a ledge at the end of it that kills)
       this.game.audio?.thud?.(); this.game.shake = Math.max(this.game.shake || 0, Math.min(0.4, hit * 0.08));
-      if (hit > 3 && Math.random() < 0.5 && !this.sprain) { this.sprain = 1; this.game.toast('You fetch up hard against it, and your ankle turns under you. Bind it.'); }
+      if (hit > 3.5 && Math.random() < 0.5 && !this.sprain) { this.sprain = 1; this.game.toast('You fetch up hard against it, and your ankle turns under you. Bind it.'); }
       else if (hit > 1.2) this.game.toast('You fetch up hard against it.');
     }
     this.vel.x *= 0.15; this.vel.z *= 0.15;

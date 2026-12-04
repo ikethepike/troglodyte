@@ -60,6 +60,7 @@ export class ChunkManager {
   footprints(list, ages) { for (const w of this.workers) w.postMessage({ type: 'foot', list, ages }); }
   // the landslides that have gone while you were here (game/slides.js): every worker builds with them
   slides(list) { for (const w of this.workers) w.postMessage({ type: 'slides', list }); }
+  cracks(list) { for (const w of this.workers) w.postMessage({ type: 'cracks', list }); }
   // chunks asked for before the workers heard of a new slide will come back without it: ask again for those
   // in its way (x0, z0, x1, z1)
   stale(b) { for (const c of this.chunks.values()) if (c.state === 'pending' && !((c.cx + 1) * CHUNK < b.x0 || c.cx * CHUNK > b.x1 || (c.cz + 1) * CHUNK < b.z0 || c.cz * CHUNK > b.z1)) c.stale = true; }

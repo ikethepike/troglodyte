@@ -397,7 +397,8 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
     c.fillStyle = '#fff3c0'; c.strokeStyle = '#000'; c.lineWidth = 3;
     c.beginPath(); c.moveTo(0, -14); c.lineTo(-8, 9); c.lineTo(0, 4); c.lineTo(8, 9); c.closePath(); c.stroke(); c.fill();
     c.restore();
-    if (rS > 4) { c.font = 'italic 15px "IM Fell English", serif'; c.textAlign = 'center'; c.fillStyle = '#ffd37a'; c.strokeStyle = '#000'; c.lineWidth = 4; const t = 'somewhere about here, by your reckoning'; c.strokeText(t, px, py + rS + 16); c.fillText(t, px, py + rS + 16); }
+    if (rS > 4) { c.font = 'italic 15px "IM Fell English", serif'; c.textAlign = 'center'; c.fillStyle = '#ffd37a'; c.strokeStyle = '#000'; c.lineWidth = 4; const t = 'somewhere about here, by your reckoning', tw = c.measureText(t).width; // (kept on the sheet: below the circle, or above it near the bottom edge)
+      const lx = Math.max(tw / 2 + 8, Math.min(S - tw / 2 - 8, px)), ly = py + rS + 16 < S - 8 ? py + rS + 16 : Math.max(20, py - rS - 8); c.strokeText(t, lx, ly); c.fillText(t, lx, ly); }
     c.font = '32px "IM Fell English SC", serif'; c.fillStyle = '#ffd37a'; c.textAlign = 'left'; c.strokeStyle = '#000'; c.lineWidth = 5;
     c.strokeText('The Backcountry', 30, 50); c.fillText('The Backcountry', 30, 50);
     c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#c06a1e';

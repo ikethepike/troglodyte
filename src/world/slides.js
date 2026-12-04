@@ -51,6 +51,27 @@ function inCapsule(u, v, a, b, r) {
 // The ground with the slide in it. h: the ground before; O (scratch) gets in (0..1: inside the slide),
 // bare (0..1: raw soil showing), zone (1 the chute and scarps, 2 the toe) and age, if this slide is more
 // inside than what O already holds.
+// A hollow about to go: the ground at its head has begun to part from the hill. Two ragged cracks open across
+// the slope near the crown (the upper one gaping, the ground below it let down a hand's breadth), and the trees
+// on the sheet lean out downhill. Nothing has moved yet: this is the slide's own ground, before it goes.
+// S: a waiting slide site, prepared; S.pre 0..1 how far the cracks have opened. O gets crack (0..1, raw soil in
+// the crack) and pre (on the sheet that will go: its trees lean).
+export function crackShape(S, x, z, h, noise, O) {
+  const dx = x - S.x, dz = z - S.z, u = dx * S.ux + dz * S.uz, v = -dx * S.uz + dz * S.ux, hw = S.hw;
+  if (Math.abs(v) > hw * 1.1 || u < -3 || u > S.Ls + 2) return h;
+  const e = 1 - smoothstep(hw * 0.65, hw * 1.05, Math.abs(v)), pre = S.pre ?? 1;
+  if (u > 0 && Math.abs(v) < hw * 0.9) O.pre = Math.max(O.pre || 0, pre * (1 - smoothstep(S.Ls * 0.8, S.Ls, u)));
+  let dh = 0, crack = 0;
+  for (const [uc, depth, wid] of [[S.Ls * 0.08, 0.55, 0.9], [S.Ls * 0.24, 0.35, 0.65]]) {
+    const c = uc + noise(v * 0.09 + S.x * 0.011, S.z * 0.011 + uc) * 2.4, w = wid * (0.8 + 0.4 * noise(v * 0.3 - 2, uc));
+    const d = Math.abs(u - c);
+    if (d < w) { const k = 1 - d / w; dh += depth * k * k * e * pre; crack = Math.max(crack, k * e); }
+    if (depth > 0.5 && u > c) dh += 0.16 * pre * e * smoothstep(c, c + 0.7, u) * (1 - smoothstep(S.Ls * 0.55, S.Ls, u)); // (let down below the upper one)
+  }
+  O.crack = Math.max(O.crack || 0, crack * pre);
+  return h - dh;
+}
+
 export function slideShape(S, x, z, h, noise, O) {
   const dx = x - S.x, dz = z - S.z, u = dx * S.ux + dz * S.uz, v = -dx * S.uz + dz * S.ux;
   const { Ls, Ld, hw, hwd, D, T } = S, age = S.age, p = S.p;
