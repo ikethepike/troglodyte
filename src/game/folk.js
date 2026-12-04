@@ -267,6 +267,11 @@ export class Folk {
       if (fireCheck && up) for (const b of g.fire.burning.values()) if (hyp(b.x, b.z, c.x, c.z) < 160) { this.leave(c, 5, dp < 150 ? 'The camp ahead has been left in a hurry: the fire is coming.' : ''); break; }
       // your smoke is seen, as theirs is (wet wood makes a column: work.js)
       if (dp < 1700) this.visitRoll(c);
+      // heard before he is seen: a man in camp chops wood, coughs, whistles (not at a still: that is run quiet)
+      if (s === 'in' && c.kind !== 'still' && !c.visiting && dp > 22 && dp < 230 && !g.sleeping && (c.snd = (c.snd ?? 6) - el) <= 0) {
+        c.snd = 10 + hash2i(Math.floor(now * 500), c.id, 9) * 22;
+        g.audio?.camp?.(c, P.pos, c.kind === 'digger' ? (hash2i(Math.floor(now * 500), c.id, 4) < 0.6 ? 2 : 1) : hash2i(Math.floor(now * 500), c.id, 4) < 0.7 ? 0 : 1);
+      }
       if (up && s !== 'away' && !c.saw) for (const f of g.fires) if (!f.folk && f.burn > 0 && (f.smoky || 0) > 0.5 && hyp(f.x, f.z, c.x, c.z) < 1500) c.saw = true;
       this.show(c);
     }

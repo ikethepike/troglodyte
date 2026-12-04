@@ -294,7 +294,7 @@ export class Work {
     const far = d < 180 ? 'It is back inside two minutes. The tree is close.' : d < 420 ? `About ${Math.round(back / 60)} minutes gone. A fair walk.` : `Gone ${Math.round(back / 60)} minutes and more. A long way off.`;
     this.fly = { x: p.x, y: p.y + 0.6, z: p.z, dx: dx / d, dz: dz / d, t: 0 };
     this.lines.push([Math.round(p.x), Math.round(p.z), +(dx / d).toFixed(3), +(dz / d).toFixed(3)]); if (this.lines.length > 8) this.lines.shift();
-    g.audio.pickup();
+    g.audio.pickup(); g.audio.bee?.();
     g.toast(`You cup a bee off the flowers and let it go. It circles twice to get its height and lines out ${bearing(dx, dz)}. ${far}`);
     g.learn('beeline');
   }

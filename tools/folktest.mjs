@@ -200,6 +200,11 @@ report(await page.evaluate(() => {
     R.push(['his fire is banked once when he goes out; what you put on it after is left alone', litB >= 150 && banked === 20 && h.fire.burn === 300 && near(h) === 1, `${litB} -> ${banked}, then yours: ${h.fire.burn}`]);
     f.leave(h, 2, ''); R.push(['a struck camp has no fire ring to light', near(h) === 0 && !h.fire.mesh.visible && h.fire.burn === 0]);
     fresh(h); when(mid(h), 18); f.tick(1); R.push(['and it is back with the camp', near(h) === 1 && h.fire.mesh.visible && h.fire.burn >= 150]);
+    // heard before he is seen
+    const a0 = g.audio.camp; let heard = []; g.audio.camp = (c, p, w) => heard.push(w);
+    P.spawn(h.x + 90, h.z, 0); h.snd = 0; f.tick(1); const n1 = heard.length; h.snd = 0; P.spawn(h.x + 400, h.z, 0); f.tick(1); const n2 = heard.length;
+    wx(0, 0.1); when(1.5, 22); homeDay(s); fresh(s); s.hailed = true; s.nd = f.nightDay(); P.spawn(s.x + 90, s.z, 0); s.snd = 0; f.tick(1); g.audio.camp = a0;
+    R.push(['a man in camp is heard from the woods round it; not from far off, and a still is run quiet', n1 === 1 && n2 === 1 && heard.length === 1 && s.state === 'in', `heard: ${['an axe', 'a cough', 'whistling'][heard[0]]}`]);
     s.hailed = true;
   }
   // leave something of each kind in the save
