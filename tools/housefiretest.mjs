@@ -22,7 +22,7 @@ const setup = await page.evaluate(([N, OPEN, SPEED]) => {
   const { S, R } = C, f = R.f;
   game.houseFire.speed = SPEED;
   // stand in the room, facing across it
-  const fl = game.inside(game.floors, f.x, f.z), y = fl ? fl.y : WG.groundAt(f.x, f.z);
+  const fl = game.floors.filter((q) => game.inside([q], f.x, f.z)).sort((a, b) => a.y - b.y)[0], y = fl ? fl.y : WG.groundAt(f.x, f.z);
   game.player.spawn(f.x, f.z, 0); game.player.pos.set(f.x + f.ca * 0.6, y, f.z - f.sa * 0.6); game.player.yaw = Math.atan2(f.sa, -f.ca); game.player.pitch = 0;
   if (OPEN) { // (the roof over the middle of the room, gone)
     const lc = S.toLocal(new THREE.Vector3(f.x, 0, f.z)); for (const m of S.members) if (m.state === 0 && (m.kind === 'roofing' || m.kind === 'deck' || m.kind === 'ceiling' || m.kind === 'floor' && m.obb.c.y > 1.5 || m.kind === 'ridgecap') && Math.hypot(m.obb.c.x - lc.x, m.obb.c.z - lc.z) < 1.6) S.remove(m, 'test');

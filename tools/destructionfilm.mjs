@@ -53,7 +53,7 @@ const SHOTS = {
         keys: [__orbit(c, 0.3, 14, 2.5), __orbit(c, 0.9, 11, 1.2), __orbit(c, 1.6, 9, 1.0)] };
     } },
     { name: 'inside', setup: () => {
-      const S = window.__S, R = S.rooms[0].f, fl = game.inside(game.floors, R.x, R.z), y = (fl ? fl.y : __g(R.x, R.z)) + 1.55; game.env.time = 0.38;
+      const S = window.__S, R = S.rooms.find((q) => q.on && q.cover > 0.9).f, fl = game.inside(game.floors, R.x, R.z), y = (fl ? fl.y : __g(R.x, R.z)) + 1.55; game.env.time = 0.38;
       const a = __k(R.x + R.ca * R.hx * 0.7, y, R.z - R.sa * R.hx * 0.7, R.x - R.ca * R.hx, y - 0.3, R.z + R.sa * R.hx), b = __k(R.x - R.ca * R.hx * 0.3 + R.sa * R.hz * 0.4, y + 0.1, R.z + R.sa * R.hx * 0.3 + R.ca * R.hz * 0.4, R.x + R.ca * R.hx, y + 0.2, R.z - R.sa * R.hx);
       return { cap: 'Inside, shut', sub: 'wall boards and daub against the light; a loft, a bed, the firebox open to the room', dur: 10, keys: [a, b] };
     } },
@@ -62,22 +62,27 @@ const SHOTS = {
       return { cap: 'The years since anyone kept them', sub: 'lived through member by member: the roofs go first, then what they kept dry', dur: 14, trees: false,
         keys: [__orbit(c, 0.2, 60, 18, 0), __orbit(c, 0.7, 45, 10, 0), __orbit(c, 1.3, 35, 6, 0)] };
     } },
-    { name: 'tree', setup: () => {
-      // a house with old yard trees (the I-houses and cabins of the homeplaces); the tree is found once its chunks are in
-      const hs = WG.W().sites.filter((q) => q.kind === 'homestead'); let S = null;
-      for (const q of hs) { let T = null; game.structures.near(q.x, q.z, 12, (X) => { X.prepare(); if (X.rooms.length && (!T || X.members.length > T.members.length)) T = X; }); if (T && (!S || T.members.length > S.members.length)) S = T; }
-      const c = S.center; window.__TS = S; game.env.time = 0.44; game.env.weather.wind = 0.9;
-      window.__fell = () => {
+    { name: 'tree', setup: async () => {
+      const hs = WG.W().sites.filter((q) => q.kind === 'homestead' || q.kind === 'shack'); const cands = [];
+      for (const q of hs) { let T = null; game.structures.near(q.x, q.z, 12, (X) => { X.prepare(); if (X.rooms.some((R) => R.on) && !X.burned && (!T || X.members.length > T.members.length)) T = X; }); if (T) cands.push(T); }
+      for (const S of cands) {
+        const c = S.center; game.player.spawn(c.x + 3, c.z + 3, 0); game.debugCam = { x: c.x, y: c.y + 30, z: c.z, yaw: 0, pitch: -1.2 };
+        await new Promise((r) => setTimeout(r, 5000));
         let best = null;
-        for (const ch of game.chunks.chunks.values()) { if (ch.state !== 'ready' || !ch.data?.inst) continue; for (const [t, it] of Object.entries(ch.data.inst)) { if (!/^(oak|maple|poplar)(_o)?$/.test(t) || !it.m) continue; for (let i = 0; i < it.m.length / 16; i++) { const o = i * 16; if (it.m[o + 15] === 0) continue; const x = it.m[o + 12], z = it.m[o + 14], d = Math.hypot(x - c.x, z - c.z), sc = Math.hypot(it.m[o], it.m[o + 2]); if (d < 5 || d > 9 * sc - 1) continue; const sco = sc * 2 - d * 0.1; if (!best || sco > best.s) best = { s: sco, T: { c: ch, t, i, x, z, y: it.m[o + 13] } }; } } }
-        if (!best) return; const dx = c.x - best.T.x, dz = c.z - best.T.z, l = Math.hypot(dx, dz); game.aftermath.blowDown(best.T, [dx / l, dz / l]);
-      };
-      return { cap: 'A storm brings the old yard tree down', sub: 'its trunk swept through the roof: what it is strong enough to break, breaks; what it lands on holds it', dur: 13, trees: true,
-        keys: [__orbit(c, 2.4, 24, 5, 2), __orbit(c, 2.55, 22, 4.5, 2)], start: 'window.__fell();', at: 1.5 };
+        for (const ch of game.chunks.chunks.values()) { if (ch.state !== 'ready' || !ch.data?.inst) continue; for (const [t, it] of Object.entries(ch.data.inst)) { if (!/^(oak|maple|poplar)(_o)?$/.test(t) || !it.m) continue; for (let i = 0; i < it.m.length / 16; i++) { const o = i * 16; if (it.m[o + 15] === 0) continue; const x = it.m[o + 12], z = it.m[o + 14], d = Math.hypot(x - c.x, z - c.z), sc = Math.hypot(it.m[o], it.m[o + 2]); if (d < 5 || d > 9 * sc - 2) continue; const sco = sc * 2 - d * 0.1; if (!best || sco > best.s) best = { s: sco, T: { c: ch, t, i, x, z, y: it.m[o + 13] } }; } } }
+        if (!best) continue;
+        const dx = c.x - best.T.x, dz = c.z - best.T.z, l = Math.hypot(dx, dz), a = Math.atan2(dx, dz); window.__treeB = best; window.__treeD = [dx / l, dz / l];
+        window.__fell = () => game.aftermath.blowDown(window.__treeB.T, window.__treeD);
+        game.env.time = 0.44; game.env.weather.wind = 0.9;
+        // (from beyond the house and to one side: the tree comes down toward you, onto the roof)
+        return { cap: 'A storm brings the old yard tree down', sub: 'its trunk swept through the roof: what it is strong enough to break, breaks; what it lands on holds it', dur: 13, trees: true,
+          keys: [__orbit(c, a + 0.55, 17, 4, 1.5), __orbit(c, a + 0.62, 16, 3.5, 1.5)], start: 'window.__fell();', at: 1.8 };
+      }
+      return null;
     } },
     { name: 'fire', setup: () => {
-      const L = __houses().filter(__withStone).sort((a, b) => a.age.decay - b.age.decay), S = L[1] || L[0], R = S.rooms[0].f; window.__F = S;
-      const fl = game.inside(game.floors, R.x, R.z), y = fl ? fl.y : __g(R.x, R.z); game.env.time = 0.40;
+      const L = __houses().filter(__withStone).sort((a, b) => a.age.decay - b.age.decay), S = L[1] || L[0], R = S.rooms.find((q) => q.on && q.cover > 0.9).f; window.__F = S;
+      const fl = game.floors.filter((q) => game.inside([q], R.x, R.z)).sort((a, b) => a.y - b.y)[0], y = fl ? fl.y : __g(R.x, R.z); game.env.time = 0.40;
       window.__keepPlayer = true; game.player.pos.set(R.x + R.ca * 0.7, y, R.z - R.sa * 0.7); game.player.yaw = Math.atan2(R.sa, -R.ca); game.player.pitch = -0.25;
       game.inv.add('sticks', 12); game.inv.add('tinder', 3); game.inv.add('matches', 5); game.inv.add('stone', 6); game.houseFire.speed = 7;
       const e = y + 1.6, a = __k(R.x + R.ca * (R.hx - 0.3), e, R.z - R.sa * (R.hx - 0.3), R.x - R.ca * R.hx, e - 0.6, R.z + R.sa * R.hx);
@@ -111,7 +116,7 @@ const SHOTS = {
       let S = null, bd = 1e9; for (const T of game.structures.list) { const c = T.center, d = Math.hypot(c.x - tx, c.z - tz); if (d < bd && T.members.length > 150) { bd = d; S = T; } }
       const c = S.center, side = Math.atan2(Q.ux, Q.uz) + Math.PI / 2; window.__slideK = k; game.env.time = 0.44;
       return { cap: 'The hill lets go', sub: 'what the toe comes up over is buried where it stands; what it strikes goes down the slope with it', dur: 18, trees: false,
-        keys: [__orbit(c, side, 42, 24, 0), __orbit(c, side + 0.15, 38, 21, 0)], start: 'game.slides.go(window.__slideK);', at: 1 };
+        keys: [__orbit(c, side, 32, 15, 0), __orbit(c, side + 0.15, 29, 13, 0)], start: 'game.slides.go(window.__slideK);', at: 1 };
     } },
   ],
 };
@@ -141,7 +146,7 @@ for (const [group, seed] of groups) {
     await page.evaluate(([c, sub]) => __cap(c, sub), [s.cap, s.sub]);
     const a = (Date.now() - t0) / 1000;
     if (s.start) setTimeout(() => page.evaluate(s.start).catch(() => {}), (s.at || 0) * 1000);
-    await page.evaluate(([keys, dur]) => __fly(keys, dur, null), [s.keys, s.dur]);
+    await page.evaluate(([keys, dur, tr]) => __fly(keys, dur, tr ? null : () => __hideTrees(true)), [s.keys, s.dur, s.trees ?? true]);
     const b = Math.min((Date.now() - t0) / 1000, a + s.dur + 0.6);
     if (s.end) await page.evaluate(s.end).catch(() => {});
     await page.evaluate(() => __cap(''));

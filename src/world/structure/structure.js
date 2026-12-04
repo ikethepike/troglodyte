@@ -312,12 +312,16 @@ export class Structure {
     return false;
   }
   // the floor (structure space) at a point: the highest floor member a body would stand on near ground level
+  // the floor (structure space) at a point: the lowest floorboard over the ground there (a house on a slope
+  // stands on tall piers: its floor can be well above its own origin); else the ground
   baseY(lx, lz) {
-    let y = -1e9;
-    if (!this.restCells) this.restGrid();
-    for (const i of this.restCells.get(Math.floor(lx / 0.5) * 4099 + Math.floor(lz / 0.5)) || []) { const m = this.members[i]; const A = obbAabb(m.obb); if (A.y1 > 1.6 || A.y1 - A.y0 > 1.2) continue; if (obbContainsXZ(m.obb, lx, lz, 0.1)) y = Math.max(y, A.y1); }
-    if (y < -1e8) { const w = this.toWorld(_v.set(lx, 0, lz)); y = this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y; }
-    return y;
+    const w = this.toWorld(_v.set(lx, 0, lz)), gl = this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y;
+    let y = 1e9, any = -1e9;
+    for (const i of this.restCell2(lx, lz)) {
+      const m = this.members[i], A = obbAabb(m.obb); if (A.y1 < gl - 0.2 || A.y1 - A.y0 > 1.2 || !obbContainsXZ(m.obb, lx, lz, 0.1)) continue;
+      if (m.kind === 'floor') y = Math.min(y, A.y1); else if (m.kind === 'sill' || m.kind === 'hearth' || m.kind === 'joist') any = Math.max(any, A.y1);
+    }
+    return y < 1e8 ? y : any > -1e8 ? any : gl;
   }
   derive() {
     if (!this.prepared) return;
