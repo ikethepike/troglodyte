@@ -73,7 +73,7 @@ await shot('boat_adrift');
 report(await page.evaluate(() => {
   const g = game, P = g.player, b = g.boat.aboard, R = [];
   // out into the channel first: toward the deeper water
-  window.mid = () => { let best = null; for (let r = 4; r < 30 && !best; r += 2) for (let a = 0; a < 16; a++) { const x = b.x + Math.cos(a / 16 * 6.283) * r, z = b.z + Math.sin(a / 16 * 6.283) * r; if (depthAt(x, z) > 1.2) { best = [x, z]; break; } } return best; };
+  window.mid = () => { const b = g.boat.aboard || g.boat.boats[0]; let best = null, bd = 0.3; for (let r = 4; r < 22; r += 3) for (let a = 0; a < 16; a++) { const x = b.x + Math.cos(a / 16 * 6.283) * r, z = b.z + Math.sin(a / 16 * 6.283) * r, d = depthAt(x, z); if (d > bd) { bd = d; best = [x, z]; } if (bd > 1.2) return best; } return best; };
   const m = mid(); if (m) { const y = Math.atan2(-(m[0] - b.x), -(m[1] - b.z)), d = y - b.yaw; b.yaw += d; P.yaw += d; }
   let s1 = 0; for (let i = 0; i < 25 && !(depthAt(b.x, b.z) > 1.0); i++) { step(1, 0.05, ['KeyW']); s1 = Math.max(s1, Math.hypot(b.ux, b.uz)); }
   R.push(['and gets out into the channel', depthAt(b.x, b.z) > 0.9, depthAt(b.x, b.z).toFixed(2)]);
@@ -164,6 +164,51 @@ report(await page.evaluate(() => {
   R.push(['every number still a number', nums()]);
   return R;
 }));
+
+// ---- a voyage: the other boat, out into the thread and let run for eight minutes with a hand on the pole
+// only to keep her bow down the river. What happens is the river's business; it must only be sane.
+const voyage = await page.evaluate(() => {
+  const g = game, P = g.player, b = g.boat.boats[1], R = [], log = { rough: 0, aground: 0, vmax: 0, over: false, secs: 0 };
+  P.stats.health = 100; P.wet = 0;
+  go(b.x + 1, b.z + 1); step(0.3); g.interact(b.io); step(1);
+  const x0 = b.x, z0 = b.z; let path = 0, px = b.x, pz = b.z, sane = true, dry = 0;
+  for (let t = 0; t < 480 && g.boat.aboard === b; t++) {
+    const w = WG.waterAt(b.x, b.z);
+    if (w) { const L = Math.hypot(w.fx, w.fz) || 1, m = depthAt(b.x, b.z) < 1.0 ? mid() : null, ml = m ? Math.hypot(m[0] - b.x, m[1] - b.z) || 1 : 1, tx = w.fx / L + (m ? (m[0] - b.x) / ml * 1.2 : 0), tz = w.fz / L + (m ? (m[1] - b.z) / ml * 1.2 : 0), want = Math.atan2(-tx, -tz); let d = want - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); step(1, 0.05, [d > 0.15 ? 'KeyA' : d < -0.15 ? 'KeyD' : 'KeyW'].concat(b.aground ? ['KeyW'] : [])); if ((w.speed ?? 0) > 1.25) log.rough++; }
+    else step(1);
+    if (b.aground) log.aground++; if (depthAt(b.x, b.z) < 0 && g.boat.aboard === b) dry++;
+    path += Math.hypot(b.x - px, b.z - pz); px = b.x; pz = b.z; log.vmax = Math.max(log.vmax, b.speed || 0); log.secs = t + 1; if (!nums()) sane = false;
+    if (t === 60) window.shotAt = [b.x, b.z];
+  }
+  log.over = g.boat.aboard !== b; log.path = path | 0; log.made = Math.hypot(b.x - x0, b.z - z0) | 0; log.bilge = +b.bilge.toFixed(2);
+  R.push(['the voyage goes somewhere', path > 150 || log.over, JSON.stringify(log)]);
+  R.push(['at a boat\'s speed', log.vmax > 0.5 && log.vmax < 4.5, log.vmax.toFixed(2) + ' m/s at most']);
+  R.push(['never sailing over dry ground', dry === 0, dry]);
+  R.push(['every number a number all the way', sane]);
+  return R;
+});
+report(voyage);
+await shot('boat_voyage');
+
+// ---- white water for real: put in the thread above the first riffle below her and let go
+report(await page.evaluate(() => {
+  const g = game, P = g.player, b = g.boat.aboard || g.boat.boats[1], R = [];
+  if (!g.boat.aboard) { go(b.x + 1, b.z + 1); step(0.3); g.interact(b.io); step(0.5); }
+  const trunk = WG.W().rivers.reduce((a, r) => (r.length > (a?.length || 0) ? r : a), null);
+  let bi = 0, bd = 1e9; trunk.forEach((q, i) => { const d = Math.hypot(q.x - b.x, q.z - b.z); if (d < bd) { bd = d; bi = i; } });
+  let ri = -1; for (let i = bi + 5; i < trunk.length - 10; i++) { const w = WG.waterAt(trunk[i].x, trunk[i].z); if (w && w.speed > 1.4 && !trunk[i].fall && Math.abs(trunk[i].x) < 1900 && Math.abs(trunk[i].z) < 1900) { ri = i; break; } }
+  if (ri < 0) return [['(no riffle below her on this river)', true]];
+  const q = trunk[Math.max(bi, ri - 12)]; b.x = q.x; b.z = q.z; b.bilge = 0; b.aground = false; b.ux = b.uz = 0; g.chunks.update(b.x, b.z); toasts.length = 0;
+  let rough = 0, vmax = 0, t = 0, bmax = 0;
+  for (; t < 120 && g.boat.aboard === b; t++) { step(1); const w = WG.waterAt(b.x, b.z); if (w && w.speed > 1.25 && !b.aground) rough++; vmax = Math.max(vmax, b.speed || 0); bmax = Math.max(bmax, b.bilge); if (rough > 3 && w && w.speed < 1.0) break; }
+  const over = g.boat.aboard !== b;
+  R.push(['let go above a riffle, the river takes her into it', rough > 2 || b.aground, `${rough} s of it, ${vmax.toFixed(2)} m/s at most, aground ${!!b.aground}`]);
+  R.push(['white water is called', rough < 3 || toasts.some((m) => /White water/.test(m))]);
+  R.push(['she ships water in it', rough < 3 || bmax > 0.02 || over, `bilge ${bmax.toFixed(2)}${over ? ', and went over' : ''}`]);
+  R.push(['every number a number', nums()]);
+  return R;
+}));
+await shot('boat_riffle');
 
 ok('no page errors', logs.length === 0, logs.slice(0, 5).join(' || '));
 console.log(fails ? `${fails} FAILED` : 'all passed');

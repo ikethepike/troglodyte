@@ -53,14 +53,15 @@ export class Boat {
       for (let i = Math.max(4, i0 - span); i < Math.min(trunk.length - 6, i0 + span); i++) {
         const q = trunk[i], q2 = trunk[i + 1];
         if (Math.abs(q.x) > 1850 || Math.abs(q.z) > 1850) continue;
-        let fall = false; for (let k = -5; k <= 5; k++) if (trunk[i + k]?.fall) fall = true;
+        let fall = false, white = 0; for (let k = -5; k <= 5; k++) if (trunk[i + k]?.fall) fall = true;
+        for (let k = 4; k <= 40; k += 4) { const p = trunk[i + k], pw = p && waterAt(p.x, p.z); if (pw && (pw.speed ?? 0) > 1.2) white = 1; } // (not put in just above white water)
         const w = waterAt(q.x, q.z); if (fall || !w || w.lake || w.w < 3 || !(w.level - height(q.x, q.z) > 0.5)) continue;
         const L = Math.hypot(q2.x - q.x, q2.z - q.z) || 1, nx = -(q2.z - q.z) / L, nz = (q2.x - q.x) / L;
         for (const s of [-1, 1]) for (let d = 1; d < w.w + 14; d += 0.4) {
           const x = q.x + nx * s * d, z = q.z + nz * s * d, h = height(x, z);
           if (h < w.level + 0.12) continue;
           const rise = height(x + nx * s * 2, z + nz * s * 2) - h; // (a bank you could drag a boat up)
-          const score = (w.vel ?? 1) + Math.max(0, rise - 0.5) * 3 + Math.abs(i - i0) / span * 0.3;
+          const score = (w.vel ?? 1) + white * 2 + Math.max(0, rise - 0.5) * 3 + Math.abs(i - i0) / span * 0.3;
           if (rise < 1.4 && (!best || score < best.score)) best = { score, x, z, yaw: Math.atan2(-nx * s, -nz * s) + 0.5 }; // bow up the bank, askew
           break;
         }
@@ -202,7 +203,7 @@ export class Boat {
     let vx = b.ux + cx / cl * cv, vz = b.uz + cz / cl * cv;
     b.speed = Math.hypot(vx, vz); b.current = cv;
     // move, if there is water to move onto; rocks and trunks stop her
-    const can = (x, z) => { const q = waterAt(x, z); return q && q.level - height(x, z) > (aground ? -0.05 : DRAFT - 0.02); };
+    const can = (x, z) => { const q = waterAt(x, z); return q && q.level - height(x, z) > (aground ? 0.03 : DRAFT - 0.02); };
     let nx = b.x + vx * dt, nz = b.z + vz * dt;
     if (!can(nx, nz)) {
       if (can(nx, b.z)) { nz = b.z; b.uz *= 0.3; } else if (can(b.x, nz)) { nx = b.x; b.ux *= 0.3; } else { nx = b.x; nz = b.z; }
