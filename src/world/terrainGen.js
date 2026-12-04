@@ -773,7 +773,8 @@ export function generateWorld(seed, progress) {
   }
 
   const lakeOut = lakes.map((L) => ({ id: L.id, level: L.level, cells: Int32Array.from(L.cells) }));
-  const sites = pickSites(H, F, acc, lakeId, tpi, seed, chan);
+  const bigRiver = rivers.reduce((b, r) => (Math.max(...r.map((p) => p.acc)) > (b ? Math.max(...b.map((p) => p.acc)) : 0) ? r : b), null); // (the trunk: the big inflow)
+  const sites = pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver);
   const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId);
   progress?.('drawing the map', 0.96);
   return { seed, H, H0, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
@@ -2105,7 +2106,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
   }
 }
 
-function pickSites(H, F, acc, lakeId, tpi, seed, chan) {
+function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
   const N = GRID, rnd = mulberry32(seed + 404);
   const slopeAt = (x, y) => {
     const k = y * N + x;
@@ -2152,30 +2153,59 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan) {
   // the way out: a railroad flag stop on the big river, toward one end of the map or the other (the seed
   // says which: down the valley or up it), and you wake in the far corner on one side or the other. Nobody
   // tells you which: the river is the only clue there is.
-  const upEnd = rnd() < 0.5, westSide = rnd() < 0.5;
+  // (the big river's own channel, cell by cell, from its polyline: the flow grid does not know the water it
+  // brings in across the edge, and a big creek can look as big as it there)
+  const trunkCell = new Uint8Array(N * N);
+  for (const p of bigRiver || []) { const ci = Math.round((p.x + HALF) / CELL - 0.5), cj = Math.round((p.z + HALF) / CELL - 0.5), r = Math.max(1, Math.round((p.w || 20) / 2 / CELL)); for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N) trunkCell[j * N + i] = 1; } }
+  const onTrunk = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const q = (y + dy) * N + x + dx; if (q >= 0 && q < N * N && trunkCell[q]) return true; } return false; };
+  let upEnd = rnd() < 0.5, westSide = rnd() < 0.5;
+  { // (a river that leaves by a side has only one end in these mountains: the town goes toward the end it reaches)
+    let nUp = 0, nDown = 0; for (let k = 0; k < N * N; k++) if (trunkCell[k]) { const y = (k / N) | 0; if (y < N * 0.3) nUp++; else if (y > N * 0.7) nDown++; }
+    if (upEnd && nUp < 20 && nDown >= 20) upEnd = false; else if (!upEnd && nDown < 20 && nUp >= 20) upEnd = true;
+  }
+  // (the big river: the few hundred cells carrying the most water, however big it is in this world; a cell or
+  // two where the inflow comes in across the edge would make any fraction of the greatest too much)
   // (the town keeps to the river, toward its end; you wake at the other end, off to one side or the other)
   const along = (y) => (upEnd ? N - y : y) / N;
   const towardTown = (x, y) => along(y); // (the town: how far toward its end of the river)
   const fromTown = (x, y) => ((1 - along(y)) + (westSide ? N - x : x) / N) / 2;
   scan((x, y, k) => {
     const ne = towardTown(x, y);
-    if (ne < 0.7 || slopeAt(x, y) > 0.14 || !nearWater(x, y, 7, 1e6)) return 0; // on the big river
+    if (ne < 0.7 || slopeAt(x, y) > 0.14 || !onTrunk(x, y, 7)) return 0; // on the big river
     return ne - slopeAt(x, y);
   }, 1, 0, 'town');
   if (!sites.some((s) => s.kind === 'town')) scan((x, y, k) => {
     const ne = towardTown(x, y);
-    if (ne < 0.58 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 9, 1e6)) return 0;
+    if (ne < 0.58 || slopeAt(x, y) > 0.2 || !onTrunk(x, y, 9)) return 0;
     return ne - slopeAt(x, y);
   }, 1, 0, 'town');
   if (!sites.some((s) => s.kind === 'town')) scan((x, y) => {
     const ne = towardTown(x, y);
     if (ne < 0.7 || slopeAt(x, y) > 0.25) return 0;
-    return ne * 2 - slopeAt(x, y) + (nearWater(x, y, 6, 600) ? 0.3 : 0);
+    return ne * 2 - slopeAt(x, y) + (onTrunk(x, y, 9) ? 2 : nearWater(x, y, 6, 600) ? 0.3 : 0); // (still on the big river if it can be)
   }, 1, 0, 'town');
-  // where you begin: the far corner from it, by a small creek
+  // where you begin: the far corner from it, by a small creek, and over the big river from it: every walk out
+  // has the river to cross at the end of it (a ford at low water, the swinging bridge if you find it, the boat,
+  // the railroad's own bridge)
+  const T0 = sites.find((q) => q.kind === 'town');
+  const tI = T0 ? Math.round((T0.x + HALF) / CELL) : 0, tJ = T0 ? Math.round((T0.z + HALF) / CELL) : 0;
+  if (T0) { let rI = -1, bd = 1e9; for (let i = 0; i < N; i++) if (trunkCell[tJ * N + i] && Math.abs(i - tI) < bd) { bd = Math.abs(i - tI); rI = i; } if (rI >= 0) westSide = tI > rI; } // (the town's bank decides yours: the other one)
+  const overRiver = (x, y) => {
+    if (!T0) return true;
+    const n = Math.max(Math.abs(tI - x), Math.abs(tJ - y)) | 0;
+    // (an odd number of times into the river's channel along the way: a meander crossed twice leaves you on its side)
+    let runs = 0, inR = false;
+    for (let s = 0; s <= n; s++) { const q = Math.round(y + (tJ - y) * s / n) * N + Math.round(x + (tI - x) * s / n), r = !!trunkCell[q]; if (r && !inR) runs++; inR = r; }
+    return runs % 2 === 1;
+  };
   scan((x, y, k) => {
     const sw = fromTown(x, y);
-    if (sw < 0.8 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 5, 80)) return 0;
+    if (sw < 0.8 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 5, 80) || !overRiver(x, y)) return 0;
+    return sw;
+  }, 1, 0, 'start');
+  if (!sites.some((s) => s.kind === 'start')) scan((x, y, k) => { // (the river does not lie between in the far corner: the farthest that it does)
+    const sw = fromTown(x, y);
+    if (sw < 0.62 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 5, 80) || !overRiver(x, y)) return 0;
     return sw;
   }, 1, 0, 'start');
   if (!sites.some((s) => s.kind === 'start')) scan((x, y) => {
