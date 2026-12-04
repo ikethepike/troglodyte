@@ -106,8 +106,8 @@ export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
   ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country (climbs a big pine if you stand at one)'],
   ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, chop, raise the glasses, cast a line'],
-  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel, clothing & crafting'], ['M', 'map'],
-  ['Z / X', 'eat / drink'], ['ESC', 'pause'], ['F4', 'field notes (debug inspector)'],
+  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel, field notes, clothing & crafting'], ['M', 'map'],
+  ['Z / X', 'eat / drink'], ['ESC', 'pause'], ['F4', 'debug inspector'],
 ];
 
 export const INTRO = (season, days) => `You come to beside a dead fire, somewhere deep in the mountains. ${season[0].toUpperCase() + season.slice(1)}, and the air already tells you what the night will be.

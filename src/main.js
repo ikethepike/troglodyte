@@ -46,7 +46,9 @@ window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
 window.__DATA = { ITEMS, RECIPES }; // (tools/yeartest.mjs: what there is to carry and to make)
 
-const SAVE_KEY = 'backcountry-save-v2';
+const SAVE_KEY = 'backcountry-save-v2';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
+const SUSPEND_KEY = 'backcountry-suspend-v2'; // where you quit to the title: Continue picks it up once, then it is gone
+const NOTES_KEY = 'holler-notes-v1';          // field notes: what the country has taught you, kept from one life to the next
 const SET_KEY = 'backcountry-settings-v2';
 const SESSION_KEY = 'backcountry-next';
 const store = {
@@ -100,6 +102,8 @@ class Game {
     this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && !matchMedia('(pointer: fine)').matches);
     // (a phone: light settings to start with)
     this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1, folk: false }, saved);
+    // what you have learned outlives you: the field notes are kept apart from any one walk
+    try { this.notes = new Set(JSON.parse(store.get(NOTES_KEY) || '[]')); } catch (e) { this.notes = new Set(); }
 
     initMaterials(makeLeafAtlas());
     this.flora = buildFlora();
@@ -450,6 +454,7 @@ class Game {
     { const st = this.startSite || site('start'), t = site('town'); this.later(5, () => this.toast('The railroad follows the big river, somewhere ' + dirWord(t.x - st.x, t.z - st.z) + '. You will have to find it: get up high and look out (Q).')); }
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
     { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
+    store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
     this.save(true);
   }
 
@@ -466,7 +471,7 @@ class Game {
   }
 
   restart(seed) { session.put({ seed: seed ?? (1 + Math.floor(Math.random() * 999998)), action: 'new' }); location.reload(); }
-  toTitle() { this.save(); location.reload(); }
+  toTitle() { if (this.state === 'playing' && !this.player.dead && !this.won) this.save(true, SUSPEND_KEY); location.reload(); } // (save and quit: picked up once from here)
   closeMenus() { this.ui.hide(); if (this.state === 'playing') this.lock(); }
 
   onDeath(cause) {
@@ -490,7 +495,7 @@ class Game {
     if (this.sleeping) return;
     this.chunks.refreshDetail();
     this.toast(`Dawn, day ${this.env.day}.`, true);
-    this.save(true);
+    if (this.nearFire(5) || this.shelterAt(this.player.pos.x, this.player.pos.z) || this.env.indoor) this.save(true); // (a dawn at rest, by your fire or under a roof)
   }
   onDuskMoon() {
     const m = this.env.moonIllum ?? 0.5;
@@ -840,6 +845,7 @@ class Game {
   learn(id) {
     if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
     this.notes.add(id);
+    store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     this.later(2.5, () => this.toast('Field notes: ' + NOTES[id]));
   }
   quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'ashcake', 'friedmorel', 'roasted', 'smokedfish', 'jerky', 'crawboil', 'bakedroot', 'pawpaw', 'nuts', 'apple', 'blackberries', 'berries', 'cattail', 'ramps', 'teaberry', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
@@ -982,8 +988,10 @@ class Game {
   }
 
   // ===================================================================== save / load
-  hasSave() { return !!store.get(SAVE_KEY); }
-  save(quiet = false) {
+  hasSave() { return !!store.get(SAVE_KEY) || !!store.get(SUSPEND_KEY); }
+  hasRest() { return !!store.get(SAVE_KEY); }
+  // Saved at rest only (a sleep, a new walk, a dawn by your fire); quitting keeps a one-time place to come back to
+  save(quiet = false, key = SAVE_KEY) {
     if (this.state !== 'playing' || this.player.dead) return;
     const P = this.player;
     const burnt = [];
@@ -1002,18 +1010,20 @@ class Game {
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
     d.boat = this.boat.toJSON();
-    store.set(SAVE_KEY, JSON.stringify(d));
+    store.set(key, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
-  loadGame() {
-    const raw = store.get(SAVE_KEY);
+  // rest: true takes you back to your last rest (after a death), never to where you quit
+  loadGame(rest = false) {
+    const sus = !rest && store.get(SUSPEND_KEY), raw = sus || store.get(SAVE_KEY);
     if (!raw) return this.newGame();
     let d; try { d = JSON.parse(raw); } catch (e) { return this.newGame(); }
-    if (d.seed !== this.seed || this.state !== 'title') { session.put({ seed: d.seed, action: 'load' }); location.reload(); return; }
+    if (d.seed !== this.seed || this.state !== 'title') { session.put({ seed: d.seed, action: rest ? 'loadrest' : 'load' }); location.reload(); return; }
+    if (sus) store.set(SUSPEND_KEY, ''); // (once: die after this and you wake at your last rest)
     const P = this.player;
     for (const [k, n] of d.inv) this.inv.add(k, n);
     d.worn.forEach((k) => this.worn.add(k));
-    Object.assign(P.stats, d.stats); P.stats.health = Math.max(P.stats.health, 30); P.stats.warmth = Math.max(P.stats.warmth, 40);
+    Object.assign(P.stats, d.stats); // (as you were: a rest that left you weak leaves you weak)
     this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
     this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
@@ -1024,7 +1034,8 @@ class Game {
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
     if (d.held) this.hotbar.select(d.held, true);
-    this.notes = new Set(d.notes || []);
+    for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
+    store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     this.aftermath.fromJSON(d.after);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
@@ -1047,7 +1058,7 @@ class Game {
     this.unlock();
     this.audio.win();
     this.ui.openVictory();
-    store.set(SAVE_KEY, '');
+    store.set(SAVE_KEY, ''); store.set(SUSPEND_KEY, '');
   }
 
   // ===================================================================== frame loop
@@ -1159,6 +1170,7 @@ class Game {
       this.audio.init();
       if (a === 'new') this.ui.openIntro(() => this.newGame());
       else if (a === 'load') this.loadGame();
+      else if (a === 'loadrest') this.loadGame(true);
     }
   }
 
@@ -1360,14 +1372,15 @@ class Game {
       if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
     }
 
-    let hp = 0, cause = null;
-    if (st.hunger <= 0) { hp -= 0.25; cause = 'hunger'; }
-    if (st.thirst <= 0) { hp -= 0.45; cause = 'thirst'; }
-    if (st.warmth < 15) { hp -= 0.5 * (15 - st.warmth) / 15; cause = 'cold'; }
-    if (P.bleeding > 0) { hp -= P.bleeding * 0.5; P.bleeding = Math.max(0, P.bleeding - dt * 0.004); cause = 'bleeding'; }
+    let hp = 0, cause = null, worst = 0;
+    const drain = (v, c) => { hp -= v; if (v > worst) { worst = v; cause = c; } }; // (what kills you is what was taking the most)
+    if (st.hunger <= 0) drain(0.25, 'hunger');
+    if (st.thirst <= 0) drain(0.45, 'thirst');
+    if (st.warmth < 15) drain(0.5 * (15 - st.warmth) / 15, 'cold');
+    if (P.bleeding > 0) { drain(P.bleeding * 0.5, 'bleeding'); P.bleeding = Math.max(0, P.bleeding - dt * 0.004); }
     if (st.hunger > 35 && st.thirst > 35 && st.warmth > 40 && !P.bleeding) hp += sleeping ? 0.35 : 0.12;
     st.health = clamp(st.health + hp * dt, 0, 100);
-    if (st.health <= 0 && !P.dead) { P.dead = true; this.onDeath(cause || 'cold'); }
+    if (st.health <= 0 && !P.dead) { P.dead = true; this.onDeath(cause || P.lastCause || 'cold'); }
   }
 
   checkDiscovery(dt) {

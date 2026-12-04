@@ -4,7 +4,7 @@ import { G } from '../render/materials.js';
 
 const $ = (id) => document.getElementById(id);
 
-const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['fuel', 'Torch']];
+const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['stamina', 'Wind'], ['fuel', 'Torch']]; // (wind: your breath, spent running, climbing, swimming)
 const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈' };
 export const SITE_NAME = { town: 'Tolliver\'s Gap (railroad)', start: 'Where you woke', homestead: 'Abandoned homestead', ghosttown: 'Abandoned coal camp', lookout: 'Fire lookout', still: 'Moonshine still', camp: 'Hunter\'s lean-to', shack: 'A tumbledown shack', quarry: 'Old stone quarry', overlook: 'Rock overlook', spring: 'A spring', falls: 'A waterfall', cave: 'A cave', shelter: 'A rock shelter', ford: 'A ford', bridge: 'A swinging bridge', mill: 'An old gristmill', beaver: 'A beaver pond' };
 
@@ -200,8 +200,9 @@ export class UI {
       <div class="row">Hatching <input type="range" min="0" max="1" step="0.05" value="${s.hatch ?? 0.5}" data-set="hatch"></div>
       <div class="row">Lightning flash <input type="range" min="0" max="1" step="0.05" value="${s.flash ?? 1}" data-set="flash"></div>
       <div class="row">Other people in the hills <select data-set="folk">${['off', 'on'].map((q) => `<option ${(q === 'on') === !!s.folk ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
+      <div class="sub">The walk is kept when you sleep, and at a dawn by your fire. Quit, and you pick up here once.</div>
       <h4>How to survive</h4><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
-      <div class="close"><button data-act="resume">Resume</button><button data-act="save">Save</button><button data-act="title">Quit to Title</button></div>`);
+      <div class="close"><button data-act="resume">Resume</button><button data-act="title">Save &amp; quit</button></div>`);
     $('panelInner').querySelectorAll('[data-set]').forEach((el) => el.addEventListener('input', () => this.game.setSetting(el.dataset.set, el.value)));
   }
 
@@ -234,12 +235,13 @@ export class UI {
     const why = {
       cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
       thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.',
-      lightning: 'Lightning found you on the ridge.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
+      lightning: 'Lightning found you on the ridge.', coyote: 'The pack came in out of the dark, and you had nothing left to keep them off.', slide: 'The hillside let go under you and took you down with it.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
       fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.',
     }[cause] || 'The mountains kept you.';
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>
       <div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · ${(g.distToExtraction() / 1000).toFixed(1)} km from the railroad as the crow flies.</div>
-      <div class="close">${g.hasSave() ? '<button data-act="load">Wake at your last rest</button>' : ''}<button data-act="retry">Same mountains, again</button><button data-act="newworld">New mountains</button></div>`);
+      ${g.notes?.size ? `<div class="sub"><i>What the country taught you goes with you: ${g.notes.size} field note${g.notes.size === 1 ? '' : 's'}.</i></div>` : ''}
+      <div class="close">${g.hasRest() ? '<button data-act="load">Wake at your last rest</button>' : ''}<button data-act="retry">Same mountains, again</button><button data-act="newworld">New mountains</button></div>`);
   }
 
   openVictory() {
@@ -261,11 +263,10 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
     if (t.dataset.sleep) { const v = t.dataset.sleep; this.hide(); this.sleepCb?.(v === 'dawn' ? 'dawn' : +v); return; }
     const a = t.dataset.act;
     if (a === 'close' || a === 'resume' || a === 'freeplay') g.closeMenus();
-    else if (a === 'save') { g.save(); this.toast('Saved.'); }
     else if (a === 'title') g.toTitle();
     else if (a === 'closeTitle') this.hide();
     else if (a === 'intro') { this.hide(); this.introCb?.(); }
-    else if (a === 'load') g.loadGame();
+    else if (a === 'load') g.loadGame(this.panelKind === 'death');
     else if (a === 'retry') g.restart(g.seed);
     else if (a === 'newworld') g.restart(null);
   }

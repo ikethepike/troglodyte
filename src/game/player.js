@@ -418,6 +418,7 @@ export class Player {
   }
 
   hurt(amount, cause) {
+    if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
     this.stats.health -= amount;
     this.hurtT = 1;
