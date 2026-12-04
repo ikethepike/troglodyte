@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundAt, waterAt } from '../world/worldgen.js';
+import { waterAt, height, CHUNK, SEG } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbTouch, obbAabb } from '../world/structure/obb.js';
 
@@ -31,19 +31,33 @@ export class Collapse {
   event(S) {
     let E = this.events.find((e) => e.S === S);
     if (E) return E;
-    E = { id: EID++, S, bodies: new Map(), byKey: [], keys: [], statics: new Set(), pins: new Map(), t: 0, quiet: 0, waiting: false, nb: 0, joints: 0 };
-    this.post({ t: 'new', id: E.id, ground: this.groundOf(S) });
+    E = { id: EID++, S, bodies: new Map(), byKey: [], keys: [], statics: new Set(), pins: new Map(), t: 0, quiet: 0, waiting: false, nb: 0, joints: 0, patches: [] };
+    this.post({ t: 'new', id: E.id });
     this.events.push(E);
     return E;
   }
-  groundOf(S) {
-    const c = S.center, R = S.radius + 14, n = 48, step = (2 * R) / n, h = new Float32Array((n + 1) * (n + 1));
-    // (Rapier's height field: columns along x, rows along z, column-major)
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) h[i * (n + 1) + j] = groundAt(c.x - R + i * step, c.z - R + j * step) - c.y;
-    return { n, R, cx: c.x, cy: c.y, cz: c.z, h };
+  // The ground under what comes down: a patch of it round where the pieces are (a 'building' can be a whole row
+  // of the camp's houses, a hundred metres across; one board falling needs the ground under it, not under all),
+  // and another patch if later pieces fall beyond it.
+  groundFor(E, pts) {
+    if (!pts.length) return;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.min(30, Math.max(16, Math.hypot(x1 - x0, z1 - z0) / 2 + 14));
+    if (E.patches.some((P) => Math.max(Math.abs(P.cx - cx), Math.abs(P.cz - cz)) + R * 0.6 < P.R)) return;
+    const P = this.patch(cx, cz, R); E.patches.push(P);
+    this.post({ t: 'ground', id: E.id, add: true, ground: P.g });
   }
-  // the ground moved under it (a slide): the height field again
-  regroundAll() { for (const E of this.events) this.post({ t: 'ground', id: E.id, ground: this.groundOf(E.S) }); }
+  // (on the terrain's own lattice, where the ground is drawn from: one height a vertex, and the same
+  // triangles' corners as the ground you see)
+  patch(x, z, R0) {
+    const L = CHUNK / SEG, i0 = Math.floor((x - R0) / L), j0 = Math.floor((z - R0) / L), n = Math.ceil(2 * R0 / L) + 1, R = n * L / 2, cx = i0 * L + R, cz = j0 * L + R;
+    const cy = height(cx, cz), h = new Float32Array((n + 1) * (n + 1));
+    // (Rapier's height field: columns along x, rows along z, column-major)
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) h[i * (n + 1) + j] = height((i0 + i) * L, (j0 + j) * L) - cy;
+    return { cx, cz, R, R0, g: { n, R, cx, cy, cz, h } };
+  }
+  // the ground moved under it (a slide): the height fields again
+  regroundAll() { for (const E of this.events) { E.patches = E.patches.map((P) => this.patch(P.cx, P.cz, P.R0)); this.post({ t: 'ground', id: E.id, grounds: E.patches.map((P) => P.g) }); } }
   // the box of a member in the world
   pose(S, m) {
     if (this._pc && this._pc.has(m)) return this._pc.get(m);
@@ -149,6 +163,7 @@ export class Collapse {
         else if (n.state === STANDING) { wantStatic(n); if (obbTouch(m.obb, n.obb, 0.012)) msg.noc.push([m.i, KEYSTATIC + n.i]); }
       }
     }
+    this.groundFor(E, fresh.map((B) => this.pose(S, B.m).c));
     if (this.debug?.noJoints) msg.joints = [];
     if (this.debug?.noStatics) { msg.statics = []; }
     this.post(msg);
@@ -189,6 +204,8 @@ export class Collapse {
       const o = i * 10; K.p.set(xf[o], xf[o + 1], xf[o + 2]); K.q.set(xf[o + 3], xf[o + 4], xf[o + 5], xf[o + 6]); K.v.set(xf[o + 7], xf[o + 8], xf[o + 9]);
       // the meshes where their bodies are; and anything coming down on you
       const sp = K.v.length();
+      // (gone out towards the edge of the ground laid for it: more ground, before it drops through the world)
+      if (sp > 0.3 && !E.patches.some((Q) => Math.max(Math.abs(Q.cx - K.p.x), Math.abs(Q.cz - K.p.z)) < Q.R - 6)) this.groundFor(E, [K.p]);
       for (const B of E.byKey[i] || []) {
         const wp = B.lt.clone().applyQuaternion(K.q).add(K.p), wq = K.q.clone().multiply(B.lq);
         B.mesh.matrix.compose(wp, _q.copy(wq).multiply(B.qLi), ONE); B.mesh.matrixWorldNeedsUpdate = true; B.wp = wp; B.wq = wq;

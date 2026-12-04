@@ -864,6 +864,7 @@ function pondAt(x, z) {
 // The water shader draws the same rise (materials.js uSurge).
 let surge = null;
 export function setSurge(sg) { surge = sg; }
+export function surgeOn() { return !!surge; }
 export function surgeAt(ri, along) {
   const S = surge;
   if (!S || ri !== S.ri || along < S.a0 || along > S.a1) return 0;

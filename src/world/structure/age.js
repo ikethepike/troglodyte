@@ -170,5 +170,7 @@ function colour(m, S, rnd, d) {
 export function ageAll(game) {
   const T = { prep: 0, age: 0 };
   for (const S of game.structures.list) if (S.age) { S.groundLocal = 0; const t0 = performance.now(); S.prepare(); const t1 = performance.now(); ageStructure(game, S, { ...S.age, burned: S.burned, collapsed: S.collapsed }); T.prep += t1 - t0; T.age += performance.now() - t1; }
+  // the rest too, while the world is being made: done the first time something touched one, it was a hitch in play
+  { const t0 = performance.now(); for (const S of game.structures.list) S.prepare(); T.prep += performance.now() - t0; }
   game.ageT = T;
 }

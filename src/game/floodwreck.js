@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { waterAt, groundAt, nearestWaterDist } from '../world/worldgen.js';
+import { W, waterAt, surgeOn, groundAt, nearestWaterDist } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb } from '../world/structure/obb.js';
 
@@ -15,28 +15,48 @@ const RHO = 1000;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion();
 
 export class FloodWreck {
-  constructor(game) { this.game = game; this.t = 0; this.wet = null; this.rafts = []; }
+  constructor(game) { this.game = game; this.clock = 0; this.wet = null; this.rafts = []; }
   // which buildings stand anywhere near water (once): only they are watched
-  watch() {
-    this.wet = this.game.structures.list.filter((S) => { const c = S.center; return nearestWaterDist(c.x, c.z) < S.radius + 45; });
+  // (a few each frame while the creek is down; all at once if a flood comes first)
+  watch(all = true) {
+    const L = this.game.structures.list; this.wq ??= 0; this.wl ??= [];
+    for (let k = 0; this.wq < L.length && (all || k < 6); k++, this.wq++) { const S = L[this.wq], c = S.center; if (nearestWaterDist(c.x, c.z) < S.radius + 45) this.wl.push(S); }
+    if (this.wq >= L.length) this.wet = this.wl;
   }
   update(dt) {
-    const g = this.game;
+    const g = this.game, F = W.flood;
     for (const R of this.rafts) this.drift(R, dt);
     this.rafts = this.rafts.filter((R) => !R.done);
-    if ((this.t -= dt) > 0) return;
-    this.t = 0.5;
+    // only when the creek is up (a flood, or a breach surge coming down): at its own stage the water that
+    // runs past a dock's legs or through a yard's branch is no harm to anything
+    if (F.fast + F.slow < 0.02 && !surgeOn()) { this.idle = true; if (!this.wet) this.watch(false); return; }
     if (!this.wet) this.watch();
-    for (const S of this.wet) if (!S.floating && !S.gone) this.work(S, 0.5);
+    this.clock += dt;
+    if (this.idle) { this.idle = false; for (const S of this.wet) S._fw = this.clock; }
+    // a few at a time, round the list, within a budget each frame: each one worked for the time since it last was
+    const t0 = performance.now(), n = this.wet.length;
+    for (let k = 0; k < n && performance.now() - t0 < 1.5; k++) {
+      const S = this.wet[this.i = ((this.i ?? -1) + 1) % n];
+      if (S.floating || S.gone) continue;
+      if (S._fw == null) { S._fw = this.clock; continue; }
+      const el = Math.min(2, this.clock - S._fw); if (el < 0.4) continue;
+      S._fw = this.clock; this.work(S, el);
+    }
   }
   // the water at a point of a building, in the world: { depth over y, v (m/s), dir }
-  water(x, z) { const w = waterAt(x, z); if (!w) return null; const l = Math.hypot(w.fx, w.fz) || 1; return { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l }; }
+  water(x, z) {
+    const C = this.cache; let key;
+    if (C) { key = Math.round(x) * 65536 + Math.round(z); if (C.has(key)) return C.get(key); }
+    const w = waterAt(x, z); const l = w && (Math.hypot(w.fx, w.fz) || 1), o = w ? { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l } : null;
+    if (C) C.set(key, o);
+    return o;
+  }
   work(S, dt) {
     const g = this.game, c = S.center, r = S.radius;
     // a quick look first: is there water round its foot at all?
     let any = false; for (const [a, b] of [[0, 0], [r * 0.6, 0], [-r * 0.6, 0], [0, r * 0.6], [0, -r * 0.6]]) { const w = this.water(c.x + a, c.z + b); if (w && w.level > groundAt(c.x + a, c.z + b) + 0.05) { any = true; break; } }
     if (!any) return;
-    S.prepare();
+    S.prepare(); this.cache = new Map();
     const M = S.M; let buoy = 0, weight = 0, floorDepth = 0, n = 0;
     const broke = [];
     for (const m of S.members) {
@@ -58,6 +78,7 @@ export class FloodWreck {
       m.cond -= dt * F / g.structures.toughness(m) * 0.6;
       if (m.cond < 0.1) broke.push([m, w]);
     }
+    this.cache = null;
     for (const [m, w] of broke) S.fall(m, 'flood', new THREE.Vector3(w.dx * w.v * 0.7, 0.3, w.dz * w.v * 0.7));
     if (broke.length) { S.settle('flood'); if (!S.floodTold && Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z) < 120) { S.floodTold = true; g.tell?.('the flood got into an old house and took the floor out of it.', 'flood'); } }
     // off its piers: the water under it would float more than it weighs (and its piers are going)

@@ -153,10 +153,12 @@ export class Structure {
     // (only what reaches down to the highest ground under the building can be on the ground: five samples)
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const A of bb) { x0 = Math.min(x0, A.x0); x1 = Math.max(x1, A.x1); z0 = Math.min(z0, A.z0); z1 = Math.max(z1, A.z1); }
     let gMax = -1e9; for (const [a, c] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]]) { const w = this.toWorld(_v.set(a, 0, c)); gMax = Math.max(gMax, this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y); }
+    // (the ground under a corner, remembered: the boards of a course share their corners)
+    const gmemo = new Map(), gAt = (x, z) => { const k = Math.round(x * 50) * 1048576 + Math.round(z * 50); let h = gmemo.get(k); if (h === undefined) gmemo.set(k, h = groundAt(x, z)); return h; };
     for (const m of ms) {
       if (m.anchor || bb[m.i].y0 > gMax + 0.2) continue;
       obbCorners(m.obb, cs); let lo = 1e9; for (const c of cs) { c.applyMatrix4(M); lo = Math.min(lo, c.y); }
-      for (const c of cs) if (c.y < lo + 0.06 && c.y <= groundAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
+      for (const c of cs) if (c.y < lo + 0.06 && c.y <= gAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
     }
     PT.ground += performance.now() - t0; t0 = performance.now();
     // (what it was when the world was made: a save keeps only what has changed since; age.js sets it after the years)

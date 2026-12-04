@@ -28,22 +28,22 @@ onmessage = async (e) => {
       S.hooks = { filterContactPair: (c1, c2) => { S.hc = (S.hc || 0) + 1; if (S.noc.has(c1 < c2 ? c1 + ',' + c2 : c2 + ',' + c1)) { S.hf = (S.hf || 0) + 1; return null; } return RAPIER.SolverFlags.COMPUTE_IMPULSE; }, filterIntersectionPair: () => true };
       S.fixedBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
       S.eq = new RAPIER.EventQueue(true); // (Rapier only calls the contact hooks when it is given an event queue)
-      worlds.set(m.id, S);
-      ground(S, m.ground);
+      worlds.set(m.id, S); S.grounds = [];
+      if (m.ground) ground(S, m.ground, true);
       break;
     }
-    case 'ground': if (W) ground(W, m.ground); break;
+    case 'ground': if (W) { if (m.grounds) { for (const b of W.grounds) W.world.removeRigidBody(b); W.grounds = []; for (const g of m.grounds) ground(W, g, true); } else ground(W, m.ground, m.add); } break;
     case 'add': if (W) add(W, m); break;
     case 'trunk': if (W) trunk(W, m); break;
     case 'step': if (W) step(W, m); else postMessage({ t: 'state', id: m.id, gone: true }); break;
     case 'free': if (W) { W.eq.free(); W.world.free(); worlds.delete(m.id); } break;
   }
 };
-function ground(S, g) {
-  if (S.groundBody) S.world.removeRigidBody(S.groundBody);
+function ground(S, g, add) {
+  if (!add) { for (const b of S.grounds) S.world.removeRigidBody(b); S.grounds = []; }
   const body = S.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(g.cx, g.cy, g.cz));
   S.world.createCollider(RAPIER.ColliderDesc.heightfield(g.n, g.n, g.h, { x: 2 * g.R, y: 1, z: 2 * g.R }).setFriction(0.9), body);
-  S.groundBody = body;
+  S.grounds.push(body);
 }
 function colDesc(c) {
   return RAPIER.ColliderDesc.cuboid(c.h[0], c.h[1], c.h[2]).setTranslation(c.t[0], c.t[1], c.t[2]).setRotation(q(c.r)).setDensity(c.d || 300).setFriction(0.75).setRestitution(0.05).setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
