@@ -817,6 +817,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `damview.mjs`: views of mills and beaver ponds
 - `evalpage.mjs`: load a world and evaluate any expression
 - `errs.mjs`: loads a world and prints console, page and worker errors (a module worker that fails to load is otherwise silent)
+- `yeartest.mjs`: a year in the life: a bot lives one whole turning year through the game's own entry points with the frame stepped by hand (about a minute a day): goes round a creek, a pond, the flower fields, bee trees, sang coves, a ridge, pine stumps, maples and the camps, puts a hand to everything in reach, throws, fishes, chops, taps, snares, makes and eats what it can, lights a fire and sleeps by the real sleep, saves and reloads once a season and checks what came back, with a fire set in the first spring so the summer greens a scar. Reports page errors, numbers that are not numbers, toasts that read wrong, what a save lost, and a line a season of what happened (`TOASTS=1` lists every toast seen)
 - `sliptest.mjs`: footing: runs, walks and crouches down a steep wooded slope dry, on wet autumn leaves and on glaze, and counts the falls
 - `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks
