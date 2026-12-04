@@ -50,7 +50,12 @@ export class RoomSmoke {
   }
   remove(V) { if (!V) return; this.game.scene.remove(V.m); V.m.geometry.dispose(); V.m.material.dispose(); this.list.splice(this.list.indexOf(V), 1); }
   update() {
+    const cam = this.game.camera.getWorldPosition(new THREE.Vector3()), lp = new THREE.Vector3();
     for (const V of this.list) {
+      // (seen from inside the room, nothing in it hides the smoke from you: the joists and walls would cut
+      // holes in its far faces; from outside, the walls hide it but for the windows and the door)
+      lp.copy(cam).applyMatrix4(V.u.uInv.value); const h = V.u.uHalf.value;
+      V.m.material.depthTest = !(Math.abs(lp.x) < h.x + 0.3 && Math.abs(lp.y) < h.y + 0.3 && Math.abs(lp.z) < h.z + 0.3);
       V.u.uLevel.value = V.st.level; V.u.uAmb.value = G.uAmb?.value ?? 1;
       const burning = this.game.houseFire?.burning.get(V.st.S);
       V.u.uGlow.value.setRGB(burning ? 0.14 : 0.02, burning ? 0.05 : 0.008, burning ? 0.01 : 0.0).multiplyScalar(V.st.level);
