@@ -266,7 +266,9 @@ Each is in the country only in his season and not every day. He keeps hours: a f
 
 ## What the backcountry throws at you
 
-Events are drawn at random, weighted by season, weather and where you are standing.
+Nothing comes out of nowhere. The weather is the fronts' own (the sky tells you a day ahead: mares' tails, a ring round the sun, swallows low, no hawks at noon), fire comes from lightning and embers, a flash flood from the runoff model rising under a hard rain (you hear it coming down the hollow as it does), a landslide from soil soaked through (and before it goes, cracks across the slope at its head, trees leaning out, a bank running brown), and the animals are the food web's own. Only small things are left to chance: a dead tree coming down in the wind under thick timber, with a crack first.
+
+**The director** (`main.js` direct). It never makes anything happen that the world would not. It keeps count of how long the walk has gone without anything happening to you (a field note, something seen from a height, a herd or a bear about, a hurt, a slide), and when it has gone quiet for about five minutes it brings forward what the world has coming: the next front sooner (it still shows itself in the sky first), the nearest real herd, flock or bear bound for good ground of its own that happens to lie across your way (`ecology.js` lure), or a soaked hollow in sight let go. Never while you are hurt, cold, worn out, lame, bitten or sick. `tools/directortest.mjs` holds the quiet open and watches what it does.
 
 - **Weather:** cold fronts, blizzards, thunderstorms, dry lightning, multi-day deluges, fog.
 - **Flash floods** come down narrow hollows. Rivers also swell slowly in a long rain and can swamp a camp.

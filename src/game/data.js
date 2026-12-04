@@ -186,6 +186,7 @@ export const NOTES = {
   whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
   boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
   slide: 'A raw scar of red earth down a steep hollow, a lip of torn sod at its head and a heap of broken ground and trees below, is where the hill let go. They go in a long soaking rain, the steep shale hollows first, and soonest where a fire has killed the roots. In a wet spell keep off the foot of one, and do not camp under it.',
+  slidesign: 'Before a hollow lets go it tells you: cracks opening across the slope at its head, trees leaning out downhill, a bank running brown water, pebbles trickling. In a long wet spell, go round under it, or not at all.',
   chert: 'Chert weathers out of the limestone, and every creek out of limestone country rolls it down: the dark glassy stone among the rest. Struck on steel it throws a spark.',
   charcloth: 'A rag baked in a closed can at the fire comes out black: char cloth. It is what catches a spark and holds it.',
   flint: 'Chert, steel and char cloth light a fire that no rain soaks the matches of. A fire steel throws a better spark than the back of a hatchet, and the damp still makes it hard.',

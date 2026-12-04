@@ -84,6 +84,7 @@ export class Slides {
     // the first raw scar you come close to (an old one, or one you heard go)
     if ((this.noteT -= dt) <= 0 && !g.sleeping) {
       this.noteT = 2;
+      this.warnings();
       const P = g.player.pos;
       for (const S of slidesAll()) if (S.age < 8 && S.p >= 1 && Math.hypot(S.x + S.ux * S.Ls * 0.8 - P.x, S.z + S.uz * S.Ls * 0.8 - P.z) < S.Ls * 0.5 + 35) { g.learn?.('slide', { x: S.x + S.ux * S.Ls * 0.5, z: S.z + S.uz * S.Ls * 0.5 }); break; }
     }
@@ -104,6 +105,40 @@ export class Slides {
       if (Math.random() < rate && this.clear(S)) return this.go(k);
     }
     return null;
+  }
+  // The director's choice, when the ground is soaked through: a waiting hollow in sight, a fair way off
+  goNear(x, z, min = 140, max = 700) {
+    if (this.ev || this.soil < 0.8) return null;
+    const sites = W.slideSites || [];
+    for (let k = 0; k < sites.length; k++) {
+      if (this.gone.some((q) => q.k === k)) continue;
+      const S = sites[k], d = Math.hypot(S.x - x, S.z - z);
+      if (d < min || d > max || !this.clear(S)) continue;
+      const eye = this.game.player.pos.y + 1.7, mx = S.x + S.ux * S.Ls * 0.5, mz = S.z + S.uz * S.Ls * 0.5;
+      if (this.game.nav && !this.game.nav.sightTo(x, z, eye, mx, mz, height(mx, mz) + 12)) continue;
+      return this.go(k);
+    }
+    return null;
+  }
+  // What the ground says before it goes: walking under a waiting hollow when the soil is near failure, you
+  // see the cracks opened across the slope at its head and the trees leaning out, hear the roots and the
+  // pebbles; the first time, a field note, and the view goes up to it
+  warnings() {
+    const g = this.game, P = g.player.pos;
+    if (this.soil < 0.72 || g.sleeping) return;
+    const sites = W.slideSites || [];
+    for (let k = 0; k < sites.length; k++) {
+      if (this.gone.some((q) => q.k === k)) continue;
+      const S = sites[k], d = this.dist(S, P.x, P.z);
+      if (d > 60 || d < -2) continue;
+      if (Math.random() < 0.15) g.audio?.creak?.();
+      if ((this.warned ||= new Set()).has(k)) continue;
+      this.warned.add(k);
+      g.toast(this.soil > 0.82 ? 'Fresh cracks run across the slope above you, and the trees on it lean out downhill. Pebbles trickle. The whole hollow is waiting to go.' : 'A crack has opened across the slope above, and water is running out of the bank below it, brown.', this.soil > 0.82);
+      g.learn?.('slidesign', { x: S.x + S.ux * S.Ls * 0.2, z: S.z + S.uz * S.Ls * 0.2 });
+      g.moment?.('slidesign');
+      return;
+    }
   }
   // a fire has been over its head: the roots that held the soil are dying
   burned(S) {
@@ -135,6 +170,7 @@ export class Slides {
   go(k, instant = false) {
     const g = this.game, env = g.env, P = g.player.pos;
     this.gone.push({ k, day: +((env.day || 0) + (env.time || 0)).toFixed(3) });
+    g.moment?.('slide');
     const L = this.records();
     g.chunks.slides(L); // (the workers: as it will lie)
     setSlides(L);

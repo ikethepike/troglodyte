@@ -617,7 +617,7 @@ class Game {
       if (h.line) this.toast(h.line, h.s?.kind === 'town');
       if (h.s?.kind === 'town') this.later(4, () => this.toast('Now you know where you are going.'));
     }
-    if (hits.length) L.said = 1.8; // (one at a time: the eye settles on each)
+    if (hits.length) { L.said = 1.8; this.moment('sight'); } // (one at a time: the eye settles on each)
   }
   // ===================================================================== interaction
   focusInteract() {
@@ -900,7 +900,7 @@ class Game {
   // can be seen from here and nothing is happening to you, so you see what the note is about)
   learn(id, at) {
     if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
-    this.notes.add(id);
+    this.notes.add(id); this.moment?.('note');
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     const looked = at && this.glanceAt(at);
     this.later(looked ? 0.7 : 2.5, () => this.toast('Field notes: ' + NOTES[id]));
@@ -1051,25 +1051,54 @@ class Game {
   }
 
   // ===================================================================== events: the backcountry deals the cards
+  // Small things that happen where you stand: a dead tree in the wind under thick timber. Everything bigger (the
+  // weather, fire, flood, slides, the animals) comes from the world itself, with its signs before it.
   rollEvent() {
-    const env = this.env, P = this.player.pos, S = env.season;
-    const nearCreek = nearestWaterDist(P.x, P.z) < 30;
-    const options = [
-      ['coldfront', S === 'winter' || S === 'autumn' ? 3 : S === 'spring' ? 1.5 : 0.3],
-      ['storm', S === 'summer' || S === 'spring' ? 3 : 1],
-      ['drystorm', S === 'summer' || S === 'autumn' ? 1.5 * env.dryness : 0],
-      ['wildfire', S !== 'winter' ? 1.6 * env.dryness : 0],
-      ['flashflood', nearCreek && env.weather.rain > 0.4 ? 3 : 0],
-      ['deluge', S !== 'winter' ? 1.2 : 0.3],
-      ['bear', S !== 'winter' ? 1.5 : 0.2],
-      ['deadfall', env.weather.wind > 0.5 && forestDensity(P.x, P.z) > 0.5 ? 2 : 0.4],
-      ['fog', 1],
-      ['quiet', 2],
-    ];
+    const env = this.env, P = this.player.pos;
+    if (env.weather.wind > 0.5 && forestDensity(P.x, P.z) > 0.5 && Math.random() < 0.5) this.fireEvent('deadfall');
+  }
+  // ---- the director. It never makes anything happen that the world would not: it watches how long the walk
+  // has gone without anything happening to you, and when it has gone quiet too long it brings forward what the
+  // world has coming (the next front), sends the nearest real herd, flock or bear to good ground of its own that
+  // lies across your way, or lets go a soaked hollow in sight. Never when you are hurt, cold or done in; and the
+  // world's own signs always come first (the sky before a front, the scolding before a bear).
+  moment(kind) { this.dir ||= { quiet: 0, t: 0, log: [] }; this.dir.quiet = 0; }
+  direct(dt) {
+    const D = this.dir ||= { quiet: 0, t: 0, log: [] }, P = this.player, st = P.stats, env = this.env;
+    D.quiet += dt;
+    if ((D.t += dt) < 10) return; D.t = 0;
+    this.watchFlood();
+    if (this.fly || this.sleeping || this.inCave || this.look) return;
+    if (D.quiet < (this.settings.pace ?? 300)) return;
+    if (st.health < 45 || st.warmth < 35 || st.energy < 20 || P.sprain > 0 || P.venom > 0.05 || this.sick > 0) return; // (it holds off)
+    const fwd = { x: -Math.sin(P.yaw), z: -Math.cos(P.yaw) }, ahead = (d) => ({ x: P.pos.x + fwd.x * d, z: P.pos.z + fwd.z * d });
+    const hr = env.time * 24, dusk = (hr > 5 && hr < 9) || (hr > 17 && hr < 21), sy = env.syn;
+    const options = [];
+    if (sy && sy.phase === 'fair' && sy.dur - sy.t > 200 && env.weather.rain < 0.05) options.push(['front', 2]);
+    if (this.slides.soil > 0.8) options.push(['slide', 3]);
+    if (this.season !== 'winter') options.push(['bear', 0.7]);
+    options.push(['deer', dusk ? 3 : 1], ['turkey', !dusk && hr > 8 && hr < 17 && this.season !== 'winter' ? 1.5 : 0]);
     let tot = 0; for (const [, w] of options) tot += w;
-    let r = Math.random() * tot, ev = 'quiet';
-    for (const [k, w] of options) { r -= w; if (r <= 0) { ev = k; break; } }
-    this.fireEvent(ev);
+    let r = Math.random() * tot;
+    for (const [k, w] of options) {
+      if ((r -= w) > 0) continue;
+      let did = false;
+      if (k === 'front') { sy.dur = sy.t + 60; did = true; } // (the next one comes on sooner: the sky shows it a good while before)
+      else if (k === 'slide') did = !!this.slides.goNear(P.pos.x, P.pos.z);
+      else { const p = ahead(k === 'bear' ? 260 : 180); did = !!this.eco.lure(k, p.x, p.z); }
+      if (did) { D.quiet = 0; D.log.push({ k, day: env.day, hr: +hr.toFixed(1) }); if (D.log.length > 40) D.log.shift(); }
+      break;
+    }
+  }
+  // A flash flood is the runoff model's own: when the headwater reservoir climbs fast under a hard rain and you
+  // are down by a small creek in a hollow, you hear it coming (not before it is so)
+  watchFlood() {
+    const F = W.flood, P = this.player.pos, D = this.dir;
+    const rise = F.fast - (D.lastFast ?? F.fast); D.lastFast = F.fast;
+    if (rise > 0.08 && F.fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
+      D.floodT = this.time; this.audio.roar(); this.moment('flood');
+      this.toast('A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
+    }
   }
   fireEvent(ev) {
     const env = this.env, P = this.player;
@@ -1382,6 +1411,7 @@ class Game {
     }
     if (!this.fly) this.eventT -= dt;
     if (this.eventT <= 0) { this.eventT = 150 + Math.random() * 180; this.rollEvent(); }
+    if (!this.fly) this.direct(dt);
     this.ambientLife(dt);
 
     if (!this.fly) this.updateStats(dt); // (survival waits while you fly)
