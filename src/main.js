@@ -11,6 +11,8 @@ import { Debris } from './game/debris.js';
 import { FloodWreck } from './game/floodwreck.js';
 import { HouseFire } from './game/housefire.js';
 import { RoomSmoke } from './render/roomsmoke.js';
+import { Weathering } from './game/weathering.js';
+import { segObb } from './world/structure/obb.js';
 import { InkPost, MASK_LAYER } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
 import { FarLand } from './render/farland.js';
@@ -141,6 +143,7 @@ class Game {
     this.floodWreck = new FloodWreck(this); // floodwater against them (game/floodwreck.js)
     this.houseFire = new HouseFire(this);   // and fire in them (game/housefire.js)
     this.roomSmoke = new RoomSmoke(this);   // the smoke filling a room (render/roomsmoke.js)
+    this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
     this.far = new FarLand(this);
@@ -433,6 +436,25 @@ class Game {
     }
     return null;
   }
+  // under a roof: in a room, and the roof of the building over this spot still there (world/structure)
+  roofedAt(x, z) { if (!this.inside(this.indoors, x, z)) return false; let ok = true; this.structures.near(x, z, 1, (S) => { if (S.roofAt(x, z) === 0) ok = false; }); return ok; }
+  // a loose board in front of you, on an old building: to pry off for the fire (world/structure)
+  salvageSpot() {
+    const P = this.player, eye = this.camera.position, f = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
+    const b = eye.clone().addScaledVector(f, 2.2);
+    let best = null, bt = 1;
+    this.structures.near(eye.x, eye.z, 2.5, (S) => {
+      if (!S.age) return;
+      S.prepare(); const la = S.toLocal(eye), lb = S.toLocal(b);
+      for (const m of S.members) {
+        if (m.state !== 0 || m.mass > 70 || !(m.mat === 'board' || m.mat === 'paint' || m.mat === 'shake') || m.layer === 'content' && m.kind !== 'bench') continue;
+        const t = segObb(m.obb, la, lb, 0.02); if (t >= 0 && t < bt) { bt = t; best = { S, m }; }
+      }
+    });
+    if (!best || best.m.cond > 0.9) return null; // (sound boards nailed fast: not by hand)
+    const p = eye.clone().addScaledVector(f, 2.2 * bt);
+    return { kind: 'salvage', x: p.x, y: p.y, z: p.z, r: 1, S: best.S, m: best.m, label: best.m.kind === 'floor' ? 'Pry up a floorboard' : best.m.kind === 'roofing' ? 'Pull off loose shakes' : 'Pry a board loose' };
+  }
   waterAt(x, z) { return waterAt(x, z); }
   canopyAt(x, z) { return forestDensity(x, z); }
   nearRiver(x, z) { return nearestWaterDist(x, z); }
@@ -507,6 +529,7 @@ class Game {
     this.picked.clear(); this.harvested.clear(); // (slept through or not: what was picked over has had its night)
     if (this.sleeping) return;
     this.chunks.refreshDetail();
+    this.weathering.dawn();
     this.toast(`Dawn, day ${this.env.day}.`, true);
     if (this.nearFire(5) || this.shelterAt(this.player.pos.x, this.player.pos.z) || this.env.indoor) this.save(true); // (a dawn at rest, by your fire or under a roof)
   }
@@ -680,6 +703,7 @@ class Game {
       if (s > bs && this.labelFor(o) !== '') { bs = s; best = o; } // (a thing with nothing to offer just now doesn't stand in the way of what has)
     });
     if (!best) best = this.eco.hangSpot() || this.work.tapSpot();   // (a tree to hang the bear bag from, if you carry one)
+    if (!best) best = this.salvageSpot();
     this.focus = best;
     this.waterFocus = null;
     if (!best && !P.swimming) {
@@ -768,6 +792,16 @@ class Game {
         break;
       }
       case 'flag': this.win(); break;
+      case 'salvage': {
+        // a board off the old place for the fire: dry if a roof kept it; and what it held may come with it
+        const { S, m } = o, n = Math.max(1, Math.min(5, Math.round(m.mass / 6))), dry = m.layer !== 'outer' && m.kind !== 'roofing';
+        if (m.carries) { this.audio.creak?.(); this.toast('It gives with a groan: it was holding something up.'); }
+        S.remove(m, 'salvage'); S.settle('salvage');
+        if (dry) this.work.dryWood(n);
+        this.inv.add('sticks', n); this.audio.chop?.();
+        this.toast(`You work the ${m.kind === 'floor' ? 'floorboard' : m.kind === 'roofing' ? 'shakes' : 'board'} loose and break it up${dry ? ', dry as tinder' : ''}. (+${n} sticks)`);
+        break;
+      }
       case 'fire': {
         const f = o.fire;
         if (f.burn > 0 && f.inside && !f.hearth) { // (no flue: scatter it and stamp it out)
@@ -1488,7 +1522,7 @@ class Game {
     const cv = this.caves.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
     this.inCave = cv && cv.u > 1.5 ? cv : null;
     this.env.underground = !!(cv && cv.u > 4);
-    this.env.indoor = !!this.inside(this.indoors, P.pos.x, P.pos.z) || !!this.inCave;
+    this.env.indoor = this.roofedAt(P.pos.x, P.pos.z) || !!this.inCave; // (in a room with its roof still over you: a hole lets the weather in)
     this.env.update(dt, P);
     this.far.update(dt);
     this.beacons.update(dt);
@@ -1520,7 +1554,7 @@ class Game {
     this.aftermath.update(dt);
     this.structures.update(dt);
     this.floodWreck.update(dt);
-    this.houseFire.update(dt); this.roomSmoke.update();
+    this.houseFire.update(dt); this.roomSmoke.update(); this.weathering.update(dt);
     this.slides.update(dt);
     for (const D of this.doors || []) {
       const want = D.open ? D.swing : 0;
