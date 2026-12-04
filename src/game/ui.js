@@ -244,7 +244,9 @@ export class UI {
       lightning: 'Lightning found you on the ridge.', coyote: 'The pack came in out of the dark, and you had nothing left to keep them off.', slide: 'The hillside let go under you and took you down with it.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
       fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.',
     }[cause] || 'The mountains kept you.';
+    const told = g.telling?.() || [];
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>
+      ${told.length ? `<div class="sub telling">${told.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
       <div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · ${(g.distToExtraction() / 1000).toFixed(1)} km from the railroad as the crow flies.</div>
       ${g.notes?.size ? `<div class="sub"><i>What the country taught you goes with you: ${g.notes.size} field note${g.notes.size === 1 ? '' : 's'}.</i></div>` : ''}
       <div class="close">${g.hasRest() ? '<button data-act="load">Wake at your last rest</button>' : ''}<button data-act="retry">Same mountains, again</button><button data-act="newworld">New mountains</button></div>`);
@@ -256,6 +258,7 @@ export class UI {
     this.show(`<h3>The train stops for you.</h3><div class="intro">The brakeman looks you up and down — the mud, the smoke, the days in your eyes — and hauls you up into the car without a word.
 
 You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountains in ${g.env.day} days, in the ${g.env.season}.</div>
+      ${(() => { const told = g.telling?.('and on the last of it the train stopped for you.') || []; return told.length ? `<div class="sub telling">${told.map((l) => `<div>${l}</div>`).join('')}</div>` : ''; })()}
       <div class="close"><button data-act="freeplay">Stay in the mountains</button><button data-act="newworld">New mountains</button></div>`);
   }
 
@@ -371,8 +374,18 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
       c.fillStyle = 'rgba(255,90,20,0.85)';
       for (const b of g.fire.burning.values()) { const [sx, sy] = toS(b.x, b.z); c.fillRect(sx - 1.5, sy - 1.5, 3, 3); }
     }
-    c.strokeStyle = 'rgba(255,243,192,0.6)'; c.lineWidth = 1.5; c.setLineDash([4, 4]);
-    c.beginPath(); g.trail.forEach(([x, z], i) => { const [sx, sy] = toS(x, z); if (i) c.lineTo(sx, sy); else c.moveTo(sx, sy); }); c.stroke(); c.setLineDash([]);
+    // your trail: pale by day, blue in the dark, grey and broken in the rain
+    c.lineWidth = 1.8;
+    for (let i = 1; i < g.trail.length; i++) {
+      const [ax, az] = g.trail[i - 1], [bx, bz, f = 0] = g.trail[i]; const [sx, sy] = toS(ax, az), [tx, ty] = toS(bx, bz);
+      if (Math.hypot(tx - sx, ty - sy) > 40) continue;
+      c.strokeStyle = f & 2 ? 'rgba(170,175,185,0.8)' : f & 1 ? 'rgba(110,150,255,0.85)' : 'rgba(255,243,192,0.65)';
+      c.setLineDash(f & 2 ? [2, 4] : [4, 4]); c.beginPath(); c.moveTo(sx, sy); c.lineTo(tx, ty); c.stroke();
+    }
+    c.setLineDash([]);
+    // and where things happened on it
+    c.font = '15px serif'; c.textAlign = 'center';
+    for (const e of g.story || []) if (e.kind !== 'note') { const [sx, sy] = toS(e.x, e.z); c.fillStyle = e.kind === 'hurt' || e.kind === 'bear' || e.kind === 'slide' || e.kind === 'flood' ? '#ff7a4a' : '#ffe9a8'; c.strokeStyle = '#000'; c.lineWidth = 3; c.strokeText('✦', sx, sy + 5); c.fillText('✦', sx, sy + 5); }
     // your pencil marks
     c.font = 'italic 15px "IM Fell English", serif'; c.textAlign = 'left';
     for (const m of g.marks || []) { const [mx, my] = toS(m.x, m.z); c.strokeStyle = '#2a1a0c'; c.lineWidth = 3; c.beginPath(); c.moveTo(mx - 6, my - 6); c.lineTo(mx + 6, my + 6); c.moveTo(mx + 6, my - 6); c.lineTo(mx - 6, my + 6); c.stroke(); c.strokeStyle = '#e8d8b0'; c.lineWidth = 1.4; c.stroke(); }
