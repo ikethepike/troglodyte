@@ -58,6 +58,20 @@ export class ChunkManager {
   }
   // building footprints, once the buildings are laid out (before any chunk is asked for)
   footprints(list, ages) { for (const w of this.workers) w.postMessage({ type: 'foot', list, ages }); }
+  // the landslides that have gone while you were here (game/slides.js): every worker builds with them
+  slides(list) { for (const w of this.workers) w.postMessage({ type: 'slides', list }); }
+  // chunks asked for before the workers heard of a new slide will come back without it: ask again for those
+  // in its way (x0, z0, x1, z1)
+  stale(b) { for (const c of this.chunks.values()) if (c.state === 'pending' && !((c.cx + 1) * CHUNK < b.x0 || c.cx * CHUNK > b.x1 || (c.cz + 1) * CHUNK < b.z0 || c.cz * CHUNK > b.z1)) c.stale = true; }
+  // Build a loaded chunk again (a slide has gone through it) while the old one stays drawn; swapped in when it
+  // comes back, or, held, when swap() is called (a slide going now moves the old ground to the new itself).
+  // Everything outside the slide is laid out exactly as before (chunkWorker), so the swap shows nothing there.
+  refresh(c, hold = false) {
+    if (c.state !== 'ready') return; // (one still coming will come with the slide in it)
+    c.refresh = true; c.hold = hold; c.next = null;
+    this.workers[this.nextWorker++ % this.workers.length].postMessage({ type: 'chunk', cx: c.cx, cz: c.cz });
+    this.pending++;
+  }
 
   reset() {
     for (const [k, c] of [...this.chunks]) this.unload(k, c);
@@ -225,13 +239,39 @@ export class ChunkManager {
     if (d.type === 'map') { const cbs = this.mapCallbacks; this.mapCallbacks = []; cbs.forEach((cb) => cb(d)); return; }
     this.pending--;
     const c = this.chunks.get(this.key(d.cx, d.cz));
+    if (c && c.refresh && c.state === 'ready') { c.refresh = false; c.next = d; if (!c.hold) this.arrivals.push(c); return; }
     if (!c || c.state !== 'pending') return;
+    if (c.stale) { c.stale = false; this.workers[this.nextWorker++ % this.workers.length].postMessage({ type: 'chunk', cx: d.cx, cz: d.cz }); this.pending++; return; }
     c.data = d;
     this.arrivals.push(c);
   }
 
-  finalize(c) {
+  // the rebuilt chunk in place of the old: its ground, what stands in the way, its plants (the trees and rocks
+  // ink over the old ones, which are the same everywhere but where the slide went)
+  swap(c) {
+    const d = c.next; c.hold = false;
+    if (!d || this.chunks.get(this.key(c.cx, c.cz)) !== c) return false;
+    c.next = null;
+    const k = this.key(c.cx, c.cz);
+    for (const [key, L] of [...(this.game.aftermath?.live || [])]) if (L.ck === k) this.game.aftermath.drop(key);
+    if (c.terrain) { this.scene.remove(c.terrain); c.terrain.geometry.dispose(); c.terrain = null; }
+    for (const o of c.colliders) this.game.colliders.remove(o);
+    c.colliders = [];
+    const detail = !!c.detail; if (detail) this.dropDetail(c);
+    c.data = d; c.charred = null; c.greened = null; c.floodsDone = null;
+    this.finalize(c, true);
+    if (c.tier) {
+      for (const t of [...TREES, ...ROCKS]) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 0, false); }
+      for (const t of UNDER) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 2, false); }
+      c.firstShow = false; this.dirty(c);
+    }
+    if (detail) this.buildDetail(c);
+    return true;
+  }
+
+  finalize(c, again = false) {
     if (!this.chunks.has(this.key(c.cx, c.cz))) return;
+    if (!again && c.next) { this.swap(c); return; }
     const d = c.data;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.terr.pos, 3));
@@ -263,9 +303,10 @@ export class ChunkManager {
     }
     this.rockColliders(c, d);
     c.state = 'ready';
-    c.firstShow = true;
+    if (!again) c.firstShow = true;
     this.applyBurns(c);
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
+    if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }
 
   // Rocks are solid where they are drawn, and nowhere else: each boulder and outcrop is sliced at

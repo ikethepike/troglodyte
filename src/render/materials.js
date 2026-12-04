@@ -16,6 +16,8 @@ export const G = {
   uPopDist: { value: 40 },
   uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
   uFlood: { value: 0 },
+  uSurge: { value: new THREE.Vector4(-9, 0, 0, 0) }, // a slide dam's breach running down one stream: (stream, from, front, height); worldgen surgeAt
+  uSurgeL: { value: 500 },
   uFlash: { value: 0 },
   uSkyCol: { value: new THREE.Color(0.4, 0.4, 0.42) }, // the sky's colour, as still water reflects it
   uAmb: { value: 1 },          // the light about, 0 (a cave, a black night) .. ~1 (noon): for unlit shaders
@@ -401,12 +403,14 @@ export function makeWaterMaterial() {
     sh.uniforms.uIce = G.uIce;
     sh.uniforms.uSnow = G.uSnow;
     sh.uniforms.uDrought = G.uDrought;
+    sh.uniforms.uSurge = G.uSurge; sh.uniforms.uSurgeL = G.uSurgeL;
     sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aSrc;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         vFlow = aFlow; vFlow2 = aFlow2;
         float rise = uFlash * aRise.x + uFlood * aRise.y - uDrought * aRise.z; // (worldgen riseK)
+        { float al = aFlow.x / 0.3; if (abs(aSrc.x - uSurge.x) < 0.5 && al > uSurge.y && al < uSurge.z) rise += uSurge.w * exp(-(al - uSurge.y) / uSurgeL) * (1.0 - smoothstep(uSurge.z - 40.0, uSurge.z, al)); } // (worldgen surgeAt)
         // a rising flood runs faster and won't freeze (worldgen iceOf); still water (lakes) excepted
         if (aFlow2.x >= 0.1) vFlow2.x = aFlow2.x + max(rise, 0.0) * 1.4;
         float stillV = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, aFlow.z));

@@ -2,6 +2,7 @@
 // Runs once per world in a worker. Produces grids + river polylines + lakes + settlement sites.
 import { makeSimplex, mulberry32, clamp, smoothstep, lerp } from '../util/noise.js';
 import { makeGeology, ROCK } from './geology.js';
+import { slideDist } from './slides.js';
 
 export const GRID = 512;          // cells per side
 export const WORLD = 4096;        // metres per side
@@ -1785,7 +1786,323 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
     // they come in clusters along the same bed
     for (let c = 0; c < 2; c++) if (rnd() < 0.5) { const a = rnd() * 6.28, dd = r * 2.5 + rnd() * 20; sinks.push({ x: p.x + Math.cos(a) * dd, z: p.z + Math.sin(a) * dd, r: r * (0.5 + rnd() * 0.5), d: r * 0.25 }); }
   }
-  return { falls, fords, caves, shelters, open, crossings, bridge, trails, roads, roadBridges, sinks, dams, rail, tunnels };
+  const { slides, slideSites } = siteSlides();
+  return { falls, fords, caves, shelters, open, crossings, bridge, trails, roads, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
+
+  // Landslides (shape: slides.js). Where they go: steep hollows (29-42° on the grid) whose soil lies on
+  // shale or the old crystalline rock, not on the sandstone that holds up the cliffs, down a fall line
+  // long enough to carry a run-out, and clear of the creeks, roads, railroad and anything built. A few
+  // went long ago and lie at every age in the world (nothing here is new); the rest are waiting, and a
+  // long enough wet spell may take one while you are here (game/slides.js).
+  function siteSlides() {
+    const rS = mulberry32(seed + 4243); // (its own stream: the features before it are as they were)
+    const bilH = (x, z) => {
+      let gx = (x + HALF) / CELL - 0.5, gz = (z + HALF) / CELL - 0.5;
+      gx = clamp(gx, 0, N - 1.001); gz = clamp(gz, 0, N - 1.001);
+      const i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j, k = j * N + i;
+      return (H[k] * (1 - fx) + H[k + 1] * fx) * (1 - fz) + (H[k + N] * (1 - fx) + H[k + N + 1] * fx) * fz;
+    };
+    const wet = (x, z, r) => { const k = cellOf2(x, z), cx = k % N, cy = (k / N) | 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const q = (cy + dy) * N + cx + dx; if (q >= 0 && q < N * N && (chan[q] || lakeId[q] >= 0)) return true; } return false; };
+    const railNear = (x, z, d) => rail && rail.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d);
+    // (nor across a game trail: the animals' way would run off a scarp)
+    const trailNear = (x, z, d) => trails.some((t) => t.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d));
+    const keep = [...caves, ...shelters, ...falls, ...dams, ...fords];
+    const all = [];
+    const tan = (d) => Math.tan(d * Math.PI / 180);
+    for (let n = 0; n < 120000 && all.length < 48; n++) {
+      const cx = 20 + Math.floor(rS() * (N - 40)), cy = 20 + Math.floor(rS() * (N - 40)), k = cy * N + cx;
+      const s = slopeAt(k);
+      if (s < tan(29) || s > tan(42) || chan[k] || lakeId[k] >= 0 || tpi[k] > 2 || acc[k] < 2) continue;
+      const p = pos(k);
+      if (Math.abs(p.x) > HALF - 160 || Math.abs(p.z) > HALF - 160) continue;
+      const rock = geo.layerAt(p.x, p.z, H[k] - 2);
+      if (rock === ROCK.SANDSTONE || (rock === ROCK.LIMESTONE && rS() < 0.7)) continue;
+      const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz), ux = -gx / gl, uz = -gz / gl, vx = -uz, vz = ux;
+      // down the fall line: as long as the ground keeps falling, short of any water, road or railroad
+      const LsWant = 24 + rS() * 28, LdMax = 26 + rS() * 34, w = clamp(LsWant * 0.45 + 4 + rS() * 8, 13, 28);
+      let reach = 0, prev = bilH(p.x, p.z), steepSum = 0, steepN = 0;
+      for (let d = 4; d <= LsWant + LdMax; d += 4) {
+        const qx = p.x + ux * d, qz = p.z + uz * d, hq = bilH(qx, qz);
+        if (hq > prev - 0.25 || wet(qx, qz, 2) || !offRoad(qx, qz, 14) || railNear(qx, qz, 30)) break;
+        if (d <= LsWant) { steepSum += (prev - hq) / 4; steepN++; }
+        prev = hq; reach = d;
+      }
+      if (reach < 44 || steepN === 0 || steepSum / steepN < tan(24)) continue;
+      const Ls = Math.min(LsWant, reach * 0.5), Ld = reach - Ls;
+      // the width of it clear too, across the head and the toe
+      let clear = true;
+      for (const [a, b] of [[0, 1], [0, -1], [Ls, 1], [Ls, -1], [reach, 1.3], [reach, -1.3]]) {
+        const qx = p.x + ux * a + vx * b * w * 0.5, qz = p.z + uz * a + vz * b * w * 0.5;
+        if (wet(qx, qz, 1) || !offRoad(qx, qz, 14) || railNear(qx, qz, 30)) { clear = false; break; }
+      }
+      for (let a = 0; a <= Ls + Ld && clear; a += 8) for (const b of [-1, 0, 1]) {
+        if (trailNear(p.x + ux * a + vx * b * w * 0.6, p.z + uz * a + vz * b * w * 0.6, 9)) { clear = false; break; }
+      }
+      if (!clear) continue;
+      const mid = { x: p.x + ux * reach * 0.5, z: p.z + uz * reach * 0.5 };
+      if (!clearOf(mid, 150 + reach * 0.5) || !awayFromStart(mid, 260) || !clearOf(mid, 90 + reach * 0.5, keep) || !clearOf(mid, 70 + reach * 0.5, sinks) || !clearOf(mid, 160, all.map((S) => ({ x: S.x + S.ux * (S.Ls + S.Ld) * 0.5, z: S.z + S.uz * (S.Ls + S.Ld) * 0.5 })))) continue;
+      all.push({ x: p.x, z: p.z, ux, uz, Ls, Ld, w, D: 1.6 + rS() * 2.2, score: -tpi[k] * 0.1 + Math.log(acc[k]) * 0.3 + rS() });
+    }
+    // the ones that went long ago: the likeliest hollows more often, at every age
+    all.sort((a, b) => b.score - a.score);
+    const slides = [], slideSites = [];
+    for (const S of all) {
+      delete S.score;
+      if (slides.length < 14 && rS() < 0.55) {
+        const r = rS();
+        S.age = r < 0.22 ? 1 + rS() * 4 : r < 0.7 ? 8 + rS() * 37 : 60 + rS() * 140;
+        slides.push(S);
+      } else slideSites.push(S);
+    }
+    return { slides, slideSites: slideSites.concat(siteReaching(all.concat(slideSites))) };
+  }
+
+  // Hollows over something: the same steep, soaked hollows, but over a road, the railroad, a small creek or
+  // a homeplace, so that when one goes (only ever while you are here: game/slides.js) it comes down on it.
+  // The toe heaps over the road or the track bed, dams the creek, wrecks the house (worldgen sample, the
+  // slides that "reach"). Never over the big river or a lake, a fall, a mill or beaver dam, a ford or a
+  // crossing, a bridge, a trestle or a tunnel mouth, the flag stop or where you wake.
+  function siteReaching(taken) {
+    const rS = mulberry32(seed + 4247);
+    const bilH = (x, z) => {
+      let gx = (x + HALF) / CELL - 0.5, gz = (z + HALF) / CELL - 0.5;
+      gx = clamp(gx, 0, N - 1.001); gz = clamp(gz, 0, N - 1.001);
+      const i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j, k = j * N + i;
+      return (H[k] * (1 - fx) + H[k + 1] * fx) * (1 - fz) + (H[k + N] * (1 - fx) + H[k + N + 1] * fx) * fz;
+    };
+    // the big water: cells within reach of a stream 6 m wide and more, and the lakes
+    const big = new Uint8Array(N * N);
+    for (const r of rivers) for (const p of r) {
+      if (!(p.w >= 6)) continue;
+      const R = Math.ceil((p.w / 2 + 8) / CELL), ci = Math.floor((p.x + HALF) / CELL), cj = Math.floor((p.z + HALF) / CELL);
+      for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N) big[j * N + i] = 1; }
+    }
+    const bigAt = (x, z) => { const k = cellOf2(x, z); return big[k] || lakeId[k] >= 0; };
+    const chanAt = (x, z) => { const k = cellOf2(x, z); for (const o of [0, 1, -1, N, -N]) if (chan[k + o]) return true; return false; };
+    // the roads and the track on the grid (1 a road, 2 the track on the ground, 4 the track on a trestle, a high
+    // fill or in a tunnel: never to be buried), a cell and its neighbours
+    const built = new Uint8Array(N * N);
+    const mark = (x, z, v) => { const ci = Math.floor((x + HALF) / CELL), cj = Math.floor((z + HALF) / CELL); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N) built[j * N + i] |= v; } };
+    // (a road's own cells: the toe has to lie over its bed, not near it)
+    for (const L of roads) for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 3); for (let t = 0; t <= n; t++) built[cellOf2(a.x + (b.x - a.x) * t / n, a.z + (b.z - a.z) * t / n)] |= 1; }
+    // (a cutting is just where a slide comes down on a line: the classic case. Not a fill over 4 m)
+    for (const q of rail || []) {
+      const k = cellOf2(q.x, q.z);
+      if (q.tun || q.h - bilH(q.x, q.z) > 4 || chan[k]) built[k] |= 4; // (where it bridges a creek: that cell only)
+      else mark(q.x, q.z, 2);
+    }
+    const builtAt = (x, z) => built[cellOf2(x, z)];
+    // the small streams' own points, by 32 m square (a creek is dammed only where its water runs under the toe)
+    const creekB = new Map();
+    for (const r of rivers) r.forEach((q, i) => { if (q.w < 6) { const k = Math.floor(q.x / 32) * 100003 + Math.floor(q.z / 32); let a = creekB.get(k); if (!a) creekB.set(k, (a = [])); a.push([q, r, i]); } });
+    // a dam's ridge reaches across the valley floor on each side until the ground stands above its crest (none
+    // where the floor is too broad for a slide to fill: the creek goes round the toe)
+    const damOver = (cr, H) => {
+      const top = cr.lvl + H, ext = [];
+      for (const sd of [-1, 1]) { let got = 0; for (let c = 4; c <= 140; c += 4) if (bilH(cr.x - cr.tz * sd * c, cr.z + cr.tx * sd * c) >= top + 0.4) { got = c; break; } if (!got) return null; ext.push(got); }
+      return { ...cr, H, cN: ext[0], cP: ext[1] };
+    };
+    const creekUnder = (S) => {
+      const L = S.Ls + S.Ld, xs = [S.x, S.x + S.ux * L], zs = [S.z, S.z + S.uz * L], m = S.w;
+      for (let i = Math.floor((Math.min(...xs) - m) / 32); i <= Math.floor((Math.max(...xs) + m) / 32); i++) for (let j = Math.floor((Math.min(...zs) - m) / 32); j <= Math.floor((Math.max(...zs) + m) / 32); j++)
+        for (const [q, r, k] of creekB.get(i * 100003 + j) || []) {
+          if (!(slideDist(S, q.x, q.z) < -3 && (q.x - S.x) * S.ux + (q.z - S.z) * S.uz > S.Ls * 0.8)) continue;
+          // (across it, with open creek above and below: not the slide's own hollow, whose creek starts in it)
+          const a = r[Math.max(0, k - 2)], b = r[Math.min(r.length - 1, k + 2)], tl = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          if (Math.abs(((b.x - a.x) * S.ux + (b.z - a.z) * S.uz) / tl) > 0.7) continue;
+          let up = -1, dn = false;
+          for (let d = 2; d <= 14; d++) { if (up < 0 && k - d >= 0 && slideDist(S, r[k - d].x, r[k - d].z) > 3) up = k - d; if (k + d < r.length && slideDist(S, r[k + d].x, r[k + d].z) > 3) dn = true; }
+          // (its crest is reckoned from the creek where it comes out from under the heap above: that is where the
+          // pond starts, and a steep creek may fall metres under the toe)
+          if (up >= 0 && dn) { const t2 = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: q.x, z: q.z, tx: (b.x - a.x) / t2, tz: (b.z - a.z) / t2, lvl: Math.max(q.lvl, r[up].lvl) }; }
+        }
+      return null;
+    };
+    const BUILT = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);
+    const avoid = [...caves, ...shelters, ...falls, ...dams, ...fords, ...crossings, ...roadBridges, ...(bridge ? [bridge] : []), ...sites.filter((q) => q.kind === 'quarry' || q.kind === 'mill' || q.kind === 'beaver' || q.kind === 'lookout' || q.kind === 'overlook')];
+    const town = sites.find((q) => q.kind === 'town');
+    const tan = (d) => Math.tan(d * Math.PI / 180);
+    const mids = taken.map((S) => ({ x: S.x + S.ux * (S.Ls + S.Ld) * 0.5, z: S.z + S.uz * (S.Ls + S.Ld) * 0.5 }));
+    const out = [];
+    for (let n = 0; n < 160000 && out.length < 22; n++) {
+      const cx = 20 + Math.floor(rS() * (N - 40)), cy = 20 + Math.floor(rS() * (N - 40)), k = cy * N + cx;
+      const s = slopeAt(k);
+      if (s < tan(29) || s > tan(42) || chan[k] || lakeId[k] >= 0 || tpi[k] > 2 || acc[k] < 2) continue;
+      const p = pos(k);
+      if (Math.abs(p.x) > HALF - 160 || Math.abs(p.z) > HALF - 160) continue;
+      const rock = geo.layerAt(p.x, p.z, H[k] - 2);
+      if (rock === ROCK.SANDSTONE || (rock === ROCK.LIMESTONE && rS() < 0.7)) continue;
+      const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz), ux = -gx / gl, uz = -gz / gl, vx = -uz, vz = ux;
+      const LsWant = 24 + rS() * 28, LdMax = 30 + rS() * 40, w = clamp(LsWant * 0.45 + 4 + rS() * 8, 13, 28);
+      // down the fall line as long as the ground falls: across a road, the track, a creek (but not the big water)
+      let reach = 0, prev = bilH(p.x, p.z), steepSum = 0, steepN = 0;
+      for (let d = 4; d <= LsWant + LdMax; d += 4) {
+        const qx = p.x + ux * d, qz = p.z + uz * d, hq = bilH(qx, qz);
+        if (hq > prev - 0.25 || bigAt(qx, qz)) break;
+        if (d <= LsWant) { steepSum += (prev - hq) / 4; steepN++; }
+        prev = hq; reach = d;
+      }
+      if (reach < 44 || steepN === 0 || steepSum / steepN < tan(24)) continue;
+      const Ls = Math.min(LsWant, reach * 0.5), Ld = reach - Ls;
+      // what it would come down on (the toe, and the chute for a road or track across the slope)
+      const hits = {};
+      let bad = false;
+      const pts = [];
+      for (let a = 0; a <= reach + 6; a += 4) for (const b of [-1, -0.5, 0, 0.5, 1]) { const half = a > Ls * 0.7 ? w * 0.68 : w * 0.5; pts.push([p.x + ux * a + vx * b * half, p.z + uz * a + vz * b * half, a]); }
+      const shape = { x: p.x, z: p.z, ux, uz, Ls, Ld, w };
+      for (const [x, z, a] of pts) {
+        if (bigAt(x, z)) { bad = true; break; }
+        const b = builtAt(x, z);
+        if (b & 4) { bad = true; break; } // (the track on the ground only: never a trestle, a high fill or a tunnel)
+        if (slideDist(shape, x, z) > -2) continue; // (what it comes down on lies under it, not beside it)
+        if (b & 1) hits.road = 1;
+        if (b & 2) hits.rail = 1;
+      }
+      if (bad) continue;
+      const cross = creekUnder({ x: p.x, z: p.z, ux, uz, Ls, Ld, w });
+      if (cross) hits.creek = 1;
+      const mid = { x: p.x + ux * reach * 0.5, z: p.z + uz * reach * 0.5 }, toe = { x: p.x + ux * reach, z: p.z + uz * reach };
+      // (the homeplace just inside the toe's front: the heap's leading edge comes in against it and through it,
+      // racking it over and burying it to the sills, not swallowing it)
+      for (const q of sites) { if (!BUILT.has(q.kind)) continue; const dd = slideDist({ x: p.x, z: p.z, ux, uz, Ls, Ld, w }, q.x, q.z); if (dd < -0.5 && dd > -3.5 && (q.x - p.x) * ux + (q.z - p.z) * uz > Ls + Ld * 0.5) hits.build = 1; }
+      if (!Object.keys(hits).length) continue;
+      if (!clearOf(mid, 90 + reach * 0.5, avoid) || !clearOf(toe, 60, avoid) || !awayFromStart(mid, 300) || (town && Math.hypot(town.x - mid.x, town.z - mid.z) < 300 + reach * 0.5)) continue;
+      if (!clearOf(mid, 70 + reach * 0.5, sinks) || !clearOf(mid, 160, mids)) continue;
+      // (a slide that comes in on a homeplace is a shallow one: the earth at the walls a metre or so deep)
+      const S = { x: p.x, z: p.z, ux, uz, Ls, Ld, w, D: hits.build ? 0.9 + rS() * 0.5 : 1.6 + rS() * 2.2, reach: 1, hits };
+      if (cross) { const dm = damOver(cross, 2.5 + rS() * 3); if (dm) S.dam = dm; }
+      out.push(S); mids.push(mid);
+    }
+    // Over the railroad, where it runs along the foot of a slope or is cut into one. The valley sides along the
+    // big river are gentler than a hollow's head, but where the line is cut in the bank stands at 1:1 and the
+    // slope above is undercut: that is where the hill comes down on the track. A crown a slide's length up the
+    // slope from the line, its run-out down onto the bed.
+    if (rail) {
+      const order = rail.map((q, i) => i).filter((i) => i % 3 === 0);
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rS() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      let got = 0;
+      for (const qi of order) {
+        if (got >= 3) break;
+        const q = rail[qi], kq = cellOf2(q.x, q.z);
+        if (q.tun || bilH(q.x, q.z) - q.h < -2.5 || builtAt(q.x, q.z) & 4) continue; // (in a cutting, at grade or on a low fill at the foot of the slope)
+        const [gx, gz] = gradAt(kq), gl = Math.hypot(gx, gz);
+        if (gl < tan(14)) continue;
+        const Ls = 20 + rS() * 14, Ld = 22 + rS() * 14, L = Ls + Ld, w = clamp(Ls * 0.45 + 4 + rS() * 6, 13, 24);
+        const cx0 = q.x + gx / gl * (L - 6), cz0 = q.z + gz / gl * (L - 6), kc = cellOf2(cx0, cz0);
+        if (slopeAt(kc) < tan(16) || chan[kc] || lakeId[kc] >= 0) continue; // (gentler than a hollow's head: the line undercuts it)
+        const rock = geo.layerAt(cx0, cz0, H[kc] - 2);
+        if (rock === ROCK.SANDSTONE) continue;
+        const [hx, hz] = gradAt(kc), hl = Math.hypot(hx, hz), ux = -hx / hl, uz = -hz / hl, vx = -uz, vz = ux;
+        // its fall line has to come down on the track, falling all the way
+        const along = (q.x - cx0) * ux + (q.z - cz0) * uz, off = Math.abs(-(q.x - cx0) * uz + (q.z - cz0) * ux);
+        if (along < L - 14 || along > L + 4 || off > w * 0.35) continue;
+        let ok = true, prev = bilH(cx0, cz0), sum = 0;
+        for (let d = 4; d <= Ls; d += 4) { const hq = bilH(cx0 + ux * d, cz0 + uz * d); if (hq > prev - 0.2) { ok = false; break; } sum += (prev - hq) / 4; prev = hq; }
+        if (!ok || sum / Math.floor(Ls / 4) < tan(14)) continue;
+        const hits = { rail: 1 };
+        for (let a = 0; a <= L + 6 && ok; a += 4) for (const b of [-1, -0.5, 0, 0.5, 1]) {
+          const half = a > Ls * 0.7 ? w * 0.68 : w * 0.5, x = cx0 + ux * a + vx * b * half, z = cz0 + uz * a + vz * b * half;
+          if (bigAt(x, z) || builtAt(x, z) & 4) { ok = false; break; }
+          if (builtAt(x, z) & 1 && slideDist({ x: cx0, z: cz0, ux, uz, Ls, Ld, w }, x, z) < -2) hits.road = 1;
+        }
+        if (!ok) continue;
+        const cross = creekUnder({ x: cx0, z: cz0, ux, uz, Ls, Ld, w });
+        if (cross) hits.creek = 1;
+        const mid = { x: cx0 + ux * L * 0.5, z: cz0 + uz * L * 0.5 }, toe = { x: cx0 + ux * L, z: cz0 + uz * L };
+        if (!clearOf(mid, 90 + L * 0.5, avoid) || !clearOf(toe, 60, avoid) || !awayFromStart(mid, 300) || (town && Math.hypot(town.x - mid.x, town.z - mid.z) < 300 + L * 0.5)) continue;
+        if (!clearOf(mid, 70 + L * 0.5, sinks) || !clearOf(mid, 160, mids)) continue;
+        const dm = cross && damOver(cross, 2.5 + rS() * 3);
+        out.push({ x: cx0, z: cz0, ux, uz, Ls, Ld, w, D: 1.4 + rS() * 1.6, reach: 1, hits, ...(dm ? { dam: dm } : {}) }); mids.push(mid); got++;
+      }
+    }
+    // Behind a homeplace: a slide off the slope above it, whose toe's front edge comes in against the buildings
+    // (game/slides.js wrecks what it reaches: racked over, buried to the sills)
+    {
+      const homes = sites.filter((q) => BUILT.has(q.kind));
+      for (let i = homes.length - 1; i > 0; i--) { const j = Math.floor(rS() * (i + 1)); [homes[i], homes[j]] = [homes[j], homes[i]]; }
+      let got = 0;
+      for (const q of homes) {
+        if (got >= 2) break;
+        // up the steepest way from it, at a few headings
+        for (let tr = 0; tr < 6 && got < 2; tr++) {
+          const ang = rS() * 6.283, Ls = 20 + rS() * 14, Ld = 20 + rS() * 12, L = Ls + Ld, w = clamp(Ls * 0.45 + 4 + rS() * 6, 14, 24), hwd = w * 0.675;
+          const back = L - 2.5, cx0 = q.x + Math.cos(ang) * back, cz0 = q.z + Math.sin(ang) * back, kc = cellOf2(cx0, cz0);
+          if (bilH(cx0, cz0) - bilH(q.x, q.z) < back * tan(12) || slopeAt(kc) < tan(18) || chan[kc] || lakeId[kc] >= 0) continue;
+          if (geo.layerAt(cx0, cz0, H[kc] - 2) === ROCK.SANDSTONE) continue;
+          const [hx, hz] = gradAt(kc), hl = Math.hypot(hx, hz), ux = -hx / hl, uz = -hz / hl, vx = -uz, vz = ux;
+          const S = { x: cx0, z: cz0, ux, uz, Ls, Ld, w }, dd = slideDist(S, q.x, q.z);
+          if (!(dd < -0.5 && dd > -3.5) || (q.x - cx0) * ux + (q.z - cz0) * uz < Ls + Ld * 0.5) continue;
+          let ok = true, prev = bilH(cx0, cz0), sum = 0;
+          for (let d = 4; d <= Ls; d += 4) { const hq = bilH(cx0 + ux * d, cz0 + uz * d); if (hq > prev - 0.2) { ok = false; break; } sum += (prev - hq) / 4; prev = hq; }
+          if (!ok || sum / Math.floor(Ls / 4) < tan(17)) continue;
+          const hits = { build: 1 };
+          for (let a2 = 0; a2 <= L + 6 && ok; a2 += 4) for (const b2 of [-1, -0.5, 0, 0.5, 1]) {
+            const half = a2 > Ls * 0.7 ? hwd : w * 0.5, x = cx0 + ux * a2 + vx * b2 * half, z = cz0 + uz * a2 + vz * b2 * half;
+            if (bigAt(x, z) || builtAt(x, z) & 4) { ok = false; break; }
+            if (slideDist(S, x, z) > -2) continue;
+            if (builtAt(x, z) & 1) hits.road = 1;
+            if (builtAt(x, z) & 2) hits.rail = 1;
+          }
+          if (!ok) continue;
+          const mid = { x: cx0 + ux * L * 0.5, z: cz0 + uz * L * 0.5 };
+          if (!clearOf(mid, 60 + L * 0.5, avoid) || !awayFromStart(mid, 300) || (town && Math.hypot(town.x - mid.x, town.z - mid.z) < 300 + L * 0.5)) continue;
+          if (!clearOf(mid, 70 + L * 0.5, sinks) || !clearOf(mid, 160, mids)) continue;
+          const cross = creekUnder(S), dm = cross && damOver(cross, 2.5 + rS() * 3);
+          if (cross) hits.creek = 1;
+          out.push({ ...S, D: 0.9 + rS() * 0.5, reach: 1, hits, ...(dm ? { dam: dm } : {}) }); mids.push(mid); got++;
+          break;
+        }
+      }
+    }
+    // Across a creek: a slide off a steep valley side whose toe runs out over the creek at its foot and stops
+    // it (game/slides.js: the pond behind it, and its breaking out). A crown up the side, square to the creek.
+    {
+      const pts = [];
+      rivers.forEach((r, ri) => { for (let i = 10; i < r.length - 10; i++) { const q = r[i]; if (q.w >= 0.4 && q.w < 4 && !q.pool && !q.fall) pts.push([r, i]); } });
+      for (let i = pts.length - 1; i > 0; i--) { const j = Math.floor(rS() * (i + 1)); [pts[i], pts[j]] = [pts[j], pts[i]]; }
+      let got = 0;
+      for (const [r, i] of pts) {
+        if (got >= 3) break;
+        const q = r[i], a = r[i - 2], b = r[i + 2], tl = Math.hypot(b.x - a.x, b.z - a.z) || 1, tx = (b.x - a.x) / tl, tz = (b.z - a.z) / tl;
+        // the steeper side of the valley
+        let side = 0, rise = 0;
+        for (const sd of [-1, 1]) { const h1 = Math.max((bilH(q.x - tz * sd * 40, q.z + tx * sd * 40) - q.lvl) / 40, (bilH(q.x - tz * sd * 70, q.z + tx * sd * 70) - q.lvl) / 70); if (h1 > rise) { rise = h1; side = sd; } }
+        if (rise < tan(14)) continue;
+        // (a narrow valley: the far side rises too, so the heap fills the floor from side to side)
+        const far = (bilH(q.x + tz * side * 20, q.z - tx * side * 20) - q.lvl) / 20;
+        if (far < tan(6)) continue;
+        const Ls = 22 + rS() * 16, Ld = 22 + rS() * 14, L = Ls + Ld, w = clamp(Ls * 0.45 + 4 + rS() * 6, 14, 26), hwd = w * 0.675;
+        const back = Ls + Ld * 0.4, cx0 = q.x - tz * side * back, cz0 = q.z + tx * side * back, kc = cellOf2(cx0, cz0);
+        if (slopeAt(kc) < tan(18) || chan[kc] || lakeId[kc] >= 0) continue;
+        if (geo.layerAt(cx0, cz0, H[kc] - 2) === ROCK.SANDSTONE) continue;
+        const [hx, hz] = gradAt(kc), hl = Math.hypot(hx, hz), ux = -hx / hl, uz = -hz / hl, vx = -uz, vz = ux;
+        const along = (q.x - cx0) * ux + (q.z - cz0) * uz, off = Math.abs(-(q.x - cx0) * uz + (q.z - cz0) * ux);
+        if (along < Ls * 0.8 || along > L - hwd * 0.4 || off > w * 0.35) continue;
+        let ok = true, prev = bilH(cx0, cz0), sum = 0;
+        for (let d = 4; d <= Ls; d += 4) { const hq = bilH(cx0 + ux * d, cz0 + uz * d); if (hq > prev - 0.2) { ok = false; break; } sum += (prev - hq) / 4; prev = hq; }
+        if (!ok || sum / Math.floor(Ls / 4) < tan(17)) continue;
+        const S = { x: cx0, z: cz0, ux, uz, Ls, Ld, w };
+        const cross = creekUnder(S);
+        if (!cross) continue;
+        const hits = { creek: 1 };
+        for (let a2 = 0; a2 <= L + 6 && ok; a2 += 4) for (const b2 of [-1, -0.5, 0, 0.5, 1]) {
+          const half = a2 > Ls * 0.7 ? hwd : w * 0.5, x = cx0 + ux * a2 + vx * b2 * half, z = cz0 + uz * a2 + vz * b2 * half;
+          if (bigAt(x, z) || builtAt(x, z) & 4) { ok = false; break; }
+          if (slideDist(S, x, z) > -2) continue;
+          if (builtAt(x, z) & 1) hits.road = 1;
+          if (builtAt(x, z) & 2) hits.rail = 1;
+        }
+        if (!ok) continue;
+        const mid = { x: cx0 + ux * L * 0.5, z: cz0 + uz * L * 0.5 }, toe = { x: cx0 + ux * L, z: cz0 + uz * L };
+        if (!clearOf(mid, 90 + L * 0.5, avoid) || !clearOf(toe, 60, avoid) || !awayFromStart(mid, 300) || (town && Math.hypot(town.x - mid.x, town.z - mid.z) < 300 + L * 0.5)) continue;
+        if (!clearOf(mid, 70 + L * 0.5, sinks) || !clearOf(mid, 160, mids)) continue;
+        const dm = damOver(cross, 2.5 + rS() * 3);
+        if (!dm) continue;
+        out.push({ ...S, D: 2.4 + rS() * 1.6, reach: 1, hits, dam: dm }); mids.push(mid); got++;
+      }
+    }
+    return out;
+  }
 }
 
 function pickSites(H, F, acc, lakeId, tpi, seed, chan) {

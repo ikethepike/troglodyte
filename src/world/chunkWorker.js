@@ -1,10 +1,10 @@
 // Web Worker: builds terrain + an ecologically placed forest for each chunk, off the main thread.
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt } from './worldgen.js';
-import { mulberry32, smoothstep } from '../util/noise.js';
-import { ALL_TYPES, CANOPY } from './floraDefs.js';
-import { waterAt as forageWater, riverRaw as forageReach } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt } from './worldgen.js';
+import { mulberry32, smoothstep, clamp } from '../util/noise.js';
+import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
+import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
 
 const info = {};
 
@@ -24,6 +24,16 @@ function terrainColor(x, z, nx, ny, nz, inf, out) {
   if (steep > 0) {
     const rc = ROCK_COL[rockAt(x, z, inf.h)];
     r += (rc[0] - r) * steep; g += (rc[1] - g) * steep; b += (rc[2] - b) * steep;
+  }
+  // a fresh landslide: the raw subsoil the sheet slid off, the colour of what it weathered from (olive-brown
+  // on shale, the red-orange clay of the old crystalline rock and of limestone), streaked where it
+  // gullied; the scarp a cut bank of the same. It greens and browns over in ten years or so
+  const sb = inf.slideBare || 0;
+  if (sb > 0) {
+    const rk = rockAt(x, z, inf.h - 1.5), streak = noiseD(x * 0.4 + z * 0.08, z * 0.4 - x * 0.08) * 0.05;
+    const cc = rk === ROCK.SHALE ? [0.5, 0.39, 0.27] : rk === ROCK.SANDSTONE ? [0.66, 0.5, 0.32] : [0.64, 0.38, 0.22];
+    const t = sb * 0.9;
+    r += (cc[0] + streak + n2 * 0.04 - r) * t; g += (cc[1] + streak * 0.8 + n2 * 0.03 - g) * t; b += (cc[2] + streak * 0.5 - b) * t;
   }
   // old road: two worn ruts with grass growing down the middle
   // the railroad: grey crushed-stone ballast, darker where cinders from a century of engines lie in it
@@ -105,6 +115,7 @@ class Bucket {
   }
 }
 
+const TREES_SET = new Set(TREES), ROCKS_SET = new Set(ROCKS);
 const TRUNK_R = { chestnut: 0.6, oak: 0.6, maple: 0.45, poplar: 0.55, sycamore: 0.55, beech: 0.5, birch: 0.2, hemlock: 0.55, whitepine: 0.6, pitchpine: 0.42, spruce: 0.4, snag: 0.45, dogwood: 0.12 };
 const SPECIES = CANOPY;
 
@@ -150,11 +161,16 @@ function buildChunk(cx, cz) {
   const colliders = [];
   // [x, z, r, kind, y0, y1] — kind 0 solid, 1 slows you; y-range lets you hop low things
   const col = (x, z, r, y0 = NaN, y1 = NaN) => colliders.push(x, z, r, 0, y0, y1);
-  const terr = buildTerrain(cx, cz);
+  // a slide that went while you were here: the plants are laid out on the ground as it was (so every one
+  // outside the slide keeps its place and its name), then the ground goes and what stood on it with it
+  const overlaps = (S) => !(S.x1 < x0 - 12 || S.x0 > x0 + CHUNK + 12 || S.z1 < z0 - 12 || S.z0 > z0 + CHUNK + 12);
+  const liveHere = liveSlides().filter(overlaps);
+  if (liveHere.length) useLiveSlides(false);
+  let terr = buildTerrain(cx, cz);
   const inBounds = (x, z) => Math.abs(x) < HALF + 30 && Math.abs(z) < HALF + 30;
 
   // the drawn ground (this chunk's lattice): things are set on it, so trunks and stones meet it
-  const LP = terr.pos, NL = SEG + 1, LSP = CHUNK / SEG;
+  let LP = terr.pos; const NL = SEG + 1, LSP = CHUNK / SEG;
   const latH = (x, z, h) => {
     const gx = (x - x0) / LSP, gz = (z - z0) / LSP, i = Math.floor(gx), j = Math.floor(gz);
     if (i < 0 || j < 0 || i >= SEG || j >= SEG) return h;
@@ -175,6 +191,13 @@ function buildChunk(cx, cz) {
     e.dens = forestDensity(x, z);
     e.cl = clearing(x, z, info);
     const F = fieldAt(x, z); e.ff = F.f; e.fage = F.age; e.fkind = F.P?.kind;
+    // a landslide's chute grows back the way an old field does (raw ground; broomsedge and blackberry;
+    // then a crowded stand of tulip poplar and pine, every stem the same age), as long as it has been open
+    e.slide = info.slide || 0; e.slideBare = info.slideBare || 0; e.slideZone = info.slideZone || 0; e.slideAge = info.slideAge || 0; e.slideField = false;
+    if (e.slide > 0.25 && e.slideZone === 1 && e.slideAge < 90) {
+      const k = e.slide * (1 - smoothstep(50, 90, e.slideAge));
+      if (k > e.ff) { e.ff = k; e.fage = clamp(0.3 + e.slideAge / 100, 0, 1); e.fkind = 'slide'; e.slideField = true; e.dens = Math.min(e.dens, 0.55); }
+    }
     return e;
   };
   const W = {};
@@ -207,7 +230,8 @@ function buildChunk(cx, cz) {
     // cliff bands: the ground itself is the face wherever it breaks steeper than ~45° (the strata, at
     // full resolution: worldgen sample()), bare rock coloured by its bed; here and there a block juts
     // from it (a fall's amphitheatre is cliff too, though its site is kept clear of everything else)
-    if (e.slope > 1.0 && (!e.cl || e.spray > 0.05) && e.riverD > 1 && rC < 0.06 + (e.slope - 1) * 0.07) {
+    // (a slide's scarp is a cut bank in the soil, not a ledge: nothing juts from it)
+    if (e.slope > 1.0 && (!e.cl || e.spray > 0.05) && e.riverD > 1 && !(e.slide > 0.1 && e.slideAge < 90) && rC < 0.06 + (e.slope - 1) * 0.07) {
       const sc = 1.3 + rnd() * 1.4;
       const tc = ROCK_TINT[rockAt(x, z, e.h)], tv = (0.9 + rnd() * 0.2) * (1 - e.spray * 0.45); // (wet with spray near the fall)
       B.outcrop.push(x, e.h - sc * (0.55 + Math.min(1.2, e.slope) * 0.7), z, rnd() * 6.28, sc * 1.2, sc * (1.1 + rnd() * 0.6), sc, 0, 0, tc[0] * tv, tc[1] * tv, tc[2] * tv);
@@ -254,7 +278,7 @@ function buildChunk(cx, cz) {
     }
     if (rB < 0.04 + Math.max(0, rockiness) * 0.2) {
       if (e.cl === 2 || e.riverD < 0.5 || e.bar > 0.3 || blocked(x, z, 0.3)) continue;
-      if (e.slope > 0.75 && rockiness > 0.05 && rC < 0.45 && !e.cl) {
+      if (e.slope > 0.75 && rockiness > 0.05 && rC < 0.45 && !e.cl && !(e.slide > 0.1 && e.slideAge < 90)) {
         const sc = 1.1 + rnd() * 1.6;
         // sunk by the fall of the slope across its own width, so the downhill side doesn't float
         B.outcrop.push(x, e.h - sc * (0.35 + Math.min(1.2, e.slope) * 0.8), z, rnd() * 6.28, sc, sc * (0.8 + rnd() * 0.5), sc, 0, 0, 0.9 + rnd() * 0.2, 0.88, 0.84);
@@ -269,6 +293,61 @@ function buildChunk(cx, cz) {
     }
   }
 
+  // ---- what a slide brought down: trunks with their root plates torn up lying jumbled down the chute and in
+  // the toe (grey and rotten as the years go, then gone into the ground), and blocks of the rock it broke out
+  const slideDebris = (list) => { for (const S of list) {
+    if (S.x1 < x0 - 2 || S.x0 > x0 + CHUNK + 2 || S.z1 < z0 - 2 || S.z0 > z0 + CHUNK + 2 || S.p < 1) continue;
+    if (S.age > 70) continue;
+    const sr = mulberry32(((S.x * 31 + S.z * 17) | 0) ^ 0x51d3), fresh = 1 - smoothstep(4, 30, S.age);
+    const n = Math.round((S.Ls + S.Ld) * S.w / 110);
+    for (let q = 0; q < n * 2; q++) {
+      // along the fall line, mostly in the toe and the lower chute; across it, within the slide
+      const u = S.Ls * 0.45 + sr() * (S.Ls * 0.55 + S.Ld * 0.85), v = (sr() - 0.5) * (u > S.Ls ? S.hwd : S.hw) * 1.5;
+      const x = S.x + S.ux * u - S.uz * v, z = S.z + S.uz * u + S.ux * v, ra = sr(), rb = sr(), rc = sr();
+      if (x < x0 || x >= x0 + CHUNK || z < z0 || z >= z0 + CHUNK || !inBounds(x, z)) continue;
+      const h = latH(x, z, sample(x, z, info));
+      if ((info.slide || 0) < 0.4 || info.riverD < 1.5 || blocked(x, z, 0.6)) continue;
+      // stone: what broke out of the ledge at the head
+      if (ra < 0.35) {
+        const sc = 0.4 + rb * 0.9, tc = ROCK_TINT[rockAt(x, z, h + 4)];
+        B[S.age > 15 ? 'mrock' : 'rock'].push(x, h - sc * 0.35, z, rc * 6.28, sc * (0.9 + rc * 0.4), sc * (0.6 + rb * 0.3), sc, 0, 0, tc[0], tc[1], tc[2]);
+        occupy(x, z, sc * 1.05);
+        continue;
+      }
+      if (q >= n) continue; // (as many trunks as stones and no more)
+      // a trunk: pointing on down the slide, give or take, the root plate up the hill. It lies along the fall
+      // of the ground under it (sheared to it: the slide's floor is no level place)
+      const sc = 0.75 + rc * 0.45, down = Math.atan2(-S.uz, S.ux);
+      // the line it lies along: through the ground at its two ends, let down to the lowest of the ground
+      // between (half buried in what came down with it in places, rather than bridging a hollow in the air)
+      const G = (xx, zz) => { const g = latH(xx, zz, NaN); return Number.isNaN(g) ? groundAt(xx, zz) : g; }; // (past this chunk: the next one's drawn ground)
+      const fit = (yaw, l0, l1, rough) => {
+        const c = Math.cos(yaw), sn = Math.sin(yaw), ga = G(x + c * l0, z - sn * l0), gb = G(x + c * l1, z - sn * l1), k = (gb - ga) / (l1 - l0);
+        if (Math.abs(k) > 0.85) return null;
+        let lo = 1e9, hi = -1e9;
+        for (let t = 0; t <= 1; t += 0.1) { const l = l0 + (l1 - l0) * t, xx = x + c * l, zz = z - sn * l; if (t > 0.05 && blocked(xx, zz, 0.2)) return null; const d = G(xx, zz) - (ga + k * (l - l0)); lo = Math.min(lo, d); hi = Math.max(hi, d); }
+        if (hi - lo > rough) return null; // (too broken for one straight trunk)
+        return { c, sn, k, y: ga - k * l0 + lo + 0.15 - h };
+      };
+      const put = (bk, f, y, r, g, b) => { bk.m.push(f.c * sc, f.k * sc, -f.sn * sc, 0, 0, sc, 0, 0, f.sn * sc, 0, f.c * sc, 0, x, y + f.y, z, 1); bk.c.push(r, g, b); };
+      let f = null;
+      if (fresh > 0.3 && ra < 0.35 + 0.4 * fresh) {
+        for (let tr = 0; tr < 4 && !f; tr++) f = fit(down + (rb - 0.5) * 1.6 + tr * 0.5 * (tr % 2 ? 1 : -1), 0, 10 * sc, 1.8);
+        if (!f) continue;
+        put(B.windthrow, f, h - 0.25, 0.9 - S.age * 0.01, 0.86 - S.age * 0.008, 0.82);
+        col(x, z, 1.5 * sc); occupy(x, z, 1.6 * sc);
+        for (let lx = 1.6; lx < 10; lx += 1.1) { const xx = x + f.c * lx * sc, zz = z - f.sn * lx * sc, gy = h + f.y + f.k * lx * sc; col(xx, zz, 0.45 * sc, gy - 1, gy + 0.5 + 0.45 * sc); occupy(xx, zz, 0.5 * sc); }
+      } else {
+        for (let tr = 0; tr < 3 && !f; tr++) f = fit(down + (rb - 0.5) * 2.4 + tr * 0.7, -2.4 * sc, 2.4 * sc, 1.0);
+        if (!f) continue;
+        put(B.log, f, h + 0.1, 0.78 + fresh * 0.1, 0.8, 0.78);
+        for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const gy = h + f.y + f.k * lx * sc; col(x + f.c * lx * sc, z - f.sn * lx * sc, 0.4 * sc, gy - 1, gy + 0.15 + 0.36 * sc); }
+        occupy(x, z, 1.2 * sc);
+      }
+    }
+  } };
+  slideDebris(slidesAll());
+
   // ---- canopy trees
   const TS = 4.5;
   const tn = Math.floor(CHUNK / TS);
@@ -279,6 +358,8 @@ function buildChunk(cx, cz) {
     eco(x, z);
     if (e.riverD < 1.2 || e.cl || e.bar > 0.3) continue;
     if (blocked(x, z, 0.8) || e.trail < 1.6 || e.road > 0.05 || e.railD < 8) continue; // (the railroad's right-of-way is kept cut back)
+    // a fresh toe: half of what rode down on it is flat (slide debris, below), the rest stands askew
+    if (e.slideZone === 2 && e.slideBare > 0.2 && noiseD(x * 2.3 + 17, z * 2.3 - 5) < -0.4 + e.slideBare * 1.3) continue;
     const gap = smoothstep(0.55, 0.7, noiseC(x * 0.025 + 11, z * 0.025 - 4)) * 0.85; // treefall gaps
     // beaver meadows: the old pond drowned the trees, which still stand grey and bare
     if (openAt(x, z) > 0.5 && e.riverD < 40 && rA < 0.06) {
@@ -329,7 +410,13 @@ function buildChunk(cx, cz) {
     const light = (1 - e.dens) * 1.6 + gap * 0.8 + (e.riverD < 12 ? 0.35 : 0) + (sc < 0.6 ? -0.3 : 0);
     if (type !== 'snag' && type !== 'chestnut' && rnd() < light) type += '_o';
     const yaw = rnd() * 6.283;
-    const tx = (rnd() - 0.5) * 0.07, tz = (rnd() - 0.5) * 0.07;
+    let tx = (rnd() - 0.5) * 0.07, tz = (rnd() - 0.5) * 0.07;
+    // the drunken forest: trees that rode a slide's toe down stand at all angles, and straighten only as
+    // they grow on (the lean stays in the butt for a century)
+    if (e.slideZone === 2 && e.slide > 0.3) {
+      const lean = (0.26 - 0.18 * smoothstep(10, 120, e.slideAge)) * e.slide, a = noiseD(x * 1.7 - 3, z * 1.7 + 11) * 6.28;
+      tx += Math.cos(a) * lean; tz += Math.sin(a) * lean;
+    }
     // tints: a late-summer canopy just starting to turn
     const br = 0.86 + rnd() * 0.28;
     let cr = br, cg = br, cb = br * 0.95;
@@ -362,6 +449,11 @@ function buildChunk(cx, cz) {
     // (nothing roots in a bare rock face, and the section gang keeps the track bed clear: the crib weeds are
     // their own rule, buildRailroad)
     if (e.riverD < 0.3 || e.cl === 2 || e.road > 0.35 || e.bar > 0.3 || e.slope > 1.1 || e.railD < 3.2) continue;
+    if (e.slideBare > 0.3 && rA < e.slideBare * 1.05) { // (a fresh slide: raw earth, the odd stone and broken limb)
+      if (rB < 0.04) B.pebbles.push(x, e.h, z, rnd() * 6.28, 0.8 + rC, 1, 0.8 + rC, 0, 0, 1, 0.95, 0.9);
+      else if (rB < 0.07 && e.slideZone === 2) B.branchfall.push(x, e.h, z, rnd() * 6.28, 0.8 + rC * 0.6, 1, 0.8 + rC * 0.6, 0, 0, 1, 1, 1);
+      continue;
+    }
     if (info.gob > 0.3) { // (a gob pile: bare, a scrub birch or a sumac here and there, broomsedge in its gullies)
       if (rA < 0.03) B.sapling.push(x, e.h - 0.1, z, rnd() * 6.28, 0.6 + rB * 0.6, 0.7 + rB * 0.8, 0.6 + rB * 0.6, 0, 0, 1, 1, 0.9);
       else if (rA < 0.05) B.sumac.push(x, e.h - 0.05, z, rnd() * 6.28, 0.7, 0.7, 0.7, 0, 0, 1, 1, 1);
@@ -482,6 +574,7 @@ function buildChunk(cx, cz) {
   const lies = (x, z, h, yaw, len) => { const c = Math.cos(yaw), s = Math.sin(yaw); for (let t = 0.25; t <= 1; t += 0.25) { if (blocked(x + c * len * t, z - s * len * t, 0.3)) return false; // (not through a trunk or a rock)
  const g = latH(x + c * len * t, z - s * len * t, NaN); const gy = Number.isNaN(g) ? sample(x + c * len * t, z - s * len * t, null) : g; if (Math.abs(gy - h) > 0.7 + len * t * 0.08) return false; } return true; };
   scatter(7, (x, h, z, a, b) => {
+    if ((info.slide || 0) > 0.2) return; // (a slide's own trunks lie on it: slideDebris)
     if (clearing(x, z, info) || forestDensity(x, z) < 0.35) return;
     const sc = 0.7 + a * 0.9;
     const yaw = b * 6.28;
@@ -493,7 +586,7 @@ function buildChunk(cx, cz) {
   });
   // windthrow: an uprooted tree, its root plate stood on edge, the trunk lying downhill
   scatter(2, (x, h, z, a, b) => {
-    if (a > 0.6 || clearing(x, z, info) || forestDensity(x, z) < 0.55) return;
+    if (a > 0.6 || (info.slide || 0) > 0.2 || clearing(x, z, info) || forestDensity(x, z) < 0.55) return;
     const sc = 0.8 + a * 0.5, yaw = b * 6.28;
     if (!lies(x, z, h, yaw, 11 * sc)) return;
     B.windthrow.push(x, h - 0.2, z, yaw, sc, sc, sc, 0, 0, 0.9 + a * 0.2, 0.88, 0.84);
@@ -698,7 +791,7 @@ function buildChunk(cx, cz) {
     scatter(9, (x, h, z, a, b) => {
       eco(x, z);
       if (e.cl === 2 || e.slope > 0.55 || e.m > 0.75) return;
-      if (!(e.ff > 0.25 ? a < 0.3 : e.dens > 0.15 && e.dens < 0.45 && e.r > 0.3 && a < 0.12)) return;
+      if (e.slideField || !(e.ff > 0.25 ? a < 0.3 : e.dens > 0.15 && e.dens < 0.45 && e.r > 0.3 && a < 0.12)) return;
       const s = 0.85 + b * 0.5;
       put('persimmontree', x, h - 0.1, z, b * 6.28, s);
       col(x, z, 0.13 * s); occupy(x, z, 0.4);
@@ -752,6 +845,49 @@ function buildChunk(cx, cz) {
     }
   }
 
+  if (liveHere.length) {
+    // ---- the slides that went while you were here: the ground let go under what was laid out above
+    useLiveSlides(true);
+    const before = LP, after = buildTerrain(cx, cz);
+    const lat = (P, x, z) => { const gx = (x - x0) / LSP, gz = (z - z0) / LSP, i = Math.min(SEG - 1, Math.max(0, Math.floor(gx))), j = Math.min(SEG - 1, Math.max(0, Math.floor(gz))), fx = gx - i, fz = gz - j, Y = (a, b) => P[((j + b) * NL + i + a) * 3 + 1]; return fx + fz < 1 ? Y(0, 0) + (Y(1, 0) - Y(0, 0)) * fx + (Y(0, 1) - Y(0, 0)) * fz : Y(1, 1) + (Y(0, 1) - Y(1, 1)) * (1 - fx) + (Y(1, 0) - Y(1, 1)) * (1 - fz); };
+    const inAny = (x, z) => liveHere.some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1);
+    const gone = [];
+    const LONG = new Set(['log', 'windthrow', 'tornlog', 'branchfall']);
+    for (const t of ALL_TYPES) {
+      const m = B[t].m, tree = TREES_SET.has(t);
+      for (let o = 0; o < m.length; o += 16) {
+        if (m[o + 15] === 0) continue;
+        const x = m[o + 12], z = m[o + 14];
+        if (!inAny(x, z)) continue;
+        sample(x, z, info);
+        const sl = info.slide || 0, zone = info.slideZone, bare = info.slideBare || 0;
+        // the chute: everything on it went down with it. The toe: what rode it down stands askew or lies
+        // flat, and the raw earth is bare of what grew there
+        const k = noiseD(x * 2.3 + 17, z * 2.3 - 5);
+        let drop = sl > 0.3 && (zone === 1 || (zone === 2 && (tree ? k < -0.4 + bare * 1.3 : !LONG.has(t) && !ROCKS_SET.has(t) && k * 0.5 + 0.5 < bare * 1.05)));
+        if (drop) { m.fill(0, o, o + 16); gone.push(x, z); continue; }
+        m[o + 13] += lat(after, x, z) - lat(before, x, z);
+        if (tree && zone === 2 && sl > 0.3) { const lean = 0.26 * sl, a = noiseD(x * 1.7 - 3, z * 1.7 + 11) * 6.28, sy = m[o + 5]; m[o + 4] += Math.cos(a) * lean * sy; m[o + 6] += Math.sin(a) * lean * sy; }
+      }
+    }
+    // what stood in the way goes with what it belonged to; the rest rides the ground
+    const kept = [];
+    for (let q = 0; q < colliders.length; q += 6) {
+      const x = colliders[q], z = colliders[q + 1];
+      if (inAny(x, z)) {
+        sample(x, z, info);
+        if ((info.slide || 0) > 0.3 && info.slideZone === 1) continue;
+        let near = false; for (let g = 0; g < gone.length && !near; g += 2) near = Math.abs(gone[g] - x) < 0.35 && Math.abs(gone[g + 1] - z) < 0.35;
+        if (near) continue;
+        const dy = lat(after, x, z) - lat(before, x, z);
+        kept.push(x, z, colliders[q + 2], colliders[q + 3], colliders[q + 4] + dy, colliders[q + 5] + dy);
+      } else for (let k = 0; k < 6; k++) kept.push(colliders[q + k]);
+    }
+    colliders.length = 0; colliders.push(...kept);
+    terr = after; LP = after.pos;
+    slideDebris(liveHere);
+  }
+
   const inst = {};
   const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer];
   for (const t of ALL_TYPES) {
@@ -782,6 +918,7 @@ self.onmessage = (ev) => {
   const d = ev.data;
   if (d.type === 'init') { initWorld(d.world); return; }
   if (d.type === 'foot') { setFootprints(d.list); if (d.ages) setSiteAges(d.ages); return; }
+  if (d.type === 'slides') { setSlides(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);
     msg.type = 'chunk';

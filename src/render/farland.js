@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { G, MATS, sunPatch } from './materials.js';
-import { W, HALF, fieldAt } from '../world/worldgen.js';
+import { W, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
 
 // The range beyond the ground you stand on. The chunks draw a few hundred metres of forest tree by tree;
@@ -20,6 +20,26 @@ const RING = 22;                                      // rows of the skirt beyon
 
 export class FarLand {
   constructor(game) { this.game = game; this.fireT = 0; }
+
+  // A landslide seen from across the valley: a fresh one is a raw stripe down the hillside (shown as bare
+  // ground), a healing one a paler stripe of brush and young growth among the old woods
+  // (the canopy over it is gone too, or low: the sun map's canopy, which the far woods are drawn from and
+  // what lets the sun through to the ground there)
+  paintSlide(S, update = true) {
+    const land = this.land, sun = this.game.env.sunField?.data, o = {};
+    if (!land) return;
+    for (let z = Math.floor((S.z0 + HALF) / CELL); z <= Math.floor((S.z1 + HALF) / CELL); z++) for (let x = Math.floor((S.x0 + HALF) / CELL); x <= Math.floor((S.x1 + HALF) / CELL); x++) {
+      if (x < 0 || z < 0 || x >= N || z >= N) continue;
+      sample(-HALF + (x + 0.5) * CELL, -HALF + (z + 0.5) * CELL, o);
+      if (!(o.slide > 0.2)) continue;
+      const k = (z * N + x) * 4, open = o.slide * (1 - smoothstep(25, 60, o.slideAge)) * (o.slideZone === 1 ? 1 : 0.5);
+      land[k + 1] = Math.max(land[k + 1], Math.round(255 * Math.min(1, o.slideBare * 0.85)));
+      land[k + 2] = Math.max(land[k + 2], Math.round(255 * Math.min(1, open * 0.8)));
+      if (sun) sun[k + 1] = Math.round(sun[k + 1] * (1 - Math.max(o.slideBare, open) * 0.9));
+    }
+    if (update && this.landTex) this.landTex.needsUpdate = true;
+    if (update && sun) this.game.env.sunField.tex.needsUpdate = true;
+  }
 
   init() {
     const H = W.H, lo = W.lo, hi = W.hi;
@@ -51,6 +71,7 @@ export class FarLand {
       else for (let dz = -hw; dz <= hw; dz += CELL * 0.5) for (let dx = -hw; dx <= hw; dx += CELL * 0.5) if (dx * dx + dz * dz <= hw * hw) wet(p.x + dx, p.z + dz, 1);
     }
     if (W.lakeId) for (let k = 0; k < N * N; k++) if (W.lakeId[k] >= 0) land[k * 4] = 255;
+    for (const S of slidesAll()) this.paintSlide(S, false);
     this.landTex = new THREE.DataTexture(land, N, N, THREE.RGBAFormat);
     this.landTex.minFilter = this.landTex.magFilter = THREE.LinearFilter; this.landTex.needsUpdate = true;
     this.game.env.sunField.tex.needsUpdate = true;

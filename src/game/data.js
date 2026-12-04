@@ -179,6 +179,7 @@ export const NOTES = {
   aground: 'A boat draws a hand of water. Where the river runs thin over a bar she grounds, and has to be shoved off with the pole, a hand at a time. Read the water ahead: smooth and dark is deep, broken and bright is shallow.',
   whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
   boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
+  slide: 'A raw scar of red earth down a steep hollow, a lip of torn sod at its head and a heap of broken ground and trees below, is where the hill let go. They go in a long soaking rain, the steep shale hollows first, and soonest where a fire has killed the roots. In a wet spell keep off the foot of one, and do not camp under it.',
   footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Go slow on it, or go down with a hand on the ground; do not run.',
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',

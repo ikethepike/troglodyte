@@ -5,6 +5,7 @@ import { G } from '../render/materials.js';
 import { makeCampfire } from '../render/fx.js';
 import { ITEMS } from './data.js';
 import { mulberry32, hash2i } from '../util/noise.js';
+import { slideDist } from '../world/slides.js';
 
 // Other people in the hills. You are not the only one out here, only nearly. A few people make their
 // living off this country by the season, each camped where the work is:
@@ -68,7 +69,9 @@ export class Folk {
     const water = (x, z, r) => { for (let d = 12; d <= r; d += 12) for (let a = 0; a < 8; a++) { const px = x + Math.cos(a * 0.785 + d) * d, pz = z + Math.sin(a * 0.785 + d) * d, w = waterAt(px, pz); if (w && w.level > height(px, pz)) return d; } return Infinity; };
     const start = site('start'), town = site('town'), bv = site('beaver');
     const clear = (x, z) => (!start || hyp(start.x, start.z, x, z) > 300) && (!town || hyp(town.x, town.z, x, z) > 350) && !W.sites.some((s) => s.kind !== 'beaver' && s.kind !== 'start' && hyp(s.x, s.z, x, z) < 110)
-      && !out.some((c) => hyp(c.x, c.z, x, z) < 450) && fieldAt(x, z).f < 0.1;
+      && !out.some((c) => hyp(c.x, c.z, x, z) < 450) && fieldAt(x, z).f < 0.1
+      // (not on a landslide, old or waiting to go: nobody camps on raw slide ground, or under a hollow that may come down)
+      && ![...(W.slides || []), ...(W.slideSites || [])].some((S) => slideDist(S, x, z) < 30);
     // each kind's ground: strict first, then whatever of it the country has (loose 1, 2)
     const fits = {
       digger: (x, z, k, L) => W.moist[k] > 0.6 - L * 0.08 && W.tpi[k] < 1 + L * 2 && forestDensity(x, z) > 0.6 - L * 0.1 && water(x, z, 120 + L * 120) < 1e9,

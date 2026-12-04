@@ -507,6 +507,17 @@ export class Audio {
     for (let i = 0; i < n; i++) { const a = delay + 0.1 + i * rnd(0.25, 0.8), d = rnd(1.5, 3); this.burst(d, rnd(90, 160) + near * 120, 0.5, rnd(0.4, 0.8) * near, 'lowpass', o, this.brown, a, d * 0.25); }
     this.burst(4.5, 55, 0.7, 0.7 * near, 'lowpass', o, this.brown, delay + 0.2, 0.6);
   }
+  // a hillside letting go: trunks snapping, then the long roar of earth and stone going down, and stones
+  // knocking in it; from far off only the roar, its top taken by the air (and late, at the speed of sound)
+  slide(pos, from, dist = 0, dur = 11) {
+    if (!this.ready) return;
+    const { p } = this.pan(pos, from, this.yaw || 0), near = Math.max(0.1, 1 - dist / 1600), delay = Math.min(4.5, dist / 343);
+    const o = this.out(0.9, p, 0.6, dist * 0.35);
+    if (dist < 900) for (let i = 0; i < 5; i++) this.burst(0.12, rnd(1100, 2600), 1.1, 0.4 * near, 'bandpass', o, null, delay + i * rnd(0.15, 0.7), 0.002);
+    for (let i = 0; i < 7; i++) { const a = delay + 0.3 + i * dur / 8, d = rnd(2, 3.5); this.burst(d, rnd(70, 150) + near * 60, 0.6, rnd(0.5, 0.85) * near, 'lowpass', o, this.brown, a, d * 0.3); }
+    this.burst(dur, 48, 0.7, 0.85 * near, 'lowpass', o, this.brown, delay + 0.4, dur * 0.3);
+    if (dist < 600) for (let i = 0; i < 16; i++) this.burst(0.07, rnd(600, 1500), 2, 0.14 * near, 'bandpass', o, this.pink, delay + 1 + rnd(0, dur * 0.8), 0.003);
+  }
   growl(pos, from, amt = 1) {
     if (!this.ready) return;
     const { p, g, d } = this.pan(pos, from, this.yaw || 0);

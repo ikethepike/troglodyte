@@ -180,6 +180,7 @@ export class UI {
     if (has('geese') && ((y > 2.2 && y < 3.0) || y > 3.8 || y < 0.4)) out.push(y > 2.2 && y < 3.0 ? 'The geese are going south down the big river.' : 'The geese are coming back north.');
     if (has('rainfire') && (phz === 'prefront' || phz === 'warmfront' || W_.rain > 0.2)) out.push('Rain, or rain coming. A fire wants a roof over it tonight.');
     if (has('footing')) { if ((env.glaze || 0) > 0.1) out.push('Everything is glazed with ice. The steep ground is not to be hurried on.'); else if (G.uWet.value > 0.3 && Math.max(G.uAutumn.value * 0.8, bare) > 0.4) out.push('Wet leaves on the hillsides today. Mind your feet going down.'); }
+    if (has('slide') && (g.slides?.soil || 0) > 0.62) out.push((g.slides.soil > 0.72 ? 'The ground is soaked through and the springs are running out of the hillsides. ' : 'The ground has taken a deal of water. ') + 'The steep hollows could let go: keep out from under them.');
     if (has('rattler') && g.snakes) out.push(g.snakes.outlook());
     if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
     if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');

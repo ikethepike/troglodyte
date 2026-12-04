@@ -33,6 +33,7 @@ import { Ecology } from './game/ecology.js';
 import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
+import { Slides } from './game/slides.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
 import { UI, SITE_NAME } from './game/ui.js';
@@ -124,6 +125,7 @@ class Game {
     this.eco = new Ecology(this);
     this.fauna = new Fauna(this);
     this.aftermath = new Aftermath(this);
+    this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
     this.far = new FarLand(this);
     this.beacons = new Beacons(this);
@@ -902,6 +904,7 @@ class Game {
         if (this.player.dead) break;
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
+        if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -988,7 +991,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).map((d) => (d.open ? 1 : 0)).join(''), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
@@ -1017,6 +1020,7 @@ class Game {
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
     this.nav.fromJSON(d.seen);
+    this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
     if (d.held) this.hotbar.select(d.held, true);
@@ -1210,6 +1214,7 @@ class Game {
     this.snakes.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
+    this.slides.update(dt);
     for (const D of this.doors || []) {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }

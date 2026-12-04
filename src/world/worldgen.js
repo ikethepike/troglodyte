@@ -4,6 +4,7 @@
 import { makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 import { GRID, WORLD, CELL, HALF } from './terrainGen.js';
 import { makeGeology, ROCK } from './geology.js';
+import { prepSlide, slideShape } from './slides.js';
 export { ROCK };
 
 export { GRID, WORLD, CELL, HALF };
@@ -26,6 +27,9 @@ let HT = null;
 let caveCuts = [];
 let trailHash = new Map();
 let mines = [], drainHash = new Map();
+// landslides that have gone: the world's own old ones (terrainGen) and any that went while you were here
+let baked = [], live = [], slideList = [];
+const SLO = { in: 0, bare: 0, zone: 0, age: 0, ovS: 0, ovD: 0, notch: 0, damTop: -1e9, damW: 0 };
 let roadHash = new Map();
 let railHash = null;
 let portals = []; // tunnel mouths: { x, z, h, ux, uz (into the hill) }
@@ -83,7 +87,7 @@ export function initWorld(data) {
       const p = r[i];
       if (i > 0) along += Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z);
       const steep = i > 0 ? Math.max(0, (r[i - 1].lvl - p.lvl) / Math.max(0.5, Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z))) : 0;
-      p.steep = steep;
+      p.steep = steep; p.along = along; // (along: as water.js measures it, for a slide dam's breach surge)
       // creeks begin as a seep: the first metres fade in from nothing
       p.reach = ribbonReach(p.w, p.resp ?? 0.5, steep, p.curv, p.pool) * (r[0].spring || r[0].w > 2 ? 1 : Math.min(1, 0.15 + along / 14)); // (not a river coming in across the edge, or out of a lake)
     }
@@ -225,6 +229,7 @@ export function initWorld(data) {
   for (const c of W.shelters || []) caveCuts.push({ ...c, shelter: true });
   W.pads = pads;
   townPad = pads.find((P) => P.kind === 'town') || null;
+  baked = (W.slides || []).map((S) => prepSlide({ ...S })); live = []; slideList = baked;
   // old roads: segment hash carrying the road-bed height
   roadHash = new Map();
   for (const t of W.roads || []) for (let i = 0; i < t.length - 1; i++) {
@@ -304,6 +309,8 @@ function coalMines() {
         if (riverQuery(x, z).d < 22 || riverQuery(x + ux * 20, z + uz * 20).d < 6 || clearing(x, z) || clearing(x + ux * 15, z + uz * 15)) continue;
         if ((W.roads || []).some((t) => t.some((p) => Math.abs(p.x - x) < 18 && Math.abs(p.z - z) < 18))) continue;
         if (W.rail && W.rail.some((p) => Math.abs(p.x - x) < 20 && Math.abs(p.z - z) < 20)) continue;
+        // (not on an old slide, nor where one is waiting to go)
+        if ([...baked, ...(W.slideSites || [])].some((S) => Math.hypot(S.x + S.ux * (S.Ls + S.Ld) * 0.5 - x, S.z + S.uz * (S.Ls + S.Ld) * 0.5 - z) < (S.Ls + S.Ld) * 0.5 + 45)) continue;
         cand.push({ x, z, y: h, ux, uz, dc, score: dc * 0.6 + r / 500 + hashf(x, z) * 0.3 });
       }
     }
@@ -571,6 +578,15 @@ export function sample(x, z, out) {
   const rLvl0 = r.d < 1e8 ? r.lvl : 1e9, rD0 = r.d; // (kept: the query object is reused below)
   const nearW = r.d < 30 ? smoothstep(4, 30, r.d) : 1;
   h += (1.1 * nD(x * 0.09, z * 0.09) + 0.4 * nD(x * 0.27, z * 0.27) + 1.8 * nC(x * 0.03, z * 0.03)) * nearW;
+  // landslides: the chute let down, the toe piled below it (slides.js). Before the streams are shaped, so
+  // a creek keeps cutting its own channel through anything that came down to it
+  SLO.in = 0; SLO.bare = 0; SLO.zone = 0; SLO.age = 0; SLO.ovS = 0; SLO.ovD = 0; SLO.notch = 0; SLO.damTop = -1e9; SLO.damW = 0;
+  for (let i = 0; i < slideList.length; i++) {
+    const S = slideList[i];
+    if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) continue;
+    h = slideShape(S, x, z, h, nC, SLO);
+  }
+  const hSl = h; // (the ground with the slides in it, before anything was cut or built: what one that reaches lies over)
   let wet = 0, riverD = r.d, bar = 0, pond = 0, bedrock = 0;
   if (r.d < 40) {
     const BL = 8;
@@ -793,16 +809,65 @@ export function sample(x, z, out) {
     if (Q.level !== null && h < Q.level) qlake = Q;
   }
   if (qlake) { riverD = Math.min(riverD, -1); wet = 1; }
+  // A slide that came down on something (only ever one that went while you were here: game/slides.js): its
+  // toe lies over the road bed, the track, the yard and the creek's channel, burying them; its chute took
+  // them away with it. A slide dam's breach cuts the creek's channel back down through the toe.
+  if (SLO.ovS > 0 || SLO.ovD > 0) {
+    const h0 = h, ov = Math.max(SLO.ovS, SLO.ovD);
+    h = SLO.ovD >= SLO.ovS ? Math.max(h, lerp(h, hSl, SLO.ovD)) : lerp(h, hSl, SLO.ovS);
+    if (SLO.damW > 0) h = Math.max(h, lerp(h, SLO.damTop, SLO.damW)); // (a slide dam's ridge across the valley floor)
+    const notch = SLO.notch > 0 && rD0 < 1e8 ? (1 - smoothstep(0.5, 4.5, rD0)) * SLO.notch : 0;
+    if (notch > 0) h = lerp(h, Math.min(h, h0), notch);
+    // (on the toe, what lies under the heap; on the chute, what went down with it)
+    const cover = smoothstep(0.15, 0.6, ov) * (SLO.ovD >= SLO.ovS ? smoothstep(0.1, 0.6, h - h0 + 0.1) : 1) * (1 - notch);
+    road *= 1 - cover; rail *= 1 - cover;
+    if (cover > 0) { wet *= 1 - cover; bar *= 1 - cover; pond *= 1 - cover; bedrock *= 1 - cover; if (cover > 0.5) riverD = Math.max(riverD, 2 + cover); }
+  }
   if (out) {
     out.h = h; out.riverD = riverD; out.wet = wet; out.spray = spray; out.bedrock = bedrock; out.moist = m; out.rslope = r.d < 30 ? r.slope : 0; out.rw = r.d < 90 ? r.w : 0;
     out.elev = (h - lo) / (hi - lo);
     out.r = clamp(0.5 + tp / 22 + (out.elev - 0.5) * 0.4, 0, 1);
     out.road = road; out.roadD = roadD; out.lake = lid; out.bar = bar; out.pond = pond; out.rail = rail; out.railD = railD;
     out.gob = gob; out.amd = amd0;
+    out.slide = SLO.in; out.slideBare = SLO.bare; out.slideZone = SLO.zone; out.slideAge = SLO.age;
   }
   return h;
 }
 export function height(x, z) { return sample(x, z, null); }
+// The slides that went while you were here, on top of the world's own (every thread is given the same list:
+// main.js, chunkWorker 'slides'). Each is { ...a site from W.slideSites, age, p }.
+export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); }
+export function liveSlides() { return live; }
+// set how far a slide going right now has got (the main thread animates it; the workers only ever see 1)
+export function setSlideProgress(i, p) { if (live[i]) live[i].p = p; }
+export function slidesAll() { return slideList; }
+// (the chunk workers lay a chunk's plants out as they stood before the slides that went while you were here,
+// so nothing outside a slide moves or changes its name when the chunk is built again, then let the ground go)
+export function useLiveSlides(on) { slideList = on ? baked.concat(live) : baked; }
+
+// Water a slide has backed up (game/slides.js): a pond behind a slide dam, on the main thread only. Each is
+// { x0, z0, x1, z1, res, nx, mask (cells of the basin), level }: water wherever the ground in the basin is
+// below its level.
+let ponds = [];
+export function setPonds(list) { ponds = list || []; }
+function pondAt(x, z) {
+  for (let k = 0; k < ponds.length; k++) {
+    const P = ponds[k];
+    if (!P.mask || x < P.x0 || x >= P.x1 || z < P.z0 || z >= P.z1) continue;
+    if (P.mask[Math.floor((z - P.z0) / P.res) * P.nx + Math.floor((x - P.x0) / P.res)]) return P;
+  }
+  return null;
+}
+// And the flood out of one when it breaks: a rise running down that one stream from the dam, its front moving
+// on, falling off with distance and as the pond empties. { ri, a0 (the dam), a1 (the front), amp, L }, or null.
+// The water shader draws the same rise (materials.js uSurge).
+let surge = null;
+export function setSurge(sg) { surge = sg; }
+export function surgeAt(ri, along) {
+  const S = surge;
+  if (!S || ri !== S.ri || along < S.a0 || along > S.a1) return 0;
+  return S.amp * Math.exp(-(along - S.a0) / S.L) * (1 - smoothstep(S.a1 - 40, S.a1, along));
+}
 // The ground as it is drawn: the terrain lattice (CHUNK/SEG spacing) with each square split along its
 // (i+1,j)-(i,j+1) diagonal, exactly as the chunk meshes are built. What you stand on, and what things
 // are set on, so feet and trunks meet the drawn ground (height() has detail finer than the lattice).
@@ -862,7 +927,7 @@ function spillAt(x, z, h, F, nLvl, nRi, nI) {
     const w = lerp(s.wa, s.wb, t), cx = s.ax + vx * t, cz = s.az + vz * t, dc = Math.hypot(x - cx, z - cz);
     if (dc >= lerp(s.ra, s.rb, t)) continue;
     // (under a fall the water is the pool's: the falling sheet itself isn't water you stand in)
-    const lvl = s.fall ? s.lb : lerp(s.la, s.lb, t), stage = lvl + (s.fall ? riseK(s.kfb, s.ksb, s.kdb, F) : riseK(lerp(s.kfa, s.kfb, t), lerp(s.ksa, s.ksb, t), lerp(s.kda, s.kdb, t), F));
+    const lvl = s.fall ? s.lb : lerp(s.la, s.lb, t), stage = lvl + (s.fall ? riseK(s.kfb, s.ksb, s.kdb, F) : riseK(lerp(s.kfa, s.kfb, t), lerp(s.ksa, s.ksb, t), lerp(s.kda, s.kdb, t), F)) + (surge ? surgeAt(s.ri, s.along + t * L) : 0);
     if (h >= stage - 0.03) continue;
     if (nLvl < lvl - 0.4) continue; // the ground here belongs to lower water
     SPILL.push({ stage, lvl, cx, cz, w, s, L, t });
@@ -877,6 +942,7 @@ export function waterAt(x, z) {
   const qp = quarryPond(x, z);
   const ice = W.ice || 0;
   if (qp) return { level: qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
+  if (ponds.length) { const P = pondAt(x, z); if (P && height(x, z) < P.level) return { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice }; }
   if (lid >= 0 && height(x, z) < W.lakes[lid].level) return { level: W.lakes[lid].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
   const r = riverQuery(x, z);
   // (far out over a flooded bottomland the nearest-reach hash may find nothing: then only a spill can)
@@ -884,12 +950,13 @@ export function waterAt(x, z) {
   // copy out: height() below reuses the query
   const fallSeg = found && W.rivers[r.ri]?.[r.i]?.fall, fallB = fallSeg ? W.rivers[r.ri][r.i + 1] : null;
   const d = r.d, w = r.w, lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl, resp = r.resp, slope = r.slope, steepV = r.steepV, fx = r.fx, fz = r.fz, ord = r.ord, pool = r.pool, ri = r.ri, ii = r.i;
-  const rise = fallB ? riseK(fallB.kf, fallB.ks, fallB.kd, F) : riseK(r.kf, r.ks, r.kd, F), stage = lvl + rise;
+  const rise = (fallB ? riseK(fallB.kf, fallB.ks, fallB.kd, F) : riseK(r.kf, r.ks, r.kd, F)) + (surge && found ? surgeAt(ri, W.rivers[ri]?.[ii]?.along ?? 0) : 0), stage = lvl + rise;
   const sp = 0.5 + slope * 25 + Math.max(0, rise) * 1.4;
   const rIce = ice * iceOf(steepV, resp, rise);
   if (d < 1.5) {
     const hg = height(x, z);
     if (pool && hg > stage) return null; // the pond's shore
+    if (SLO.ovD > 0.3 && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
     return { level: stage, fx, fz, speed: sp, w, ord, ice: rIce, ri, i: ii, vel: pool ? 0.05 : currentVel(stage - hg, steepV, rise) };
   }
   const h = height(x, z);

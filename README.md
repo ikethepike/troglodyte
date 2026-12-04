@@ -263,6 +263,16 @@ Events are drawn at random, weighted by season, weather and where you are standi
 - **Black bears** usually leave, sometimes bluff-charge, and rarely attack.
 - **Falling dead trees** in high wind.
 - **Rain on a fire:** an open fire burns down two and three times as fast in rain and a hard rain beats it out, awake or asleep; thick timber overhead helps, and a lean-to, a roof or a rock house keeps it altogether. With wet wood smoking and matches failing in the wet (`work.js`), where the fire is built is most of keeping one through a wet night.
+- **Landslides** (`game/slides.js`): in a long soaking rain a steep hollow can let go.
+  - **When:** the ground takes up the rain over about a day and gives it back over days. Only the wettest spells soak it through: a few days in a wet year, and never while it is frozen. Then about one a year goes somewhere in the range, and one under a burn goes five times as readily, because the dead roots no longer hold the soil.
+  - **Where:** never within 30 m of you, on top of anything you have made, or over anyone else's camp.
+  - **What it comes down on:** some of the hollows waiting to go stand over something. What happens depends on what it is:
+    - **A road:** the heap buries it; where the chute crossed it, the road is gone.
+    - **The railroad:** buried under metres of earth where it runs in a cutting or along the foot of a slope.
+    - **A homeplace, shack, camp or still:** the toe's front edge comes in against it. The building is racked over down the slope, shoved along and buried to the sills. Its doors no longer shut, it gives no shelter or warmth, and half of what could be searched in it is under the dirt.
+    - **A small creek:** the heap stops it. The water backs up behind it into a pond, which fills at the rate the creek brings water down (a day or two in a wet spell) and spills over the top. Within a day or two of that, sooner in high water, the dam breaks out: the creek's channel is cut back down through the heap, the pond drains away, and a flood surge runs down the creek below. Asleep near enough, it wakes you.
+  - **What you notice:** most go far off and are only heard, a long low roar arriving late at the speed of sound. One in sight starts with a crack like a rifle shot. The trees on it go over and ride the ground down, dust goes up off it, and the raw chute and heaped toe open as you watch. Caught on it, you are knocked down and carried. Close enough, it wakes you.
+  - **Reading the danger:** the first fresh scar you come to is written into your field notes. After that the almanac tells you when the ground is soaked enough for the steep hollows to go.
 - **Footing** (`player.js`): steep ground that is slick puts down anyone who hurries on it. Wet leaves in the fall are the worst of it, then a glaze after freezing rain, rain-greased clay and crusted snow; going downhill is worse than up. A fall costs a little, a fall at a run downhill can turn an ankle. At a walk you mostly keep your feet, and crouched you always do. `tools/sliptest.mjs` counts the falls.
 
 ## How the world is built
@@ -281,6 +291,37 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
   - Rock shelters ("rock houses") form where shale weathers out from under a sandstone cap.
   - Caves dissolve out of limestone where it outcrops on a valley wall.
   - Bare rock is coloured by its bed: tan sandstone, dark shale, pale limestone.
+
+### Landslides (`src/world/slides.js`; sited in `terrainGen.js` siteSlides)
+
+- **What a slide is.** Appalachian slides are shallow: the metre or few of soil and broken rock on a steep hollow slips off the bedrock as a sheet and runs down the fall line. Like every landform here it is a shape in the ground (`worldgen.js` sample, before the streams are cut, so a creek keeps its own channel), dressed by the ordinary rules. Nothing is placed to make it.
+  - **The crown scarp:** a ragged horseshoe step at the head, 1.6–3.8 m, with lower scarps down both sides. When fresh it is a near-vertical cut bank of raw soil, not a ledge, so no outcrop juts from it.
+  - **The chute:** the ground let down by the depth that went.
+  - **The toe:** what came down, a hummocky lobe heaped with about the volume the chute lost, wider and thinner. Its front is a steep rounded lip, and it runs out on the gentler ground below.
+- **Where.** Hollows of 29–42°, with the upper soil on shale or the old crystalline rock (never on the sandstone that holds up the cliffs), where the fall line runs on long enough to carry a run-out. They are kept clear of creeks, roads, the railroad, game trails, sites, caves and falls, and the coal mines keep off them.
+- **Old scars.** About fourteen went long ago and lie in the world at every age:
+  - **Fresh (a few years):** raw olive-brown earth on shale, red-orange clay on the crystalline rock. Uprooted trunks lie jumbled down the chute and toe, each following the fall of the ground under it, half buried rather than bridging a hollow. Blocks of the broken rock lie among them, and the trees that rode the toe down stand at all angles (the "drunken forest").
+  - **Healing (ten to forty years):** the chute grows back the way an old field does: broomsedge and blackberry, then a crowded pole stand of tulip poplar and pine, every stem the same age.
+  - **Old (a century and more):** a step and some lumps under full forest.
+  - **From far off,** a fresh chute is a raw stripe down the hillside (`farland.js`).
+- **Waiting.** Another thirty-odd hollows are sited the same way and are waiting to go (see *Landslides* above).
+- **Over something.** Another six to twelve wait over something, and only these come down on anything (`siteReaching`):
+  - **Roads, and small creeks:** slides whose run-out happens to cross one.
+  - **The railroad:** a crown up the slope from where the line is cut in or runs along the foot. Those valley sides are gentler than a hollow's head, so 16° is enough there: the line undercuts them.
+  - **A homeplace:** a shallow slide whose toe's front edge, a metre or so deep, comes in against the buildings, behind homesteads, shacks, camps and stills.
+  - **A creek:** a valley side whose toe comes down across the creek with open water above and below it, in a valley narrow enough to fill.
+  - **Never:** the big river, a lake, a fall, a mill or beaver dam, a ford or crossing, a bridge, a trestle, a high fill, a tunnel mouth, the flag stop or where you wake.
+- **Lying over what was there.** For these, `sample()` lays the slide's ground over everything shaped after it: the road bed, the track bed, the levelled yard and the creek's channel. The toe heaps over them, and the chute takes them away; the road's ruts and the ballast are no longer drawn there.
+- **Slide dams.** Where a toe crossed a creek, the heap fills the valley floor from side to side. It is a ridge 2.5–5.5 m over the creek where it comes out from under the heap, with faces at 1:2.5, reaching across until the valley sides stand above it (measured at siting). A dam on a floor too broad for that gets none, and the creek goes round the toe.
+  - **The pond:** found by a flood over a 4 m grid of the ground about the dam, from the creek above to the lowest way out below, run a few rows a frame. It is drawn as a lake's still sheet at its own rising level, and is water in `waterAt`: it can be drunk from, waded, swum and frozen over.
+  - **The break-out:** a surge runs down that one stream in the game's water and in the water shader alike (`uSurge`), its front moving on, falling off with distance and as the pond empties.
+  - **The ponds made:** on the worlds measured, 2.7–5.4 m deep over about a fifth of a hectare in the narrow valleys, smaller or none elsewhere.
+- **A slide going while you watch.**
+  - **The new build:** the chunks it crosses are built again in the workers with it in them, and held back until it settles. A worker lays the plants out on the ground as it was, then lets the ground go under them: it takes away what stood on the chute, re-seats or tilts what rides the toe, and adds the slide's debris after everything else. So every tree, rock and stick outside the slide keeps its place and its index, and things picked up, blown-down trees and deadwood keep their names.
+  - **The old ground meanwhile:** the old mesh is moved vertex by vertex through the same shape at each step of the way, so what you stand on is always what is drawn. Its colour turns to the new build's raw earth.
+  - **The swap:** when it settles, the new build is swapped in, the trees and rocks inking over the old ones.
+  - **What it comes down on:** a vertex where the slide lies over something built or cut is taken from the ground itself at each step. Buildings rack over as it reaches them. A chunk that loads while a slide is going joins it as far as it has got; one asked for before the workers heard of the slide is asked for again.
+  - **Checks:** `tools/slidetest.mjs` checks the seam while it goes and after (drawn ground against `groundAt`), every instance outside the slide unchanged, nothing standing on the chute or floating on the toe, the longest frame, and a save and reload.
 
 ### Terrain (`src/world/terrainGen.js`, run in a worker)
 
@@ -334,6 +375,7 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
     - fords at riffles on the big river
     - beaver meadows on slow, flat creek reaches, with sedge, rushes and drowned grey snags
     - sinkholes in clusters where limestone underlies gentle ground (karst)
+    - landslides on steep shale hollows, old and waiting
     - heath "sods" on high wet flats
 
 ### The railroad (`terrainGen.js` features, `worldgen.js` sample, `landmarks.js` buildRailroad)
@@ -850,6 +892,8 @@ Everything is synthesised in WebAudio; there are no samples.
 - `yeartest.mjs`: a year in the life: a bot lives one whole turning year through the game's own entry points with the frame stepped by hand (about a minute a day): goes round a creek, a pond, the flower fields, bee trees, sang coves, a ridge, pine stumps, maples and the camps, puts a hand to everything in reach, throws, fishes, chops, taps, snares, makes and eats what it can, lights a fire and sleeps by the real sleep, saves and reloads once a season and checks what came back, with a fire set in the first spring so the summer greens a scar. Reports page errors, numbers that are not numbers, toasts that read wrong, what a save lost, and a line a season of what happened (`TOASTS=1` lists every toast seen)
 - `snaketest.mjs`: snakes: when they lie out and when they do not, the rattle, the strike, the bite's course, the torch and the light
 - `boattest.mjs`: the johnboat: where the boats lie, the drift against the river's own current, pole and turn, landing, the save, a bar, ice, and going over
+- `slideview.mjs`: photographs the world's landslides from the head of the chute, from the toe, from below in the woods and from across the hollow (`BARE=1` hides the trees, to see the ground)
+- `slidetest.mjs`: forces a landslide in front of you and checks the seams: the drawn ground against `groundAt` while it goes and after the rebuild, every instance outside the slide unchanged and under the same index, nothing standing on the chute or floating on the toe, the longest frame, and a save and reload (`VIEW=below` photographs it up the fall line). `HIT=build|creek|road|rail` takes a site that comes down on one and checks that: buildings wrecked and photographed, road and track buried, a dam's pond found, filled, photographed, broken out (the surge measured downstream) and the ground checked again after
 - `sliptest.mjs`: footing: runs, walks and crouches down a steep wooded slope dry, on wet autumn leaves and on glaze, and counts the falls
 - `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks

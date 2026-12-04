@@ -1948,12 +1948,26 @@ export function buildLandmarks(game) {
   buildTunnels(game);
   buildMines(game);
   const arnd = mulberry32(W.seed * 13 + 77);
+  // (what each homeplace, shack, camp and still is made of, kept: a slide that comes down on one wrecks what it
+  // reaches of it: game/slides.js)
+  game.siteParts = new Map();
   for (const s of W.sites) {
     s.yaw = rnd() * Math.PI * 2;
     AGE = ageFor(s.kind, arnd); s.age = +AGE.decay.toFixed(2);
+    const before = WRECKABLE.has(s.kind) ? partsNow(game) : null;
     buildSite(game, s);
+    if (before) game.siteParts.set(s, partsAdded(game, before));
     AGE = null;
   }
+}
+const WRECKABLE = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);
+const allIn = (hash) => { const out = new Set(); for (const a of hash.map.values()) for (const o of a) out.add(o); return out; };
+function partsNow(game) {
+  return { scene: new Set(game.scene.children), cols: allIn(game.colliders), ints: allIn(game.interactables), indoors: game.indoors.length, floors: game.floors.length, doors: (game.doors || []).length, shelters: game.shelters.length, rings: game.fireRings.length, lights: game.lightSources.length };
+}
+function partsAdded(game, b) {
+  const cols = [...allIn(game.colliders)].filter((o) => !b.cols.has(o)), ints = [...allIn(game.interactables)].filter((o) => !b.ints.has(o));
+  return { meshes: game.scene.children.filter((o) => !b.scene.has(o)), cols, ints, indoors: game.indoors.slice(b.indoors), floors: game.floors.slice(b.floors), doors: (game.doors || []).slice(b.doors), shelters: game.shelters.slice(b.shelters), rings: game.fireRings.slice(b.rings), lights: game.lightSources.slice(b.lights) };
 }
 // ------------------------------------------------------------- drift mines (worldgen coalMines)
 // The mouth of a drift driven into the seam: a set of timbers (two legs and a collar) at the face and
