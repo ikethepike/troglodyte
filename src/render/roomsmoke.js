@@ -26,13 +26,13 @@ void main(){
   for (int i = 0; i < 14; i++) {
     vec3 p = ro + rd * t; t += dt;
     float n = vn3(p * 1.6 + vec3(0.0, uTime * 0.25, uTime * 0.1)) * 0.6 + vn3(p * 3.7 - uTime * 0.3) * 0.4;
-    float rho = smoothstep(layer - 0.35, layer + 0.15 + n * 0.3, p.y) * uLevel * (0.8 + n) * 1.9;
+    float rho = smoothstep(layer - 0.35, layer + 0.15 + n * 0.3, p.y) * uLevel * (0.8 + n) * 3.2;
     T *= exp(-rho * dt);
   }
   float a = 1.0 - T;
   if (a < 0.01) discard;
-  vec3 col = vec3(0.3, 0.29, 0.28) * clamp(uAmb, 0.2, 0.8) + uGlow; // (a grey-brown smoke, lit dim: it takes the light, not gives it)
-  gl_FragColor = vec4(col * a, a);
+  vec3 col = vec3(0.24, 0.23, 0.22) * clamp(uAmb, 0.2, 0.7) + uGlow; // (a grey-brown smoke, lit dim: it takes the light, not gives it)
+  gl_FragColor = vec4(col, a); // (blended over the room: it hides what is behind it as it thickens)
 }`;
 
 export class RoomSmoke {

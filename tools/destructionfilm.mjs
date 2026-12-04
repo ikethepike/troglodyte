@@ -95,12 +95,12 @@ const SHOTS = {
         start: 'game.env.weather.wind = 1; game.env.target.wind = 1; window.__galeT = setInterval(() => game.weathering.gale(1.2), 700);', at: 0.5, end: 'clearInterval(window.__galeT);' };
     } },
     { name: 'flood', setup: () => {
-      const B = (WG.W().roadBridges || []).map((B) => ({ B, w: WG.waterAt(B.x, B.z) })).filter((q) => q.w).sort((a, b) => (a.B.deck - a.w.level) - (b.B.deck - b.w.level))[0]; if (!B) return null;
+      const B = (WG.W().roadBridges || []).map((B) => ({ B, w: WG.waterAt(B.x, B.z) })).filter((q) => q.w && q.B.kind !== 'girder' && q.B.kind !== 'pony').sort((a, b) => (a.B.deck - a.w.level) - (b.B.deck - b.w.level))[0]; if (!B) return null;
       let S = null; game.structures.near(B.B.x, B.B.z, 3, (T) => { if (!S || T.radius < S.radius) S = T; }); const c = S.center; window.__BR = S; game.env.time = 0.45;
       const r = WG.riverRaw(c.x, c.z), ri = r.ri, along = WG.W().rivers[ri][r.i].along;
       window.__surge = { ri, a0: Math.max(0, along - 150), amp: 4.5 };
       return { cap: 'The creek comes down', sub: 'a slide dam has broken upstream: the water works the deck loose, plank by plank, and takes it', dur: 18, trees: false,
-        keys: [__orbit(c, B.B.uz ? Math.atan2(B.B.ux, B.B.uz) + 1.3 : 1.3, 20, 3, 0), __orbit(c, (B.B.uz ? Math.atan2(B.B.ux, B.B.uz) : 0) + 1.5, 18, 3, 0)],
+        keys: [__orbit(c, 1.35, 17, 3, 0), __orbit(c, 1.45, 15, 2.6, 0)],
         start: 'const Q = window.__surge, t0 = performance.now(); window.__sg = setInterval(() => { const t = (performance.now() - t0) / 1000, front = Q.a0 + 70 * t, A = Q.amp * (1 - Math.min(1, Math.max(0, (t - 12) / 8))); if (t > 22) { WG.setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); } else { WG.setSurge({ ri: Q.ri, a0: Q.a0, a1: front, amp: A, L: 600 }); G.uSurge.value.set(Q.ri, Q.a0, front, A); G.uSurgeL.value = 600; } }, 50);', at: 0.5 };
     } },
   ],
@@ -111,7 +111,7 @@ const SHOTS = {
       let S = null, bd = 1e9; for (const T of game.structures.list) { const c = T.center, d = Math.hypot(c.x - tx, c.z - tz); if (d < bd && T.members.length > 150) { bd = d; S = T; } }
       const c = S.center, side = Math.atan2(Q.ux, Q.uz) + Math.PI / 2; window.__slideK = k; game.env.time = 0.44;
       return { cap: 'The hill lets go', sub: 'what the toe comes up over is buried where it stands; what it strikes goes down the slope with it', dur: 18, trees: false,
-        keys: [__orbit(c, side, 34, 10, 0), __orbit(c, side + 0.2, 30, 9, 0)], start: 'game.slides.go(window.__slideK);', at: 1 };
+        keys: [__orbit(c, side, 42, 24, 0), __orbit(c, side + 0.15, 38, 21, 0)], start: 'game.slides.go(window.__slideK);', at: 1 };
     } },
   ],
 };
