@@ -688,7 +688,8 @@ class Game {
       case 'deadwood': return 'Break off dry wood';
       case 'loot': return this.looted.has(o.id) ? '(searched)' : o.label;
       case 'door': return o.door.open ? 'Close the door' : 'Open the door';
-      case 'fire': return o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, match)';
+      case 'fire': return o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, a light)';
+      case 'hearth': return o.fire && o.fire.burn > 0 ? '' : this.inv.count('sticks') >= 3 ? 'Lay a fire on the hearth' : o.pried ? 'The hearth (you need sticks)' : 'Pry loose boards for the hearth';
       case 'snare': return o.snare.caught ? 'Take the rabbit from the snare' : 'Check the snare';
       default: return o.label || '';
     }
@@ -757,15 +758,40 @@ class Game {
         if (this.inv.count('sticks') < 2) { this.toast('You need 2 sticks.'); break; }
         if (f.burn <= 0) {
           if (!this.inv.has('tinder')) { this.toast('You need tinder to rekindle it.'); break; }
-          if (!this.inv.has('matches') && !P.torchLit) { this.toast('You need a match or a lit torch.'); break; }
-          if (!P.torchLit) this.inv.remove('matches');
+          const how = this.ignition();
+          if (!how) { this.toast('You need a match, a lit torch, or chert, steel and char cloth.'); break; }
+          const cover = f.hearth || this.shelterAt(f.x, f.z) || this.env.indoor, wetness = cover ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1) + this.env.weather.wind * 0.25;
           this.inv.remove('tinder');
+          if (!this.strike(how, wetness, this.work.wetLight(wetness))) break;
         }
         this.inv.remove('sticks', 2);
         f.burn = Math.min(1200, f.burn + 160);
         this.work.fed(f);
         this.audio.ignite();
         this.toast('The fire takes the wood.');
+        break;
+      }
+      // The hearth of an old cabin: wood off the place itself if you have none (loose boards, dry under the roof,
+      // once), a light, and the fire draws up the chimney whatever the weather; you dry out in front of it, and
+      // its smoke stands up out of the chimney for anyone to see
+      case 'hearth': {
+        if (o.fire && o.fire.burn > 0) break;
+        if (this.inv.count('sticks') < 3) {
+          if (o.pried) { this.toast('You have had all the loose boards there are. You need sticks.'); break; }
+          o.pried = true; this.work.dryWood(6); this.inv.add('sticks', 6); this.audio.chop?.();
+          this.toast('You pry the loose floorboards up and break them over your knee. Dry as tinder, under the roof all these years. (+6 sticks)'); break;
+        }
+        if (!this.inv.has('tinder')) { this.toast('You need tinder to start it.'); break; }
+        const how = this.ignition();
+        if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') ? ' A bow drill would do it, with dry wood.' : '')); break; }
+        this.inv.remove('tinder');
+        if (!this.strike(how, 0, this.work.wetLight(0))) break;
+        this.inv.remove('sticks', 3);
+        const f = o.fire && this.fires.includes(o.fire) ? o.fire : makeCampfire(this, o.pos.x, o.pos.y, o.pos.z);
+        if (!this.fires.includes(f)) this.fires.push(f);
+        f.hearth = true; f.burn = 300; f.smoky = 0; o.fire = f;
+        this.work.lit(f); this.audio.ignite(); this.learn('hearth', o.pos);
+        this.toast('The old chimney draws. Firelight on the log walls, and the room is warm in a quarter of an hour.');
         break;
       }
       case 'snare': {
@@ -1230,7 +1256,7 @@ class Game {
     this.aftermath.fromJSON(d.after);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
-    for (const [x, z, burn, smoky] of d.fires || []) { const f = makeCampfire(this, x, height(x, z), z); f.burn = burn; f.smoky = smoky; this.fires.push(f); }
+    for (const [x, z, burn, smoky] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
@@ -1432,7 +1458,7 @@ class Game {
     for (const f of this.fires) {
       updateFire(f, dt);
       this.weatherFire(f, dt);
-      if (f.burn > 0 && f !== this.titleFire && !f.folk && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
+      if (f.burn > 0 && f !== this.titleFire && !f.folk && !f.hearth && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
         if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
       }
     }
@@ -1554,8 +1580,11 @@ class Game {
 
     const k = sleeping ? 0.45 : 1;
     const moving = P.vel.lengthSq() > 30;
-    st.hunger = Math.max(0, st.hunger - dt * k * (0.07 + (st.warmth < 40 ? 0.03 : 0) + (moving ? 0.04 : 0)));
-    st.thirst = Math.max(0, st.thirst - dt * k * (0.085 + Math.max(0, T - 22) * 0.006 + (T > 20 ? sun * 0.03 : 0) + (moving ? 0.05 : 0) + (this.sick > 0 ? 0.1 : 0)));
+    // (a body runs down over a day, not over a quarter of an hour: hunger and thirst are what you plan round on
+    // the walk, not a chore every few minutes; what kills you out here is the cold, the wet and the land)
+    const BODY = 0.4;
+    st.hunger = Math.max(0, st.hunger - dt * k * BODY * (0.07 + (st.warmth < 40 ? 0.03 : 0) + (moving ? 0.04 : 0)));
+    st.thirst = Math.max(0, st.thirst - dt * k * BODY * (0.085 + Math.max(0, T - 22) * 0.006 + (T > 20 ? sun * 0.03 : 0) + (moving ? 0.05 : 0) + (this.sick > 0 ? 0.1 : 0)));
     if (sleeping) st.energy = Math.min(100, st.energy + dt * (0.18 + shelter * 0.05 + fireHeat * 0.08));
     else st.energy = Math.max(0, st.energy - dt * (0.04 + (moving ? 0.06 : 0) + (st.warmth < 30 ? 0.03 : 0)));
     if (this.sick > 0) { this.sick -= dt; st.hunger = Math.max(0, st.hunger - dt * 0.06); }

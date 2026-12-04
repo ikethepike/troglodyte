@@ -568,6 +568,7 @@ function buildHomestead(game, L) {
   else { const b = new Build(game, L.x, L.h, L.z, L.yaw); chimneyRuin(b, rnd); b.finish(); lootPos = null; indoorShelter = false; }
   const b0 = new Build(game, L.x, L.h, L.z, L.yaw);
   if (lootPos) b0.interact(lootPos[0], lootPos[1], lootPos[2], 'loot', { id: L.id + '-shelf', loot: L.loot, label: 'Search the house' });
+  if (kind === 'cabin') b0.interact(-2.45, 0.9, -0.8, 'hearth', { id: L.id + '-hearth', pos: b0.worldPos(-2.45, 0.62, -0.8) }); // (the fieldstone chimney's hearth, inside the gable wall)
   if (kind === 'burned') b0.interact(-3.2, 0.6, 0.2, 'loot', { id: L.id + '-hearth', loot: L.loot, label: 'Dig through the ashes by the hearth' });
   if (indoorShelter) { b0.interact(sleepPos[0], sleepPos[1], sleepPos[2], 'sleep', { label: 'Sleep in the old house', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: 3.2, level: 2 }); }
   // the yard: work buildings behind and beside the house (local -z is uphill, behind)

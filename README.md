@@ -158,7 +158,8 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - Round a beaver pond the stumps are gnawed to points, with saplings felled toward the water.
 - **Springs give clean water.** Drink from creeks and risk sickness, boil it, or find a stone-lined spring at the foot of a slope. It is cold and clean, and it fills your can.
 - **Getting wet makes you cold.** Rain, wading and swimming soak your clothes and roughly double heat loss until you dry by a fire.
-- **Your body runs down.** Food, water and energy all drop over time. Creek water can make you sick, so boil it in a tin can at a fire.
+- **Your body runs down,** over a day, not a quarter of an hour: hunger and thirst are things to plan round on the walk (a full water bar lasts about half an hour walking), not a stop every few minutes. What kills you out here is the cold, the wet and the land. Creek water can make you sick, so boil it in a tin can at a fire.
+- **An old cabin's hearth.** Where a log cabin's fieldstone chimney still stands, E at the hearth lays a fire there: loose boards pried up off the floor give six dry sticks if you have none (once to a house), and it lights by any way you have and draws whatever the weather. You dry out and warm up in front of it, its sparks start no fire in the woods, and its smoke stands up out of the chimney for anyone to see. `tools/hearthtest.mjs`.
 - **Fire takes three things:** tinder (birch bark), sticks and a stone ring, and something to light it. Matches are the quick and sure way, and they run out; there are fewer of them lying about than there were (`main.js` ignition, strike, bowDrill; `tools/flinttest.mjs`).
   - **A match** flares and may die in the wet; rain and wind kill it, and a swim ruins half of what you carry.
   - **Chert and steel.** Chert weathers out of the limestone beds and washes down the creeks out of limestone country (about three loose stones in ten on limestone, fewer in the creeks, rarely elsewhere: you are told when one is). Struck on a fire steel (an old striker turns up in one homestead drawer in three) or the back of a hatchet (a poorer spark), it throws sparks into **char cloth**, a rag baked black in the tin can at a fire, three pieces to a rag and one to a try. Dry, about seven strikes in eight take on a steel; in a hard rain hardly one in eight. It lights the torch too, with a little tinder.
@@ -276,7 +277,7 @@ Nothing comes out of nowhere. The weather is the fronts' own (the sky tells you 
 - **Weather:** cold fronts, blizzards, thunderstorms, dry lightning, multi-day deluges, fog.
 - **Flash floods** come down narrow hollows. Rivers also swell slowly in a long rain and can swamp a camp.
 - **Wildfires** start from lightning, from embers on the wind, or from your own careless campfire.
-- **Black bears** usually leave, sometimes bluff-charge, and rarely attack.
+- **Black bears** usually leave, sometimes bluff-charge, and rarely attack. Two things make them dangerous: running (from a huff or a bluff, it comes on for real), and a bear on a carcass, which will not give up its meat. Once it has rumbled at you, take another step toward it and it charges. Crows on the ground and vultures turning low say where the meat is; come at it from downwind and it smells you sooner.
 - **Falling dead trees** in high wind.
 - **Rain on a fire:** an open fire burns down two and three times as fast in rain and a hard rain beats it out, awake or asleep; thick timber overhead helps, and a lean-to, a roof or a rock house keeps it altogether. With wet wood smoking and matches failing in the wet (`work.js`), where the fire is built is most of keeping one through a wet night.
 - **Landslides** (`game/slides.js`): in a long soaking rain a steep hollow can let go.
