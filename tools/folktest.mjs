@@ -144,6 +144,48 @@ report(await page.evaluate(() => {
     R.push(['a day he hunts: a deer fewer in the nearest herd, and what he left lying out toward them', G.n === g0 - 1 && c.by === 'hunter' && c.meat === 1 && Math.hypot(c.x - h.x, c.z - h.z) < 260, `${Math.hypot(c.x - h.x, c.z - h.z).toFixed(0)} m from camp, herd ${g0} -> ${G.n}, after ${k + 1} days`]); break; } } }
   R.push(['(he did hunt)', !!h.kill]);
   R.push(['and he will tell you to go round it', (() => { g.env.day = h.kill[2]; for (let i = 0; i < 12; i++) if (/dressed one out/.test(f.news(h))) return true; return false; })()]);
+  // sang buys the most
+  fresh(d); when(mid(d), 18); homeDay(d); P.spawn(d.x + 2, d.z, 0); f.tick(1); empty(); d.talked = g.env.day; inv.add('ginseng', 1);
+  const L = f.offers(d); R.push(['the digger pays more for sang than for anything else you could carry', d.K.wants.ginseng === Math.max(...Object.values(d.K.wants)) && L.length >= 4 && L.every((o) => o.take[0] === 'ginseng'), L.map((o) => `${o.give[1]} ${o.give[0]}`).join(', ')]);
+  inv.remove('ginseng', 9); inv.add('ginseng', 2); R.push(['two roots and he will part with his blanket', f.offers(d).some((o) => o.give[0] === 'blanket' && o.take[1] === 2)]);
+  empty();
+  // what stands in a camp stops you, while the camp stands
+  const hit = (c) => { let n = 0; g.colliders.query(c.parts[1].position.x, c.parts[1].position.z, 0.5, (o) => { if (c.cols.includes(o)) n++; }); return n; };
+  R.push(['the kit is solid while the camp stands', hit(d) >= 1 && d.colOn]);
+  f.leave(d, 2, ''); R.push(['and not when it is struck', hit(d) === 0 && !d.colOn]); fresh(d); f.tick(1);
+  // a figure you come up to turns to look at you
+  when(mid(h), 18); homeDay(h); fresh(h); wx(0); P.spawn(h.sit.position.x + 3, h.sit.position.z - 3, 0); f.tick(1);
+  const r0 = h.sit.userData.home[1]; for (let i = 0; i < 120; i++) f.alive(1 / 30);
+  const want = Math.atan2(P.pos.x - h.sit.position.x, P.pos.z - h.sit.position.z), off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  R.push(['the man by the fire turns toward you (as far as a sitting man can)', h.sit.visible && off(h.sit.rotation.y - r0) > 0.05 && off(h.sit.rotation.y - r0) <= 0.76 && off(want - h.sit.rotation.y) < off(want - r0), `turned ${off(h.sit.rotation.y - r0).toFixed(2)} rad`]);
+  P.spawn(h.x + 300, h.z, 0); for (let i = 0; i < 200; i++) f.alive(1 / 30); R.push(['and back to his fire when you have gone', off(h.sit.rotation.y - r0) < 0.02]);
+  // the visitor
+  {
+    const hz = (x, z) => { const w = WG.waterAt(x, z); return !w || w.level < WG.height(x, z); };
+    let fx = h.x + 500, fz = h.z; for (let a = 0; a < 6.3 && !hz(fx, fz); a += 0.4) { fx = h.x + Math.cos(a) * 500; fz = h.z + Math.sin(a) * 500; }
+    const mine = { x: fx, y: WG.height(fx, fz), z: fz, burn: 400, smoky: 0 }; g.fires.push(mine);
+    const evening = (smoky, tries = 400) => { let n = 0; for (let k = 0; k < tries; k++) { homeDay(h); h.vday = -1; f.vnext = 0; f.visit = null; h.visiting = false; mine.smoky = smoky; h.state = f.stateOf(h); if (f.visitRoll(h)) { n++; f.visit = null; h.visiting = false; } } return n; };
+    when(mid(h), 18.5); fresh(h); wx(0); P.spawn(fx + 2, fz, 0); f.tick(0);
+    const plain = evening(0), smoky = evening(0.8);
+    R.push(['an evening fire a walk from his camp: he comes over now and then, oftener to a smoky one', plain > 20 && plain < 110 && smoky > plain * 1.8, `${plain} of 400 evenings; ${smoky} with wet wood on`]);
+    when(mid(h), 12); R.push(['never by day', evening(0.8, 60) === 0]); when(mid(h), 18.5);
+    wx(0.8); R.push(['nor in rain', evening(0.8, 60) === 0]); wx(0);
+    P.spawn(fx + 300, fz, 0); R.push(['nor to a fire you are not at', evening(0.8, 60) === 0]); P.spawn(fx + 2, fz, 0);
+    g.fire.burning.set(-5, { x: fx + 900, z: fz, y: 0, t: 0, life: 1e9, f: 0, model: 2, flame: 0 }); R.push(['nor with fire in the woods', evening(0.8, 60) === 0]); g.fire.burning.delete(-5);
+    // one visit, walked through
+    let ok = false; for (let k = 0; k < 400 && !ok; k++) { homeDay(h); h.vday = -1; f.vnext = 0; h.state = f.stateOf(h); ok = f.visitRoll(h); }
+    const V = f.visit; R.push(['(he sets out: seen 110 m off, his own fire left banked)', ok && !!V && h.stand.visible && !h.sit.visible && Math.abs(Math.hypot(V.x - fx, V.z - fz) - 110) < 1 && !h.ioOn]);
+    toasts.length = 0; let secs = 0; while (f.visit && f.visit.phase === 'in' && secs < 200) { f.visiting(0.25); secs += 0.25; }
+    const gy = Math.abs(h.sit.position.y - WG.height(h.sit.position.x, h.sit.position.z));
+    R.push(['he walks in on the ground and sits down across your fire', !!f.visit && V.phase === 'sit' && h.sit.visible && !h.stand.visible && Math.hypot(h.sit.position.x - fx, h.sit.position.z - fz) < 2.6 && gy < 0.1 && toasts.some((t) => /Hello the fire/.test(t)), `${secs.toFixed(0)} s at a walk`]);
+    empty(); inv.add('coffee', 1); f.interact(V.io); const of = h.offer; f.interact(V.io);
+    R.push(['and trades there as he would at home', !!of && inv.count('coffee') === 0 && inv.count(of.give[0]) === of.give[1], of && `${of.give[1]} ${of.give[0]} for the coffee`]);
+    for (let t = 0; t < 151 && f.visit?.phase === 'sit'; t += 0.5) f.visiting(0.5);
+    R.push(['after a while he gets up', f.visit?.phase === 'out' && !V.ioOn && h.stand.visible]);
+    secs = 0; while (f.visit && secs < 200) { f.visiting(0.25); secs += 0.25; }
+    R.push(['and goes home: back by his own fire, and not out again for some days', !f.visit && !h.visiting && h.sit.position.distanceTo(h.sit.userData.home[0]) < 1e-6 && f.vnext > now() + 2.9 && (f.tick(1), h.state === 'in' && h.sit.visible && h.ioOn)]);
+    g.fires.splice(g.fires.indexOf(mine), 1); empty(); f.vnext = 0;
+  }
   // leave something of each kind in the save
   fresh(d); d.robbed = true; d.met = true; d.stock[0] = 1; s.gone = now() + 3; h.oi = 5;
   f.tick(1); g.save(true);

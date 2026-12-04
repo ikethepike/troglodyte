@@ -16,6 +16,11 @@ import { mulberry32, clamp, smoothstep } from '../util/noise.js';
 //                and stops in a warm spell or a hard freeze. A spile, a bark bucket, and a long boil.
 //   snares     – a snare catches by the sign it is set on (brushy edges, cover, near water), better baited,
 //                worse where the pack hunts; and a catch left hanging overnight is somebody else's.
+//   sang       – ginseng, the one thing that grows here that the world outside pays for. A few plants to a
+//                patch, a few patches to a country, in the rich north coves under hardwood. Up in late
+//                spring, red berries from late summer, yellow and gone by winter. Dug with the berries red
+//                it seeds itself and is back another year; dug green it is gone for good. Sarsaparilla
+//                grows on the same ground and looks the same till the berries come.
 //   firewood   – wood off the wet ground is wet: it lights badly, burns short and smokes (a smoky fire is
 //                seen from a long way off). Standing dead wood is dry, a pile under cover stays dry, a fire
 //                dries what lies by it, and fatwood from an old pine stump lights in any weather.
@@ -32,7 +37,7 @@ const MAXTAP = 6, MAXPILE = 4, SAP_FULL = 4;
 export class Work {
   constructor(game) {
     this.game = game;
-    this.trees = []; this.patches = []; this.stumps = []; this.taps = []; this.piles = []; this.lines = [];
+    this.trees = []; this.patches = []; this.stumps = []; this.taps = []; this.piles = []; this.lines = []; this.sang = [];
     this.damp = 0;      // how wet the dead wood lying on the ground is, 0..1
     this.wet = 0;       // the share of the sticks you carry that are wet
     this.charge = 0;    // what a freezing night has put by in the maples, 0..1
@@ -44,7 +49,7 @@ export class Work {
   init() {
     const g = this.game, rnd = mulberry32(((g.seed | 0) * 13 + 4401) | 0);
     for (const o of this.objs || []) g.scene.remove(o);
-    this.objs = []; this.trees = []; this.patches = []; this.stumps = []; this.taps = []; this.piles = []; this.lines = [];
+    this.objs = []; this.trees = []; this.patches = []; this.stumps = []; this.taps = []; this.piles = []; this.lines = []; this.sang = [];
     const dry = (x, z) => { const w = waterAt(x, z); return !w || w.level < height(x, z) - 0.05; };
     const flat = (x, z) => Math.abs(height(x + 3, z) - height(x - 3, z)) + Math.abs(height(x, z + 3) - height(x, z - 3)) < 3.2;
     const start = site('start');
@@ -70,6 +75,18 @@ export class Work {
       if (W.tpi[k] < 3 || W.moist[k] > 0.5 || forestDensity(x, z) < 0.3 || !dry(x, z) || !flat(x, z)) continue;
       if (this.stumps.some((s) => hyp(s.x, s.z, x, z) < 40)) continue;
       this.stumps.push({ id: this.stumps.length, x, z, y: height(x, z), cut: false, yaw: rnd() * 6.28, sc: 0.8 + rnd() * 0.5 });
+    }
+    // sang: rich, damp, shaded ground under hardwood, facing away from the sun (the land rising to the
+    // south of it), low on the slope; and sarsaparilla (fake) on the same sort of ground, a little less choosy
+    const ever = g.env?.sunField?.ready ? g.env.sunField.data : null;
+    const r3 = mulberry32(((g.seed | 0) * 31 + 977) | 0);
+    for (let n = 0; n < 60000 && this.sang.length < 26; n++) {
+      const x = (r3() - 0.5) * 3600, z = (r3() - 0.5) * 3600, k = cellIndex(x, z), fake = this.sang.length >= 16;
+      if (W.moist[k] < (fake ? 0.5 : 0.56) || forestDensity(x, z) < 0.62 || W.tpi[k] > (fake ? 3 : 1.5) || !dry(x, z) || fieldAt(x, z).f > 0.05) continue;
+      const north = (height(x, z + 8) - height(x, z - 8)) / 16; // (the sun stands at +z: ground rising that way faces north)
+      if (north < (fake ? 0.02 : 0.1) || north > 0.9 || (ever && ever[k * 4 + 2] > 110)) continue;
+      if (this.sang.some((s) => hyp(s.x, s.z, x, z) < (fake ? 60 : 160)) || (start && hyp(start.x, start.z, x, z) < 200)) continue;
+      this.sang.push({ id: this.sang.length, x, z, y: height(x, z), n: 2 + Math.floor(r3() * 4), fake, dug: null, dead: false });
     }
     this.draw();
     this.built = true;
@@ -120,6 +137,28 @@ export class Work {
       S.io = { x: S.x, y: S.y + 0.4, z: S.z, r: 1.3, kind: 'fatstump', stump: S }; g.interactables.insert(S.io);
     });
     stm.count = this.stumps.length; stm.frustumCulled = false; this.stumpMesh = stm;
+    // sang (and sarsaparilla): a stem, three prongs of five leaflets held flat, and on the real thing a
+    // knot of red berries where the prongs meet
+    {
+      const P = [], gcol = [0.2, 0.36, 0.13];
+      const stemG = new THREE.CylinderGeometry(0.008, 0.011, 0.26, 4).toNonIndexed(); stemG.translate(0, 0.13, 0); P.push(stemG);
+      for (let pr = 0; pr < 3; pr++) for (let l = 0; l < 5; l++) {
+        const lf = new THREE.ConeGeometry(0.03, l === 2 ? 0.13 : l === 1 || l === 3 ? 0.11 : 0.06, 4).toNonIndexed();
+        lf.scale(1, 1, 0.12); lf.rotateZ(-Math.PI / 2); lf.translate(0.11 + (l === 2 ? 0.03 : 0), 0, 0); lf.rotateY((l - 2) * 0.62); lf.translate(0.05, 0, 0); lf.rotateZ(0.12); lf.rotateY(pr * 2.094 + 0.3); lf.translate(0, 0.26, 0); P.push(lf);
+      }
+      for (const geo of P) { const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(gcol, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
+      const tot = Math.max(1, this.sang.reduce((a, S) => a + S.n, 0));
+      this.sangMat = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true, side: THREE.DoubleSide });
+      const pm = this.sangMesh = add(new THREE.InstancedMesh(mergeGeometries(P), this.sangMat, tot));
+      const bm = this.sangBerry = add(new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.028, 0), new THREE.MeshLambertMaterial({ color: 0xc8201c, flatShading: true }), tot));
+      const r4 = mulberry32(4411); let i = 0;
+      for (const S of this.sang) {
+        S.i0 = i; S.at = [];
+        for (let k = 0; k < S.n; k++, i++) { const a = r4() * 6.28, d = 0.25 + r4() * 0.9, x = S.x + Math.cos(a) * d, z = S.z + Math.sin(a) * d; S.at.push([x, height(x, z) - 0.01, z, r4() * 6.28, (S.fake ? 1.05 : 0.85) + r4() * 0.45]); }
+        S.io = { x: S.x, y: S.y + 0.3, z: S.z, r: 1.7, kind: 'sang', sang: S }; S.ioOn = false;
+      }
+      pm.frustumCulled = bm.frustumCulled = false; pm.count = bm.count = i; this.sangShown = null;
+    }
     // the bee you let go, the buckets, the woodpiles
     this.bee = add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 5, 4), new THREE.MeshBasicMaterial({ color: 0x1a1408 }))); this.bee.visible = false;
     const bk = new THREE.CylinderGeometry(0.13, 0.11, 0.24, 8, 1, true), bkm = new THREE.MeshLambertMaterial({ color: 0xd8cdb4, side: THREE.DoubleSide, flatShading: true });
@@ -152,6 +191,7 @@ export class Work {
     this.bees(days);
     this.sap(el);
     this.snares(el);
+    this.sangTick();
     const bloom = this.bloom();
     if (this.flowers) this.flowers.visible = bloom > 0.2 && !env.underground;
   }
@@ -285,6 +325,48 @@ export class Work {
     g.toast(msg); g.learn('beesmoke');
   }
 
+  // ------------------------------------------------------------------ sang
+  // the plant's year: up (0..1) from late spring till the top dies back; berries red from late summer
+  sangUp(y = this.game.env.year) { return y >= 0.6 && y < 3.0; }
+  sangRed(y = this.game.env.year) { return y >= 1.5 && y < 2.65; }
+  sangThere(S) { return !S.dead && (S.dug == null || (this.game.env.yearN || 0) > S.dug); } // (the root is in the ground)
+  sangTick(force) {
+    const g = this.game, env = g.env, up = this.sangUp(), red = this.sangRed(), key = (up ? 1 : 0) + (red ? 2 : 0) + (env.yearN || 0) * 4;
+    if (!this.sangMesh) return;
+    this.sangMesh.visible = up && !env.underground; this.sangBerry.visible = up && red && !env.underground;
+    const yel = smoothstep(2.4, 2.75, env.year); this.sangMat.color.setRGB(1 + yel * 2.4, 1 + yel * 0.9, 1 - yel * 0.5); // (it goes clear yellow before anything else in the woods)
+    if (key === this.sangShown && !force) return;
+    this.sangShown = key;
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
+    for (const S of this.sang) {
+      const there = this.sangThere(S), on = there && up;
+      S.at.forEach((a, k) => {
+        this.sangMesh.setMatrixAt(S.i0 + k, M.compose(p.set(a[0], a[1], a[2]), q.setFromEuler(e.set(0, a[3], 0)), s.setScalar(there ? a[4] : 0)));
+        this.sangBerry.setMatrixAt(S.i0 + k, M.compose(p.set(a[0], a[1] + 0.285 * a[4], a[2]), q, s.setScalar(there && !S.fake ? a[4] : 0)));
+      });
+      if (on !== S.ioOn) { S.ioOn = on; on ? g.interactables.insert(S.io) : g.interactables.remove(S.io); }
+    }
+    this.sangMesh.instanceMatrix.needsUpdate = this.sangBerry.instanceMatrix.needsUpdate = true;
+  }
+  dig(S) {
+    const g = this.game, red = this.sangRed();
+    if (!g.inv.has('sticks') && !g.inv.has('hatchet')) { g.toast('The root goes down a hand and more in black dirt. You want a stick to dig it with, at the least.'); return; }
+    g.audio.pickup?.(); g.learn('sang');
+    if (S.fake) { S.dead = true; this.sangTick(true); g.toast('The root runs off sideways under the leaves, long and stringy, each stem come up from the ground by itself. Sarsaparilla. Not worth the digging.'); return; }
+    g.inv.add('ginseng', S.n); g.player.stats.energy = Math.max(0, g.player.stats.energy - 4);
+    if (red) { S.dug = g.env.yearN || 0; g.toast(`+${S.n} Ginseng Root, forked like little men. You press the red berries back into the hole and rake the leaves over. It will be here another year.`); }
+    else { S.dead = true; g.toast(`+${S.n} Ginseng Root. But it had not made its berries: there is nothing to put back, and this patch is done for good.`); }
+    this.sangTick(true);
+  }
+  // the digger works the patches round his camp through the season (folk.js, at the turn of his day): he
+  // takes it with the berries red and plants them back, so it is gone this year and there the next
+  diggerTakes(x, z, r = 700) {
+    if (!this.sangRed()) return null;
+    let b = null, bd = r; for (const S of this.sang) { if (S.fake || !this.sangThere(S)) continue; const d = hyp(S.x, S.z, x, z); if (d < bd && hyp(S.x, S.z, this.game.player.pos.x, this.game.player.pos.z) > 80) { bd = d; b = S; } }
+    if (b) { b.dug = this.game.env.yearN || 0; b.his = true; this.sangTick(true); }
+    return b;
+  }
+
   // ------------------------------------------------------------------ sugaring
   // the run: a night below freezing loads the tree, a thaw after it lets the sap down; leaf-off only
   running(y) {
@@ -376,6 +458,7 @@ export class Work {
       case 'fatstump': return o.stump.cut ? '' : 'Split fatwood out of the pine stump';
       case 'saptap': return o.tap.sap >= 1 ? `Empty the sap bucket (${Math.floor(o.tap.sap)})` : this.game.player.crouch ? 'Pull the tap' : 'Sap bucket';
       case 'woodpile': return `Take wood from the pile (${o.pile.n})`;
+      case 'sang': return this.sangRed() && !o.sang.fake ? 'Dig the sang (the berries are red)' : this.game.notes?.has('sang') ? 'Dig the root (sang? no berries to tell by)' : 'Dig the root of a low five-leaved plant';
       case 'tapspot': return o.label;
       case 'snare': return o.snare.robbed ? 'The snare is sprung and empty' : null;
     }
@@ -395,6 +478,7 @@ export class Work {
       }
       case 'saptap': this.collect(o.tap); return true;
       case 'woodpile': this.takePile(o.pile); return true;
+      case 'sang': this.dig(o.sang); return true;
       case 'tapspot': this.tap(o); return true;
       case 'snare': {
         const s = o.snare; if (!s.robbed) return false;
@@ -423,6 +507,7 @@ export class Work {
     switch (k) {
       case 'honey': return eat(24, 14, 'Comb honey, dark and wild, wax and all.');
       case 'syrup': return eat(28, 18, 'Maple syrup off the stick. It goes straight to your legs.');
+      case 'ginseng': st.energy = Math.min(100, st.energy + 14); g.audio.eat(); g.inv.remove(k); g.toast('Bitter, then sweet, then bitter again. It puts something back in your legs. It would have bought more than that.'); return true;
       case 'sap': st.thirst = Math.min(100, st.thirst + 22); st.energy = Math.min(100, st.energy + 3); g.audio.drink(); g.inv.remove(k); g.toast('Cold and faintly sweet. As clean as water gets: the tree has filtered it.'); return true;
     }
     return false;
@@ -435,7 +520,7 @@ export class Work {
     return {
       trees: this.trees.map((t) => [f(t.honey), t.robbed, t.dead ? 1 : 0]), stumps: this.stumps.filter((s) => s.cut).map((s) => s.id), lines: this.lines,
       taps: this.taps.map((T) => [f(T.x), f(T.z), f(T.nx), f(T.nz), f(T.sap), f(T.off)]), piles: this.piles.map((p) => [f(p.x), f(p.z), p.n, f(p.wet)]),
-      damp: f(this.damp), wet: f(this.wet), charge: f(this.charge),
+      damp: f(this.damp), wet: f(this.wet), charge: f(this.charge), sang: this.sang.filter((S) => S.dead || S.dug != null).map((S) => [S.id, S.dead ? -1 : S.dug]),
     };
   }
   fromJSON(d) {
@@ -448,6 +533,9 @@ export class Work {
     for (const p of [...this.piles]) { this.game.interactables.remove(p.io); p.mesh.visible = false; } this.piles = [];
     for (const a of d.taps || []) this.placeTap(a[0], a[1], a[2], a[3], a[4], a[5]);
     for (const a of d.piles || []) this.placePile(a[0], a[1], a[2], a[3]);
+    for (const S of this.sang) { S.dead = false; S.dug = null; }
+    for (const [id, v] of d.sang || []) { const S = this.sang[id]; if (S) { if (v < 0) S.dead = true; else S.dug = v; } }
+    this.sangTick(true);
     this.damp = d.damp || 0; this.wet = d.wet || 0; this.charge = d.charge || 0; this.sticks = -1;
   }
 }

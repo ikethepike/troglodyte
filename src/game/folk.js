@@ -22,6 +22,9 @@ import { mulberry32, hash2i } from '../util/noise.js';
 // A still is come up on with your light showing or not at all. A camp gone through while its owner is out
 // is a camp that will not deal with you again, and may not be there next week. Fire in the woods moves
 // anybody. A hunter in the country kills deer, and what he leaves on the ground draws what it draws.
+// And once in a long while it goes the other way: you keep a fire through the evening within a walk of an
+// occupied camp (a smoky one is seen further), and at dusk somebody hails it, walks in out of the trees,
+// sits a while, trades, tells what he knows, and goes home before he would turn in.
 
 const hyp = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -33,26 +36,26 @@ const nm = (k, n) => `${n} ${ITEMS[k]?.name || k}`;
 // he came in with]; wants: what he will take and what it is worth to him
 export const KINDS = {
   digger: { who: 'the sang digger', from: 1.45, to: 2.75, coat: 0x4a5a3a, hat: 0x3a3226,
-    gives: [['salve', 4, 3], ['bandage', 3, 3], ['cordage', 2, 4], ['matches', 1, 8]],
-    wants: { canned: 3, coffee: 4, jerky: 4, smokedfish: 3, cookedfish: 2, cooked: 3, shine: 6, honey: 6, syrup: 6, ashcake: 2 },
+    gives: [['salve', 4, 3], ['bandage', 3, 3], ['cordage', 2, 4], ['matches', 1, 8], ['coffee', 4, 3], ['canned', 3, 4], ['blanket', 12, 1]], // (he pays for sang out of what he packed in)
+    wants: { ginseng: 10, canned: 3, coffee: 4, jerky: 4, smokedfish: 3, cookedfish: 2, cooked: 3, shine: 6, honey: 6, syrup: 6, ashcake: 2 },
     hello: 'A lean man with a sack and a short mattock looks you over. "Sang," he says, as if you had asked. "It wants a north cove and black dirt."' },
   still: { who: 'the man at the still', from: 0.35, to: 3.05, coat: 0x2f2f33, hat: 0x1c1a18,
     gives: [['shine', 6, 5], ['coffee', 4, 2], ['kerosene', 5, 2]],
-    wants: { honey: 6, syrup: 7, apple: 1, persimmon: 1, pawpaw: 1, blackberries: 1, acornmeal: 2, matches: 1, tincan: 2, cooked: 3, cookedfish: 2 },
+    wants: { ginseng: 7, honey: 6, syrup: 7, apple: 1, persimmon: 1, pawpaw: 1, blackberries: 1, acornmeal: 2, matches: 1, tincan: 2, cooked: 3, cookedfish: 2 },
     hello: '"You came in with a light, so I take you for no revenue man." He does not get up. The worm drips into a jar.' },
   hunter: { who: 'the hunter', from: 2.2, to: 3.45, coat: 0x7a3a2a, hat: 0x5a4a30,
     gives: [['jerky', 4, 4], ['matches', 1, 10], ['meat', 2, 2], ['blanket', 12, 1], ['hide', 8, 1]],
-    wants: { coffee: 4, shine: 6, honey: 6, syrup: 6, friedmorel: 3, cookedfish: 2, smokedfish: 3, tallow: 3, canned: 3, ashcake: 2, apple: 1 },
+    wants: { ginseng: 6, coffee: 4, shine: 6, honey: 6, syrup: 6, friedmorel: 3, cookedfish: 2, smokedfish: 3, tallow: 3, canned: 3, ashcake: 2, apple: 1 },
     hello: 'A big man in a red wool coat, a rifle against the meat pole. "Set if you want. There is not much, but there is a fire."' },
   trapper: { who: 'the trapper', from: 2.95, to: 4.25, coat: 0x5a4632, hat: 0x6a5a48,
     gives: [['snare', 4, 4], ['cordage', 2, 5], ['tallow', 3, 3], ['gloves', 8, 1], ['cap', 8, 1], ['matches', 1, 6]],
-    wants: { hide: 8, meat: 2, cooked: 3, jerky: 4, honey: 6, syrup: 6, shine: 6, coffee: 4, smokedfish: 3, canned: 3 },
+    wants: { ginseng: 6, hide: 8, meat: 2, cooked: 3, jerky: 4, honey: 6, syrup: 6, shine: 6, coffee: 4, smokedfish: 3, canned: 3 },
     hello: 'An old man scraping a hide on a hoop, who goes on scraping. "Mind the sets along the bank. I would not want to skin you."' },
 };
 const ORDER = ['digger', 'still', 'hunter', 'trapper'];
 
 export class Folk {
-  constructor(game) { this.game = game; this.camps = []; this.acc = 0; this.fireT = 0; this.built = false; this.loaded = null; }
+  constructor(game) { this.game = game; this.camps = []; this.acc = 0; this.fireT = 0; this.built = false; this.loaded = null; this.visit = null; this.vnext = 0; }
 
   // ------------------------------------------------------------------ where each would camp, from the seed
   // (pure: the same ground for the same world; tools call it on several seeds)
@@ -87,7 +90,8 @@ export class Folk {
   init() {
     const g = this.game;
     for (const o of this.objs || []) g.scene.remove(o);
-    for (const c of this.camps) { if (c.ioOn) g.interactables.remove(c.io); if (c.sioOn) g.interactables.remove(c.sio); const i = g.fires.indexOf(c.fire); if (i >= 0) g.fires.splice(i, 1); g.scene.remove(c.fire.mesh); g.interactables.remove(c.fire.interact); }
+    if (this.visit) { if (this.visit.ioOn) g.interactables.remove(this.visit.io); this.visit = null; }
+    for (const c of this.camps) { if (c.colOn) for (const o of c.cols) g.colliders.remove(o); if (c.ioOn) g.interactables.remove(c.io); if (c.sioOn) g.interactables.remove(c.sio); const i = g.fires.indexOf(c.fire); if (i >= 0) g.fires.splice(i, 1); g.scene.remove(c.fire.mesh); g.interactables.remove(c.fire.interact); }
     this.objs = [];
     this.camps = this.place().map((p, id) => ({ ...p, id, K: KINDS[p.kind], gone: 0, sour: false, robbed: false, met: false, hailed: false, saw: false, inS: false, day: -1, talked: -1, oi: 0, ni: id, offer: null, until: 0, state: 'away', stock: KINDS[p.kind].gives.map((a) => a[2]) }));
     this.draw();
@@ -144,6 +148,9 @@ export class Folk {
       c.io = { x: c.sit.position.x, y: c.y + 1.1, z: c.sit.position.z, r: 1.9, kind: 'folk', camp: c };
       c.sio = { x: c.parts[0].position.x, y: c.y + 0.6, z: c.parts[0].position.z, r: 1.8, kind: 'folkstore', camp: c };
       c.ioOn = c.sioOn = false;
+      // what a person cannot walk through: the kit (the pot, the meat pole, the rack) and the bedroll end of the tarp
+      c.cols = [{ x: c.parts[1].position.x, z: c.parts[1].position.z, r: st ? 0.85 : 0.6, kind: 0 }, { x: c.parts[0].position.x, z: c.parts[0].position.z, r: 0.7, kind: 0 }]; c.colOn = false;
+      for (const m of [c.sit, c.stand]) m.userData.home = [m.position.clone(), m.rotation.y];
     }
   }
 
@@ -156,6 +163,7 @@ export class Folk {
   stateOf(c) {
     const env = this.game.env, hr = env.time * 24, wx = env.weather;
     if (!this.up(c) || !this.homeDay(c)) return 'away';
+    if (c.visiting) return 'out';                                             // (over at your fire: visiting())
     if (c.kind === 'still') return (hr >= 20 || hr < 5) && wx.wind < 0.4 && wx.rain < 0.5 ? 'in' : 'out';
     if (hr < 5 || hr >= 22.5) return 'asleep';
     return hr < 8.5 || hr >= 17 || wx.rain > 0.4 ? 'in' : 'out';
@@ -164,10 +172,70 @@ export class Folk {
 
   update(dt) {
     if (!this.built) return;
+    this.alive(dt);
+    if (this.visit) this.visiting(dt);
     this.acc += dt;
     if (this.acc < 1) return;
     this.tick(this.acc); this.acc = 0;
   }
+  // a little life in a figure you are near: it breathes, and it turns to look at who has come up
+  alive(dt) {
+    const g = this.game, P = g.player.pos, t = G.uTime.value, V = this.visit;
+    for (const c of this.camps) {
+      const m = c.sit.visible ? c.sit : c.stand.visible ? c.stand : null; if (!m) continue;
+      if (V && V.c === c && V.phase !== 'sit') continue;                       // (walking: visiting() has him)
+      const dx = P.x - m.position.x, dz = P.z - m.position.z, d = Math.hypot(dx, dz);
+      const base = m.userData.base ?? m.userData.home[1], lim = m === c.sit ? 0.75 : 1.5;
+      if (d > 40) { m.rotation.y = base; continue; }
+      m.scale.y = 1 + 0.012 * Math.sin(t * 1.5 + c.id * 2.1);
+      let want = base; if (d < 9) { let a = Math.atan2(dx, dz) - base; a = Math.atan2(Math.sin(a), Math.cos(a)); want = base + Math.max(-lim, Math.min(lim, a)); }
+      let da = want - m.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); m.rotation.y += da * Math.min(1, dt * 1.8);
+    }
+  }
+
+  // ------------------------------------------------------------------ the visitor
+  // would this man walk over to your fire this evening? (asked once a tick while the dusk lasts; he makes
+  // up his mind once an evening)
+  visitRoll(c) {
+    const g = this.game, env = g.env, P = g.player.pos, hr = env.time * 24, wx = env.weather;
+    if (this.visit || g.sleeping || c.kind === 'still' || c.sour || c.state !== 'in' || hr < 17.5 || hr > 20.5 || c.vday === env.day) return false;
+    if (g.absTime() < this.vnext || g.fire?.burning?.size > 0 || wx.storm > 0.3 || wx.rain > 0.4) return false;
+    const f = g.fires.find((q) => !q.folk && q !== g.titleFire && q.burn > 60 && hyp(q.x, q.z, P.x, P.z) < 12); if (!f) return false;
+    const d = hyp(f.x, f.z, c.x, c.z); if (d < 150 || d > 1500) return false;
+    c.vday = env.day;                                                          // (he has looked at your smoke and decided)
+    if (hash2i(env.day, c.id * 5 + 2, g.seed + 71) > ((f.smoky || 0) > 0.3 || c.saw ? 0.4 : 0.14)) return false;
+    const ux = (c.x - f.x) / d, uz = (c.z - f.z) / d;
+    this.visit = { c, f, phase: 'in', t: 0, x: f.x + ux * 110, z: f.z + uz * 110, tx: f.x + ux * 2.4, tz: f.z + uz * 2.4, ux, uz, io: null, ioOn: false };
+    c.visiting = true; c.state = this.stateOf(c); this.show(c);
+    const m = c.stand; m.visible = true; c.sit.visible = false; m.position.set(this.visit.x, height(this.visit.x, this.visit.z), this.visit.z);
+    return true;
+  }
+  visiting(dt) {
+    const g = this.game, V = this.visit, c = V.c, env = g.env, P = g.player.pos, hr = env.time * 24, m = c.stand;
+    V.t += dt;
+    const over = () => { if (V.ioOn) g.interactables.remove(V.io); for (const q of [c.sit, c.stand]) { q.position.copy(q.userData.home[0]); q.rotation.y = q.userData.home[1]; q.userData.base = null; q.visible = false; } c.visiting = false; c.offer = null; this.visit = null; this.vnext = g.absTime() + 3; c.state = this.stateOf(c); this.show(c); };
+    if (g.sleeping || !this.up(c)) return over();
+    const walk = (tx, tz) => { const dx = tx - V.x, dz = tz - V.z, d = Math.hypot(dx, dz), st = Math.min(d, 1.35 * dt); if (d > 1e-3) { V.x += dx / d * st; V.z += dz / d * st; m.rotation.y = Math.atan2(dx, dz); }
+      m.position.set(V.x, height(V.x, V.z) - 0.04 + Math.abs(Math.sin(V.t * 5.2)) * 0.035, V.z); return d - st; };
+    if (V.phase === 'in') {
+      if (V.t > 4 && !V.hail && (V.hail = true) && hyp(P.x, P.z, V.f.x, V.f.z) < 40) g.toast('Out in the dusk somebody calls: "Hello the fire!" A man is coming in through the trees, taking his time, his hands where you can see them.');
+      if (walk(V.tx, V.tz) < 0.05) {
+        V.phase = 'sit'; V.t = 0; m.visible = false;
+        const s = c.sit, a = Math.atan2(V.f.x - V.tx, V.f.z - V.tz); s.position.set(V.tx, height(V.tx, V.tz) - 0.04, V.tz); s.rotation.y = a; s.userData.base = a; s.visible = true;
+        V.io = { x: V.tx, y: height(V.tx, V.tz) + 1.1, z: V.tz, r: 2.1, kind: 'folk', camp: c }; g.interactables.insert(V.io); V.ioOn = true;
+        c.talked = env.day; c.met = true;
+        g.toast(`${c.K.who[0].toUpperCase() + c.K.who.slice(1)} sits down across your fire and holds his hands to it. "Saw your ${(V.f.smoky || 0) > 0.3 ? 'smoke from clear over the ridge. Wet wood' : 'light'}. Thought I would see who it was."`);
+        g.later(6, () => { if (this.visit === V) g.toast(this.news(c)); }); g.learn('folk');
+      }
+    } else if (V.phase === 'sit') {
+      if (V.t > 150 || hr >= 21.8 || hr < 12 || V.f.burn <= 0 || hyp(P.x, P.z, V.f.x, V.f.z) > 60 || g.fire?.burning?.size > 0) {
+        V.phase = 'out'; V.t = 0; g.interactables.remove(V.io); V.ioOn = false; c.offer = null;
+        c.sit.visible = false; m.visible = true; V.x = V.tx; V.z = V.tz;
+        if (hyp(P.x, P.z, V.f.x, V.f.z) < 40) g.toast(V.f.burn <= 0 ? 'He looks at the dead fire, gets up and goes without a word about it.' : '"Obliged for the fire." He gets up, settles his hat, and goes back the way he came.');
+      }
+    } else if (walk(V.f.x + V.ux * 110, V.f.z + V.uz * 110) < 0.05) over();
+  }
+
   tick(el) {
     const g = this.game, env = g.env, P = g.player, now = g.absTime(), hr = env.time * 24;
     this.fireT -= el;
@@ -194,6 +262,7 @@ export class Folk {
       // fire in the woods moves anybody
       if (fireCheck && up) for (const b of g.fire.burning.values()) if (hyp(b.x, b.z, c.x, c.z) < 160) { this.leave(c, 5, dp < 150 ? 'The camp ahead has been left in a hurry: the fire is coming.' : ''); break; }
       // your smoke is seen, as theirs is (wet wood makes a column: work.js)
+      if (dp < 1700) this.visitRoll(c);
       if (up && s !== 'away' && !c.saw) for (const f of g.fires) if (!f.folk && f.burn > 0 && (f.smoky || 0) > 0.5 && hyp(f.x, f.z, c.x, c.z) < 1500) c.saw = true;
       this.show(c);
     }
@@ -202,8 +271,9 @@ export class Folk {
   show(c) {
     const g = this.game, up = this.up(c), s = c.state, hr = g.env.time * 24, f = c.fire;
     for (const m of c.parts) m.visible = up;
+    if (up !== c.colOn) { c.colOn = up; for (const o of c.cols) up ? g.colliders.insert(o) : g.colliders.remove(o); }
     const sit = s === 'in' && c.kind !== 'still' && (hr < 8.5 || hr >= 17);
-    c.sit.visible = sit; c.stand.visible = s === 'in' && !sit;
+    if (!c.visiting) { c.sit.visible = sit; c.stand.visible = s === 'in' && !sit; }
     const io = s === 'in' || s === 'asleep', sio = up && (s === 'out' || s === 'away');
     if (io !== c.ioOn) { c.ioOn = io; io ? g.interactables.insert(c.io) : g.interactables.remove(c.io); }
     if (sio !== c.sioOn) { c.sioOn = sio; sio ? g.interactables.insert(c.sio) : g.interactables.remove(c.sio); }
@@ -214,6 +284,8 @@ export class Folk {
   // a day has turned with him in the country: the hunter hunts
   newDay(c) {
     const g = this.game, eco = g.eco;
+    // the digger digs: a patch within his reach, most days he is about (work.js diggerTakes)
+    if (c.kind === 'digger' && this.up(c) && this.homeDay(c, c.day) && hash2i(c.day, c.id, 35) < 0.6) { const S = g.work?.diggerTakes?.(c.x, c.z); if (S) c.dugN = (c.dugN || 0) + 1; }
     if (c.kind !== 'hunter' || !this.up(c) || !this.homeDay(c, c.day) || hash2i(c.day, c.id, 33) > 0.5 || !eco?.nearest) return;
     const D = eco.nearest('deer', c.x, c.z, 700); if (!D) return;
     // killed toward where they were using, dressed where it fell: the gut pile is what he leaves

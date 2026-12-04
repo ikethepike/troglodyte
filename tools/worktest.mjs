@@ -186,6 +186,37 @@ report(await page.evaluate(() => {
   return R;
 }));
 
+// ---- sang
+report(await page.evaluate(() => {
+  const g = game, w = g.work, R = [], inv = g.inv, W = WG.W(), env = g.env;
+  const real = w.sang.filter((S) => !S.fake), fake = w.sang.filter((S) => S.fake);
+  const north = (S) => (WG.height(S.x, S.z + 8) - WG.height(S.x, S.z - 8)) / 16;
+  R.push(['sang in the country, and sarsaparilla to be fooled by', real.length >= 6 && fake.length >= 3, `${real.length} patches of ${real.reduce((a, S) => a + S.n, 0)} plants, ${fake.length} of sarsaparilla`]);
+  R.push(['every patch on damp north ground under grown woods, low on the slope', real.every((S) => north(S) >= 0.1 && W.moist[WG.cellIndex(S.x, S.z)] >= 0.56 && WG.forestDensity(S.x, S.z) >= 0.62 && W.tpi[WG.cellIndex(S.x, S.z)] <= 1.5),
+    `north ${Math.min(...real.map(north)).toFixed(2)}..${Math.max(...real.map(north)).toFixed(2)}, daily sun ${(real.reduce((a, S) => a + env.sunDaily(S.x, S.z), 0) / real.length).toFixed(2)}`]);
+  const cal = [0.3, 0.8, 1.2, 1.7, 2.3, 2.8, 3.2, 3.7].map((y) => (w.sangRed(y) ? 'R' : w.sangUp(y) ? 'x' : '.')).join('');
+  R.push(['its year: up in late spring, berries from late summer, gone by winter', cal === '.xxRRx..', cal]);
+  const [A, B, C] = real, F = fake[0];
+  when('summer', 0.2, 0.5, 20); w.sangTick(); inv.remove('sticks', 99); inv.remove('hatchet', 9); inv.remove('ginseng', 99);
+  R.push(['summer: the plants are up, no berries, and you cannot tell it by looking', w.sangMesh.visible && !w.sangBerry.visible && A.ioOn && F.ioOn && w.label(A.io) === w.label(F.io), w.label(A.io)]);
+  w.interact(A.io); R.push(['it wants a stick to dig with', inv.count('ginseng') === 0 && !A.dead]);
+  inv.add('sticks', 2); w.interact(F.io); R.push(['sarsaparilla: nothing for the digging, and the note', inv.count('ginseng') === 0 && F.dead && g.notes.has('sang') && !F.ioOn]);
+  w.interact(A.io); R.push(['sang dug green: the roots, and the patch is done for good', inv.count('ginseng') === A.n && A.dead && !A.ioOn, `+${A.n}`]);
+  when('autumn', 0.2, 0.5, 14); w.sangTick();
+  R.push(['autumn: berries red, and the prompt knows it', w.sangBerry.visible && /berries are red/.test(w.label(B.io)) && !/red/.test(w.label(fake[1].io))]);
+  const n0 = inv.count('ginseng'); w.interact(B.io);
+  R.push(['dug with the berries red: the roots, and gone for this year', inv.count('ginseng') === n0 + B.n && B.dug === (env.yearN || 0) && !B.dead && !B.ioOn]);
+  const P = g.player; P.spawn(C.x + 300, C.z, 0);
+  const T = w.diggerTakes(C.x + 50, C.z); R.push(['the digger takes the patch nearest his camp, in season', T === C && !w.sangThere(C) && !C.dead]);
+  when('winter', 0.5, 0.5, -2); w.sangTick(); R.push(['winter: nothing shows', !w.sangMesh.visible && !real.some((S) => S.ioOn)]);
+  R.push(['(and he does not dig out of season)', w.diggerTakes(real[3].x, real[3].z) === null]);
+  env.yearN = (env.yearN || 0) + 1; when('summer', 0.5, 0.5, 20); w.sangTick();
+  R.push(['next year: what was dug red is back, what was dug green is not', B.ioOn && C.ioOn && !A.ioOn && !F.ioOn]);
+  env.yearN -= 1; when('summer', 0.5, 0.5, 20); w.sangTick();
+  const e0 = (P.stats.energy = 40); g.useItem('ginseng'); R.push(['a root chewed puts something back', P.stats.energy > e0 && inv.count('ginseng') === n0 + B.n - 1]);
+  return R;
+}));
+
 // ---- wood
 report(await page.evaluate(() => {
   const g = game, w = g.work, R = [], P = g.player, inv = g.inv;
