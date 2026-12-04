@@ -1,0 +1,45 @@
+// Footing (player.js): running down a steep hillside on wet autumn leaves, on glaze, in the dry and at a
+// walk, a few hundred metres of each with the frame stepped by hand; counts the falls.
+// PORT=5199 node tools/sliptest.mjs
+import { launch } from './_launch.mjs';
+const browser = await launch(), page = await browser.newPage();
+const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}`);
+await page.waitForTimeout(9000);
+await page.evaluate(() => { game.newGame(); game.ui.hide(); }); await page.waitForTimeout(4000);
+const R = await page.evaluate(() => {
+  const g = game, P = g.player, env = g.env, inp = g.input; env.holdYear = true; env.nextWeather = 1e9; g.eventT = 1e9;
+  // a wooded slope of about 1 in 2, the nearest to the start
+  let S = null; const s0 = WG.site('start');
+  for (let r = 40; r < 900 && !S; r += 20) for (let a = 0; a < 6.28 && !S; a += 0.2) {
+    const x = s0.x + Math.cos(a) * r, z = s0.z + Math.sin(a) * r, h = WG.height(x, z), gx = (WG.height(x + 4, z) - WG.height(x - 4, z)) / 8, gz = (WG.height(x, z + 4) - WG.height(x, z - 4)) / 8, sl = Math.hypot(gx, gz);
+    if (sl > 0.42 && sl < 0.6 && WG.forestDensity(x, z) > 0.5 && !WG.waterAt(x, z)) S = { x, z, gx: gx / sl, gz: gz / sl, sl };
+  }
+  if (!S) return { err: 'no slope' };
+  const run = (name, setup, keys) => {
+    setup(); let falls = 0, sprains = 0, dist = 0; const t0 = g.toast; g.toast = (m) => { if (/feet go out/.test(m)) { falls++; if (/ankle/.test(m)) sprains++; } };
+    for (let lap = 0; lap < 40; lap++) {
+      P.spawn(S.x + S.gx * 12, S.z + S.gz * 12, 0); P.yaw = Math.atan2(S.gx, S.gz); P.sprain = 0; P.slipT = 0; P.stats.health = 100; P.stats.stamina = 100; P.vel.set(0, 0, 0); P.onGround = true;
+      inp.down.clear(); keys.forEach((k) => inp.down.add(k));
+      for (let i = 0; i < 240; i++) { const x = P.pos.x, z = P.pos.z; P.update(1 / 60, inp); dist += Math.hypot(P.pos.x - x, P.pos.z - z); }
+    }
+    inp.down.clear(); g.toast = t0; return { name, falls, sprains, m: Math.round(dist) };
+  };
+  const G = window.__G, base = () => { G.uWet.value = 0; env.glaze = 0; env.setSeason('summer', 0.5); env.turnYear?.(0); env.snowCover = 0; };
+  return { slope: +S.sl.toFixed(2), runs: [
+    run('summer, dry, running down', base, ['KeyW', 'ShiftLeft']),
+    run('autumn, wet leaves, running down', () => { base(); env.setSeason('autumn', 0.9); env.turnYear?.(0); G.uWet.value = 0.9; }, ['KeyW', 'ShiftLeft']),
+    run('autumn, wet leaves, walking down', () => { base(); env.setSeason('autumn', 0.9); env.turnYear?.(0); G.uWet.value = 0.9; }, ['KeyW']),
+    run('autumn, wet leaves, crouched', () => { base(); env.setSeason('autumn', 0.9); env.turnYear?.(0); G.uWet.value = 0.9; }, ['KeyW', 'KeyC']),
+    run('glaze, running down', () => { base(); env.glaze = 0.6; }, ['KeyW', 'ShiftLeft']),
+  ] };
+});
+console.log(JSON.stringify(R, null, 1));
+const r = R.runs || []; let bad = 0; const chk = (n, ok) => { console.log(ok ? 'ok  ' : 'FAIL', n); if (!ok) bad++; };
+chk('dry summer ground holds', r[0]?.falls === 0);
+chk('wet leaves put a runner down', r[1]?.falls >= 2);
+chk('walking is far safer than running', r[2]?.falls < r[1]?.falls / 2);
+chk('crouched, you keep your feet', r[3]?.falls === 0);
+chk('glaze puts a runner down', r[4]?.falls >= 2);
+chk('no page errors', !errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
+await browser.close(); process.exit(bad ? 1 : 0);
