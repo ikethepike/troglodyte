@@ -39,6 +39,7 @@ const res = await page.evaluate(async ([RES, SHOTS]) => {
     const y = (fl ? fl.y : WG.groundAt(box.x, box.z)) + 1.55;
     let site = null, sd = 1e9; for (const s of WG.W().sites) { const d = Math.hypot(s.x - box.x, s.z - box.z); if (d < sd) { sd = d; site = s; } }
     if (site && site.kind === 'shelter' && sd < 20) continue; // (a rock house: the rock is its roof, not a building)
+    if (box.open) continue; // (open-sided on purpose: a shed over a still)
     const row = { i: ri, kind: site ? site.kind : '?', x: +box.x.toFixed(1), z: +box.z.toFixed(1), y: +y.toFixed(2), hx: box.hx, hz: box.hz, views: [] };
     for (const [k, d] of dirs.entries()) {
       cam.position.set(box.x, y, box.z);
@@ -51,7 +52,7 @@ const res = await page.evaluate(async ([RES, SHOTS]) => {
       if (SHOTS) (row.px ||= [])[k] = Array.from(buf);
     }
     row.leak = +(row.views.slice(0, 5).reduce((a, b) => a + b, 0) / 5).toFixed(4); // (the floor view on its own below)
-    row.floorLeak = row.views[5];
+    row.floorLeak = fl ? row.views[5] : 0; // (a dirt floor: the ground, hidden here, is the floor)
     out.push(row);
   }
   r.setRenderTarget(null); r.setClearColor(cc, ca); sc.background = bg; sc.fog = fog;

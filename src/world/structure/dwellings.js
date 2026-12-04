@@ -416,3 +416,44 @@ export function logBarn(b, o = {}) {
   for (const [x, out] of [[-X, -1], [X, 1]]) gableBoards(b, x, out, 0, cd + 0.05, y1, 0.85, { T: 0.1, paint, inner: false });
   b.floor(0, 0, X, cd, top + 0.03);
 }
+
+// a powder house at a quarry: dry-laid stone walls, a lintel stone over the door, a tin roof (sparks off it)
+export function powderHouse(b) {
+  const rnd = b.rnd, HW = 1.3, HD = 1.3, H = 2.2, T = 0.4;
+  const door = { c: 0, w: 1.0, y0: 0.02, y1: 1.85, door: true };
+  const wall = (ax, fixed, a0, a1, cut) => {
+    for (let y = -0.25; y < H; ) {
+      const h = 0.2 + rnd() * 0.12, yy = Math.min(H, y + h);
+      b.member({ mat: 'stone', kind: 'wall', anchor: y < 0.05 }, () => {
+        const T2 = new Tris();
+        const cuts = cut && yy > cut.y0 && y < cut.y1 ? [[cut.c - cut.w / 2, cut.c + cut.w / 2]] : [];
+        for (const [s0, s1] of spans(a0 - T / 2, a1 + T / 2, cuts)) {
+          let u = s0; while (u < s1 - 0.02) { const w = Math.min(s1 - u, 0.22 + rnd() * 0.35), col = tint(C.stone[Math.floor(rnd() * 5)], 0.85 + rnd() * 0.25), o2 = (rnd() - 0.5) * 0.03; T2.box8(ax === 'x' ? corners(u, u + w - 0.01, y, yy - 0.01, fixed - T / 2 + o2, fixed + T / 2 + o2) : corners(fixed - T / 2 + o2, fixed + T / 2 + o2, y, yy - 0.01, u, u + w - 0.01), col); u += w; }
+          T2.box8(ax === 'x' ? corners(s0 + 0.03, s1 - 0.03, y, yy, fixed - T / 2 + 0.05, fixed + T / 2 - 0.05) : corners(fixed - T / 2 + 0.05, fixed + T / 2 - 0.05, y, yy, s0 + 0.03, s1 - 0.03), C.mortar);
+        }
+        b.raw(T2.geo());
+      });
+      y = yy;
+    }
+  };
+  wall('x', HD, -HW, HW, door); wall('x', -HD, -HW, HW, null); wall('z', -HW, -HD, HD, null); wall('z', HW, -HD, HD, null);
+  b.as({ mat: 'stone', kind: 'lintel' }); b.box(door.w + 0.5, 0.3, T + 0.04, 0, door.y1 + 0.15, HD, C.stone[2], 0, 0, 0, 0.05); b.as(null);
+  const ops = { front: [door] }, walls = boxWalls(-HW, HW, -HD, HD, ops);
+  for (const W of walls) for (const op of W.ops) hangDoor(b, W.f, op, { col: [0.3, 0.16, 0.1] });
+  gableRoof(b, -HW - T / 2, HW + T / 2, 0, HD + T / 2, H, 0.45, { roofing: 'tin', ov: 0.3, gov: 0.2 });
+  for (const [x, out] of [[-HW, -1], [HW, 1]]) gableBoards(b, x, out, 0, HD + T / 2, H, 0.45, { T, inner: false });
+  b.indoor(0, 0, HW - T / 2 - 0.05, HD - T / 2 - 0.05);
+  wallColliders(b, walls, T, b.y - 1, b.y + H + 0.3);
+}
+// the still's shed: a shed roof on posts over the furnace, boarded at the back and the uphill end (the
+// smoke and the steam go out the open sides)
+export function stillShed(b) {
+  const rnd = b.rnd, HW = 2.5, z0 = -2.6, z1 = 1.5;
+  for (const [x, z, h] of [[-HW, z0, 2.8], [HW, z0, 2.8], [-HW, z1, 1.6], [HW, z1, 1.6]]) { b.as({ mat: 'log', kind: 'post' }); b.cyl(0.08, 0.1, h + 0.3, x, (h - 0.3) / 2, z, C.log, (rnd() - 0.5) * 0.04, 0, (rnd() - 0.5) * 0.04, 7); b.as(null); }
+  b.as({ mat: 'board', kind: 'beam' }); b.box(HW * 2 + 0.3, 0.14, 0.12, 0, 2.7, z0, C.frame).box(HW * 2 + 0.3, 0.14, 0.12, 0, 1.5, z1, C.frame); b.as(null);
+  shedRoof(b, -HW - 0.2, HW + 0.2, z0 - 0.05, 2.85, z1 + 0.35, 1.55, { roofing: 'shake' });
+  // the back: boards nailed up between the posts
+  b.as({ mat: 'board', kind: 'siding', layer: 'outer', salvage: true });
+  for (let x = -HW; x < HW - 0.01; x += 0.27) b.box(0.26, 2.7, 0.025, x + 0.135, 1.35, z0 - 0.07, tint(C.board, 0.8 + rnd() * 0.25), 0, 0, (rnd() - 0.5) * 0.02, 0.05);
+  b.as(null);
+}

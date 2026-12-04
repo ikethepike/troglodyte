@@ -405,14 +405,13 @@ function buildStill(game, L) {
   b.cyl(0.45, 0.45, 1.2, 1.6, 0.6, 0, WOOD, 0, 0, 0, 10);
   for (let i = 0; i < 3; i++) b.cyl(0.35, 0.38, 0.95, -1.8 + i * 0.8, 0.48, -1.8, WOOD_D, 0, 0, 0, 10);
   for (let i = 0; i < 5; i++) b.cyl(0.1, 0.13, 0.32, -1.0 + i * 0.3, 0.16, 1.5, [0.7, 0.66, 0.58], 0, 0, 0, 6);
-  // lean-to
-  b.box(0.15, 2.8, 0.15, -2.5, 1.4, -2.6, WOOD_D).box(0.15, 2.8, 0.15, 2.5, 1.4, -2.6, WOOD_D);
-  b.box(0.15, 1.6, 0.15, -2.5, 0.8, 1.5, WOOD_D).box(0.15, 1.6, 0.15, 2.5, 0.8, 1.5, WOOD_D);
-  for (let i = 0; i < 10; i++) b.box(0.55, 0.06, 4.8, -2.5 + i * 0.55 + 0.27, 2.25, -0.55, ROOF, 0.27, 0, 0, 0.25);
+  // the shed over it (world/structure/dwellings.js)
+  b.as({ mat: 'stone', kind: 'furnace' }); b.as(null);
+  DW.stillShed(b);
   b.finish();
   b.collideCircle(0, 0, 1.0); b.collideCircle(1.6, 0, 0.5);
   for (let i = 0; i < 3; i++) b.collideCircle(-1.8 + i * 0.8, -1.8, 0.4);
-  b.indoor(0, -0.55, 2.6, 2.4);
+  b.indoor(0, -0.55, 2.6, 2.4); game.indoors.at(-1).open = true; // (open-sided: the roof keeps the rain off, nothing keeps the wind out)
   game.lightSources.push({ pos: b.worldPos(0, 0.4, 0), color: new THREE.Color(1, 0.45, 0.15), intensity: 9, flicker: 0.35, range: 16 });
   const sf = makeFlame(0.7, 0.6); sf.position.copy(b.worldPos(0, 0.05, 0)); game.scene.add(sf);
   b.interact(-1.0, 0.5, 1.5, 'loot', { id: L.id + '-jars', loot: L.loot, label: 'Search the moonshiner\'s stash' });
@@ -995,12 +994,7 @@ function buildQuarry(game, L) {
   // the powder shed: low stone walls, iron door
   const sx = hx + Math.cos(ba + 1.6) * 9, sz = hz + Math.sin(ba + 1.6) * 9, sy = at(sx, sz);
   const sh = new Build(game, L.x + sx, L.h + sy, L.z + sz, ba);
-  sh.box(3, 2.2, 0.4, 0, 1.1, -1.3, STONE).box(0.4, 2.2, 2.6, -1.3, 1.1, 0, STONE).box(0.4, 2.2, 2.6, 1.3, 1.1, 0, STONE);
-  sh.box(1.0, 2.2, 0.4, -1.0, 1.1, 1.3, STONE).box(1.0, 2.2, 0.4, 1.0, 1.1, 1.3, STONE).box(3.2, 0.25, 3.2, 0, 2.3, 0, STONE);
-  sh.door(-0.5, 0, 1.35, 1.0, 1.85, [0.3, 0.16, 0.1]);
-  sh.collideBox(0, -1.3, 1.5, 0.22); sh.collideBox(-1.3, 0, 0.22, 1.3); sh.collideBox(1.3, 0, 0.22, 1.3);
-  sh.collideBox(-1.0, 1.3, 0.5, 0.22); sh.collideBox(1.0, 1.3, 0.5, 0.22);
-  sh.indoor(0, 0, 1.2, 1.2);
+  DW.powderHouse(sh);
   sh.finish();
   sh.interact(0, 0.6, -0.8, 'loot', { id: L.id + '-shed', loot: L.loot, label: 'Search the powder shed' });
   sh.interact(0, 0.5, 0, 'sleep', { label: 'Sleep behind the stone walls', shelter: 2 });
