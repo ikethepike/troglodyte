@@ -101,7 +101,7 @@ export class FloodWreck {
     // grounded (the water under it too shallow for it), or against the bank: it breaks up there
     const gy = groundAt(R.pos.x, R.pos.z), shallow = !w || w.level - gy < 0.6;
     if (shallow || R.t > 90) {
-      R.done = true; S.floating = false; S.grounded = true; g.structures.move(S);
+      R.done = true; S.floating = false; S.grounded = true; S.moved = true; g.structures.move(S);
       g.structures.hit({ p: R.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), dir: R.vel.clone().setY(-0.5), energy: 4e4 + R.vel.length() * 2e4, radius: S.radius * 0.8, cause: 'flood' });
       g.audio?.crash?.();
     }

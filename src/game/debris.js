@@ -49,6 +49,14 @@ export class Debris {
     p.pos.y += top - lo; p.mesh.position.copy(p.pos);
     this.rest(p);
   }
+  // back where it lay when the game was saved
+  placeAt(S, m, pose) {
+    const c = m.obb.c, g = m.geo.clone(); g.translate(-c.x, -c.y, -c.z);
+    const pos = new THREE.Vector3(pose[0], pose[1], pose[2]), q = new THREE.Quaternion(pose[3], pose[4], pose[5], pose[6]);
+    const p = { S, m, g, mat: S.mat, pos, q, u: m.obb.u, h: m.obb.h, mass: m.mass, burn: 0 };
+    p.mesh = new THREE.Mesh(g, S.mat); p.mesh.position.copy(pos); p.mesh.quaternion.copy(q);
+    this.rest(p);
+  }
   // a door torn off its hinges
   dropDoor(D, rnd = null) {
     if (D.gone) return; D.gone = true;

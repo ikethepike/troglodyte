@@ -88,7 +88,7 @@ export function ageStructure(game, S, A) {
   for (const m of ms) if (m.state !== GONE) colour(m, S, rnd, d);
   for (const m of S.quietFell) if (m.state !== GONE) { m.state = FALLEN; game.debris?.lay(S, m, rnd); }
   S.quietFell = null;
-  S.derive(); S.remesh(); S.ageRnd = null; AT.tail += performance.now() - tT;
+  S.derive(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
   // the doors: off their hinges, some; the rest grey
   for (const D of game.doors || []) if (D.S === S) {
     const c = D.mesh.geometry.attributes.color; if (c) { for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) + (GREY[0] - c.getX(k)) * d * 0.6, c.getY(k) + (GREY[1] - c.getY(k)) * d * 0.6, c.getZ(k) + (GREY[2] - c.getZ(k)) * d * 0.6); c.needsUpdate = true; }

@@ -139,6 +139,8 @@ export class Structure {
       for (const c of cs) if (c.y < lo + 0.06 && c.y <= groundAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
     }
     PT.ground += performance.now() - t0; t0 = performance.now();
+    // (what it was when the world was made: a save keeps only what has changed since; age.js sets it after the years)
+    if (!this.age && !this.gen) this.gen = Uint8Array.from(ms, (m) => m.state);
     // the ends each long member rests on, sound; and whether anything rests on it
     for (const m of ms) m.sides0 = this.sides(m);
     for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
@@ -197,6 +199,13 @@ export class Structure {
     m.state = FALLEN; m.cause = cause; this.dirty = true;
     if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
     this.game.debris?.spawn(this, m, vel, spin);
+  }
+  // burnt: the char in its colours
+  charMember(m) {
+    const c = m.geo.attributes.color, k = Math.min(1, m.char) * 0.6; if (!c) return;
+    if (!m.col0) m.col0 = c.array.slice();
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, m.col0[i * 3] + (0.07 - m.col0[i * 3]) * k, m.col0[i * 3 + 1] + (0.065 - m.col0[i * 3 + 1]) * k, m.col0[i * 3 + 2] + (0.06 - m.col0[i * 3 + 2]) * k);
+    c.needsUpdate = true; this.dirty = true;
   }
   // gone for good (salvaged, burnt to nothing)
   remove(m, cause) { if (m.state === STANDING) { m.state = GONE; m.cause = cause; this.dirty = true; } }

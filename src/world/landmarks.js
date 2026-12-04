@@ -238,6 +238,7 @@ class Build {
     if (!D.open) game.colliders.insert(D.collider);
     D.interact = { x: cx, y: this.y + ly + 1.1, z: cz, r: 1.3, kind: 'door', door: D };
     game.interactables.insert(D.interact);
+    D.id = game.doorN = (game.doorN || 0) + 1; // (by id in a save: doors torn off don't shift the others)
     (game.doors ||= []).push(D);
     (this.doors || (this.doors = [])).push(D);
     return D;

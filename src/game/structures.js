@@ -73,6 +73,42 @@ export class Structures {
     const fell = S.settle(cause); out.push(...fell);
     this.game.audio?.crash?.();
   }
+  // ---------------------------------------------------------------- kept in a save
+  // The world makes every building the same way every time (the years included), so only what has happened
+  // to one since is kept: which members are down or gone, how burnt, where each piece came to rest, and where a
+  // house the flood carried off now lies.
+  toJSON() {
+    const out = {};
+    for (const S of this.list) {
+      if (!S.gen) continue;
+      const ch = [];
+      S.members.forEach((m, i) => { const st = m.state === 3 ? 0 : m.state; if (st !== S.gen[i] || m.char > (S.genChar?.[i] ?? 0) + 0.05) ch.push([i, st, +m.char.toFixed(2), m.rest && st === 1 ? [...m.rest.p, ...m.rest.q] : 0]); });
+      if (!ch.length && !S.moved) continue;
+      out[S.id] = { c: ch, M: S.moved ? Array.from(S.mesh.matrix.elements, (v) => +v.toFixed(4)) : 0 };
+    }
+    return out;
+  }
+  fromJSON(d) {
+    if (!d) return;
+    const g = this.game;
+    for (const [id, o] of Object.entries(d)) {
+      const S = this.byId(id); if (!S) continue;
+      S.prepare();
+      if (o.M) { S.mesh.matrix.fromArray(o.M); S.mesh.matrixWorldNeedsUpdate = true; S.moved = true; this.move(S); }
+      S.quiet = true; S.quietFell = [];
+      const rnd = ((t) => () => (t = (t * 16807) % 2147483647) / 2147483647)(7); S.ageRnd = rnd;
+      for (const [i, st, char, pose] of o.c) {
+        const m = S.members[i]; if (!m) continue;
+        if (char) { m.char = char; S.charMember?.(m); }
+        if (st === 2) { m.state = 2; S.dirty = true; }
+        else if (st === 1 && m.state === 0) { m.state = 1; S.dirty = true; if (pose) g.debris?.placeAt(S, m, pose); else g.debris?.lay(S, m, rnd); }
+      }
+      S.settle('load');
+      for (const m of S.quietFell) if (m.state === 1) g.debris?.lay(S, m, rnd);
+      S.quiet = false; S.quietFell = null;
+      S.derive(); S.remesh(); S.ageRnd = null;
+    }
+  }
   update(dt) {
     // the buildings that have changed are drawn again (a few a frame)
     let budget = 3;
