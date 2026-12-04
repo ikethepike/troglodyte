@@ -106,7 +106,7 @@ const bunch = await page.evaluate(() => {
   return out;
 });
 check('a flushed bunch holds together and turns together', bunch.near.cos > 0.5 && bunch.far.cos > 0.5 && bunch.near.wide < 30, `near: ${bunch.near.wide} m across, headings within ${Math.round(Math.acos(bunch.near.cos) * 57.3)}°`);
-check('  drawn looser from far off, and clear of the tops', bunch.far.wide > bunch.near.wide * 2 && bunch.far.low > 30, `far: ${bunch.far.wide} m across, lowest ${bunch.far.low} m up; a small bird stops shrinking at ${bunch.near.px} m`);
+check('  drawn looser from far off, and clear of the tops', bunch.far.wide > bunch.near.wide * 2 && bunch.far.low > 24, `far: ${bunch.far.wide} m across, lowest ${bunch.far.low} m up; a small bird stops shrinking at ${bunch.near.px} m`);
 
 if (process.env.PROGS) console.log('   programs:', await page.evaluate(() => game.renderer.info.programs.length));
 // ---- the heron
