@@ -129,7 +129,7 @@ console.log('after', JSON.stringify(after));
 // what it came down on: buildings wrecked, the road and the track under it, and a creek dammed
 const onto = await page.evaluate(() => {
   const S = WG.liveSlides().at(-1), o = {}, r = { wrecked: 0, roadLeft: 0, roadCovered: 0, railLeft: 0, railCovered: 0 };
-  for (const parts of game.siteParts.values()) for (const m of parts.meshes) if (m.userData.wrecked) r.wrecked++;
+  for (const T of game.structures.list) if (T.members.some((m) => m.cause === 'slide')) r.wrecked++; // (buildings it took members from: world/structure)
   const W = WG.W(), inS = (x, z) => x > S.x0 && x < S.x1 && z > S.z0 && z < S.z1;
   for (const L of W.roads || []) for (const p of L) if (inS(p.x, p.z)) { WG.sample(p.x, p.z, o); if (o.slide > 0.3) (o.road > 0.3 ? r.roadLeft++ : r.roadCovered++); }
   for (const p of W.rail || []) if (inS(p.x, p.z)) { WG.sample(p.x, p.z, o); if (o.slide > 0.3) { if (o.rail > 0.3) r.railLeft++; else r.railCovered++; r.railBuried = Math.max(r.railBuried || 0, +(WG.height(p.x, p.z) - p.h).toFixed(2)); } }
@@ -138,8 +138,8 @@ const onto = await page.evaluate(() => {
 console.log('onto', JSON.stringify(onto));
 if (onto.wrecked) {
   await page.evaluate(() => {
-    let B = null; for (const parts of game.siteParts.values()) for (const m of parts.meshes) if (m.userData.wrecked && (!B || m.geometry.boundingSphere.radius > B.geometry.boundingSphere.radius)) B = m;
-    const c = B.geometry.boundingSphere.center.clone().applyMatrix4(B.matrix), S = WG.liveSlides().at(-1);
+    let B = null; for (const T of game.structures.list) if (T.members.some((m) => m.cause === 'slide') && (!B || T.radius > B.radius)) B = T;
+    const c = B.center, S = WG.liveSlides().at(-1);
     // (from the side, across the slide, a little above it)
     let x = c.x - S.uz * 22 + S.ux * 6, z = c.z + S.ux * 22 + S.uz * 6;
     if (WG.height(x, z) > c.y + 6) { x = c.x + S.uz * 22 + S.ux * 6; z = c.z - S.ux * 22 + S.uz * 6; }

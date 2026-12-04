@@ -10,6 +10,7 @@ const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') logs.push('ERR: ' + m.text()); });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}${E.NOAGE ? '&noage' : ''}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
+if (E.K) await page.evaluate((k) => { window.__slideK = k; }, +E.K);
 const info = await page.evaluate(([kind, n, dist, bearing, sid]) => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
   const st = document.createElement('style'); st.textContent = 'body > *:not(#c) { display: none !important; }'; document.head.appendChild(st);
@@ -17,6 +18,7 @@ const info = await page.evaluate(([kind, n, dist, bearing, sid]) => {
   const s = sites[Math.min(n, sites.length - 1)];
   // the biggest structure with a room at that site
   let S = sid ? game.structures.byId(sid) : null;
+  if (!S && window.__slideK != null) { const Q = WG.W().slideSites[window.__slideK], tx = Q.x + Q.ux * (Q.Ls + Q.Ld * 0.6), tz = Q.z + Q.uz * (Q.Ls + Q.Ld * 0.6); let bd = 1e9; for (const T of game.structures.list) { const c = T.center, d = Math.hypot(c.x - tx, c.z - tz); if (d < bd && T.members.length > 150) { bd = d; S = T; } } }
   if (!S) game.structures.near(s.x, s.z, 30, (T) => { T.prepare(); if (T.rooms.length && (!S || T.members.length > S.members.length)) S = T; });
   if (!S) game.structures.near(s.x, s.z, 30, (T) => { if (!S || T.members.length > S.members.length) S = T; });
   if (!S) S = game.structures.list.find((T) => T.rooms?.length);
@@ -54,6 +56,7 @@ const did = await page.evaluate(([cause, AMP, UP]) => {
     game.aftermath.blowDown(best, [(c.x - best.x) / L, (c.z - best.z) / L]);
     return { tree: best.t, d: +best.d.toFixed(1) };
   }
+  if (cause === 'slide') { game.slides.go(window.__slideK); return { slide: window.__slideK, going: !!game.slides.ev }; }
   if (cause === 'surge') {
     // a slide dam upstream has broken: the outburst comes down the creek (game/slides.js stepBreach)
     const r = WG.riverRaw(c.x, c.z), ri = r.ri, R = WG.W().rivers[ri], along = R[r.i].along ?? 0, a0 = Math.max(0, along - UP), amp = +(window.__amp || AMP);
@@ -97,7 +100,7 @@ if (CAUSE === 'tree') await page.evaluate(() => new Promise((res) => {
   };
   requestAnimationFrame(step);
 }));
-for (const [k, t] of (CAUSE === 'surge' ? [[1, 5000], [2, 3000], [3, 4000]] : [[1, 600], [2, 1400], [3, 4000]])) { await page.waitForTimeout(t); await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_${k}.png` }); }
+for (const [k, t] of (CAUSE === 'surge' || CAUSE === 'slide' ? [[1, 5000], [2, 3000], [3, 4000]] : [[1, 600], [2, 1400], [3, 4000]])) { await page.waitForTimeout(t); await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_${k}.png` }); }
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_9after.png` });
 const after = await page.evaluate(() => {
