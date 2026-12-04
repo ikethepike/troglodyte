@@ -677,7 +677,7 @@ class Game {
       else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
-    if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
+    if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
     this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
@@ -982,7 +982,7 @@ class Game {
     for (let s = 1; s < n; s++) { const f = s / n; if (W.H[WG.cellIndex(ex + (x - ex) * f, ez + (z - ez) * f)] > ey + (y - ey) * f + 2) return false; }
     const yaw1 = Math.atan2(-(x - ex), -(z - ez)), pitch1 = Math.atan2(y - ey, d);
     let dy = yaw1 - P.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.glance = { t: 0, yaw0: P.yaw, pitch0: P.pitch, dy, pitch1: Math.max(-1.2, Math.min(1.2, pitch1)), glass: d > 160 && this.hotbar.held === 'glasses' };
+    this.glance = { t: 0, yaw0: P.yaw, pitch0: P.pitch, dy, pitch1: Math.max(-1.2, Math.min(1.2, pitch1)), glass: d > 160 && this.hotbar.held === 'glasses', x, y, z, size: at.size ?? (d > 200 ? 30 : 1.4) };
     return true;
   }
   updateGlance(dt) {
@@ -992,6 +992,16 @@ class Game {
     const k = Gl.t < T1 ? ease(Gl.t / T1) : Gl.t < T2 ? 1 : Gl.t < T3 ? 1 - ease((Gl.t - T1 - (T2 - T1)) / (T3 - T2)) : 0;
     P.yaw = Gl.yaw0 + Gl.dy * k; P.pitch = Gl.pitch0 + (Gl.pitch1 - Gl.pitch0) * k;
     if (Gl.glass) this.hotbar.raised = Gl.t > T1 * 0.5 && Gl.t < T2;
+    // the ring of ink round it, while the view holds on it
+    const ring = document.getElementById('glanceRing');
+    if (ring) {
+      const d = Math.max(1, this.camera.position.distanceTo(_v.set(Gl.x, Gl.y, Gl.z)));
+      _v.project(this.camera); const sx = _v.x, sy = _v.y, on = Gl.t > T1 * 0.8 && Gl.t < T2 && _v.z < 1;
+      const px = Math.max(38, Math.min(220, Gl.size / d * innerHeight / (2 * Math.tan(this.camera.fov * Math.PI / 360))));
+      ring.style.width = ring.style.height = px + 'px';
+      ring.style.transform = `translate(${((sx + 1) / 2) * innerWidth - px / 2}px, ${((1 - sy) / 2) * innerHeight - px / 2}px)`;
+      ring.style.opacity = on ? 0.9 : 0;
+    }
     if (Gl.t >= T3) this.glance = null;
   }
   quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'ashcake', 'friedmorel', 'roasted', 'smokedfish', 'jerky', 'crawboil', 'bakedroot', 'pawpaw', 'nuts', 'apple', 'blackberries', 'berries', 'cattail', 'ramps', 'teaberry', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
