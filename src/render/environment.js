@@ -443,7 +443,9 @@ export class Environment {
     if (this.nextWeather > 0) this.nextWeather -= dt;
     else this.synoptic(dt);
     const W_ = this.weather, T = this.target;
-    const k = 1 - Math.exp(-dt * 0.05);
+    // (a weather called down from the air comes in over seconds, not the minute or so it takes on its own: game/powers.js)
+    const k = 1 - Math.exp(-dt * (this.rush > 0 ? 0.4 : 0.05));
+    if (this.rush > 0) this.rush -= dt;
     for (const key of ['rain', 'wind', 'storm', 'cloud', 'fog']) W_[key] += (T[key] - W_[key]) * k;
     // wind: veers with the system, wanders a little, and comes in gusts
     const want = (this.windDir ?? this.windAngle) + Math.sin(g.time * 0.03) * 0.25;

@@ -40,6 +40,7 @@ import { UI, SITE_NAME } from './game/ui.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
+import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
 window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
 window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
@@ -137,6 +138,7 @@ class Game {
     this.ui = new UI(this);
     this.debug = new Debug(this);
     this.hotbar = new Hotbar(this);
+    this.powers = new Powers(this); // (what you can do to the country while you fly: game/powers.js)
     this.tracks = new Tracks(this.scene);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
@@ -293,7 +295,7 @@ class Game {
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
-      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. V to walk again.', true);
+      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–7 pick a power, click to use it where you look. V to walk again.', true);
     } else if (!on && this.fly) {
       const f = this.fly; this.fly = null; this.godMode = f.god;
       document.body.classList.remove('flying');
@@ -1464,11 +1466,13 @@ class Game {
     this.nav.updateWash(dt);
     if (inp.pressed('KeyF')) this.toggleTorch();
     if (inp.pressed('KeyL')) this.toggleLantern();
-    ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
-    if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
-    if (inp.pressed('KeyZ')) this.quickEat();
-    if (inp.pressed('KeyX')) this.quickDrink();
-    if (inp.mouseHit[0] && this.locked) this.hotbar.use();
+    if (!this.fly) { // (in flight the number keys, the wheel and the click are the powers': game/powers.js)
+      ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
+      if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
+      if (inp.pressed('KeyZ')) this.quickEat();
+      if (inp.pressed('KeyX')) this.quickDrink();
+      if (inp.mouseHit[0] && this.locked) this.hotbar.use();
+    }
     this.hotbar.update(dt);
 
     const cv = this.caves.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
@@ -1490,6 +1494,7 @@ class Game {
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); P.update(dt, inp); this.boat.late(); }
+    this.powers.update(dt); this.powers.tickFlood(dt);
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
     if (moved < 5) this.distanceWalked += moved;
     const lt = this.trail[this.trail.length - 1];

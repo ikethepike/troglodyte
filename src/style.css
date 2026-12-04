@@ -115,7 +115,25 @@ select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); fo
 #flyMenu { display: none; position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 30; width: 46px; height: 46px; font-size: 24px; line-height: 1; color: var(--ink); background: rgba(0,0,0,0.45); border: 1px solid rgba(243,154,44,0.5); border-radius: 6px; }
 body.touch.playing #flyMenu { display: block; }
 /* in flight the survival HUD stands down: only the clock, compass and messages stay */
-body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #crosshair, body.flying #lanternbar, body.flying #hotbar { display: none !important; }
+body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #lanternbar, body.flying #hotbar { display: none !important; }
+/* in flight the hotbar's place is taken by the powers (game/powers.js); the crosshair is where they land */
+#powers { display: none; position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 8px; filter: url(#wobble); }
+body.flying #powers { display: flex; }
+body.flying #hud { z-index: 2; } /* (over the canvas, so a finger on a power reaches it; the rest of the HUD lets touches through) */
+#powers .slot { position: relative; width: 58px; height: 58px; border: 1.5px solid rgba(243,154,44,0.45); border-radius: 4px 8px 5px 7px; background: rgba(0,0,0,0.45); transition: transform 0.12s, border-color 0.12s; pointer-events: auto; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+#powers .slot canvas { width: 44px; height: 44px; position: absolute; left: 7px; top: 6px; opacity: 0.75; }
+#powers .slot .key { position: absolute; left: 4px; top: 1px; font-family: 'IM Fell English SC', serif; font-size: 13px; opacity: 0.8; }
+#powers .slot .name { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; font-size: 15px; opacity: 0; transition: opacity 0.2s; color: var(--ink2); }
+#powers .slot.on { border-color: var(--ink2); transform: translateY(-6px); background: rgba(40,20,5,0.6); }
+#powers .slot.on canvas { opacity: 1; }
+#powers .slot.on .name { opacity: 1; }
+#powerHint { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); width: max-content; max-width: min(640px, 92vw); text-align: center; font-size: 18px; font-style: italic; color: var(--ink2); text-shadow: 0 0 6px #000, 0 0 2px #000; }
+body.touch #powers { gap: 5px; }
+body.touch #powers .slot { width: 44px; height: 44px; }
+body.touch #powers .slot canvas { width: 34px; height: 34px; left: 4px; top: 4px; }
+body.touch #powers .slot .key { display: none; }
+body.touch #powers .slot .name { bottom: 50px; font-size: 14px; }
+body.touch #powerHint { bottom: 84px; font-size: 15px; }
 body.touch .paper { padding: 18px 20px; }
 #flystick { position: fixed; width: 140px; height: 140px; margin: -70px 0 0 -70px; border: 1.5px solid rgba(243,154,44,0.45); border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 25; }
 #flystick.on { opacity: 1; }
