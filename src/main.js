@@ -560,7 +560,7 @@ class Game {
       const dot = (dx * f.x + dy * f.y + dz * f.z) / d;
       if (dot < 0.72) return;
       const s = dot * 2 - d * 0.15 + (o.kind === 'resin' || o.kind === 'bark' ? -0.4 : 0);
-      if (s > bs) { bs = s; best = o; }
+      if (s > bs && this.labelFor(o) !== '') { bs = s; best = o; } // (a thing with nothing to offer just now doesn't stand in the way of what has)
     });
     if (!best) best = this.eco.hangSpot() || this.work.tapSpot();   // (a tree to hang the bear bag from, if you carry one)
     this.focus = best;
@@ -674,7 +674,7 @@ class Game {
   absTime() { return this.env.day + this.env.time; }
   // a snare standing in the world (new, or out of a save: s carries what is known of it)
   setSnare(s) {
-    const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : 0x8a7a60 }));
+    const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : s.caught ? 0xb08a60 : 0x8a7a60 }));
     g.position.set(s.x, height(s.x, s.z) + 0.15, s.z); this.scene.add(g);
     s.mesh = g; s.habitat = 1 - forestDensity(s.x, s.z) * 0.4;
     this.snares.push(s);

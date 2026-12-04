@@ -666,7 +666,7 @@ export class Environment {
     // the moon goes through its month, and keeps its own hours: the full moon comes up as the sun goes
     // down and stands all night; the first quarter is high at dusk and sets at midnight; the last quarter
     // doesn't rise till then; the new moon is up only by day. A night is as bright as the moon that is up.
-    this.moonPhase = (((this.day + (this.moonOffset ?? (this.moonOffset = Math.random() * 29.5)) + t) % 29.53) / 29.53);
+    this.moonPhase = (((this.day + (this.moonOffset ?? ((this.game.seed >>> 0) % 2953) / 100) + t) % 29.53) / 29.53);
     const mth = (t - 0.25 - this.moonPhase) * Math.PI * 2;
     const moonDir = this.skyU.uMoonDir.value.set(Math.cos(mth) * 0.8, Math.sin(mth), -0.32).normalize();
     this.moonIllum = 0.5 - 0.5 * Math.cos(this.moonPhase * Math.PI * 2);

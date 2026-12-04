@@ -173,7 +173,7 @@ export class Wildfire {
     if (!t && !force) return false;
     const M = Wildfire.MODELS[t || 2];
     if (!force && this.moisture(k) > M.Mx * 1.05) return false;
-    this.state[k] = 1;
+    this.state[k] = 1; if (this.prog) this.prog[k] = 0; // (what it took to catch is spent: a greened scar has to be lit afresh)
     const cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
     this.burning.set(k, { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: M.load / 2.4, model: t || 2, flame: 1 });
     return true;
