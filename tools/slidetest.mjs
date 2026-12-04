@@ -21,6 +21,8 @@ const boot = async () => {
 };
 const settle = async () => { await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 40000 }).catch(() => {}); await page.waitForTimeout(800); };
 await boot();
+// (a geometry with NaN in it says where it was made)
+await page.evaluate(() => { let proto = Object.getPrototypeOf(game.scene.children.find((o) => o.geometry).geometry); while (Object.getPrototypeOf(proto)?.computeBoundingSphere) proto = Object.getPrototypeOf(proto); const orig = proto.computeBoundingSphere; proto.computeBoundingSphere = function () { orig.call(this); if (this.boundingSphere && Number.isNaN(this.boundingSphere.radius)) console.error('NaN geometry (' + Object.keys(this.attributes).join(',') + ', ' + this.attributes.position.count + ' vertices) ' + new Error().stack.split('\n').slice(2, 6).join(' | ')); }; });
 await page.evaluate(([lift, below]) => { window.__lift = lift; window.__below = below; localStorage.clear(); game.newGame(); game.ui.hide(); const st = document.createElement('style'); st.textContent = 'body > *:not(#c) { display: none !important; }'; document.head.appendChild(st); game.godMode = true; game.env.time = 0.45; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); }, [E.LIFT || 30, E.VIEW === 'below']);
 // the site: the one asked for, or the one nearest the middle of the map
 const K = await page.evaluate(([k, hit]) => {
@@ -105,6 +107,7 @@ const after = await page.evaluate((K) => {
       if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) continue;
       WG.sample(x, z, o); if (o.slide < 0.3) continue;
       r.trees++;
+      if (![m[i + 12], m[i + 13], m[i + 14], m[i + 5]].every(Number.isFinite)) { r.nan = (r.nan || 0) + 1; continue; }
       if (o.slideZone === 1) r.onChute++;
       // (the foot of the trunk is 0.4·sy under the model's origin, set a little into the lowest ground round it)
       let g = 1e9; for (let a = 0; a < 6; a++) g = Math.min(g, WG.groundAt(x + Math.cos(a) * 0.8, z + Math.sin(a) * 0.8));
@@ -112,6 +115,13 @@ const after = await page.evaluate((K) => {
       if (foot > g + 0.35) r.float++;
       if (foot < g - 1.6) r.sunk++;
     }
+  }
+  // nothing anywhere in the slide's chunks with a NaN in it: an instance's place, a collider's
+  r.nanInst = 0; r.nanCol = 0;
+  for (const c of game.chunks.chunks.values()) {
+    if (!c.data || S.x1 < c.cx * 80 - 10 || S.x0 > c.cx * 80 + 90 || S.z1 < c.cz * 80 - 10 || S.z0 > c.cz * 80 + 90) continue;
+    for (const t in c.data.inst) { const m = c.data.inst[t].m; for (let i = 0; i < m.length; i += 16) if (m[i + 15] !== 0 && ![m[i + 12], m[i + 13], m[i + 14]].every(Number.isFinite)) r.nanInst++; }
+    for (const o of c.colliders) if ([o.x, o.z, o.r, o.y0, o.y1].some((v) => v !== undefined && Number.isNaN(v))) r.nanCol++;
   }
   return r;
 }, K);

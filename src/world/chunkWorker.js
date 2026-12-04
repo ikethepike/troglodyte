@@ -271,8 +271,10 @@ function buildChunk(cx, cz) {
         // a woody core you have to go around, and a springy fringe that drags at you
         // a woody core you have to go around (slim, so two shrubs and a trunk don't make a trap),
         // and a springy fringe that drags at you
-        col(x, z, (rh ? 0.7 : 0.55) * sc);
-        colliders.push(x, z, (rh ? 1.5 : 1.25) * sc, 1, NaN, NaN);
+        // (the core stands as high as the woody stems do: a knee-high laurel is pushed through, not walked round)
+        const tall = (rh ? 1.8 : 1.1) * sc;
+        if (tall > 1.0) col(x, z, (rh ? 0.7 : 0.55) * sc, e.h - 0.5, e.h + tall * 0.7);
+        colliders.push(x, z, (rh ? 1.5 : 1.25) * sc, 1, rh ? 0.6 : 0.4, NaN); // (y0 slot: how hard it drags)
         continue;
       }
     }
@@ -486,7 +488,7 @@ function buildChunk(cx, cz) {
     if (e.fp > 0.35 && noiseD(x * 0.03 + 71, z * 0.03 - 13) > -0.05 && rA < e.fp * 0.55) {
       const cs = 0.8 + rB * 0.5;
       B.cane.push(x, h - 0.05, z, yaw, cs, cs, cs, 0, 0, tint, tint, tint * 0.9);
-      if (rB < 0.4) colliders.push(x, z, 1.0, 1, NaN, NaN);
+      if (rB < 0.4) colliders.push(x, z, 1.0, 1, 0.45, NaN); // (a cane brake)
       continue;
     }
     const om = openAt(x, z);
@@ -504,9 +506,9 @@ function buildChunk(cx, cz) {
       const A = e.fage, early = 1 - smoothstep(0.45, 0.65, A), mid = smoothstep(0.45, 0.65, A) * (1 - smoothstep(0.8, 0.95, A)), late = smoothstep(0.8, 0.95, A);
       const clone = smoothstep(0.1, 0.4, noiseD(x * 0.06 + 13, z * 0.06 - 51));
       let t = rA;
-      if ((t -= mid * clone * 0.55 + late * clone * 0.15) < 0) { const ss = 0.75 + rB * 0.5; B.sumac.push(x, h - 0.05, z, yaw, ss, ss * (0.85 + rC * 0.4), ss, 0, 0, tint, tint, tint); colliders.push(x, z, 0.9 * ss, 1, NaN, NaN); continue; }
+      if ((t -= mid * clone * 0.55 + late * clone * 0.15) < 0) { const ss = 0.75 + rB * 0.5; B.sumac.push(x, h - 0.05, z, yaw, ss, ss * (0.85 + rC * 0.4), ss, 0, 0, tint, tint, tint); colliders.push(x, z, 0.9 * ss, 1, 0.2, NaN); continue; }
       if ((t -= early * 0.012 + mid * 0.06 + late * 0.02) < 0) { const ss = 0.5 + rB * 0.9; B.cedar.push(x, h - 0.1, z, yaw, ss, ss * (0.9 + rC * 0.3), ss, 0, 0, tint, tint, tint); col(x, z, 0.16 * ss + 0.05); continue; }
-      if ((t -= early * 0.1 + mid * 0.07 + late * 0.04) < 0) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, NaN, NaN); continue; }
+      if ((t -= early * 0.1 + mid * 0.07 + late * 0.04) < 0) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, 0.3, NaN); continue; }
       if ((t -= early * 0.45 + mid * 0.25 + late * 0.05) < 0) { B.broomsedge.push(x, h - 0.04, z, yaw, s1, 0.8 + rB * 0.5, s1, 0, 0, tint, tint, tint); continue; }
       if ((t -= late * 0.18 + mid * 0.03) < 0) { B.sapling.push(x, h - 0.1, z, yaw, 0.7 + rB * 0.8, 0.7 + rB, 0.7 + rB * 0.8, 0, 0, tint, tint, tint); continue; }
       if ((t -= 0.08) < 0) { B.goldenrod.push(x, h - 0.05, z, yaw, 0.8 + rB * 0.5, 0.75 + rB * 0.6, 0.8 + rB * 0.5, 0, 0, tint, tint, tint); continue; }
@@ -520,13 +522,13 @@ function buildChunk(cx, cz) {
       if (rA < 0.5) B.grass.push(x, h - 0.05, z, yaw, s1, 0.8 + rB * 0.9, s1, 0, 0, tint, tint, tint * 0.9);
       else if (rA < 0.62) B.goldenrod.push(x, h - 0.05, z, yaw, 0.8 + rB * 0.5, 0.75 + rB * 0.6, 0.8 + rB * 0.5, 0, 0, tint, tint, tint);
       else if (rA < 0.7) B.aster.push(x, h - 0.03, z, yaw, 0.8 + rB * 0.6, 0.8 + rB * 0.5, 0.8 + rB * 0.6, 0, 0, tint, tint, tint);
-      else if (rA < 0.7 + 0.08 * edge + 0.02) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, NaN, NaN); }
+      else if (rA < 0.7 + 0.08 * edge + 0.02) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, 0.3, NaN); }
       else if (rA < 0.8) B.blueberry.push(x, h - 0.05, z, yaw, 0.7 + rB * 0.6, 0.7 + rB * 0.5, 0.7 + rB * 0.6, 0, 0, tint, tint, tint);
       else if (rA < 0.8 + 0.06 * edge + 0.01) B.sapling.push(x, h - 0.1, z, yaw, 0.7 + rB * 0.8, 0.6 + rB * 0.9, 0.7 + rB * 0.8, 0, 0, tint, tint, tint);
       continue;
     }
     if (gap > 0.3 && rA < gap * 0.22) {
-      if (rB < 0.6) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, NaN, NaN); }
+      if (rB < 0.6) { B.bramble.push(x, h - 0.05, z, yaw, s1, s1, s1, 0, 0, tint, tint, tint); colliders.push(x, z, 1.4 * s1, 1, 0.3, NaN); }
       else B.sapling.push(x, h - 0.1, z, yaw, 0.7 + rB * 0.8, 0.7 + rB, 0.7 + rB * 0.8, 0, 0, tint, tint, tint);
       continue;
     }
@@ -711,7 +713,7 @@ function buildChunk(cx, cz) {
       // in the cribs, up between the ties: slender tufts that fit the gap, never on a rail
       if (d < 1.9) { if (Math.abs(d - 0.72) > 0.2 && rb < 0.7) B.grass.push(x, h + 0.04, z, yaw, 0.42 + rb * 0.2, 0.7 + rb * 0.8, 0.42 + rb * 0.2, 0, 0, tint, tint * 1.02, tint * 0.85); }
       else if (d < 3.2) { if (rb < 0.55) B.grass.push(x, h - 0.04, z, yaw, 0.9 + rb * 0.5, 1.0 + rb * 0.9, 0.9 + rb * 0.5, 0, 0, tint, tint, tint * 0.9); else if (rb < 0.8) B.goldenrod.push(x, h - 0.05, z, yaw, 0.75, 0.7 + rb * 0.5, 0.75, 0, 0, tint, tint, tint); else B.aster.push(x, h - 0.03, z, yaw, 0.8, 0.8, 0.8, 0, 0, tint, tint, tint); }
-      else if (rb < 0.3) { B.bramble.push(x, h - 0.05, z, yaw, 0.8 + rb, 0.8 + rb, 0.8 + rb, 0, 0, tint, tint, tint); colliders.push(x, z, 1.2 * (0.8 + rb), 1, NaN, NaN); }
+      else if (rb < 0.3) { B.bramble.push(x, h - 0.05, z, yaw, 0.8 + rb, 0.8 + rb, 0.8 + rb, 0, 0, tint, tint, tint); colliders.push(x, z, 1.2 * (0.8 + rb), 1, 0.3, NaN); }
       else if (rb < 0.42) B.sapling.push(x, h - 0.05, z, yaw, 0.7 + rb, 0.7 + rb * 1.2, 0.7 + rb, 0, 0, tint, tint * 0.95, tint * 0.8);
       else B.grass.push(x, h - 0.05, z, yaw, 0.9, 0.9 + rb * 0.8, 0.9, 0, 0, tint, tint, tint * 0.9);
     }
@@ -725,7 +727,7 @@ function buildChunk(cx, cz) {
   scatter(4, (x, h, z, a, b) => {
     if (clearing(x, z, info) === 2) return;
     B.berry.push(x, h - 0.05, z, b * 6.28, 1, 1, 1, 0, 0, 1, 1, 1);
-    colliders.push(x, z, 0.6, 1, NaN, NaN);
+    colliders.push(x, z, 0.6, 1, 0.2, NaN);
   });
   scatter(1, (x, h, z, a, b) => {
     if (a > 0.32 || clearing(x, z, info) || forestDensity(x, z) < 0.55) return;
@@ -775,7 +777,7 @@ function buildChunk(cx, cz) {
       const s = 0.85 + b * 0.4;
       put('bramble', x, h - 0.05, z, b * 6.28, s);
       put('blackberry', x, h, z, b * 6.28 + 1, s);
-      colliders.push(x, z, 1.1 * s, 1, NaN, NaN);
+      colliders.push(x, z, 1.1 * s, 1, 0.3, NaN);
     });
     // pawpaws: clonal patches of slim trees on the river bottoms; fruit under some
     scatter(34, (x, h, z, a, b) => {
@@ -848,7 +850,7 @@ function buildChunk(cx, cz) {
   if (liveHere.length) {
     // ---- the slides that went while you were here: the ground let go under what was laid out above
     useLiveSlides(true);
-    const before = LP, after = buildTerrain(cx, cz);
+    const before = LP, after = buildTerrain(cx, cz), afterP = after.pos;
     const lat = (P, x, z) => { const gx = (x - x0) / LSP, gz = (z - z0) / LSP, i = Math.min(SEG - 1, Math.max(0, Math.floor(gx))), j = Math.min(SEG - 1, Math.max(0, Math.floor(gz))), fx = gx - i, fz = gz - j, Y = (a, b) => P[((j + b) * NL + i + a) * 3 + 1]; return fx + fz < 1 ? Y(0, 0) + (Y(1, 0) - Y(0, 0)) * fx + (Y(0, 1) - Y(0, 0)) * fz : Y(1, 1) + (Y(0, 1) - Y(1, 1)) * (1 - fx) + (Y(1, 0) - Y(1, 1)) * (1 - fz); };
     const inAny = (x, z) => liveHere.some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1);
     const gone = [];
@@ -866,7 +868,13 @@ function buildChunk(cx, cz) {
         const k = noiseD(x * 2.3 + 17, z * 2.3 - 5);
         let drop = sl > 0.3 && (zone === 1 || (zone === 2 && (tree ? k < -0.4 + bare * 1.3 : !LONG.has(t) && !ROCKS_SET.has(t) && k * 0.5 + 0.5 < bare * 1.05)));
         if (drop) { m.fill(0, o, o + 16); gone.push(x, z); continue; }
-        m[o + 13] += lat(after, x, z) - lat(before, x, z);
+        const dy0 = lat(afterP, x, z) - lat(before, x, z);
+        if (tree && Math.abs(dy0) > 0.01) {
+          // (a tree set down again as one is placed: the foot of the trunk on the lowest ground round it)
+          const sy = m[o + 5], fr = (TRUNK_R[t.replace('_o', '')] || 0.5) * sy * 1.35 + 0.1, hc = lat(afterP, x, z);
+          let gmin = hc; for (let a = 0; a < 6; a++) gmin = Math.min(gmin, lat(afterP, x + Math.cos(a * 1.047) * fr, z + Math.sin(a * 1.047) * fr));
+          m[o + 13] = Math.min(hc - 0.1, gmin + 0.4 * sy - 0.12);
+        } else m[o + 13] += dy0;
         if (tree && zone === 2 && sl > 0.3) { const lean = 0.26 * sl, a = noiseD(x * 1.7 - 3, z * 1.7 + 11) * 6.28, sy = m[o + 5]; m[o + 4] += Math.cos(a) * lean * sy; m[o + 6] += Math.sin(a) * lean * sy; }
       }
     }
@@ -879,8 +887,9 @@ function buildChunk(cx, cz) {
         if ((info.slide || 0) > 0.3 && info.slideZone === 1) continue;
         let near = false; for (let g = 0; g < gone.length && !near; g += 2) near = Math.abs(gone[g] - x) < 0.35 && Math.abs(gone[g + 1] - z) < 0.35;
         if (near) continue;
-        const dy = lat(after, x, z) - lat(before, x, z);
-        kept.push(x, z, colliders[q + 2], colliders[q + 3], colliders[q + 4] + dy, colliders[q + 5] + dy);
+        const dy = lat(afterP, x, z) - lat(before, x, z);
+        const solid = colliders[q + 3] === 0; // (brush keeps how hard it drags in the height slot)
+        kept.push(x, z, colliders[q + 2], colliders[q + 3], solid ? colliders[q + 4] + dy : colliders[q + 4], solid ? colliders[q + 5] + dy : colliders[q + 5]);
       } else for (let k = 0; k < 6; k++) kept.push(colliders[q + k]);
     }
     colliders.length = 0; colliders.push(...kept);
@@ -921,7 +930,7 @@ self.onmessage = (ev) => {
   if (d.type === 'slides') { setSlides(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);
-    msg.type = 'chunk';
+    msg.type = 'chunk'; msg.gen = d.gen;
     self.postMessage(msg, transfer);
   } else if (d.type === 'map') {
     const { hm, wet } = buildMap(d.res);

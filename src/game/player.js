@@ -143,6 +143,8 @@ export class Player {
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
+    this.slide = null; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0;
+    this.fallStartY = null; this.onGround = true; // (set down here: not a fall from wherever you were before)
   }
 
   look(dx, dy) {
@@ -217,56 +219,79 @@ export class Player {
       }
     }
 
-    // slope
+    // ---------- the ground under you
+    // (natural ground: not a floor, a cave, ice, the boat or deep water)
+    const natural = !surf.onFloor && !surf.cave && !surf.ice && !surf.boat && !this.swimming;
+    const gAt = (x, z) => g.surfaceInfo(x, z, this.pos.y).ground;
+    let gx = 0, gz = 0, slope = 0;
+    if (natural && this.onGround) { const e = 0.45; gx = (gAt(this.pos.x + e, this.pos.z) - gAt(this.pos.x - e, this.pos.z)) / (2 * e); gz = (gAt(this.pos.x, this.pos.z + e) - gAt(this.pos.x, this.pos.z - e)) / (2 * e); slope = Math.hypot(gx, gz); }
+    this.groundSlope = slope;
     const ahead = new THREE.Vector3(fx, 0, fz).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
-    if (moving && this.onGround && (!surf.onFloor || surf.cave)) {
+    const env = g.env, wet = G.uWet.value;
+    // how slick the ground is here (0 holds .. 1 like soap): wet leaves in the fall (the worst of it), a glaze of
+    // ice after freezing rain, rain-greased clay, crusted snow; a fresh slide's raw earth is clay at its worst
+    const slickHere = () => {
+      const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
+      const raw = g.slides?.rawAt?.(this.pos.x, this.pos.z) || 0;
+      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = (env.snowCover || 0) > 0.3 && (env.valleyTemp ?? 5) < -3 ? 0.5 : 0;
+      const m = Math.max(leaves, glaze, clay, crust);
+      this.slickKind = m === glaze ? 'on the ice' : m === leaves ? 'on the wet leaves' : m === crust ? 'on the crust' : raw > 0.3 ? 'in the raw mud of the slide' : 'in the wet clay';
+      return m;
+    };
+    this.slipT = Math.max(0, (this.slipT || 0) - dt);
+    if (this.slide) this.updateSlide(dt, input, gx, gz, slope, slickHere);
+    else if (moving && this.onGround && (!surf.onFloor || surf.cave)) {
       const hA = g.surfaceInfo(this.pos.x + ahead.x * 0.8, this.pos.z + ahead.z * 0.8, this.pos.y).ground;
       const climb = (hA - ground) / 0.8;
-      // steep ground slows you to a scramble; a rock face (over ~50°) can't be walked up at all
+      // steep ground slows you to a scramble that takes your wind (hands down, crouched, you keep your grip);
+      // a rock face (over ~50°) can't be walked up at all, by any line (the move itself is checked below)
       if (climb > 1.2) speed = 0;
-      else if (climb > 0.55) speed *= clamp(1.3 - climb * 0.75, 0.25, 1);
-      // Footing. Ground that is steep and slick puts down anyone who hurries on it: wet leaves in the
-      // fall (the worst of it, on a downhill), a glaze of ice after freezing rain, rain-greased clay,
-      // crusted snow. Going slowly, or crouched with a hand down, you keep your feet.
-      const env = g.env, wet = G.uWet.value, steep = Math.abs(climb) - 0.22;
-      this.slipT = Math.max(0, (this.slipT || 0) - dt);
-      if (steep > 0 && speed > 3 && !this.slipT && !g.godMode) {
-        const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
-        const glaze = (env.glaze || 0) * 2.2, clay = wet * 0.5, crust = (env.snowCover || 0) > 0.3 && (env.valleyTemp ?? 5) < -3 ? 0.5 : 0;
-        const slick = Math.max(leaves, glaze, clay, crust);
+      else if (climb > 0.55) {
+        speed *= clamp(1.3 - climb * 0.75, 0.25, 1);
+        st.stamina = Math.max(0, st.stamina - (climb - 0.55) * (this.crouch ? 14 : 26) * dt);
+        if (st.stamina < 6) speed *= 0.45; // (blown: a step at a time)
+      }
+      // Footing: ground that is steep and slick puts down anyone who hurries on it, and then it takes them
+      // down the hill. Going slowly, or crouched with a hand down, you keep your feet.
+      const steep = Math.abs(climb) - 0.22;
+      if (steep > 0 && speed > 3 && !this.slipT && !g.godMode && natural) {
+        const slick = slickHere();
         if (slick > 0.12 && Math.random() < dt * slick * steep * (sprint ? 0.9 : 0.07) * (climb < 0 ? 1.6 : 0.7)) {
-          this.slipT = 8; const d = climb < 0 ? 1 : -1;
-          this.vel.x += ahead.x * d * 5; this.vel.z += ahead.z * d * 5; this.slow = Math.max(this.slow || 0, 0.85);
-          this.hurt(2 + Math.random() * 4, 'fall'); g.audio?.thud();
-          const how = slick === glaze ? 'on the ice' : slick === leaves ? 'on the wet leaves' : slick === crust ? 'on the crust' : 'in the wet clay';
-          if (sprint && climb < 0 && Math.random() < 0.25) { this.sprain = 1; g.toast(`Your feet go out from under you ${how}, and you come down on a turned ankle. Bind it.`); }
-          else g.toast(`Your feet go out from under you ${how}.`);
+          this.startSlide({ how: this.slickKind, run: sprint });
           g.learn?.('footing');
         }
       }
     }
+    // ground too steep to stand on (over ~45°, and running on down the hill, not a bank you step off) takes you
+    if (this.wedged && this.wedgeAt && Math.hypot(this.pos.x - this.wedgeAt.x, this.pos.z - this.wedgeAt.z) > 0.8) this.wedged = 0; // (held up against something: until you move off it)
+    if (!this.slide && natural && this.onGround && slope > 1.0 && !this.wedged && !(this.getupT > 0) && !g.godMode && !g.boat?.aboard) {
+      const dx = -gx / slope, dz = -gz / slope;
+      if (ground - gAt(this.pos.x + dx * 1.6, this.pos.z + dz * 1.6) > 1.5) this.startSlide({ how: 'steep', run: false });
+    }
 
     const slowF = this.slow || 0;
     speed *= 1 - slowF;
-    if (this.slipT > 6.6) speed *= 0.1; // (down, and getting up)
     // deep snow in the open drags at every step; under the trees it lies thinner
     const snow = g.env.snowCover || 0;
     if (snow > 0.3 && !surf.onFloor && this.pos.y > (g.env.snowLineY ?? -1e9)) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
+    if (this.getupT > 0) { this.getupT -= dt; speed *= 0.1; } // (down, and getting up)
+    if (this.buried > 0) { this.buried -= dt; speed = 0; if (this.buried <= 0) g.toast('You drag yourself up out of the dirt.'); }
 
-    const tx = ahead.x * speed, tz = ahead.z * speed;
-    // on ice your feet barely bite: slow to start, slow to stop
-    const glazed = (g.env.glaze || 0) > 0.35 && !g.env.indoor;
-    const acc = surf.ice || glazed ? 2.2 : this.onGround || this.swimming ? 12 : 2.5;
-    this.vel.x += (tx - this.vel.x) * Math.min(1, acc * dt);
-    this.vel.z += (tz - this.vel.z) * Math.min(1, acc * dt);
-
+    if (!this.slide) {
+      const tx = ahead.x * speed, tz = ahead.z * speed;
+      // on ice your feet barely bite: slow to start, slow to stop
+      const glazed = (g.env.glaze || 0) > 0.35 && !g.env.indoor;
+      const acc = surf.ice || glazed ? 2.2 : this.onGround || this.swimming ? 12 : 2.5;
+      this.vel.x += (tx - this.vel.x) * Math.min(1, acc * dt);
+      this.vel.z += (tz - this.vel.z) * Math.min(1, acc * dt);
+    }
 
     // stamina
-    if (sprint) st.stamina = Math.max(0, st.stamina - 22 * dt);
-    else st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
+    if (sprint && !this.slide) st.stamina = Math.max(0, st.stamina - 22 * dt);
+    else if (!(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
     // jump & gravity
-    if (this.onGround && input.pressed('Space') && st.stamina > 8 && !this.swimming) {
+    if (this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 8 && !this.swimming && this.groundSlope < 0.84) { // (no footing to spring from on ground over ~40°)
       this.vel.y = 5.2; this.onGround = false; st.stamina -= 8;
     }
     if (this.swimming) {
@@ -279,6 +304,7 @@ export class Player {
     let nz = this.pos.z + this.vel.z * dt;
     if (this.drift > 0 && water) { const fl = Math.hypot(water.fx, water.fz) || 1; nx += water.fx / fl * this.drift * dt; nz += water.fz / fl * this.drift * dt; } // carried downstream
     let ny = this.pos.y + this.vel.y * dt;
+    const wantX = nx, wantZ = nz;
 
     // limbs first (they only nudge), then trunks, rocks and walls have the final say
     const lr = resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
@@ -287,15 +313,53 @@ export class Player {
     if (lr.hits && Math.hypot(this.vel.x, this.vel.z) > 2.5 && Math.random() < dt * 3) g.audio?.brush?.();
     const res = resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y);
     nx = res.x; nz = res.z;
-    this.slow = res.slow;
+    this.slow = this.slide ? 0 : res.slow;
+    if (res.slow > 0.25 && Math.hypot(this.vel.x, this.vel.z) > 1.2 && Math.random() < dt * 2.5) g.audio?.brush?.(); // (shouldering through brush)
     nx = clamp(nx, -g.bound, g.bound); nz = clamp(nz, -g.bound, g.bound);
     if (g.mine && g.mine.active) {
       const r = g.mine.resolve(nx, nz, this.radius); nx = r.x; nz = r.z;
     }
+    // what you ran into: a slide stopped by a trunk or a rock hurts by how hard it stopped you
+    const blocked = Math.hypot(wantX - nx, wantZ - nz) / Math.max(dt, 1e-3);
+    // (what you hit at: the speed you lose, never more than you had: a shove out of a rock is not a crash)
+    if (this.slide && blocked > 2.6) this.slideImpact(Math.min(blocked, Math.hypot(this.vel.x, this.vel.z)));
 
-    const s2 = g.surfaceInfo(nx, nz, this.pos.y);
-    const gy = s2.ground;
+    // No way up a face by any line. The part of the move that climbs ground steeper than ~50° (over the
+    // next 0.8 m, along the way you are actually going: strafing or zigzagging finds no way round it) is
+    // taken off, and what is left runs along the contour
+    if (this.onGround && natural && !this.slide) {
+      let dx = nx - this.pos.x, dz = nz - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1e-4) {
+        const face = (ux, uz) => (gAt(this.pos.x + ux * 0.8, this.pos.z + uz * 0.8) - ground) / 0.8 > 1.19;
+        if (face(dx / d, dz / d)) {
+          const mx = this.pos.x + dx / d * 0.4, mz = this.pos.z + dz / d * 0.4, e = 0.4;
+          const hx = (gAt(mx + e, mz) - gAt(mx - e, mz)) / (2 * e), hz = (gAt(mx, mz + e) - gAt(mx, mz - e)) / (2 * e), hl = Math.hypot(hx, hz) || 1;
+          const up = (dx * hx + dz * hz) / hl;
+          if (up > 0) { dx -= hx / hl * up; dz -= hz / hl * up; }
+          const d2 = Math.hypot(dx, dz);
+          if (d2 < 1e-4 || face(dx / d2, dz / d2)) { dx = 0; dz = 0; }
+          nx = this.pos.x + dx; nz = this.pos.z + dz;
+          const vu = (this.vel.x * hx + this.vel.z * hz) / hl; if (vu > 0) { this.vel.x -= hx / hl * vu; this.vel.z -= hz / hl * vu; }
+        }
+      }
+    }
+
+    let s2 = g.surfaceInfo(nx, nz, this.pos.y);
+    let gy = s2.ground;
     const wasGround = this.onGround;
+    // No climbing a wall by landing on it: ground standing more than a short step over your feet where you
+    // would come down (or rising more than a stride in one step) is a wall, not a place to stand
+    if (!s2.onFloor && !s2.cave && !this.swimming && gy - Math.min(ny, this.pos.y) > (wasGround ? 0.5 : 0.35)) {
+      nx = this.pos.x; nz = this.pos.z; this.vel.x *= 0.2; this.vel.z *= 0.2;
+      if (this.slide) this.slideImpact(Math.hypot(this.slide.vx || 0, this.slide.vz || 0));
+      s2 = g.surfaceInfo(nx, nz, this.pos.y); gy = s2.ground;
+    }
+    // nor by jumping at it: you can't come down on a face (over ~50°); you hit it and drop
+    if (ny <= gy && !wasGround && !s2.onFloor && !s2.cave && !this.swimming) {
+      const e = 0.45, fx2 = (g.surfaceInfo(nx + e, nz, ny).ground - g.surfaceInfo(nx - e, nz, ny).ground) / (2 * e), fz2 = (g.surfaceInfo(nx, nz + e, ny).ground - g.surfaceInfo(nx, nz - e, ny).ground) / (2 * e);
+      if (Math.hypot(fx2, fz2) > 1.19 && gy > this.pos.y - 0.3) { nx = this.pos.x; nz = this.pos.z; this.vel.x = 0; this.vel.z = 0; s2 = g.surfaceInfo(nx, nz, this.pos.y); gy = s2.ground; }
+    }
     if (ny <= gy) {
       if (!wasGround && this.fallStartY !== null) {
         const fall = this.fallStartY - gy;
@@ -303,7 +367,7 @@ export class Player {
       }
       ny = gy; this.vel.y = Math.max(0, this.vel.y);
       this.onGround = true; this.fallStartY = null;
-    } else if (ny - gy < 0.25 && this.vel.y <= 0 && wasGround) {
+    } else if (ny - gy < (this.slide ? 0.6 : 0.25) && this.vel.y <= 0 && wasGround) {
       ny = gy; this.vel.y = 0; this.onGround = true;
     } else {
       if (this.onGround) this.fallStartY = this.pos.y;
@@ -312,6 +376,12 @@ export class Player {
       this.fallStartY = Math.max(this.fallStartY, ny);
     }
     if (this.swimming) { this.onGround = false; this.fallStartY = null; }
+    // Stuck: pressing on and going nowhere against something you can't see a way round (not a face: that is
+    // the ground's doing and you can see it) puts you at the nearest free spot, and says where (F4)
+    const moved = Math.hypot(nx - this.pos.x, nz - this.pos.z);
+    if (moving && !this.slide && speed > 1 && this.onGround && moved < speed * dt * 0.1 && (blocked > 0.5 || res.slow > 0)) this.stuckT = (this.stuckT || 0) + dt;
+    else this.stuckT = Math.max(0, (this.stuckT || 0) - dt * 2);
+    if (this.stuckT > 1.5) { this.stuckT = 0; const f = this.unstick(nx, nz, ahead); if (f) { nx = f.x; nz = f.z; ny = Math.max(ny, f.y); } }
     this.pos.set(nx, ny, nz);
 
     // footsteps
@@ -331,7 +401,8 @@ export class Player {
         g.audio?.step(this.wading > 0.1 || this.swimming || this.inWater ? 'water' : surf.ice ? 'ice' : surf.cave ? 'rock' : surf.onFloor ? 'wood' : snowy ? 'snow' : 'leaf', sprint); }
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
-    this.eyeH = lerp(this.eyeH ?? this.height, this.crouch ? 1.05 : this.height, Math.min(1, dt * 10));
+    // on your back going down the hill, or getting up out of the dirt, your eye is low
+    this.eyeH = lerp(this.eyeH ?? this.height, this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast('Your torch hisses out in the river.'); g.audio?.hiss(); }
@@ -351,14 +422,20 @@ export class Player {
     cam.position.set(this.pos.x + bobX, this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0), this.pos.z);
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;
-    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3, 'YXZ');
+    // a slide throws the view about: tipped back and rolling as you go, more the faster
+    const sv = this.slide ? Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 6) : 0;
+    this.slideLook = lerp(this.slideLook || 0, this.slide ? 1 : 0, Math.min(1, dt * (this.slide ? 8 : 2.5)));
+    const sl = this.slideLook, sr = sl * (Math.sin(g.time * 7.3) * 0.09 + Math.sin(g.time * 13.1) * 0.04) * (0.4 + sv);
+    if (sv > 0.2) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv));
+    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr, 'YXZ');
 
     // viewmodel sway
     const vm = this.vm;
     // what you hold lags a little behind a turn of the head and rides your breathing (not the camera: the hands only)
     { const k = 1 - Math.exp(-dt * 9), wy = this.yaw - (this._ly ?? this.yaw), wp = this.pitch - (this._lp ?? this.pitch); this._ly = this.yaw; this._lp = this.pitch;
       this.lagX = lerp(this.lagX || 0, clamp(Math.atan2(Math.sin(wy), Math.cos(wy)) / Math.max(dt, 1e-3) * 0.012, -0.05, 0.05), k); this.lagY = lerp(this.lagY || 0, clamp(-wp / Math.max(dt, 1e-3) * 0.01, -0.04, 0.04), k); }
-    const hx = bobX + this.lagX, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004;
+    const flail = this.slideLook || 0; // (sliding: the hands go up and grab at things)
+    const hx = bobX + this.lagX + flail * Math.sin(g.time * 11) * 0.05, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004 + flail * (0.06 + Math.sin(g.time * 9.7) * 0.04);
     this.bobX = hx; this.bobY = hy;
     // which hand holds the light: the right if it's the chosen tool, else the left while it's lit
     const hb = g.hotbar, held = hb ? hb.held : 'torch', up = hb ? hb.raise > 0.5 : false;
@@ -415,6 +492,92 @@ export class Player {
     this.game.audio?.whoosh(this.torchLit);
     if (this.torchLit) this.stats.fuel = Math.max(0, this.stats.fuel - 1.5);
     return true;
+  }
+
+  // ---------- down the hill
+  // Your feet go out from under you on slick steep ground (or the ground is too steep to stand on, or the
+  // hillside itself lets go under you: game/slides.js) and you go down the fall line on your back, faster as it
+  // steepens and the slicker it is, until it eases, you dig in (crouch, after a beat: heels and hands), or
+  // something stops you. What stops you hurts by how hard.
+  startSlide({ how = 'steep', run = false, carry = null, cause = 'fall', v = 0 } = {}) {
+    const g = this.game;
+    if (this.slide || this.dead || g.godMode || this.swimming) return;
+    this.slide = { t: 0, how, carry, cause, hurt: 0, stopT: 0, sound: 0, run };
+    this.slipT = 8;
+    if (v) { this.vel.x += (carry?.ux || 0) * v; this.vel.z += (carry?.uz || 0) * v; }
+    g.audio?.thud?.();
+    if (carry || how !== 'steep') this.hurt(carry ? 6 + Math.random() * 6 : 1 + Math.random() * 2, cause); // (going over is a jolt; sliding off steep ground is not, until something stops you)
+    // what is in your hands: a light may go into the wet and out, the glasses come down, sticks spill
+    const hb = g.hotbar;
+    if (hb) hb.raised = false;
+    const lit = this.torchLit && (hb?.held === 'torch' || !hb);
+    if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || (g.env.snowCover || 0) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
+    if (g.inv?.count?.('sticks') >= 2 && Math.random() < 0.5) { const n = 1 + (Math.random() < 0.4 ? 1 : 0); g.inv.remove('sticks', n); g.later?.(1.4, () => g.toast(n > 1 ? 'A couple of your sticks go off down the slope.' : 'A stick goes off down the slope.')); }
+    if (!carry) g.toast(how === 'steep' ? 'Too steep to stand. You are going down the hill.' : `Your feet go out from under you ${how}, and you are going down.`);
+  }
+  updateSlide(dt, input, gx, gz, slope, slickHere) {
+    const S = this.slide, g = this.game;
+    S.t += dt;
+    if (S.carry && S.carry.on) {
+      // the ground carries you: you go with it, as the trees on it do
+      this.vel.x += (S.carry.vx - this.vel.x) * Math.min(1, dt * 6); this.vel.z += (S.carry.vz - this.vel.z) * Math.min(1, dt * 6);
+    } else {
+      const c = 1 / Math.sqrt(1 + slope * slope), sn = slope * c;
+      // friction: dry litter holds (0.6); slick takes it away; dug in (crouched, after a beat) it bites
+      let mu = 0.62 - Math.min(0.45, slickHere() * 0.4) + Math.min(0.35, S.t * 0.1); // (you scrabble, and grab at roots: it bites more as it goes)
+      if (input.key('KeyC') && S.t > 0.6) mu += 0.5;
+      if (slope > 1e-3) { this.vel.x += (-gx / slope) * 9.8 * sn * dt; this.vel.z += (-gz / slope) * 9.8 * sn * dt; }
+      const hv = Math.hypot(this.vel.x, this.vel.z), fr = mu * 9.8 * c * dt;
+      if (hv > 1e-4) { const k = Math.max(0, hv - fr) / hv * (hv > 9 ? 9 / hv : 1); this.vel.x *= k; this.vel.z *= k; }
+      // it eases, and you stop: a moment on the ground, then up
+      if (Math.hypot(this.vel.x, this.vel.z) < 0.35 && slope < mu + 0.08) S.stopT += dt; else S.stopT = 0;
+      if (S.stopT > 0.5 || S.t > 14 || this.inWater) this.endSlide();
+    }
+    S.vx = this.vel.x; S.vz = this.vel.z;
+    // the sound of it: leaves, scree and grabbing at roots
+    const hv = Math.hypot(this.vel.x, this.vel.z);
+    S.sound -= dt; if (hv > 0.8 && S.sound <= 0) { S.sound = 0.12 + Math.random() * 0.12; g.audio?.step?.(G.uBare.value > 0.5 || G.uAutumn.value > 0.5 ? 'leaf' : 'rock', true); if (Math.random() < 0.3) g.audio?.brush?.(); }
+  }
+  slideImpact(v) {
+    const S = this.slide; if (!S) return;
+    const hit = Math.max(0, v - 2.6);
+    if (hit > 0.3) {
+      this.hurt(hit * 6, S.cause);
+      this.game.audio?.thud?.(); this.game.shake = Math.max(this.game.shake || 0, Math.min(0.4, hit * 0.08));
+      if (hit > 3 && Math.random() < 0.5 && !this.sprain) { this.sprain = 1; this.game.toast('You fetch up hard against it, and your ankle turns under you. Bind it.'); }
+      else if (hit > 1.2) this.game.toast('You fetch up hard against it.');
+    }
+    this.vel.x *= 0.15; this.vel.z *= 0.15;
+    if (!S.carry?.on) { this.endSlide(); this.wedged = 1; this.wedgeAt = { x: this.pos.x, z: this.pos.z }; } // (it holds you: you can stand against it, and go round)
+  }
+  endSlide() {
+    const S = this.slide; if (!S) return;
+    this.slide = null; this.slow = Math.max(this.slow || 0, 0.9); this.getupT = 0.9; // (down, and getting up)
+    if (S.carry) { this.buried = 2.2 + Math.random() * 1.5; this.stats.energy = Math.max(0, this.stats.energy - 5); this.game.toast('It lets you go at the foot, half under the dirt.'); }
+  }
+  // the nearest free place to stand, for when the woods have you pinned: round you, nearest first and the way
+  // you meant to go first, standing ground, nothing in it, and no more than a step up
+  unstick(x, z, ahead) {
+    const g = this.game, y0 = this.pos.y;
+    for (const r of [0.5, 0.8, 1.2, 1.8, 2.5]) {
+      let best = null, bs = -1e9;
+      for (let k = 0; k < 16; k++) {
+        const a = k / 16 * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        const q = resolveCircle(g.colliders, px, pz, this.radius, y0);
+        if (Math.hypot(q.x - px, q.z - pz) > 0.02 || q.slow > 0.3) continue;
+        const gy = g.surfaceInfo(px, pz, y0).ground;
+        if (Math.abs(gy - y0) > 0.45) continue;
+        const sc = Math.cos(a) * ahead.x + Math.sin(a) * ahead.z;
+        if (sc > bs) { bs = sc; best = { x: px, z: pz, y: gy }; }
+      }
+      if (best) {
+        const near = []; g.colliders.query(x, z, 2.5, (c) => { if (c.kind !== 2 && Math.hypot(c.x - x, c.z - z) < c.r + 0.8) near.push(c.rock ? 'rock' : c.box ? 'box' : c.kind === 1 ? 'brush' : 'k' + c.kind + (c.y1 !== undefined ? `≤${(c.y1 - y0).toFixed(1)}m` : '')); });
+        (g.stuckLog ||= []).push({ x: +x.toFixed(1), z: +z.toFixed(1), r, near: near.join(' ') });
+        if (g.stuckLog.length > 50) g.stuckLog.shift();
+        return best;
+      }
+    }
+    return null;
   }
 
   hurt(amount, cause) {
