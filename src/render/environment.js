@@ -632,6 +632,8 @@ export class Environment {
   }
   // direct light on the ground at a place, 0..1 (the ridges' shadow, the clouds', the canopy's): by day the
   // sun's, by night the moon's
+  // the share of a clear day's sun a place gets (light.js daily): south slopes and open tops against north coves
+  sunDaily(x, z) { return this.sunField.daily(x, z); }
   sunAt(x, z, y) {
     const k = Math.min(511, Math.max(0, Math.floor((z + 2048) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((x + 2048) / 8)));
     return this.sunField.at(x, z, y ?? WG_H(k)) * (1 - (this.sunField.data[k * 4 + 1] / 255) * 0.7 * G.uShadowK.value.z);
@@ -721,7 +723,7 @@ export class Environment {
       P.uniforms.uShaftCol.value.copy(this.sun.color).multiplyScalar(2.2 * this.sun.intensity);
     }
     this.placeLight();
-    this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir);
+    this.sunField.update(sunDir.y > 0.02 ? sunDir : moonDir.y > 0 ? moonDir : sunDir, 1.2, sunDir.y > 0.02 ? (this._ldt || 0) / DAY_SECONDS : 0);
     this.skyU.uSunCol.value.copy(sunCol);
     this.hemi.color.copy(sunCol).lerp(moonCol, night);
     // white balance for the ink's colour (post.js): the daylight's cast, not the dusk's

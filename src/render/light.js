@@ -33,13 +33,19 @@ export class SunField {
   init() {
     const d = this.data;
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) d[(j * N + i) * 4 + 1] = Math.round(255 * Math.min(1, forestDensity(-HALF + (i + 0.5) * CELL, -HALF + (j + 0.5) * CELL) * 1.1));
+    // the sun a place gets in a day (a): a guess from which way it faces, till the days have been watched
+    const H = W.H, ins = this.ins = new Float32Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, j0 = Math.max(0, j - 1), j1 = Math.min(N - 1, j + 1), sz = (H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL);
+      ins[k] = Math.min(1, Math.max(0, 0.55 + sz * 0.45)); d[k * 4 + 3] = Math.round(ins[k] * 255); // (the sun stands to the south, +z: ground falling that way faces it)
+    }
     this.ready = true; this.row = 0; this.sweep(N);
   }
   // rows [row, row + n): for each cell, a ray toward the light over the height grid. What is kept is how
   // far the ray clears the highest ground under it, as an angle: a cell just past the edge of a ridge's
   // shadow is in its penumbra, so the shadow's edge is soft and doesn't crawl in steps as the sun moves
   sweep(n) {
-    const H = W.H, d = this.data, L = this.dir, hi = W.hi;
+    const H = W.H, d = this.data, L = this.dir, hi = W.hi, ins = this.ins, ek = this.ek || 0;
     const hl = Math.hypot(L.x, L.z);
     if (L.y <= 0.004) { for (let k = this.row * N; k < Math.min(N, this.row + n) * N; k++) d[k * 4] = 0; this.row = (this.row + n) % N; this.tex.needsUpdate = true; return; }
     const ux = hl > 1e-4 ? L.x / hl : 0, uz = hl > 1e-4 ? L.z / hl : 0, rise = hl > 1e-4 ? L.y / hl * CELL : 1e6; // (per cell of travel)
@@ -57,20 +63,31 @@ export class SunField {
         t += 1 + t * 0.09;
       }
       d[k * 4] = m >= 0.045 ? 255 : m <= -0.03 ? 0 : Math.round((m + 0.03) / 0.075 * 255);
+      if (ek > 0) { const v = ins[k] += (d[k * 4] / 255 - ins[k]) * ek; d[k * 4 + 3] = Math.round(v * 255); }
     }
     this.row = end % N;
     this.tex.needsUpdate = true;
   }
   // each frame: a few rows toward the light as it stands now (the whole map every second or so); at once
   // when the light has jumped (a new day slept through, a tool setting the clock)
-  update(lightDir, budgetMs = 1.2) {
+  // dayDt: how much of a day has gone by since the last call, while the sun (not the moon) is the light:
+  // each pass over the map then moves every cell's daily sun toward what it has just now
+  update(lightDir, budgetMs = 1.2, dayDt = 0) {
     if (!this.ready) return;
+    this.dayAcc = (this.dayAcc || 0) + dayDt;
+
     this.dir.copy(lightDir);
     if (this.last.angleTo(lightDir) > 0.05) { this.row = 0; this.sweep(N); this.last.copy(lightDir); return; }
     const t0 = performance.now();
-    do { const r0 = this.row; this.sweep(8); if (this.row < r0 || this.row === 0) this.last.copy(lightDir); } while (performance.now() - t0 < budgetMs);
+    do { const r0 = this.row; this.sweep(8); if (this.row < r0 || this.row === 0) { this.last.copy(lightDir); this.ek = Math.min(1, this.dayAcc / 0.3); this.dayAcc = 0; } } while (performance.now() - t0 < budgetMs);
   }
   // direct light reaching the ground at a place, 0..1: past the ridges and the clouds
+  // the share of a clear day's sun a place gets, 0..1 (its aspect and the ridges round it; no clouds, no trees)
+  daily(x, z) {
+    if (!this.ready) return 0.5;
+    const i = Math.min(N - 1, Math.max(0, Math.floor((x + HALF) / CELL))), j = Math.min(N - 1, Math.max(0, Math.floor((z + HALF) / CELL)));
+    return this.ins[j * N + i];
+  }
   at(x, z, y = 0) {
     if (!this.ready) return 1;
     const gx = Math.min(N - 1.001, Math.max(0, (x + HALF) / CELL - 0.5)), gz = Math.min(N - 1.001, Math.max(0, (z + HALF) / CELL - 0.5));

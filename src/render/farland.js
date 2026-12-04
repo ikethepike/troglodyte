@@ -157,6 +157,7 @@ export class FarLand {
           // snow: on the open ground and the bare woods' floor; the conifers stand dark out of it
           float sline = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + (stand - 0.5) * 40.0);
           float snow = uSnow * sline * (1.0 - can * mix(mix(0.9, 0.6, uBare), 0.88, coniferK)) * (1.0 - rock * 0.6);
+          snow *= 1.0 - clamp((sm.a - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9) * (1.0 - vOut); // (thin snow goes first where the sun gets)
           c = mix(c, vec3(0.93, 0.93, 0.9), clamp(snow * 1.25, 0.0, 1.0));
           c *= 1.0 - uWet * 0.2;
           // a burn: black where the fire has been

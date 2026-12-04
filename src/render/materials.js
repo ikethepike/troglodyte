@@ -58,15 +58,15 @@ float hCover(float n, float c){ return smoothstep(0.66 - c * 0.5, 0.9 - c * 0.42
 // shadow, light.js SunField), and the clouds. Worked out at the vertices: both are broad.
 const SUN_VERT = CLOUD_GLSL + /* glsl */`
 uniform sampler2D tSunMap; uniform vec3 uSunDirW; uniform vec4 uCloudK; uniform float uCloudAlt, uWorldK;
-varying vec2 vSun;
-vec2 hSunAt(vec3 wp){
+varying vec3 vSun; // (the sun reaching here now, the canopy overhead, the sun this place gets in a day)
+vec3 hSunAt(vec3 wp){
   vec4 m = texture2D(tSunMap, wp.xz * uWorldK + 0.5);
   vec2 cp = wp.xz + uSunDirW.xz * ((uCloudAlt - wp.y) / max(uSunDirW.y, 0.12)) + uCloudK.xy;
-  return vec2(m.r * (1.0 - hCover(hCloud(cp), uCloudK.z) * uCloudK.w), m.g);
+  return vec3(m.r * (1.0 - hCover(hCloud(cp), uCloudK.z) * uCloudK.w), m.g, m.a);
 }
 `;
 const SUN_FRAG = /* glsl */`
-varying vec2 vSun; uniform vec3 uEye; uniform vec3 uShadowK;
+varying vec3 vSun; uniform vec3 uEye; uniform vec3 uShadowK;
 `;
 // three's own directional-light loop, with the sun taken down by vSun, and the shadow map's shadows (cast by
 // the trees, rocks and buildings near you) faded at their reach into HFAR: for the ground, the shade of the
@@ -117,6 +117,9 @@ const SNOW_FRAG = /* glsl */`
   // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
   // north-facing coves hold it longest (world +z is south)
   s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
+  // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
+  // open sunny ground and lies on in the hollows the winter sun never reaches)
+  s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
   s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
   diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
