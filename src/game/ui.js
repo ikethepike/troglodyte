@@ -74,10 +74,10 @@ export class UI {
     this.drawCompass();
   }
 
-  prompt(text) {
-    if (text === this.lastPrompt) return;
-    this.lastPrompt = text;
-    $('prompt').innerHTML = text ? `<kbd>E</kbd>${text}` : '';
+  prompt(text, key = 'E') {
+    if (text + key === this.lastPrompt) return;
+    this.lastPrompt = text + key;
+    $('prompt').innerHTML = text ? `<kbd>${key}</kbd>${text}` : '';
   }
 
   toast(msg, big = false) {

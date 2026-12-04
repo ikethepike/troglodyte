@@ -104,7 +104,7 @@ export const RECIPES = [
 
 export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
-  ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country (climbs a big pine if you stand at one)'],
+  ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country: climb a big pine, hemlock or spruce at its trunk, or stand up on open high ground; look about, and what you look at goes on your map. Q again to come down'],
   ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, chop, raise the glasses, cast a line'],
   ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel, field notes, clothing & crafting'], ['M', 'map'],
   ['Z / X', 'eat / drink'], ['ESC', 'pause'], ['F4', 'debug inspector'],
@@ -180,6 +180,7 @@ export const NOTES = {
   whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
   boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
   slide: 'A raw scar of red earth down a steep hollow, a lip of torn sod at its head and a heap of broken ground and trees below, is where the hill let go. They go in a long soaking rain, the steep shale hollows first, and soonest where a fire has killed the roots. In a wet spell keep off the foot of one, and do not camp under it.',
+  climb: 'The big white pines, hemlocks and red spruce carry a ladder of limbs to the top. Stand at the trunk and look out (Q): from up there you see over the woods, and what you look at goes on your map. Through the glasses, held steady, it goes on far out.',
   footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Go slow on it, or go down with a hand on the ground; do not run.',
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',

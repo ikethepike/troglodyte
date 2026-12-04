@@ -227,7 +227,7 @@ export class Hotbar {
   // fishing: where the trout are is where the river makes deep, cool, oxygenated water
   fish() {
     const g = this.game, P = g.player, env = g.env;
-    if (g.lookingOut || this.fishing) return;
+    if (g.look || this.fishing) return;
     const f = { x: -Math.sin(P.yaw), z: -Math.cos(P.yaw) };
     let spot = null;
     for (let d = 2; d < 7; d += 0.5) { const x = P.pos.x + f.x * d, z = P.pos.z + f.z * d, w = waterAt(x, z); if (w && w.level > height(x, z) + 0.25) { spot = { x, z, w }; break; } }

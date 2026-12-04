@@ -12,7 +12,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
-import { Navigator, dirWord } from './game/navigation.js';
+import { Navigator, dirWord, CLIMB_NAME } from './game/navigation.js';
 import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
 import { Forage } from './game/forage.js';
@@ -87,6 +87,7 @@ class Input {
 }
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const cellIndexOf = (x, z) => WG.cellIndex(x, z);
 const _v = new THREE.Vector3();
 
 class Game {
@@ -533,39 +534,91 @@ class Game {
   }
 
   // ===================================================================== reading the country
+  // Looking out. Q takes you up: a tall conifer you stand at is climbed for real (the eye goes up the trunk, and it
+  // sways in the wind up there); anywhere else you straighten up where you stand. Up there you look about as you
+  // please, and what you look at goes on your map (Navigator.gaze), named as your eye crosses it. Q again, or a
+  // step, brings you down (a wet limb may snap on the way).
   lookOut(fromTower = false) {
     const P = this.player;
-    if (this.lookingOut || P.swimming) return;
+    if (this.look) return this.endLook();
+    if (P.swimming || P.slide || this.boat?.aboard) return;
     if (this.env.weather.fog > 0.5) { this.toast('Fog fills everything past arm\'s length. Wait for it to lift.'); return; }
     if (this.inCloud) { this.toast('You are up inside the cloud. Grey on every side. Wait for it to lift, or get down below it.'); return; }
-    const night = this.env.dayFactor < 0.2;
-    let eye = P.pos.y + 1.7, intro = null, tree = null;
-    if (!fromTower) tree = this.nav.climbableTree(P.pos);
+    const tree = fromTower ? null : this.nav.climbableTree(P.pos);
     if (tree) {
       if (P.stats.energy < 10 || P.sprain > 0) { this.toast(P.sprain > 0 ? 'Not on that ankle.' : 'You haven\'t the strength to climb.'); return; }
-      eye = P.pos.y + Math.min(16, tree.h * 0.7);
       P.stats.energy -= 6; P.stats.stamina = Math.max(0, P.stats.stamina - 40);
-      intro = 'You climb the pine, branch over branch, until the trunk sways under you.';
+      this.toast(`You climb the ${CLIMB_NAME[tree.t] || 'pine'}, branch over branch, until the trunk sways under you.`);
     }
-    this.lookingOut = true;
-    this.fadeTo(() => {
-      this.lookingOut = false;
-      this.env.time += (tree ? 20 : 8) / 1440;
-      if (intro) this.toast(intro);
-      if (tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) {
-        P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.');
-      }
-      const glass = this.hotbar.raise > 0.5;
-      if (glass) this.later(0.2, () => this.toast('Through the glasses the far ridges come up close, fold behind fold.'));
-      const r = this.nav.survey(eye, undefined, glass ? 1.7 : 1);
-      if (night && !r.lines.length) { this.toast('Too dark to make anything out. Only the black shapes of the ridges.'); return; }
-      if (r.lines.length) r.lines.slice(0, 3).forEach((l, i) => this.later(i * 2.2, () => this.toast(l, i === 0 && r.found.some((s) => s.kind === 'town'))));
-      if (r.area < 0.04 && !r.lines.length) this.toast('Trees close in on every side. You need higher, more open ground — a ledge, a bald, a tall pine.');
-      else this.later(r.lines.length * 2.2, () => this.toast(r.area < 0.005 ? 'The same country as before. Nothing here that is not on your map already.' : `You fix the lie of the land in your head (${r.area.toFixed(2)} km² on your map).`));
-      if (r.found.some((s) => s.kind === 'town')) this.later(7, () => this.toast('Now you know where you are going.'));
-    }, 0.5);
+    const lift = tree ? Math.max(4, Math.min(34, tree.h - 2.5) - (P.eyeH ?? P.height)) : 0; // (up to where the crown thins: over the cove forest's 25 m, if the tree is a big one)
+    this.look = { t: 0, phase: 'up', tree, lift, up: 0, named: new Set(), cells: 0, said: 0, sway: 0 };
+    // straightened up in close woods: nothing to see but the next trunk; say so, and what you might climb
+    if (!tree && !fromTower && (this.nav.canopy?.[cellIndexOf(P.pos.x, P.pos.z)] || 0) > 8) {
+      const c = this.nav.nearestClimb(P.pos, 45);
+      this.toast('Trees close in on every side.' + (c ? ` A big ${CLIMB_NAME[c.c.t] || 'pine'} stands ${Math.round(c.d / 5) * 5} m to the ${dirWord(c.c.x - P.pos.x, c.c.z - P.pos.z)}: you could climb that.` : ' You need higher, more open ground: a ledge, a bald, a tall pine.'));
+    }
   }
-
+  // The field glasses on the ground, or anywhere you are not looking out: held steady on a line of country,
+  // that line goes on your map, far out (a narrow cone, five kilometres in clear air)
+  glassGaze(dt) {
+    const hb = this.hotbar, P = this.player;
+    if (hb.raise < 0.5 || P.swimming) { this.glass = null; return; }
+    const G2 = this.glass ||= { named: new Set(), said: 0, cells: 0, steadyT: 0, yaw: P.yaw, pitch: P.pitch };
+    const turn = Math.hypot(Math.atan2(Math.sin(P.yaw - G2.yaw), Math.cos(P.yaw - G2.yaw)), P.pitch - G2.pitch) / Math.max(dt, 1e-3);
+    G2.yaw = P.yaw; G2.pitch = P.pitch;
+    G2.steadyT = turn < 0.35 ? G2.steadyT + dt : 0;
+    if (G2.steadyT < 0.45) return; // (a sweep is a blur: hold it still to make anything out)
+    const night = this.env.dayFactor < 0.2, moon = this.env.moonIllum ?? 0.5;
+    const reach = (night ? 300 + moon * 1500 : 5000 * (1 - (this.env.weather.fog || 0) * 0.85) * (1 - (this.env.weather.rain || 0) * 0.55)) * (P.pitch < -0.35 ? 0.25 : P.pitch > 0.35 ? 0.1 : 1);
+    G2.cells += this.nav.gaze(P.pos.x, P.pos.z, P.pos.y + (P.eyeH ?? P.height) + (P.liftY || 0), P.yaw, 0.11, reach, 30, 25);
+    this.namesInView(G2, P.pos.y + (P.eyeH ?? P.height), true);
+  }
+  endLook() {
+    const L = this.look; if (!L || L.phase === 'down') return;
+    L.phase = 'down'; L.t = 0;
+  }
+  updateLook(dt) {
+    const L = this.look, P = this.player, hb = this.hotbar;
+    L.t += dt;
+    const climbT = L.tree ? 2.2 : 0.3;
+    if (L.phase === 'up') { L.up = Math.min(1, L.t / climbT); if (L.up >= 1) { L.phase = 'top'; L.t = 0; } }
+    else if (L.phase === 'down') {
+      L.up = Math.max(0, 1 - L.t / climbT);
+      if (L.up <= 0) {
+        this.look = null; P.liftY = 0;
+        if (L.tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) { P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.'); }
+        else if (L.cells > 0) this.toast(L.cells * WG.CELL * WG.CELL / 1e6 < 0.005 ? 'Nothing new from up there.' : `You fix the lie of the land in your head (${(L.cells * WG.CELL * WG.CELL / 1e6).toFixed(2)} km² on your map).`);
+        return;
+      }
+    }
+    // the eye: up the trunk, eased, and swaying with the gusts once it is up there
+    const e = L.up * L.up * (3 - 2 * L.up);
+    L.sway += dt * (0.9 + this.env.weather.wind * 1.4);
+    const sw = L.tree ? e * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
+    P.liftY = L.lift * e; P.swayX = Math.sin(L.sway) * sw; P.swayZ = Math.cos(L.sway * 0.83) * sw * 0.6;
+    if (L.phase !== 'top') return;
+    // a step, a jump or the light going out brings you down
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].some((k) => this.input.pressed(k))) return this.endLook();
+    // the gaze: through the glasses a narrow cone far out, else what the eye takes in
+    const glass = hb.raise > 0.5, eyeY = P.pos.y + (P.eyeH ?? P.height) + P.liftY;
+    const night = this.env.dayFactor < 0.2, moon = this.env.moonIllum ?? 0.5;
+    const reach = night ? 250 + moon * 1100 : 2400 * (1 - (this.env.weather.fog || 0) * 0.8) * (1 - (this.env.weather.rain || 0) * 0.5);
+    const n = this.nav.gaze(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? 0.11 : 0.6, Math.min(5000, reach * (glass ? 2.1 : 1)), glass ? 36 : 44, glass ? 25 : 12);
+    L.cells += n;
+    this.namesInView(L, eyeY, glass);
+  }
+  // what you are looking at, named as the eye crosses it (once a look-out; the town the once, with its line)
+  namesInView(L, eyeY, glass) {
+    const P = this.player;
+    L.said -= 1 / 60;
+    if (L.said > 0) return;
+    const hits = this.nav.sightings(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? 0.13 : 0.55, glass ? 1.7 : 1, L.named);
+    for (const h of hits) {
+      if (h.line) this.toast(h.line, h.s?.kind === 'town');
+      if (h.s?.kind === 'town') this.later(4, () => this.toast('Now you know where you are going.'));
+    }
+    if (hits.length) L.said = 1.8; // (one at a time: the eye settles on each)
+  }
   // ===================================================================== interaction
   focusInteract() {
     const P = this.player, eye = this.camera.position;
@@ -590,6 +643,9 @@ class Game {
       if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
       else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
+    const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
+    if (climb) { this.learn('climb'); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
+    if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
     this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
@@ -1186,6 +1242,8 @@ class Game {
 
     if (inp.pressed('KeyE')) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
+    if (this.look) this.updateLook(dt); else this.glassGaze(dt);
+    this.nav.updateWash(dt);
     if (inp.pressed('KeyF')) this.toggleTorch();
     if (inp.pressed('KeyL')) this.toggleLantern();
     ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });

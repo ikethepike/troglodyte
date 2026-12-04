@@ -162,7 +162,7 @@ export class Player {
     if (input.key('KeyS') || input.key('ArrowDown')) fz += 1;
     if (input.key('KeyA') || input.key('ArrowLeft')) fx -= 1;
     if (input.key('KeyD') || input.key('ArrowRight')) fx += 1;
-    if (g.boat?.aboard) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js)
+    if (g.boat?.aboard || g.look) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
     const len = Math.hypot(fx, fz) || 1;
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
@@ -419,7 +419,7 @@ export class Player {
     const bobY = Math.sin(this.bob * 2) * 0.045 * clamp(hs / 4, 0, 1.3);
     const bobX = Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
     let shake = g.shake || 0;
-    cam.position.set(this.pos.x + bobX, this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0), this.pos.z);
+    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0) + (this.liftY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;
     // a slide throws the view about: tipped back and rolling as you go, more the faster

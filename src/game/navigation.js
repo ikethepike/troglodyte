@@ -4,6 +4,8 @@
 // line-of-sight survey across the real terrain, with the forest canopy in the way.
 import { W, GRID, CELL, HALF, cellIndex, forestDensity, height } from '../world/worldgen.js';
 import { smoothstep, lerp } from '../util/noise.js';
+import * as THREE from 'three';
+import { G } from '../render/materials.js';
 
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const dirWord = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
@@ -23,14 +25,25 @@ const SIGHT_TEXT = {
   ford: (d, far) => `Down on the big river to the ${d}, the water breaks white over a gravel bar — shallow enough to wade.`,
 };
 
+// what a climbable tree is called, for the prompt
+export const CLIMB_NAME = { whitepine: 'white pine', whitepine_o: 'white pine', hemlock: 'hemlock', hemlock_o: 'hemlock', spruce: 'red spruce', spruce_o: 'red spruce', pitchpine_o: 'pitch pine' };
+
 export class Navigator {
   constructor(game) {
     this.game = game;
     this.seen = null;
     this.canopy = null;
+    this.washT = null;   // when each cell was first fixed in your head (game seconds; 0 never): the ink wash
+    this.gazeCur = 0;    // where in its cone the gaze has got to (the rays go round it a few at a time)
   }
   init() {
     this.seen = new Uint8Array(GRID * GRID);
+    this.washT = new Float32Array(GRID * GRID);
+    // the wash: each cell as it is first fixed in your head brightens, then settles over a couple of seconds
+    this.washData = new Uint8Array(GRID * GRID); this.washLive = []; this.washClock = 0;
+    this.washTex = new THREE.DataTexture(this.washData, GRID, GRID, THREE.RedFormat);
+    this.washTex.minFilter = this.washTex.magFilter = THREE.LinearFilter; this.washTex.needsUpdate = true;
+    G.uWash.value = this.washTex; G.uWorldInv.value = 1 / (GRID * CELL);
     // canopy height: tall cove forest, short wind-stunted ridgetop oak and pine, nothing on balds
     this.canopy = new Float32Array(GRID * GRID);
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -59,6 +72,7 @@ export class Navigator {
   viewshed(ox, oz, eyeY, maxD = 2400) {
     const vis = new Uint8Array(GRID * GRID);
     const H = W.H, C = this.canopy;
+    eyeY = Math.max(eyeY, H[cellIndex(ox, oz)] + 1.5);
     const rays = 1080, steps = Math.floor(maxD / CELL);
     for (let r = 0; r < rays; r++) {
       const a = (r / rays) * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a);
@@ -70,7 +84,7 @@ export class Navigator {
         const g = H[k], top = g + (dist > 16 ? C[k] : 0);
         const tTop = (top - eyeY) / dist;
         if (tTop >= maxTan) vis[k] = 1; // you see the ground, or the crowns over it
-        if (tTop > maxTan) maxTan = tTop;
+        if (tTop > maxTan && dist > 14) maxTan = tTop;
       }
     }
     return vis;
@@ -135,6 +149,112 @@ export class Navigator {
   }
 
   seenAt(x, z) { return this.seen[cellIndex(x, z)] === 1; }
+
+  // One ray over the height grid from an eye, the canopy in the way: calls hit(k, dist) for each cell seen.
+  // (the grid is 8 m: on a knob or a ledge its cell can stand a metre or two over the drawn ground you stand on,
+  // which would put your eye inside the hill. The eye is never under its own cell's top, and the cells within
+  // arm's reach of the edge you stand at do not stand in the way: you look over them.)
+  ray(ox, oz, eyeY, a, maxD, hit) {
+    const H = W.H, C = this.canopy, dx = Math.sin(a), dz = -Math.cos(a), steps = Math.floor(maxD / CELL);
+    eyeY = Math.max(eyeY, H[cellIndex(ox, oz)] + 1.5);
+    let maxTan = -1e9;
+    for (let s = 1; s <= steps; s++) {
+      const dist = s * CELL, x = ox + dx * dist, z = oz + dz * dist;
+      if (Math.abs(x) > HALF - 4 || Math.abs(z) > HALF - 4) break;
+      const k = cellIndex(x, z), top = H[k] + (dist > 16 ? C[k] : 0), t = (top - eyeY) / dist;
+      if (t >= maxTan) hit(k, dist, x, z);
+      if (t > maxTan && dist > 14) maxTan = t;
+    }
+  }
+  // Is a point in plain sight from an eye (over the ground and the crowns between)?
+  sightTo(ox, oz, eyeY, tx, tz, ty) {
+    const d = Math.hypot(tx - ox, tz - oz), n = Math.floor(d / CELL), H = W.H, C = this.canopy;
+    eyeY = Math.max(eyeY, H[cellIndex(ox, oz)] + 1.5);
+    const want = (ty - eyeY) / d;
+    for (let s = 2; s < n - 1; s++) {
+      const f = s / n, x = ox + (tx - ox) * f, z = oz + (tz - oz) * f, k = cellIndex(x, z), dist = f * d;
+      if ((H[k] + (dist > 16 ? C[k] : 0) - eyeY) / dist > want + 0.002) return false;
+    }
+    return true;
+  }
+  // The gaze: what you are looking at goes on your map, and only that. A cone about the way you face (half its
+  // width each side), out to maxD, a few dozen rays a frame swept back and forth across it. Returns how many
+  // cells came new.
+  // spread: what a far glimpse fixes round it, in metres per kilometre off (a ridge's face seen across the country
+  // tells you the lie of that ridge: the glasses' great gift)
+  gaze(ox, oz, eyeY, yaw, half, maxD, rays = 40, spread = 0) {
+    const now = this.game.absTime?.() ?? 0;
+    let n = 0;
+    const one = (k) => { if (!this.seen[k]) { this.seen[k] = 1; this.washT[k] = now; n++; this.washLive.push(k, this.washClock); this.washData[k] = 255; } };
+    const mark = (k, dist) => {
+      one(k);
+      if (!spread || dist < 700) return;
+      const r = Math.min(7, Math.floor(dist / 1000 * spread / CELL)); if (r < 1) return;
+      const i0 = k % GRID, j0 = (k / GRID) | 0;
+      for (let j = Math.max(0, j0 - r); j <= Math.min(GRID - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(GRID - 1, i0 + r); i++) if ((i - i0) ** 2 + (j - j0) ** 2 <= r * r) one(j * GRID + i);
+    };
+    for (let r = 0; r < rays; r++) {
+      this.gazeCur = (this.gazeCur + 0.6180339) % 1; // (golden-ratio steps: the cone fills evenly whatever the count)
+      const a = -yaw + (this.gazeCur * 2 - 1) * half; // (the view's yaw turns the other way to the compass's)
+      this.ray(ox, oz, eyeY, a, maxD, mark);
+    }
+    return n;
+  }
+  // the wash settles (a few times a second; the texture goes up only while something is fading in it)
+  updateWash(dt) {
+    this.washClock += dt;
+    if (!this.washLive.length || (this.washT0 = (this.washT0 || 0) + dt) < 0.08) return;
+    this.washT0 = 0;
+    const L = this.washLive, out = [];
+    for (let q = 0; q < L.length; q += 2) { const age = this.washClock - L[q + 1], v = Math.max(0, 1 - age / 2.2); this.washData[L[q]] = 255 * v * v; if (v > 0) out.push(L[q], L[q + 1]); }
+    this.washLive = out; this.washTex.needsUpdate = true;
+  }
+  // what in the cone could be named: places, the big creek, a fire's smoke (each once a look-out)
+  sightings(ox, oz, eyeY, yaw, half, boost, named) {
+    const g = this.game, out = [];
+    const inCone = (x, z) => { const a = Math.atan2(x - ox, -(z - oz)); let d = a - -yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); return Math.abs(d) < half; };
+    for (const s of W.sites) {
+      if (g.discovered.has(s.id) || named.has(s.id)) continue;
+      const d = Math.hypot(s.x - ox, s.z - oz);
+      if (d > (SIGHT[s.kind] || 300) * boost || d < 20 || !inCone(s.x, s.z)) continue;
+      if (s.kind === 'town' && g.townShows && !g.townShows(d)) continue; // (the depot is seen by its smoke or its lamp: navigation step 7)
+      if (!this.sightTo(ox, oz, eyeY, s.x, s.z, (s.h ?? W.H[cellIndex(s.x, s.z)]) + 6)) continue;
+      named.add(s.id); g.discovered.add(s.id);
+      const t = SIGHT_TEXT[s.kind];
+      if (t) out.push({ s, line: t(dirWord(s.x - ox, s.z - oz), d > 2500 ? 'far off' : d > 1200 ? 'a long walk' : 'not far') });
+      else out.push({ s, line: null });
+    }
+    if (!named.has('creek')) {
+      let best = null;
+      for (const sg of W.segs) {
+        if (sg.wa < 2.4) continue;
+        const mx = (sg.ax + sg.bx) / 2, mz = (sg.az + sg.bz) / 2, d = Math.hypot(mx - ox, mz - oz);
+        if (d > 2400 * boost || !inCone(mx, mz) || !this.seen[cellIndex(mx, mz)]) continue;
+        if (!best || sg.wa > best.wa) best = sg;
+      }
+      if (best && this.sightTo(ox, oz, eyeY, (best.ax + best.bx) / 2, (best.az + best.bz) / 2, W.H[cellIndex((best.ax + best.bx) / 2, (best.az + best.bz) / 2)] + 1)) {
+        named.add('creek');
+        out.push({ line: `A big creek shines in the valley to the ${dirWord((best.ax + best.bx) / 2 - ox, (best.az + best.bz) / 2 - oz)}, running ${dirWord(best.bx - best.ax, best.bz - best.az)}.` });
+      }
+    }
+    const F = g.fire;
+    if (F && F.active && !named.has('smoke')) {
+      for (const b of F.burning.values()) {
+        const d = Math.hypot(b.x - ox, b.z - oz);
+        if (d > 4000 || !inCone(b.x, b.z)) continue;
+        named.add('smoke');
+        out.push({ line: `Smoke to the ${dirWord(b.x - ox, b.z - oz)}, ${d > 1500 ? 'far off' : d > 600 ? 'a long walk' : 'close'} — a column of it, leaning ${dirWord(g.windVec.x, g.windVec.z)} with the wind. Fire.` });
+        break;
+      }
+    }
+    return out;
+  }
+  // the nearest tree you could climb, within r (for a word when you look out from where nothing shows)
+  nearestClimb(P, r = 40) {
+    let best = null, bd = r;
+    this.game.colliders.query(P.x, P.z, r, (c) => { if (c.kind !== 2 || !c.climb) return; const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = c; } });
+    return best ? { c: best, d: bd } : null;
+  }
 
   // compact save: run-length encoded
   toJSON() {
