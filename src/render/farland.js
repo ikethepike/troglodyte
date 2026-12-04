@@ -125,7 +125,9 @@ export class FarLand {
           float dist = distance(vWPos, cameraPosition);
           // the woods crown by crown: a cell to a tree, each with its own leaning centre, its own colour, its
           // sunward side lighter; further off the crowns melt into the stand's own mottling
-          vec2 cq = vWPos.xz / 11.0, ci = floor(cq);
+          // (the cells are turned off the compass and bent by a slow wander, so the crowns stand in no rows)
+          vec2 cw = vWPos.xz + (vec2(vn(vWPos.xz * 0.021), vn(vWPos.xz * 0.021 + 17.0)) - 0.5) * 26.0 + (vec2(vn(vWPos.xz * 0.09 + 5.0), vn(vWPos.xz * 0.09 + 23.0)) - 0.5) * 7.0;
+          vec2 cq = vec2(cw.x * 0.891 - cw.y * 0.454, cw.x * 0.454 + cw.y * 0.891) / 11.0, ci = floor(cq);
           float cr = h21(ci), cr2 = h21(ci + 31.0);
           vec2 cf = fract(cq) - 0.5 - (vec2(cr2, h21(ci + 57.0)) - 0.5) * 0.45;
           // (no two crowns the same round: lobed, of their own size, lit on the side toward the sun and
@@ -175,7 +177,7 @@ export class FarLand {
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland2';
+    mat.customProgramCacheKey = () => 'farland3';
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.matrixAutoUpdate = false; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; // (after the near ground: mostly hidden behind it)
     this.game.scene.add(this.mesh);
