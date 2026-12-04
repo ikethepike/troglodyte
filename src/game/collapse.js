@@ -1,86 +1,78 @@
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
 import { groundAt, waterAt } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbTouch, obbAabb } from '../world/structure/obb.js';
 
 // ------------------------------------------------------------------ a building coming down
 // What decides that a member fails is the structure model (world/structure/structure.js: what holds what up,
-// the braces of a wall, the rafters of a roof side; game/structures.js and the hazards: what a blow or the
-// water or the fire breaks). What happens to the members that have failed is physics (Rapier): each is a
-// rigid body, its own box and mass, joined to the members it was built into the way it was built: nailed
-// framing on pins (a stud wall without its boards racks over into a parallelogram and goes down on its
-// face, still in one piece till its nails pull), the parts of one roof side rigid to each other (it comes
-// down as a slab), a wall that has racked pinned at its foot to the sill that still stands (it hinges over).
-// A joint pulls apart when the two members it holds are pulled more than a few centimetres apart or twisted
-// past a few tens of degrees: what is left of a building falls, tears, piles up, slides off the pile, comes
-// to rest. What still stands is in the way (fixed bodies, their own boxes), and the ground (a height field
-// over the place), and a tree falling through it (a moving capsule). Water lifts and carries the wood.
-// When it has all come to rest the pieces are handed to game/debris.js as wreck, where they lie in a save.
-const G = -9.81, DT = 1 / 30, MAXBODIES = 700, PIN = 0.09, TWIST = 0.9;
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+// the load through the frame, the braces of a wall; game/structures.js and the hazards: what a blow or the
+// water or the fire breaks). What happens to the members that have failed is physics (Rapier, stepped in
+// game/collapseWorker.js, off this thread): each is a rigid body joined to the members it was built into the
+// way it was built — nailed framing on pins (a stud wall without its boards racks over into a parallelogram
+// and goes down in one piece till its nails pull), a roof side or a pen's log wall one body of many boxes
+// (it comes down as a slab), a wall that has racked pinned at its foot to what still stands and taking what
+// it carried with it. A joint pulls apart when the members it holds are pulled a few centimetres apart or
+// twisted past a few tens of degrees. What still stands is in the way, and the ground, and a tree falling
+// through it; water lifts and carries the wood. When it has all come to rest the pieces are handed to
+// game/debris.js as wreck, where they lie in a save.
+const MAXBODIES = 450, KEYSTATIC = 1 << 20;
+const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), ONE = new THREE.Vector3(1, 1, 1);
+let EID = 1;
 
 export class Collapse {
   constructor(game) {
-    this.game = game; this.ready = false; this.events = [];
-    RAPIER.init().then(() => { this.ready = true; }).catch((e) => console.warn('rapier', e));
+    this.game = game; this.events = [];
+    this.worker = new Worker(new URL('./collapseWorker.js', import.meta.url), { type: 'module' });
+    this.worker.addEventListener('error', (e) => console.error('collapse worker:', e.message || e.type));
+    this.worker.onmessage = (e) => this.onState(e.data);
+    this.ready = true;
   }
-  // one physics world for each building coming down (it lives until the last of it comes to rest)
+  post(m, tr) { this.worker.postMessage(m, tr || []); }
   event(S) {
     let E = this.events.find((e) => e.S === S);
     if (E) return E;
-    const world = new RAPIER.World({ x: 0, y: G, z: 0 });
-    world.timestep = DT;
-    world.integrationParameters.numSolverIterations = 8;
-    E = { S, world, bodies: new Map(), statics: new Map(), joints: [], pins: new Map(), noContact: new Set(), t: 0, acc: 0, quiet: 0, extra: [] };
-    // the ground under and round the building: a height field (rebuilt if the ground moves under it: a slide)
-    this.ground(E);
-    E.hooks = { filterContactPair: (c1, c2) => (E.noContact.has(c1 < c2 ? c1 + ',' + c2 : c2 + ',' + c1) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE), filterIntersectionPair: () => true };
+    E = { id: EID++, S, bodies: new Map(), byKey: [], keys: [], statics: new Set(), pins: new Map(), t: 0, quiet: 0, waiting: false, nb: 0, joints: 0 };
+    this.post({ t: 'new', id: E.id, ground: this.groundOf(S) });
     this.events.push(E);
     return E;
   }
-  ground(E) {
-    const S = E.S, c = S.center, R = S.radius + 14, n = 48, step = (2 * R) / n;
-    if (E.groundBody) E.world.removeRigidBody(E.groundBody);
-    const h = new Float32Array((n + 1) * (n + 1));
-    // (Rapier's height field: rows along x, columns along z, column-major)
+  groundOf(S) {
+    const c = S.center, R = S.radius + 14, n = 48, step = (2 * R) / n, h = new Float32Array((n + 1) * (n + 1));
+    // (Rapier's height field: columns along x, rows along z, column-major)
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) h[i * (n + 1) + j] = groundAt(c.x - R + i * step, c.z - R + j * step) - c.y;
-    const body = E.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, c.y, c.z));
-    E.world.createCollider(RAPIER.ColliderDesc.heightfield(n, n, h, { x: 2 * R, y: 1, z: 2 * R }).setFriction(0.9), body);
-    E.groundBody = body;
+    return { n, R, cx: c.x, cy: c.y, cz: c.z, h };
   }
-  // the box of a member in the world: centre, rotation (the member's own axes in the building's frame)
+  // the ground moved under it (a slide): the height field again
+  regroundAll() { for (const E of this.events) this.post({ t: 'ground', id: E.id, ground: this.groundOf(E.S) }); }
+  // the box of a member in the world
   pose(S, m) {
+    if (this._pc && this._pc.has(m)) return this._pc.get(m);
+    const r = this._pose(S, m); if (this._pc) this._pc.set(m, r); return r;
+  }
+  _pose(S, m) {
     const M = S.M, c = m.obb.c.clone().applyMatrix4(M), qS = new THREE.Quaternion().setFromRotationMatrix(_m.extractRotation(M));
     const qL = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(m.obb.u[0], m.obb.u[1], m.obb.u[2]));
     return { c, q: qS.clone().multiply(qL), qL, qS };
   }
-  collider(m, shrink = 0.012) {
-    const h = m.obb.h.map((v) => Math.max(0.006, v - shrink));
-    const vol = 8 * h[0] * h[1] * h[2];
-    return RAPIER.ColliderDesc.cuboid(h[0], h[1], h[2]).setDensity(Math.max(30, Math.max(4, m.mass) / vol)) // (nothing lighter than a few kilos: a sliver between heavy timbers is flung otherwise).setFriction(0.75).setRestitution(0.05).setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
-  }
-  // a member still standing near what is coming down: in the way, and a thing to be pinned to
-  fixed(E, m) {
-    let F = E.statics.get(m);
-    if (F) return F;
-    const p = this.pose(E.S, m);
-    const body = E.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.c.x, p.c.y, p.c.z).setRotation(p.q));
-    const col = E.world.createCollider(this.collider(m, 0.004), body);
-    F = { m, body, col }; E.statics.set(m, F);
-    return F;
+  half(m, shrink) { return m.obb.h.map((v) => Math.max(0.006, v - shrink)); }
+  density(m, h) { return Math.max(30, Math.max(4, m.mass) / (8 * h[0] * h[1] * h[2])); } // (nothing lighter than a few kilos: a sliver between heavy timbers is flung otherwise)
+  // where two members meet: the middle of where their boxes come closest (structure space → world)
+  contact(S, a, b) {
+    const ca = clampTo(a.obb, b.obb.c), cb = clampTo(b.obb, ca), cc = clampTo(a.obb, cb);
+    return cb.add(cc).multiplyScalar(0.5).applyMatrix4(S.M);
   }
   // members of S set going. mode: 'loose' (their support gone: they fall, joined to each other as built),
-  // 'rack' (an assembly that has lost its bracing: joined as built, and pinned to what still stands of the
-  // building where they touch it), 'struck' (one member knocked out, with a velocity)
+  // 'rack' (an assembly that has lost its bracing: joined as built, pinned to what still stands at its foot,
+  // and what it carried goes with it), 'struck' (knocked clean out, with a velocity)
   add(S, ms, mode = 'loose', vel = null, spin = null) {
-    if (!this.ready) return false;
+    this._pc = new Map(); // (each member's place in the world, worked out once in a call)
+    try { return this._add(S, ms, mode, vel, spin); } finally { this._pc = null; }
+  }
+  _add(S, ms, mode, vel, spin) {
     const E = this.event(S), D = this.game.debris;
-    // a racked assembly takes with it what rests on it (and what rests on that): the roof over a wall that
-    // goes over comes down with it, still nailed together, pinned where it meets what still stands
     if (mode === 'rack') {
       const seen = new Set(ms), q = [...ms];
-      for (let k = 0; k < q.length && seen.size < 450; k++) {
+      for (let k = 0; k < q.length && seen.size < 380; k++) {
         const a = q[k];
         for (const j of a.links || []) {
           const n = S.members[j];
@@ -90,188 +82,148 @@ export class Collapse {
       }
       ms = [...seen];
     }
+    const msg = { t: 'add', id: E.id, bodies: [], statics: [], joints: [], noc: [], unfix: [] };
     const fresh = [];
-    // (what is rigid in itself goes as one body of many boxes: a roof side, a pen's log wall; framing nailed
-    // together goes member by member, on pins, so it can rack)
-    const compounds = new Map();
+    // (what is rigid in itself goes as one body of many boxes; framing nailed together member by member, on pins)
+    const groups = new Map();
     for (const m of ms) {
       if (E.bodies.has(m)) continue;
-      const F = E.statics.get(m); if (F) { E.world.removeRigidBody(F.body); E.statics.delete(m); }
-      const key = m.group && (m.group[0] === 'r' || m.group[0] === 's' || m.kind === 'log' || m.kind === 'daub') && mode !== 'struck' ? m.group : null;
-      if (key) { let L = compounds.get(key); if (!L) compounds.set(key, L = []); L.push(m); } else compounds.set(m, [m]);
+      if (E.statics.has(m.i)) { msg.unfix.push(KEYSTATIC + m.i); E.statics.delete(m.i); }
+      const key = mode !== 'struck' && m.group && (m.group[0] === 'r' || m.group[0] === 's' || m.kind === 'log' || m.kind === 'daub') ? m.group : null;
+      if (key) { let L = groups.get(key); if (!L) groups.set(key, L = []); L.push(m); } else groups.set(m, [m]);
     }
-    for (const [, L] of compounds) {
-      if (E.bodies.size >= MAXBODIES) { for (const m of L) D?.spawn(S, m, vel, spin); continue; } // (past what is worth simulating: the old way)
-      // the body: at the middle of its members, turned as the building is
+    const qS = new THREE.Quaternion().setFromRotationMatrix(_m.extractRotation(S.M)), qSi = qS.clone().invert();
+    for (const [, L] of groups) {
+      if (E.nb >= MAXBODIES) { for (const m of L) { m._vel = m._spin = null; D?.spawn(S, m, vel, spin); } continue; } // (past what is worth simulating: the old way)
       const c = new THREE.Vector3(); for (const m of L) c.add(this.pose(S, m).c); c.multiplyScalar(1 / L.length);
-      const qS = new THREE.Quaternion().setFromRotationMatrix(_m.extractRotation(S.M)), qSi = qS.clone().invert();
-      const body = E.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setRotation(qS).setLinearDamping(0.25).setAngularDamping(1.2).setCcdEnabled(L.length === 1 && L[0].long > 2));
-      const m0 = L[0], v0 = vel || m0._vel, w0 = spin || m0._spin;
-      if (v0) body.setLinvel({ x: v0.x, y: v0.y, z: v0.z }, true);
-      if (w0) body.setAngvel({ x: w0.x, y: w0.y, z: w0.z }, true);
+      const bk = E.nb++, m0 = L[0], v0 = vel || m0._vel, w0 = spin || m0._spin;
+      const body = { k: bk, p: c.toArray(), q: qS.toArray(), v: v0 ? [v0.x, v0.y, v0.z] : null, w: w0 ? [w0.x, w0.y, w0.z] : null, ccd: L.length === 1 && m0.long > 2, cols: [] };
       for (const m of L) {
         m._vel = m._spin = null;
-        const p = this.pose(S, m), lt = p.c.clone().sub(c).applyQuaternion(qSi), lq = qSi.clone().multiply(p.q);
-        const col = E.world.createCollider(this.collider(m).setTranslation(lt.x, lt.y, lt.z).setRotation(lq), body);
+        const p = this.pose(S, m), lt = p.c.clone().sub(c).applyQuaternion(qSi), lq = qSi.clone().multiply(p.q), h = this.half(m, 0.012);
+        body.cols.push({ k: m.i, h, t: lt.toArray(), r: lq.toArray(), d: this.density(m, h) });
         const g = m.geo.clone(); g.translate(-m.obb.c.x, -m.obb.c.y, -m.obb.c.z);
         const mesh = new THREE.Mesh(g, S.mat); mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
         this.game.scene.add(mesh);
-        // (the member's place in its body, and its mesh's turn from its box's axes)
-        const B = { m, body, col, mesh, lt, lq, qLi: p.qL.clone().invert(), wood: (SMATS[m.mat]?.rho ?? 500) < 950, hit: false, compound: L.length > 1 };
+        const B = { m, bk, mesh, lt, lq, qLi: p.qL.clone().invert(), hit: false };
         E.bodies.set(m, B); fresh.push(B);
+        (E.byKey[bk] ||= []).push(B);
       }
+      E.keys[bk] = { p: c.clone(), q: qS.clone(), v: new THREE.Vector3(), mass: L.reduce((a, m) => a + m.mass, 0), m: m0, ext: Math.max(...m0.obb.h) * 0.5 };
+      msg.bodies.push(body);
     }
-    if (!fresh.length) return true;
-    // the joints: to each other as built; for a racked assembly, to what still stands where it touches it
-    const joined = new Set();
+    // the joints, and what stands in the way
+    const joined = new Set(), wantStatic = (n) => { if (E.statics.has(n.i)) return; E.statics.add(n.i); const p = this.pose(S, n); msg.statics.push({ k: KEYSTATIC + n.i, h: this.half(n, 0.004), p: p.c.toArray(), q: p.q.toArray() }); };
     for (const B of fresh) {
       const m = B.m;
       for (const j of m.links || []) {
-        const n = S.members[j];
-        const other = E.bodies.get(n);
-        const key = Math.min(m.i, n.i) * 100003 + Math.max(m.i, n.i);
+        const n = S.members[j], key = Math.min(m.i, n.i) * 100003 + Math.max(m.i, n.i);
         if (joined.has(key)) continue;
-        if (other) {
-          if (other.body === B.body) continue; // (the same body)
-          if (mode === 'struck') { this.overlap(E, B.col, other.col, m, n); continue; } // (knocked clean out)
+        const O = E.bodies.get(n);
+        if (O) {
+          if (O.bk === B.bk) continue;
+          if (obbTouch(m.obb, n.obb, 0.012)) msg.noc.push([m.i, n.i]);
+          if (mode === 'struck') continue; // (knocked clean out)
           joined.add(key);
-          this.join(E, B, other, m, n);
+          // (framing is nailed: pins, so it racks; what is rigid in itself is already one body. Only a sash and its
+          // glass hold square)
+          const rigid = (m.kind === 'glass' && n.kind === 'sash') || (n.kind === 'glass' && m.kind === 'sash');
+          msg.joints.push({ a: B.bk, b: O.bk, c: this.contact(S, m, n).toArray(), rigid, s: Math.max(0.15, Math.min(m.cond, n.cond)) });
         } else if (n.state === STANDING) {
-          const F = this.fixed(E, n);
-          this.overlap(E, B.col, F.col, m, n);
-          // (a racked assembly is pinned at its foot: at most two pins a body, to what holds it below, of another
-          // assembly: a hinge line, not a vice that the solver fights)
-          if (mode === 'rack' && (n.anchor || n.obb.c.y < m.obb.c.y) && n.group !== m.group) {
-            const pins = (E.pins.get(B.body) || 0); if (pins < 2) { E.pins.set(B.body, pins + 1); joined.add(key); this.join(E, B, F, m, n); }
+          wantStatic(n);
+          if (obbTouch(m.obb, n.obb, 0.012)) msg.noc.push([m.i, KEYSTATIC + n.i]);
+          // (a racked assembly is pinned at its foot: at most two pins a body, to what holds it below, of another assembly)
+          if (mode === 'rack' && (n.anchor || n.obb.c.y < m.obb.c.y) && n.group !== m.group && (E.pins.get(B.bk) || 0) < 2) {
+            E.pins.set(B.bk, (E.pins.get(B.bk) || 0) + 1); joined.add(key);
+            msg.joints.push({ a: B.bk, fixedTo: { k: KEYSTATIC + n.i, p: this.pose(S, n).c.toArray() }, c: this.contact(S, m, n).toArray(), rigid: false, s: Math.max(0.15, Math.min(m.cond, n.cond)) });
           }
         }
       }
-      // what stands round it, in its way (the boxes all along it), so it falls against the house, not through it;
-      // and whatever it starts out inside of (built into, lapped over) it is not pushed out of
+      // what stands all along it, in its way; and whatever it starts out inside of, not pushed out of
       const A = obbAabb(m.obb), seen = new Set();
       for (let x = A.x0; x <= A.x1 + 0.25; x += 0.5) for (let z = A.z0; z <= A.z1 + 0.25; z += 0.5) for (const i of S.restCell2(Math.min(x, A.x1), Math.min(z, A.z1))) {
         if (seen.has(i)) continue; seen.add(i);
         const n = S.members[i]; if (n === m) continue;
-        const nb = E.bodies.get(n);
-        if (nb) this.overlap(E, B.col, nb.col, m, n);
-        else if (n.state === STANDING) { const F = this.fixed(E, n); this.overlap(E, B.col, F.col, m, n); }
+        const O = E.bodies.get(n);
+        if (O) { if (O.bk !== B.bk && obbTouch(m.obb, n.obb, 0.012)) msg.noc.push([m.i, n.i]); }
+        else if (n.state === STANDING) { wantStatic(n); if (obbTouch(m.obb, n.obb, 0.012)) msg.noc.push([m.i, KEYSTATIC + n.i]); }
       }
     }
+    if (this.debug?.noJoints) msg.joints = [];
+    if (this.debug?.noStatics) { msg.statics = []; }
+    this.post(msg);
     return true;
   }
-  // members built into each other (lapped, let in, notched) start out overlapping: they are not to push apart
-  overlap(E, c1, c2, m, n) {
-    if (!obbTouch(m.obb, n.obb, 0.012)) return; // (overlapping, or near enough to be wedged in at the start)
-    const a = c1.handle, b = c2.handle; E.noContact.add(a < b ? a + ',' + b : b + ',' + a); // (handles aren't small integers: a string key)
-  }
-  join(E, A, B, m, n) {
-    // where they meet: the middle of the two boxes' overlap, near enough
-    const pa = this.pose(E.S, m), pb = this.pose(E.S, n);
-    const c = pa.c.clone().lerp(pb.c, 0.5);
-    // (pinned, or rigid: the parts of one roof side, the logs of a pen, a sash in its frame)
-    const rigid = m.group && m.group === n.group && (m.group[0] === 'r' || m.group[0] === 's' || m.kind === 'log' || n.kind === 'log') || m.kind === 'sash' || n.kind === 'sash' || m.kind === 'glass' || n.kind === 'glass';
-    const ba = A.body, bb = B.body;
-    const la = this.local(ba, c), lb = this.local(bb, c);
-    let data;
-    if (rigid) {
-      const qa = ba.rotation(), qb = bb.rotation();
-      const ra = new THREE.Quaternion(qa.x, qa.y, qa.z, qa.w).invert(), rb = new THREE.Quaternion(qb.x, qb.y, qb.z, qb.w).invert();
-      data = RAPIER.JointData.fixed(la, { x: ra.x, y: ra.y, z: ra.z, w: ra.w }, lb, { x: rb.x, y: rb.y, z: rb.z, w: rb.w });
-    } else data = RAPIER.JointData.spherical(la, lb);
-    const j = E.world.createImpulseJoint(data, ba, bb, true);
-    j.setContactsEnabled(false);
-    const strength = Math.max(0.15, Math.min(m.cond, n.cond)) * (rigid ? 1 : 0.8);
-    E.joints.push({ j, a: ba, b: bb, la, lb, rigid, q0: this.relQ(ba, bb), strength });
-  }
-  local(body, w) { const t = body.translation(), r = body.rotation(); return _v.set(w.x - t.x, w.y - t.y, w.z - t.z).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w).invert()).clone(); }
-  relQ(a, b) { const ra = a.rotation(), rb = b.rotation(); return new THREE.Quaternion(ra.x, ra.y, ra.z, ra.w).invert().multiply(new THREE.Quaternion(rb.x, rb.y, rb.z, rb.w)); }
-  world(body, l) { const t = body.translation(), r = body.rotation(); return new THREE.Vector3(l.x, l.y, l.z).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w)).add(new THREE.Vector3(t.x, t.y, t.z)); }
-  // a moving obstacle: the trunk of a tree coming down (world/aftermath.js), as a capsule from a to b
+  // a moving obstacle: the trunk of a tree coming down (world/aftermath.js), a capsule from a to b
   trunk(S, key, a, b, r) {
-    if (!this.ready) return;
     const E = this.events.find((e) => e.S === S); if (!E) return;
-    let T = E.extra.find((x) => x.key === key);
     const mid = a.clone().add(b).multiplyScalar(0.5), dir = b.clone().sub(a), L = dir.length(); dir.normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    if (!T) {
-      const body = E.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(mid.x, mid.y, mid.z).setRotation(q));
-      E.world.createCollider(RAPIER.ColliderDesc.capsule(Math.max(0.1, L / 2 - r), r).setFriction(0.8), body);
-      T = { key, body }; E.extra.push(T);
-    } else { T.body.setNextKinematicTranslation(mid); T.body.setNextKinematicRotation(q); }
+    this.post({ t: 'trunk', id: E.id, k: typeof key === 'string' ? hashKey(key) : key, p: mid.toArray(), q: q.toArray(), half: Math.max(0.1, L / 2 - r), r });
   }
   update(dt) {
-    if (!this.ready || !this.events.length) return;
-    const g = this.game, P = g.player?.pos;
-    for (const E of [...this.events]) {
-      E.acc += Math.min(dt, 0.1);
-      let steps = 0;
-      while (E.acc >= DT && steps < 4) {
-        E.acc -= DT; steps++; E.t += DT;
-        this.water(E);
-        E.world.step(undefined, E.hooks);
-        this.tear(E);
-        // (nothing in a falling building goes faster than a fall from its roof: a body flung out of a jam is
-        // a solver's error, not a thing that happens)
-        for (const B of E.bodies.values()) { const v = B.body.linvel(); if (v.y > 2.5) { v.y = 2.5; B.body.setLinvel(v, true); } const sp = Math.hypot(v.x, v.y, v.z); if (sp > 11) B.body.setLinvel({ x: v.x * 11 / sp, y: v.y * 11 / sp, z: v.z * 11 / sp }, true); const w = B.body.angvel(), ws = Math.hypot(w.x, w.y, w.z); if (ws > 8) B.body.setAngvel({ x: w.x * 8 / ws, y: w.y * 8 / ws, z: w.z * 8 / ws }, true); }
-      }
-      // the meshes where their bodies are
-      let moving = 0;
-      for (const B of E.bodies.values()) {
-        const t = B.body.translation(), r = B.body.rotation(), bq = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-        const wp = B.lt.clone().applyQuaternion(bq).add(_v.set(t.x, t.y, t.z)), wq = bq.clone().multiply(B.lq);
-        _q.copy(wq).multiply(B.qLi);
-        B.mesh.matrix.compose(wp, _q, new THREE.Vector3(1, 1, 1)); B.mesh.matrixWorldNeedsUpdate = true; B.wp = wp; B.wq = wq;
-        const lv = B.body.linvel(), sp = Math.hypot(lv.x, lv.y, lv.z);
-        if (!B.body.isSleeping() && sp > 0.08) moving++;
-        // (it comes down on you)
+    for (const E of this.events) {
+      E.t += dt;
+      if (E.waiting) continue;
+      // the water on what floats: worked out here, from where things were last step (a step behind)
+      const forces = [];
+      E.keys.forEach((K, bk) => {
+        if (!K) return;
+        const w = waterAt(K.p.x, K.p.z); if (!w || w.level < K.p.y - K.ext) return;
+        const sub = Math.min(1, Math.max(0, (w.level - (K.p.y - K.ext)) / (2 * K.ext + 1e-3))); if (sub <= 0) return;
+        const rho = SMATS[K.m.mat]?.rho ?? 500, l = Math.hypot(w.fx, w.fz) || 1, sp = (w.vel ?? w.speed ?? 0), k = K.mass * 1.2 * sub;
+        forces.push([bk, [(w.fx / l * sp - K.v.x) * k, 9.81 * K.mass * sub * Math.min(2.2, 1000 / rho) - K.v.y * k * 0.5, (w.fz / l * sp - K.v.z) * k]]);
+      });
+      E.waiting = true;
+      this.post({ t: 'step', id: E.id, dt, forces });
+    }
+  }
+  onState(s) {
+    if (s.t !== 'state') return;
+    const E = this.events.find((e) => e.id === s.id); if (!E) return;
+    E.waiting = false; if (s.gone) return;
+    const xf = s.xf; E.joints = s.joints; E.hooks = [s.hc, s.hf, s.noc];
+    const P = this.game.player?.pos;
+    for (let i = 0; i < s.n; i++) {
+      const K = E.keys[i]; if (!K) continue;
+      const o = i * 10; K.p.set(xf[o], xf[o + 1], xf[o + 2]); K.q.set(xf[o + 3], xf[o + 4], xf[o + 5], xf[o + 6]); K.v.set(xf[o + 7], xf[o + 8], xf[o + 9]);
+      // the meshes where their bodies are; and anything coming down on you
+      const sp = K.v.length();
+      for (const B of E.byKey[i] || []) {
+        const wp = B.lt.clone().applyQuaternion(K.q).add(K.p), wq = K.q.clone().multiply(B.lq);
+        B.mesh.matrix.compose(wp, _q.copy(wq).multiply(B.qLi), ONE); B.mesh.matrixWorldNeedsUpdate = true; B.wp = wp; B.wq = wq;
         if (P && !B.hit && sp > 3 && B.m.mass > 8 && Math.hypot(wp.x - P.x, wp.z - P.z) < Math.max(...B.m.obb.h) * 0.7 + 0.4 && wp.y > P.y - 0.2 && wp.y < P.y + 2) {
-          B.hit = true; const dmg = Math.min(70, 4 + B.m.mass * sp * 0.02); g.player.hurt(dmg, 'collapse');
+          B.hit = true; this.game.player.hurt(Math.min(70, 4 + B.m.mass * sp * 0.02), 'collapse');
         }
-        if (wp.y < -400) moving = 0;
       }
-      E.quiet = moving ? 0 : E.quiet + dt;
-      if (E.quiet > 1.5 || E.t > 40) this.settleOut(E);
     }
-  }
-  // water under them: wood floats (about half under) and goes with the current
-  water(E) {
-    const done = new Set();
-    for (const B of E.bodies.values()) {
-      if (done.has(B.body)) continue; done.add(B.body);
-      if (B.wet) { B.body.resetForces(true); B.wet = false; } // (Rapier keeps a force till it is reset)
-      const t = B.body.translation(), w = waterAt(t.x, t.z); if (!w) continue;
-      const ext = Math.max(...B.m.obb.h) * 0.5, sub = Math.min(1, Math.max(0, (w.level - (t.y - ext)) / (2 * ext)));
-      if (sub <= 0) continue;
-      const mass = B.body.mass(), rho = SMATS[B.m.mat]?.rho ?? 500, l = Math.hypot(w.fx, w.fz) || 1, v = (w.vel ?? w.speed ?? 0), lv = B.body.linvel();
-      B.body.addForce({ x: 0, y: -G * mass * sub * Math.min(2.2, 1000 / rho), z: 0 }, true);
-      const k = mass * 1.2 * sub;
-      B.body.addForce({ x: (w.fx / l * v - lv.x) * k, y: -lv.y * k * 0.5, z: (w.fz / l * v - lv.z) * k }, true);
-      B.wet = true;
-    }
-  }
-  // joints pulled apart or twisted past what the nails will take: gone
-  tear(E) {
-    for (let k = E.joints.length - 1; k >= 0; k--) {
-      const J = E.joints[k];
-      if (!J.j.isValid()) { E.joints.splice(k, 1); continue; }
-      const pa = this.world(J.a, J.la), pb = this.world(J.b, J.lb), stretch = pa.distanceTo(pb);
-      let twist = 0;
-      if (J.rigid) { const rq = this.relQ(J.a, J.b); twist = 2 * Math.acos(Math.min(1, Math.abs(rq.dot(J.q0)))); }
-      if (stretch > PIN * J.strength || twist > TWIST * J.strength) { E.world.removeImpulseJoint(J.j, true); E.joints.splice(k, 1); }
-    }
+    E.quiet = s.moving ? 0 : E.quiet + 1 / 30;
+    if (E.quiet > 1.5 || E.t > 40) this.settleOut(E);
   }
   // all of it at rest: into the wreck, as pieces (game/debris.js)
   settleOut(E) {
     const D = this.game.debris, S = E.S;
+    let back = 0;
     for (const B of E.bodies.values()) {
-      const t = B.body.translation(), r = B.body.rotation(), bq = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-      const wp = B.lt.clone().applyQuaternion(bq).add(new THREE.Vector3(t.x, t.y, t.z)), q = bq.clone().multiply(B.lq).multiply(B.qLi);
-      const p = { S, m: B.m, g: B.mesh.geometry, mat: S.mat, pos: wp, q, u: B.m.obb.u, h: B.m.obb.h, mass: B.m.mass, burn: 0, mesh: B.mesh };
-      B.mesh.matrixAutoUpdate = true; B.mesh.position.copy(p.pos); B.mesh.quaternion.copy(q);
       this.game.scene.remove(B.mesh);
-      if (wp.y > -400) D?.rest(p);
+      if (!B.wp || B.wp.y < -400) continue;
+      // (it never went anywhere: held where it was by what it is nailed to. It stands again, and the assembly
+      // it belongs to is not asked to rack again till the building is struck anew)
+      const p0 = this.pose(S, B.m), q0 = p0.q, moved = B.wp.distanceTo(p0.c), turned = 2 * Math.acos(Math.min(1, Math.abs(B.wq.dot(q0))));
+      if (moved < 0.06 && turned < 0.05) { B.m.state = 0; B.m.cause = null; B.m.held = true; back++; continue; }
+      const q = B.wq.clone().multiply(B.qLi);
+      B.mesh.matrixAutoUpdate = true; B.mesh.position.copy(B.wp); B.mesh.quaternion.copy(q);
+      D?.rest({ S, m: B.m, g: B.mesh.geometry, mat: S.mat, pos: B.wp.clone(), q, u: B.m.obb.u, h: B.m.obb.h, mass: B.m.mass, burn: 0, mesh: B.mesh });
     }
-    E.world.free();
+    if (back) { S.dirty = true; S._groups = null; S.derive(); }
+    this.post({ t: 'free', id: E.id });
     this.events.splice(this.events.indexOf(E), 1);
   }
 }
+// the nearest point of a box (structure space) to a point
+function clampTo(o, p) {
+  const d = p.clone().sub(o.c), out = o.c.clone();
+  for (let k = 0; k < 3; k++) out.addScaledVector(o.u[k], Math.max(-o.h[k], Math.min(o.h[k], d.dot(o.u[k]))));
+  return out;
+}
+function hashKey(s) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }

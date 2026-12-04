@@ -40,7 +40,7 @@ await page.evaluate(() => { game.aftermath.blowDown(window.__T, window.__D); win
 const track = [];
 for (let k = 1; k <= 12; k++) {
   await page.waitForTimeout(450);
-  track.push(await page.evaluate(() => { const A = window.__A, S = window.__S, E = game.collapse.events.find((e) => e.S === S); return [+A.th.toFixed(2), +(A.w || 0).toFixed(2), S.members.filter((m) => m.cause === 'tree').length, !!A.stopped, E ? E.bodies.size : 0, E ? E.joints.length : 0]; })); // (physics: bodies, joints)
+  track.push(await page.evaluate(() => { const A = window.__A, S = window.__S, E = game.collapse.events.find((e) => e.S === S); return [+A.th.toFixed(2), +(A.w || 0).toFixed(2), S.members.filter((m) => m.cause === 'tree').length, !!A.stopped, E ? E.bodies.size : 0, E ? E.joints : 0]; })); // (physics: bodies, joints)
   if (k % 2 === 0) await page.screenshot({ path: `${OUT}/ts_${k}.png` });
 }
 await page.waitForTimeout(9000);

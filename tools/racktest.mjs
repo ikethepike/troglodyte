@@ -26,7 +26,7 @@ await page.waitForTimeout(3000);
 await page.screenshot({ path: `${OUT}/rk_0.png` });
 await page.evaluate(() => { const S = window.__S; for (const m of window.__G[1]) if (m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten' || m.kind === 'trim') S.remove(m, 'test'); S.remesh(); S.shock = new THREE.Vector3(0, 0, 1); S.settle('test'); });
 const track = [];
-for (let k = 1; k <= 10; k++) { await page.waitForTimeout(500); track.push(await page.evaluate(() => { const E = game.collapse.events.find((e) => e.S === window.__S); return E ? [E.bodies.size, E.joints.length] : [0, 0]; })); if (k % 2 === 0) await page.screenshot({ path: `${OUT}/rk_${k}.png` }); }
+for (let k = 1; k <= 10; k++) { await page.waitForTimeout(500); track.push(await page.evaluate(() => { const E = game.collapse.events.find((e) => e.S === window.__S); return E ? [E.bodies.size, E.joints] : [0, 0]; })); if (k % 2 === 0) await page.screenshot({ path: `${OUT}/rk_${k}.png` }); }
 await page.waitForTimeout(6000); await page.screenshot({ path: `${OUT}/rk_after.png` });
 console.log('bodies, joints', JSON.stringify(track));
 console.log(logs.join('\n') || 'ok');

@@ -203,7 +203,7 @@ export class Structure {
             const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
             if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
             if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
-            else if ((b.mass < 45 || b.layer === 'content') && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing)
+            else if (b.layer === 'content' || b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing; what hangs on a wall, papers, pegs, a shelf)
           }
         }
         // the load on each, from the top down: its own weight and what rests on it, passed on to what holds it
@@ -274,6 +274,7 @@ export class Structure {
     const share = (L, test) => { const all = L.filter(test); return all.length ? all.filter((m) => m.state === STANDING).length / all.length : 1; };
     for (const [id, L] of this.groups()) {
       if (!L.some((m) => m.state === STANDING)) continue;
+      if (L.some((m) => m.held) && cause !== 'tree' && cause !== 'struck' && cause !== 'flood' && cause !== 'slide' && cause !== 'wind') continue; // (it stood when it was let go: held by what it is nailed to)
       let go = false;
       if (id[0] === 'w') {
         const logs = L.some((m) => m.kind === 'log');
@@ -290,7 +291,7 @@ export class Structure {
     if (m.state !== STANDING) return;
     m.state = FALLEN; m.cause = cause; this.dirty = true;
     if (this.quiet) { (this.quietFell ||= []).push(m); return; } // (world/structure/age.js lays these down afterwards)
-    if (vel) { this.shock = new THREE.Vector3(vel.x, 0, vel.z); m._vel = vel; m._spin = spin; if (!this.game.collapse?.ready) { this.game.debris?.spawn(this, m, vel, spin); return; } } // (struck: it goes with what goes with it, joined as built: game/collapse.js)
+    if (vel) { for (const k of this.members) k.held = false; this.shock = new THREE.Vector3(vel.x, 0, vel.z); m._vel = vel; m._spin = spin; if (!this.game.collapse?.ready) { this.game.debris?.spawn(this, m, vel, spin); return; } } // (struck: it goes with what goes with it, joined as built: game/collapse.js)
     (this.pend ||= []).push(m);
   }
   // what let go together, connected, falls together: one body, tipping about its foot
@@ -430,7 +431,7 @@ export class Structure {
     }
     for (const L of this.floorL) {
       if (!L.on) continue;
-      if (!L.ms.some(standing)) { const i = g.floors.indexOf(L.f); if (i >= 0) g.floors.splice(i, 1); L.on = false; } // (else: you stand where a board still is: floorSolid)
+      // (a floor stays: you stand where a board still is, floorSolid, and fall through where none is)
     }
     for (const R of this.rooms) {
       if (!R.on) continue;

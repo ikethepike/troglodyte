@@ -123,7 +123,7 @@ export function logHouse(b, o = {}) {
   furnish(b, 'bench', tx + 0.1, FY, -0.75, 0);
   if (side) furnish(b, 'rocker', side * (HW - 1.4), FY, 1.0, side * 0.8 + Math.PI);
   furnish(b, 'shelf', (side < 0 ? 0.8 : -0.8), FY, inside.z0 + 0.15, 0);
-  furnish(b, 'pegs', inside.x0 + 1.4 * (side < 0 ? 0 : 1) + (side < 0 ? 0.9 : 1.2), FY, inside.z1 - 0.06, Math.PI);
+  furnish(b, 'pegs', inside.x0 + 1.4 * (side < 0 ? 0 : 1) + (side < 0 ? 0.9 : 1.2), FY, inside.z1 - 0.018, Math.PI); // (the peg rail nailed to the wall)
   if (rnd() < 0.6) furnish(b, 'trunk', bedX, FY, inside.z0 + 2.15, 0);
   if (rnd() < 0.5) furnish(b, 'rug', tx, FY, 0.9, 0.1);
   if ((o.decay || 0) > 0.45) furnish(b, 'leaves', 0, FY, 0.8, 0, { w: HW * 1.6, d: HD * 1.4 });
@@ -165,8 +165,11 @@ export function dogtrotHouse(b, o = {}) {
   }
   const p = 0.72, half = HD + T / 2, R = gableRoof(b, -cx - pw - T / 2, cx + pw + T / 2, 0, half, top, p, { roofing: o.roofing ?? (rnd() < 0.6 ? 'shake' : 'tin'), ov: 0.5 });
   for (const sd of [-1, 1]) gableBoards(b, sd * (cx + pw), sd, 0, half, top, p, { T });
-  // over the hall: the loft floor across it, a beam; under it open front to back
-  ceiling(b, -cx + pw + T / 2, cx - pw - T / 2, -HD - T / 2, HD + T / 2, top - 0.17, { col: C.floor });
+  // over the hall: a beam front and back from pen to pen, the loft floor across them; under it open front to back
+  b.as({ mat: 'hewn', kind: 'beam' });
+  for (const sd of [-1, 1]) b.box(2 * (cx - pw) + 0.3, 0.2, 0.2, 0, top - 0.17 - 0.1, sd * (HD + T / 2 - 0.1), C.hewn, 0, 0, 0, 0.06);
+  b.as(null);
+  ceiling(b, -cx + pw + T / 2, cx - pw - T / 2, -HD - T / 2 + 0.05, HD + T / 2 - 0.05, top - 0.17, { col: C.floor });
   for (const sd of [-1, 1]) stoneChimney(b, sd * (cx + pw + T / 2), sd, 0, FY, R.yR + 0.7, { fw: 1.0 });
   porch(b, -cx - pw - T / 2, cx + pw + T / 2, HD + T / 2, 2.0, FY - 0.08, top - 0.05, {});
   // inside: the kitchen pen (stove pipe into the chimney's room), the other a bedroom; a bench in the hall
@@ -174,7 +177,7 @@ export function dogtrotHouse(b, o = {}) {
   furnish(b, 'table', L + 0.3, FY, 0, 0); furnish(b, 'chair', L + 0.3, FY, 0.6, Math.PI); furnish(b, 'chair', L - 0.4, FY, -0.1, Math.PI / 2);
   furnish(b, 'shelf', L, FY, -HD + T / 2 + 0.15, 0);
   furnish(b, 'bed', Rr + 0.6, FY, -HD + 1.2, 0); furnish(b, 'trunk', Rr + 0.6, FY, HD - 0.6, 0); furnish(b, 'washstand', Rr - 0.6, FY, -HD + 0.45, 0);
-  furnish(b, 'bench', 0, FY, -HD + 0.5, 0); furnish(b, 'pegs', 0, FY, -HD - 0.02, 0);
+  furnish(b, 'bench', 0, FY, -HD + 0.5, 0);
   b.floor(0, 0, cx + pw, HD, FY);
   b.collideBox(L + 0.3, 0, 0.65, 0.4, 0, b.y, b.y + FY + 0.75);
   b.collideBox(Rr + 0.6, -HD + 1.2, 0.5, 0.95, 0, b.y, b.y + FY + 0.5);
@@ -415,6 +418,10 @@ export function logBarn(b, o = {}) {
     for (const [x, z] of [[cx - cw, -cd], [cx + cw, -cd], [cx - cw, cd], [cx + cw, cd]]) stonePier(b, x, z, 0.12, 0.4);
   }
   const top = 0.15 + Math.round(H / 0.28) * 0.28, X = gap / 2 + cw * 2 + T / 2;
+  // (beams across the drive from crib to crib, front and back, for the loft over it to rest on)
+  b.as({ mat: 'hewn', kind: 'beam' });
+  for (const sd of [-1, 1]) b.box(gap + 0.6, 0.22, 0.22, 0, top - 0.19 - 0.11, sd * (cd - 0.05), C.hewn, 0, 0, 0, 0.06);
+  b.as(null);
   ceiling(b, -X, X, -cd - T / 2, cd + T / 2, top - 0.19, { col: C.floor, loft: true });
   // the loft walls: board and batten on a frame, red for some
   const paint = o.paint ?? (rnd() < 0.4 ? PAINT.red : null), y1 = top + 1.3;
