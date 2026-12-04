@@ -474,6 +474,7 @@ export function makeWaterMaterial() {
         // water shows the sky: some of it even looking straight down, most of it at a low angle (where the
         // water is shallow the bed shows through more); it's what tells water from wet ground at a glance
         float refl = (0.22 + 0.6 * fres) * (1.0 - shallow * 0.45) * (1.0 - clamp(white, 0.0, 1.0));
+        wRefl = refl * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x))); // (open water tells post.js how much of a mirror it is here)
         // (the reflection is light the water sends back, not lit again by the sun: it goes in as emitted light)
         diffuseColor.rgb *= 1.0 - refl;
         // what a low look at water sends back is the far bank: under trees, the dark of the woods standing
@@ -511,9 +512,12 @@ export function makeWaterMaterial() {
         normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * (0.55 - 0.2 * (1.0 - paw) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x))) * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
     sh.uniforms.uWind = G.uWind; sh.uniforms.uWindOff = G.uWindOff;
     sh.fragmentShader = 'uniform vec2 uWind, uWindOff;\n' + sh.fragmentShader;
+    // the mirror: the picture's alpha, which nothing else uses, carries how much of one this water is (post.js
+    // sceneColor finds what stands in it); everything else that is drawn solid writes 1
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water22';
+  m.customProgramCacheKey = () => 'water23';
   return m;
 }
 

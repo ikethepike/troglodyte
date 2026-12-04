@@ -26,7 +26,7 @@ uniform sampler2D tColor;
 uniform sampler2D tDepth;
 uniform sampler2D tSmoke;
 uniform float uNear, uFar;
-uniform mat4 uInvProj, uCamWorld;
+uniform mat4 uInvProj, uCamWorld, uPV; uniform float uReflT;
 uniform float uMist, uMistY, uCloud, uCloudBase;
 uniform vec3 uMistCol;
 const vec3 LW = vec3(0.299, 0.587, 0.114);
@@ -42,13 +42,43 @@ float linD(vec2 uv){ return linZ(texture2D(tDepth, uv).x); }
 
 // the scene as the eye gets it: colour, then valley mist, cloud on the ridges and wildfire smoke
 vec3 sceneColor(vec2 uv, out float mist, out float smA, out float zr, out vec3 wp){
-  vec3 col = texture2D(tColor, uv).rgb;
+  vec4 c4 = texture2D(tColor, uv); vec3 col = c4.rgb;
   vec4 sm = texture2D(tSmoke, uv);
   zr = texture2D(tDepth, uv).x;
   vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, zr * 2.0 - 1.0, 1.0); vp /= vp.w;
   wp = (uCamWorld * vec4(vp.xyz, 1.0)).xyz;
   vec3 cp = uCamWorld[3].xyz;
   vec3 rdv = wp - cp; float dist = min(length(rdv), 1400.0); vec3 rd = rdv / max(1e-3, length(rdv));
+  // Water is a mirror. Open water marks itself in the picture's alpha (materials.js: how much of a mirror
+  // it is at this angle); here the eye's ray is turned over at the water and followed out across the picture
+  // until something stands in its way: the far bank, the trees on it, the ridge behind, a cloud. Ripples
+  // tilt the mirror a little, so what stands in the water shivers. Where the ray leaves the picture the
+  // water keeps the plain sky it already had.
+  float lvl = abs(dFdx(wp.y)) + abs(dFdy(wp.y)); // (and it must lie level: smoke or rain drawn thin over a hillside can leave the same mark)
+  if (c4.a > 0.22 && c4.a < 0.78 && zr < 0.99999 && rd.y < -0.003 && lvl < 0.05 + dist * 0.02) {
+    vec2 rp = wp.xz * 1.6;
+    vec3 rr = normalize(vec3(rd.x, -rd.y, rd.z) + vec3(vn(rp + uReflT * 0.4) - 0.5, 0.0, vn(rp * 1.3 + 9.0 - uReflT * 0.33) - 0.5) * 0.045);
+    rr.y = abs(rr.y) + 0.002;
+    float t = (0.4 + dist * 0.012) * (0.8 + 0.45 * h21(uv * 913.0 + fract(uReflT))), got = 0.0; vec3 rc = vec3(0.0); vec2 suv = uv;
+    for (int i = 0; i < 24; i++) {
+      vec4 q = uPV * vec4(wp + rr * t, 1.0);
+      if (q.w <= 0.0) break;
+      vec2 s = q.xy / q.w * 0.5 + 0.5;
+      if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+      suv = s;
+      float sz = texture2D(tDepth, s).x, sd = linZ(sz);
+      if (sz > 0.99999) { if (i > 20) { rc = texture2D(tColor, s).rgb; got = 1.0; } }
+      else if (sd < q.w && q.w - sd < t * 0.7 + 4.0) {
+        // (found between the last step and this one: close in on where, or the bank comes out in steps)
+        float lo = t / 1.36, hi = t;
+        for (int j = 0; j < 5; j++) { float m = (lo + hi) * 0.5; vec4 qm = uPV * vec4(wp + rr * m, 1.0); vec2 sm2 = qm.xy / qm.w * 0.5 + 0.5; float dm = linZ(texture2D(tDepth, sm2).x); if (dm < qm.w) { hi = m; s = sm2; } else lo = m; }
+        suv = s; vec4 h = texture2D(tColor, s); if (h.a > 0.78) { rc = h.rgb; got = 1.0; } break;
+      }
+      t *= 1.36;
+    }
+    float ef = smoothstep(0.0, 0.07, suv.x) * smoothstep(1.0, 0.93, suv.x) * smoothstep(1.0, 0.9, suv.y);
+    col = mix(col, rc * 0.85, got * ef * clamp((c4.a - 0.25) * 2.6, 0.0, 1.0) * 0.95);
+  }
   // valley mist: exponential height fog integrated along the view ray
   float fb = 0.045, ry = abs(rd.y) < 1e-3 ? 1e-3 : rd.y;
   // (from the eye's height to the far end's; neither end denser than the pool's own top layers)
@@ -438,7 +468,7 @@ export class InkPost {
       uFlash: { value: 0 }, uDread: { value: 0 }, uDamage: { value: 0 }, uFade: { value: 0 },
       uExposure: { value: 4.0 }, uCold: { value: 0 }, uWet: { value: 0 }, uLantern: { value: 0 },
       uBoilAmp: { value: 1.0 },
-      uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
+      uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uPV: { value: new THREE.Matrix4() }, uReflT: { value: 0 },
       uMist: { value: 0 }, uMistY: { value: 0 }, uCloud: { value: 0 }, uCloudBase: { value: 9999 }, uMistCol: { value: new THREE.Color(0.5, 0.45, 0.4) },
       uInk: { value: 0.62 }, uColorMix: { value: 0.24 },
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
@@ -542,6 +572,7 @@ export class InkPost {
     }
     U.uInvProj.value.copy(camera.projectionMatrixInverse);
     U.uCamWorld.value.copy(camera.matrixWorld);
+    U.uPV.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); U.uReflT.value = U.uTime.value;
     r.info.autoReset = false;
     r.info.reset();
     r.setRenderTarget(this.rt);
