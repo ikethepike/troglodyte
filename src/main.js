@@ -616,7 +616,7 @@ class Game {
     else if (L.phase === 'down') {
       L.up = Math.max(0, 1 - L.t / climbT);
       if (L.up <= 0) {
-        this.look = null; P.liftY = 0;
+        this.look = null; P.liftY = 0; G.uHideR.value = 0;
         if (L.tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) { P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.'); }
         else if (L.cells > 0) this.toast(L.cells * WG.CELL * WG.CELL / 1e6 < 0.005 ? 'Nothing new from up there.' : `You fix the lie of the land in your head (${(L.cells * WG.CELL * WG.CELL / 1e6).toFixed(2)} km² on your map).`);
         return;
@@ -627,6 +627,7 @@ class Game {
     L.sway += dt * (0.9 + this.env.weather.wind * 1.4);
     const sw = L.tree ? e * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
     P.liftY = L.lift * e; P.swayX = Math.sin(L.sway) * sw; P.swayZ = Math.cos(L.sway * 0.83) * sw * 0.6;
+    if (L.tree) G.uHideR.value = 16 * e; // (up in the crown you see past the limbs about you and the crowns at arm's length: they are under you)
     if (L.phase !== 'top') return;
     if (!L.fixed && L.t > 1.5 && L.cells > 20) { L.fixed = true; this.fixHere(); } // (from up here you can place yourself among what you know)
     // a step, a jump or the light going out brings you down
