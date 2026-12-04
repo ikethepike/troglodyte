@@ -7,6 +7,7 @@
 // Both are kept with the save and laid back over the chunks whenever they load (chunks.js applies them
 // as each chunk becomes ready, the way wildfire scars are).
 import * as THREE from 'three';
+import { segObb } from './structure/obb.js';
 import { W, waterAt, groundAt, nearestWaterDist } from './worldgen.js';
 import { TREES, MAT_OF } from './floraDefs.js';
 import { MATS, G } from '../render/materials.js';
@@ -103,33 +104,92 @@ export class Aftermath {
     return clamp(Math.PI / 2 + Math.atan2(h0 - h1, L) + 0.04, 1.15, 1.95);
   }
   fall(A, dt) {
-    // slow to start, then fast: a toppling stem; a small rebound when the crown hits
     A.t += dt;
-    const T = 2.4 + (A.ev.th - 1.5) * 0.6, th0 = A.th;
-    if (A.t < T) A.th = 0.04 + (A.ev.th - 0.04) * (A.t / T) ** 2.2;
-    if (A.t < T && this.strike(A, th0, A.th, dt)) { A.t = T; } // (it came down on a building that held it)
-    else { const k = A.t - T; A.th = A.ev.th - Math.exp(-k * 6) * Math.sin(k * 14) * 0.05; if (!A.hit) { A.hit = true; this.game.audio?.thud?.(); } if (k > 1.2) { A.th = A.ev.th; A.done = true; } }
+    const ev = A.ev;
+    // over a building it falls as a body (game/structures.js takes the blows); in the open, slow to start
+    // and then fast, as it always has
+    if (A.dyn === undefined) A.dyn = this.overBuilding(A);
+    if (!A.rest) {
+      if (A.dyn) {
+        const H = this.height(A), al = 1.5 * 9.8 / H * Math.sin(Math.max(0.04, A.th)); // (a pole toppling about its foot)
+        A.w = (A.w || 0.05) + al * dt;
+        const th0 = A.th, th1 = Math.min(ev.th, th0 + A.w * dt);
+        A.th = this.strike(A, th0, th1, dt);
+        if (A.stopped) { ev.th = A.th; A.rest = true; A.k = 0; }
+        else if (A.th >= ev.th - 1e-3) { A.rest = true; A.k = 0; }
+      } else {
+        const T = 2.4 + (ev.th - 1.5) * 0.6;
+        if (A.t < T) A.th = 0.04 + (ev.th - 0.04) * (A.t / T) ** 2.2; else { A.rest = true; A.k = 0; }
+      }
+      if (A.rest) this.game.audio?.thud?.();
+    } else {
+      // a small rebound where it lands, then still
+      A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);
+      if (A.k > 1.2) { A.th = ev.th; A.done = true; }
+    }
     this.pose(A.L, A.ev, A.th);
   }
-
-  // A falling trunk against the buildings it comes down on (game/structures.js): what it passes through this
-  // step takes the blow, the nearer the crown the harder; what is too strong for it stops it, and the tree
-  // lies on it, leaning, from then on.
+  // how tall the tree is: its model's height by its instance's scale
+  height(A) {
+    if (A.H) return A.H;
+    const F = this.game.chunks.flora, geo = F.near[A.ev.t]; if (geo && !geo.boundingBox) geo.computeBoundingBox();
+    const o = A.L.orig, sy = Math.hypot(o[4], o[5], o[6]);
+    return (A.H = Math.max(6, (geo ? geo.boundingBox.max.y : 18) * sy));
+  }
+  overBuilding(A) { const ev = A.ev, H = this.height(A); let near = false; this.game.structures?.near(ev.x + ev.fx * H / 2, ev.z + ev.fz * H / 2, H / 2 + 3, () => { near = true; }); return near; }
+  // A falling tree against the buildings it comes down on: the trunk, and the crown (a spread of limbs, wide
+  // where it is widest), swept from where they were to where they are this step. Each member struck takes
+  // what it takes to break it out of the tree's swing (½Iω²); what the swing can't break, the weight of the
+  // tree leaning on it may still crush (its torque at that point, against the member); what neither can, holds
+  // it, and the tree lies there on it.
   strike(A, th0, th1, dt) {
-    const g = this.game, ev = A.ev, sc = Math.hypot(A.L.orig[0], A.L.orig[2]), H = 9 * sc, y0 = groundAt(ev.x, ev.z);
-    if (!g.structures) return false;
-    let near = false; g.structures.near(ev.x + ev.fx * H / 2, ev.z + ev.fz * H / 2, H / 2 + 2, () => { near = true; }); if (!near) return false;
-    const w = (th1 - th0) / Math.max(1e-3, dt), mass = 900 * sc * sc * sc;
+    const g = this.game, ev = A.ev, o = A.L.orig, sc = Math.hypot(o[0], o[2]), H = this.height(A), y0 = groundAt(ev.x, ev.z);
+    const mass = 1500 * sc * sc * sc, I = mass * H * H / 3;
+    let KE = 0.5 * I * A.w * A.w;
     const at = (th, f) => new THREE.Vector3(ev.x + ev.fx * Math.sin(th) * H * f, y0 + Math.cos(th) * H * f, ev.z + ev.fz * Math.sin(th) * H * f);
-    let stopped = false;
-    for (const f of [0.35, 0.55, 0.75, 0.95]) {
-      const v = w * H * f, E = 0.5 * mass * v * v * 0.3;
-      const out = g.structures.sweep({ a: at(th1, f - 0.2), b: at(th1, f), radius: 0.28 * sc + 0.1, energy: E, dir: new THREE.Vector3(ev.fx, -1, ev.fz), cause: 'tree' });
-      if (out.length && !A.struck) { A.struck = true; g.tell?.('a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); }
-      if (out.stopped) stopped = true;
+    const rad = (f) => 0.3 * sc * (1 - 0.6 * f) + 0.08; // (the trunk, tapering up into the crown)
+    const crownR = (f) => f < 0.45 ? 0 : 0.5 + 2.2 * sc * Math.sin(Math.PI * Math.min(1, (f - 0.4) / 0.6)); // (the limbs)
+    const LIGHT = { roofing: 1, ridgecap: 1, deck: 1, fascia: 1, gable: 1, siding: 1, batten: 1, trim: 1, casing: 1, sash: 1, glass: 1, shutter: 1, rafter: 1, ridge: 1, blocking: 1, lath: 1, post: 1, beam: 1, ledger: 1, pipe: 1, louver: 1, spire: 1 };
+    const hits = new Map();
+    g.structures?.near(ev.x + ev.fx * H / 2, ev.z + ev.fz * H / 2, H / 2 + 4, (S) => {
+      S.prepare();
+      for (let f = 0.15; f <= 1.0001; f += 0.085) {
+        // (where this stretch of the tree passes through this step: its line now, and at its end the arc it swept)
+        const a = S.toLocal(at(th1, Math.max(0, f - 0.085))), b = S.toLocal(at(th1, f)), c = S.toLocal(at(th0, f)), r = rad(f);
+        const cr = crownR(f);
+        for (const m of S.members) {
+          if (m.state !== 0 || hits.has(m)) continue;
+          if (segObb(m.obb, a, b, r) >= 0 || segObb(m.obb, c, b, r) >= 0) hits.set(m, { S, f, crown: false });
+          else if (cr && LIGHT[m.kind] && m.mass < 80 && (segObb(m.obb, a, b, cr) >= 0 || segObb(m.obb, c, b, cr * 0.8) >= 0)) hits.set(m, { S, f, crown: true }); // (the limbs: they strip the light stuff and ride over the rest)
+        }
+      }
+    });
+    if (!hits.size) return th1;
+    const list = [...hits].sort((p, q) => q[1].f - p[1].f); // (the crown comes down first)
+    const torque = mass * 9.8 * (H / 2) * Math.sin(th1);
+    const broke = new Set(), held = [];
+    // (the weight leaning on the house is shared by everything the trunk and the big limbs rest on)
+    const bearing = list.filter(([m, h]) => !h.crown || m.mass > 60).length;
+    for (const [m, h] of list) {
+      const t = g.structures.toughness(m) * (h.crown ? 0.4 : 1); // (limbs spread the blow, and break first)
+      const F = torque / Math.max(1, h.f * H) / Math.max(1, bearing); // (its share of the tree's weight, leaning on it there)
+      const cap = 9000 * m.strength * Math.max(0.1, m.cond) ** 1.3 * Math.sqrt(Math.max(1, m.mass) / 20); // (the force it bears before it gives, N)
+      if (KE > t * 0.5) { KE -= t * 0.5; broke.add([m, h]); }
+      else if (F > cap) { KE *= 0.6; broke.add([m, h]); }
+      else if (!h.crown || m.mass > 60) held.push(m);
     }
-    if (stopped) { ev.th = th1; A.th = th1; return true; }
-    return false;
+    const tv = (f) => new THREE.Vector3(ev.fx * Math.cos(th1), -Math.sin(th1), ev.fz * Math.cos(th1)).multiplyScalar(A.w * H * f * 0.6);
+    const touched = new Set();
+    for (const [m, h] of broke) { h.S.fall(m, 'tree', tv(h.f), new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3)); touched.add(h.S); }
+    for (const S of touched) S.settle('tree');
+    if (broke.size) { g.audio?.crash?.(); if (!A.struck) { A.struck = true; g.tell?.('a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); } }
+    A.w = Math.sqrt(Math.max(0, 2 * KE / I));
+    if (held.length) {
+      // (what holds it: the tree stops against it, or slows hard if the swing is still breaking things)
+      if (A.w < 0.25 || held.length > 3) { A.stopped = true; A.w = 0; return th0; }
+      A.w *= 0.5;
+    }
+    return th1;
   }
   // the tree's model, standing in for its instance (which is hidden), turned over about its foot
   place(c, ev, th) {
