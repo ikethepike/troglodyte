@@ -98,24 +98,26 @@ export class Structure {
   // structure space <-> the world (the mesh's own matrix: some builders move their mesh after finishing it)
   get M() { if (this.mesh.matrixAutoUpdate) this.mesh.updateMatrix(); return this.mesh.matrix; }
   toWorld(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.M); }
-  toLocal(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(_mi.copy(this.M).invert()); }
+  toLocal(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.Mi); }
+  get Mi() { const M = this.M, e = M.elements; if (!this._mi || this._mk !== e[12] + e[13] * 7 + e[14] * 13 + e[0] * 3 + e[2] * 5) { this._mi = (this._mi || new THREE.Matrix4()).copy(M).invert(); this._mk = e[12] + e[13] * 7 + e[14] * 13 + e[0] * 3 + e[2] * 5; } return this._mi; }
   get radius() { const g = this.mesh?.geometry; if (!g) return 1; if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.radius; }
   get center() { const g = this.mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); return this.toWorld(g.boundingSphere.center); }
 
   // ---------------------------------------------------------------- what touches what (first time it's needed)
   prepare() {
     if (this.prepared) return; this.prepared = true;
+    const PT = (this.game.prepT ||= { contact: 0, ground: 0, sides: 0, link: 0 }); let t0 = performance.now();
     const ms = this.members, n = ms.length;
     // broad phase: a half-metre grid of the members' bounds (a board running the width of the house is in a
     // row of cells, not in every pair), then the boxes themselves
-    const bb = ms.map((m) => obbAabb(m.obb)), Cs = 0.5, eps = 0.035, cells = new Map(), seen = new Set();
+    const bb = ms.map((m) => obbAabb(m.obb)), Cs = 0.5, eps = 0.035, cells = new Map(), stamp = new Int32Array(n).fill(-1);
     for (const m of ms) m.links = [];
     for (let i = 0; i < n; i++) {
       const A = bb[i];
       for (let a = Math.floor((A.x0 - eps) / Cs); a <= Math.floor((A.x1 + eps) / Cs); a++) for (let c = Math.floor((A.y0 - eps) / Cs); c <= Math.floor((A.y1 + eps) / Cs); c++) for (let d = Math.floor((A.z0 - eps) / Cs); d <= Math.floor((A.z1 + eps) / Cs); d++) {
         const k = (a * 73856093) ^ (c * 19349663) ^ (d * 83492791); let L = cells.get(k); if (!L) cells.set(k, L = []);
         for (const j of L) {
-          const key = j * n + i; if (seen.has(key)) continue; seen.add(key);
+          if (stamp[j] === i) continue; stamp[j] = i;
           const B = bb[j];
           if (B.x0 > A.x1 + eps || A.x0 > B.x1 + eps || B.y0 > A.y1 + eps || A.y0 > B.y1 + eps || B.z0 > A.z1 + eps || A.z0 > B.z1 + eps) continue;
           if (!obbTouch(ms[i].obb, ms[j].obb, eps)) continue;
@@ -124,17 +126,24 @@ export class Structure {
         L.push(i);
       }
     }
+    PT.contact += performance.now() - t0; t0 = performance.now();
     // on the ground: the lowest corners at or under the ground as drawn
     const M = this.M, cs = [];
+    // (only what reaches down to the highest ground under the building can be on the ground: five samples)
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const A of bb) { x0 = Math.min(x0, A.x0); x1 = Math.max(x1, A.x1); z0 = Math.min(z0, A.z0); z1 = Math.max(z1, A.z1); }
+    let gMax = -1e9; for (const [a, c] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]]) { const w = this.toWorld(_v.set(a, 0, c)); gMax = Math.max(gMax, this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y); }
     for (const m of ms) {
-      if (m.anchor) continue;
+      if (m.anchor || bb[m.i].y0 > gMax + 0.2) continue;
       obbCorners(m.obb, cs); let lo = 1e9; for (const c of cs) { c.applyMatrix4(M); lo = Math.min(lo, c.y); }
       for (const c of cs) if (c.y < lo + 0.06 && c.y <= groundAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
     }
+    PT.ground += performance.now() - t0; t0 = performance.now();
     // the ends each long member rests on, sound; and whether anything rests on it
     for (const m of ms) m.sides0 = this.sides(m);
     for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
+    PT.sides += performance.now() - t0; t0 = performance.now();
     this.linkWorld();
+    PT.link += performance.now() - t0;
   }
   // which ends of a long lying member are held: by a member below it or beside it at that end
   sides(m) {
@@ -196,7 +205,7 @@ export class Structure {
   // time the building is touched, to the members that make it (by where they are, whoever built them), and
   // from then on stands only as long as enough of them do.
   linkWorld() {
-    const g = this.game, c = this.center, r = this.radius + 2, Mi = _mi.copy(this.M).invert();
+    const g = this.game, c = this.center, r = this.radius + 2, Mi = this.Mi;
     const ms = this.members;
     const loc = (x, y, z) => _w.set(x, y, z).applyMatrix4(Mi);
     const inRect = (f, fn, step = 0.35) => { // sample points over a rotated rectangle (boxCollider form)

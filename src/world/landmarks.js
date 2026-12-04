@@ -1928,6 +1928,7 @@ function buildTunnels(game) {
 }
 
 export function buildLandmarks(game) {
+  const tL = performance.now();
   const rnd = mulberry32(W.seed + 9);
   lootTables(W.seed, W.sites);
   buildCrossings(game);
@@ -1947,7 +1948,7 @@ export function buildLandmarks(game) {
     if (before) game.siteParts.set(s, partsAdded(game, before));
     AGE = null;
   }
-  ageAll(game);
+  { const t0 = performance.now(); ageAll(game); game.ageMs = performance.now() - t0; game.landmarkMs = performance.now() - tL; }
 }
 const WRECKABLE = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);
 const allIn = (hash) => { const out = new Set(); for (const a of hash.map.values()) for (const o of a) out.add(o); return out; };

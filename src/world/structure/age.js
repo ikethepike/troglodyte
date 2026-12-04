@@ -31,25 +31,37 @@ export function ageStructure(game, S, A) {
   const rnd = mulberry32((A.seed ?? 1) >>> 0), d = A.decay, ms = S.members;
   const years = Math.round(4 + d * 58);
   S.quiet = true; S.quietFell = []; S.ageRnd = rnd;
-  // the grid over the plan: which members are roofing (for "is it dry under here")
-  const cover = (m) => {
-    const c = m.obb.c, top = obbAabb(m.obb).y1;
-    for (const i of S.restCell2(c.x, c.z)) { const r = ms[i]; if (r.state !== STANDING || (r.kind !== 'roofing' && r.kind !== 'ridgecap' && r.kind !== 'deck')) continue; if (obbAabb(r.obb).y0 > top - 0.05 && obbContainsXZ(r.obb, c.x, c.z, 0.05)) return true; }
-    return false;
+  // the roof over the plan, on a half-metre grid: the lowest underside of standing roofing or deck over each
+  // cell (rebuilt every few years as it goes); a member is dry if there is roof over its middle
+  const roofs = ms.filter((m) => m.kind === 'roofing' || m.kind === 'ridgecap' || m.kind === 'deck');
+  let grid = new Map();
+  const cellK = (x, z) => Math.floor(x / 0.5) * 4099 + Math.floor(z / 0.5);
+  const rebuild = () => {
+    grid = new Map();
+    for (const r of roofs) {
+      if (r.state !== STANDING) continue;
+      const A = obbAabb(r.obb);
+      for (let i = Math.floor(A.x0 / 0.5); i <= Math.floor(A.x1 / 0.5); i++) for (let j = Math.floor(A.z0 / 0.5); j <= Math.floor(A.z1 / 0.5); j++) {
+        if (!obbContainsXZ(r.obb, (i + 0.5) * 0.5, (j + 0.5) * 0.5, 0.1)) continue;
+        const k = i * 4099 + j, v = grid.get(k); if (v === undefined || A.y0 < v) grid.set(k, A.y0);
+      }
+    }
   };
+  const tops = ms.map((m) => obbAabb(m.obb).y1);
+  const cover = (m) => { const v = grid.get(cellK(m.obb.c.x, m.obb.c.z)); return v !== undefined && v > tops[m.i] - 0.05; };
   // where the ground is close: the damp
   const low = ms.map((m) => obbAabb(m.obb).y0 < (S.groundLocal ?? 0) + 0.9);
   // a better-built house lasts: tin was put on the better ones, paint on the better still
   const shake = ms.map(() => 0.45 + rnd() * 1.1); // (each its own luck: some boards are heart, some sap)
-  let dry = ms.map(() => true);
+  let dry = ms.map(() => true), fell = 0;
+  const base = ms.map((m) => { let r = RATE[m.kind]; if (r && typeof r === 'object') r = r[m.mat] ?? 0.02; if (r === undefined) r = m.mat === 'stone' || m.mat === 'brick' || m.mat === 'iron' ? 0.001 : m.mat === 'glass' ? 0 : m.mat === 'cloth' || m.mat === 'paper' ? 0.03 : 0.006; return r * shake[m.i]; });
   if (A.burned) burn(S, rnd);
+  const tY = performance.now();
   for (let y = 0; y < years && !A.burned; y++) {
-    if (y % 3 === 0) dry = ms.map((m) => m.layer === 'outer' || m.kind === 'roofing' ? false : cover(m));
+    if (y % 3 === 0) { rebuild(); dry = ms.map((m) => m.layer === 'outer' || m.kind === 'roofing' ? false : cover(m)); }
     for (const m of ms) {
       if (m.state !== STANDING) continue;
-      let r = RATE[m.kind]; if (r && typeof r === 'object') r = r[m.mat] ?? 0.02;
-      if (r === undefined) r = m.mat === 'stone' || m.mat === 'brick' || m.mat === 'iron' ? 0.001 : m.mat === 'glass' ? 0 : m.mat === 'cloth' || m.mat === 'paper' ? 0.03 : 0.006;
-      let k = r * shake[m.i];
+      let k = base[m.i];
       if (!dry[m.i] && m.layer !== 'outer' && m.kind !== 'roofing') k *= WETX;
       if (low[m.i] && (m.mat === 'board' || m.mat === 'hewn' || m.mat === 'log' || m.mat === 'paint')) k *= 2.2;
       if (m.mat === 'paint' && m.wx < 0.5) k *= 0.6; // (paint keeps the board under it, while it lasts)
@@ -58,23 +70,25 @@ export function ageStructure(game, S, A) {
       if (m.mat === 'glass' && rnd() < 0.025 + d * 0.02) { m.cond = 0; m.broken = true; }
       if (m.kind === 'roofing' && m.mat === 'tin' && m.cond < 0.65 && rnd() < 0.012) m.cond = 0; // (a sheet off in a gale)
       // rotted through, or too weak for what it carries
-      if (m.cond < 0.08) { m.cond = 0; S.fall(m, 'rot'); }
+      if (m.cond < 0.08) { m.cond = 0; S.fall(m, 'rot'); fell++; }
     }
-    if (y % 2 === 1) S.settle('rot');
+    if (fell && (y % 3 === 2 || y === years - 1)) { S.settle('rot'); fell = 0; }
   }
+  const AT = (game.ageT2 ||= { years: 0, tail: 0 }); AT.years += performance.now() - tY; const tT = performance.now();
   if (A.collapsed) { for (const m of ms) if (m.kind === 'rafter' || m.kind === 'post' || (m.kind === 'stud' && rnd() < 0.5)) { m.cond = 0; S.fall(m, 'rot'); } }
   S.settle('rot');
   // the sag of a ridge whose rafters have gone soft, the rack of a house whose sills have
   deform(S, rnd, d);
-  // the colours of it
-  for (const m of ms) colour(m, S, rnd, d);
   S.quiet = false;
   // what came down over the years lies where it fell (glass is shards: gone)
   // (what rotted where it lay is mostly gone into the leaf mould: most of the shakes and the deck, half the boards)
   const goneP = (m) => m.mat === 'glass' || m.mat === 'daub' ? 1 : m.kind === 'roofing' || m.kind === 'ridgecap' ? 0.85 : m.kind === 'deck' || m.kind === 'sheathing' || m.kind === 'ceiling' || m.kind === 'gable' ? 0.6 : m.mat === 'paper' || m.mat === 'cloth' ? 0.8 : m.layer === 'outer' ? 0.5 : 0.25;
-  for (const m of S.quietFell) { if (rnd() < goneP(m)) { m.state = GONE; continue; } m.state = FALLEN; game.debris?.lay(S, m, rnd); }
+  for (const m of S.quietFell) if (rnd() < goneP(m)) m.state = GONE;
+  // the colours of what is left of it
+  for (const m of ms) if (m.state !== GONE) colour(m, S, rnd, d);
+  for (const m of S.quietFell) if (m.state !== GONE) { m.state = FALLEN; game.debris?.lay(S, m, rnd); }
   S.quietFell = null;
-  S.derive(); S.remesh(); S.ageRnd = null;
+  S.derive(); S.remesh(); S.ageRnd = null; AT.tail += performance.now() - tT;
   // the doors: off their hinges, some; the rest grey
   for (const D of game.doors || []) if (D.S === S) {
     const c = D.mesh.geometry.attributes.color; if (c) { for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) + (GREY[0] - c.getX(k)) * d * 0.6, c.getY(k) + (GREY[1] - c.getY(k)) * d * 0.6, c.getZ(k) + (GREY[2] - c.getZ(k)) * d * 0.6); c.needsUpdate = true; }
@@ -154,5 +168,7 @@ function colour(m, S, rnd, d) {
 // the whole world's buildings, after they are all built (so the rooms, beds and shelters are all there to
 // go with what falls)
 export function ageAll(game) {
-  for (const S of game.structures.list) if (S.age) { S.groundLocal = 0; ageStructure(game, S, { ...S.age, burned: S.burned, collapsed: S.collapsed }); }
+  const T = { prep: 0, age: 0 };
+  for (const S of game.structures.list) if (S.age) { S.groundLocal = 0; const t0 = performance.now(); S.prepare(); const t1 = performance.now(); ageStructure(game, S, { ...S.age, burned: S.burned, collapsed: S.collapsed }); T.prep += t1 - t0; T.age += performance.now() - t1; }
+  game.ageT = T;
 }
