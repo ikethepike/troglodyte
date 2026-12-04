@@ -313,7 +313,7 @@ class Game {
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
-      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–7 pick a power, click to use it where you look. V to walk again.', true);
+      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–8 pick a power, click to use it where you look. V to walk again.', true);
     } else if (!on && this.fly) {
       const f = this.fly; this.fly = null; this.godMode = f.god;
       document.body.classList.remove('flying');

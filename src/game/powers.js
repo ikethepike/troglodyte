@@ -7,7 +7,8 @@
 //   5 Flood      – click sends the creeks and rivers up a step, right-click drains them
 //   6 Time       – hold to run the clock (right button: run it faster)
 //   7 Season     – click: the next season; right-click: the one before
-// 1–7 or the wheel picks, a click uses. On a touch screen a tap on a power uses it at the middle of the
+//   8 Reveal     – click: the whole country goes on your map, every place on it named
+// 1–8 or the wheel picks, a click uses. On a touch screen a tap on a power uses it at the middle of the
 // screen (held, for Time).
 // Nothing here is drawn or decided on its own: each power pushes the world's own systems (wildfire.js,
 // environment.js, slides.js, the flood stage in W.flood), and they do the rest as they would anyway: the
@@ -25,6 +26,7 @@ export const POWERS = [
   { id: 'flood', name: 'Flood' },
   { id: 'time', name: 'Time' },
   { id: 'season', name: 'Season' },
+  { id: 'reveal', name: 'Reveal' },
 ];
 // the weathers, in the order a click steps through them
 const SKIES = [
@@ -62,6 +64,10 @@ function icon(id) {
   } else if (id === 'time') {
     x.beginPath(); x.arc(32, 34, 22, 0, 7); x.stroke(); path([[32, 34], [32, 18]]); path([[32, 34], [43, 40]]);
     x.lineWidth = 2.2; path([[28, 6], [36, 6]]); path([[32, 6], [32, 12]]);
+  } else if (id === 'reveal') {
+    // an open eye
+    x.beginPath(); x.moveTo(4, 32); x.quadraticCurveTo(32, 6, 60, 32); x.quadraticCurveTo(32, 58, 4, 32); x.stroke();
+    x.beginPath(); x.arc(32, 32, 9, 0, 7); x.stroke(); x.beginPath(); x.arc(32, 32, 3.5, 0, 7); x.fill();
   } else {
     // a leaf, its stem and veins
     x.beginPath(); x.moveTo(14, 52); x.bezierCurveTo(10, 26, 30, 8, 54, 8); x.bezierCurveTo(56, 34, 38, 54, 14, 52); x.stroke();
@@ -219,6 +225,8 @@ export class Powers {
     } else if (id === 'season') {
       const s = SEASONS.indexOf(g.season);
       hint = `${g.season[0].toUpperCase() + g.season.slice(1)}. Click: ${SEASONS[(s + 1) % 4]}. Right-click: ${SEASONS[(s + 3) % 4]}.`;
+    } else if (id === 'reveal') {
+      hint = this.revealed ? 'The whole country is on your map.' : 'Click: the whole country goes on your map.';
     }
     this.markMesh.visible = vis;
     const k = 0.75 + Math.sin(this.pulse * 4) * 0.25;
@@ -278,6 +286,15 @@ export class Powers {
     } else if (id === 'weather') this.setSky(this.sky + (alt ? -1 : 1));
     else if (id === 'flood') this.flood(alt ? -1 : 1);
     else if (id === 'season') this.turnSeason(alt ? -1 : 1);
+    else if (id === 'reveal') this.revealAll();
+  }
+
+  // every cell on the map, every place on it known (the sightings and the way out with them)
+  revealAll() {
+    const g = this.game;
+    g.nav.seen.fill(1); this.revealed = true;
+    for (const s of W.sites) g.discovered.add(s.id);
+    g.toast('The whole country lies open in your head: every ridge, creek and hollow, and the way out.');
   }
 
   // what will burn round the mark catches; if it is all too wet, it is lit anyway and goes out where it
