@@ -36,7 +36,7 @@ const HELPERS = () => {
   window.__orbit = (c, a, d, h, ly = 1.5) => { const x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d; return __k(x, Math.max(__g(x, z) + 1.6, c.y + h), z, c.x, c.y + ly, c.z); };
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.4;
   game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
-  window.__hideTrees = (on) => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel|sapling|cedar|sumac/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry)) o.visible = !on; }); };
+  window.__hideTrees = (on) => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel|sapling|cedar|sumac/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry) && o.count > 1) o.visible = !on; }); }; // (a tree coming down is drawn on its own, count 1: it stays)
 };
 
 // the houses by what they are (in the page)
@@ -64,7 +64,10 @@ const SHOTS = {
     } },
     { name: 'tree', setup: async () => {
       const hs = WG.W().sites.filter((q) => q.kind === 'homestead' || q.kind === 'shack'); const cands = [];
-      for (const q of hs) { let T = null; game.structures.near(q.x, q.z, 12, (X) => { X.prepare(); if (X.rooms.some((R) => R.on) && !X.burned && (!T || X.members.length > T.members.length)) T = X; }); if (T) cands.push(T); }
+      // (a house still standing, most of it: a tree on a heap shows nothing)
+      const sound = (X) => X.members.filter((m) => m.state === 0).length / X.members.length;
+      for (const q of hs) { let T = null; game.structures.near(q.x, q.z, 12, (X) => { X.prepare(); if (X.rooms.some((R) => R.on && R.cover > 0.9) && !X.burned && sound(X) > 0.75 && (!T || X.members.length > T.members.length)) T = X; }); if (T) cands.push(T); }
+      cands.sort((a, b) => sound(b) - sound(a));
       for (const S of cands) {
         const c = S.center; game.player.spawn(c.x + 3, c.z + 3, 0); game.debugCam = { x: c.x, y: c.y + 30, z: c.z, yaw: 0, pitch: -1.2 };
         await new Promise((r) => setTimeout(r, 5000));
@@ -75,8 +78,8 @@ const SHOTS = {
         window.__fell = () => game.aftermath.blowDown(window.__treeB.T, window.__treeD);
         game.env.time = 0.44; game.env.weather.wind = 0.9;
         // (from beyond the house and to one side: the tree comes down toward you, onto the roof)
-        return { cap: 'A storm brings the old yard tree down', sub: 'its trunk swept through the roof: what it is strong enough to break, breaks; what it lands on holds it', dur: 13, trees: true,
-          keys: [__orbit(c, a + 0.55, 17, 4, 1.5), __orbit(c, a + 0.62, 16, 3.5, 1.5)], start: 'window.__fell();', at: 1.8 };
+        return { cap: 'A storm brings the old yard tree down', sub: 'it gathers speed as it tips; what its swing and its weight can break, breaks, and the house comes down under it', dur: 13, trees: false,
+          keys: [__orbit(c, a + 0.9, 14, 6, 1.5), __orbit(c, a + 1.0, 13, 5.5, 1.5)], start: 'window.__fell();', at: 1.8 };
       }
       return null;
     } },
@@ -96,7 +99,7 @@ const SHOTS = {
     { name: 'gale', setup: () => {
       const L = __houses().filter((S) => S.members.filter((m) => m.state === 0 && m.kind === 'roofing' && m.cond < 0.55).length > 8).sort((a, b) => b.age.decay - a.age.decay), S = L[0]; if (!S) return null;
       const c = S.center; window.__G2 = S; game.env.time = 0.47;
-      return { cap: 'A gale', sub: 'the loose shakes and rusted tin come off the old roofs and go downwind', dur: 12, trees: true, keys: [__orbit(c, 0.5, 16, 3, 2), __orbit(c, 0.8, 14, 2.5, 2)],
+      return { cap: 'A gale', sub: 'the loose shakes and rusted tin come off the old roofs and go downwind', dur: 12, trees: true, keys: [__orbit(c, 0.5, 18, 8, 2), __orbit(c, 0.8, 16, 7, 2)],
         start: 'game.env.weather.wind = 1; game.env.target.wind = 1; window.__galeT = setInterval(() => game.weathering.gale(1.2), 700);', at: 0.5, end: 'clearInterval(window.__galeT);' };
     } },
     { name: 'flood', setup: () => {
