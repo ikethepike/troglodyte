@@ -71,7 +71,10 @@ The country teaches you, and you write it down the first time:
 - vultures turning low mean something dead; crows on the ground mean meat still on it
 - meat, blood and cooking carry downwind, and food is hung in a tree away from your bed
 
-Notes appear as a toast when you learn them, are kept in the satchel (Tab) and are saved with your game.
+Notes appear as a toast when you learn them and are kept in the satchel (Tab). **They outlive you.** They are kept apart from any one walk, so what the country taught you in one life you know in the next, in these mountains or new ones; the death screen tells you how many you carry. Only the first walk has everything to learn.
+
+### The walk is kept at rest
+There is no saving anywhere. The walk is kept when you sleep, at a dawn you meet by your fire or under a roof, and when a new one starts. **Save & quit** (Esc) keeps where you stand, once: Continue picks it up and it is gone. Die, and **Wake at your last rest** takes you back to the last sleep or fireside dawn, never to where you quit, and as you were then: a rest that left you weak leaves you weak. `tools/staketest.mjs` runs it through: a note learned, a quit, a Continue, a death, a new world.
 
 **The almanac** heads the satchel: where the year stands, the moon, and what you know how to read in the day. Each line past the first is a field note put to work, so the page grows as you learn: the sap is running, the oaks are loaded or have failed, weather is coming, there will be a hatch at dusk, the down wood is soaked, who is likely camped in the hills this season. It tells you nothing the signs would not tell a person who knew them.
 

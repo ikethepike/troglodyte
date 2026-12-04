@@ -41,10 +41,12 @@ export class Slides {
   toJSON() { return { soil: +this.soil.toFixed(3), gone: this.gone }; }
   fromJSON(d) { this.soil = d?.soil || 0; this.gone = (d?.gone || []).filter((g) => W.slideSites?.[g.k]); this.install(); }
   // (a dam that has broken out has the creek's channel cut back down through it: worldgen sample)
-  records() { return this.gone.map((g) => ({ ...W.slideSites[g.k], age: 0, p: 1, breach: g.dam?.state === 'broken' ? 1 : 0 })); }
+  records() { return this.gone.map((g) => ({ ...W.slideSites[g.k], age: 0, p: 1, breach: g.dam?.state === 'broken' || g.dam?.state === 'breaking' ? 1 : 0 })); }
   // every thread builds with them (before any chunk is asked for), and the far country shows them; what
   // they came down on is wrecked, and the creeks they dammed back up again
   install() {
+    // (saved while one was breaking out: it has broken out)
+    for (const rec of this.gone) if (rec.dam?.state === 'breaking') rec.dam.state = 'broken';
     const L = this.records();
     setSlides(L); this.game.chunks.slides(L);
     for (const S of liveSlides()) this.game.far?.paintSlide?.(S);
@@ -54,7 +56,8 @@ export class Slides {
       const S = liveSlides()[i];
       if (!S.reach) return;
       for (const B of this.wrecks(S)) { this.strip(B, S); this.wreck(B, S, 1); }
-      if (rec.dam && rec.dam.state !== 'broken' && rec.dam.state !== 'none') this.startDam(rec, S);
+      // (one saved while it was still coming down had not stopped the creek yet: it does now)
+      if (S.hits?.creek && (!rec.dam || (rec.dam.state !== 'broken' && rec.dam.state !== 'none'))) this.startDam(rec, S);
     });
   }
 
@@ -439,13 +442,22 @@ export class Slides {
     // the basin: what lies under that level, reached from the creek above (held inside the grid: if it would run
     // off the top of it, the pond stands no higher than where it would)
     const mask = new Uint8Array(NN);
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       mask.fill(0); const stack = [];
       for (const c of seeds) { mask[c] = 1; stack.push(c); }
       let lowEdge = 1e9;
       while (stack.length) { const c = stack.pop(), i = c % nx, j = (c / nx) | 0; if (edge(c)) lowEdge = Math.min(lowEdge, hg[c]); for (const o of [i > 0 ? c - 1 : -1, i < nx - 1 ? c + 1 : -1, j > 0 ? c - nx : -1, j < nx - 1 ? c + nx : -1]) if (o >= 0 && !mask[o] && hg[o] < spill) { mask[o] = 1; stack.push(o); } }
-      if (lowEdge > 1e8) break;
-      spill = lowEdge - 0.05;
+      // (nor over a homeplace, a crossing or a ford, the road, the track, or your camp: it stands no higher than
+      // the lowest of them in its basin, a hand under it)
+      let lowKeep = 1e9;
+      const keep = (x, z, h) => { const c = cell(x, z); if (c >= 0 && mask[c]) lowKeep = Math.min(lowKeep, h ?? hg[c]); };
+      for (const s2 of W.sites) if (s2.kind !== 'beaver' && s2.kind !== 'falls') keep(s2.x, s2.z, s2.h);
+      for (const q of [...(W.crossings || []), ...(W.fords || [])]) keep(q.x, q.z);
+      for (const L of W.roads || []) for (const q of L) keep(q.x, q.z);
+      for (const q of W.rail || []) keep(q.x, q.z, q.h);
+      for (const q of [...(this.game.fires || []), ...(this.game.shelters || []), ...(this.game.snares || [])]) if (q && Number.isFinite(q.x)) keep(q.x, q.z);
+      if (lowEdge > 1e8 && lowKeep > 1e8) break;
+      spill = Math.min(lowEdge - 0.05, lowKeep - 0.3);
     }
     if (spill - D.lvl0 < 0.6) { D.rec.dam.state = 'none'; D.dead = true; return; }
     const hs = []; for (let c = 0; c < NN; c++) if (mask[c]) hs.push(hg[c]);
@@ -512,7 +524,7 @@ export class Slides {
     g.chunks.slides(L); // (the workers: with the channel cut back through it)
     const i = this.gone.indexOf(D.rec), S = liveSlides()[i];
     g.chunks.stale(S);
-    const near = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready' && c.terrain && Math.abs((c.cx + 0.5) * CHUNK - q0.x) < CHUNK * 0.5 + 50 && Math.abs((c.cz + 0.5) * CHUNK - q0.z) < CHUNK * 0.5 + 50);
+    const near = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready' && c.terrain && !(S.x1 < c.cx * CHUNK || S.x0 > (c.cx + 1) * CHUNK || S.z1 < c.cz * CHUNK || S.z0 > (c.cz + 1) * CHUNK));
     g.audio?.slide?.({ x: q0.x, z: q0.z }, P, d, 7);
     if (g.sleeping || !near.length) {
       S.breach = 1; for (const c of near) g.chunks.refresh(c);

@@ -936,13 +936,21 @@ function spillAt(x, z, h, F, nLvl, nRi, nI) {
   for (const c of SPILL) if (bankCrest(x, z, c.cx, c.cz, c.w, c.lvl) < c.stage) return c;
   return null;
 }
+// (a slide dam's pond, or the creek running into it if that stands higher: in a flood the creek comes in over
+// the pond's own level, and it is the creek's water that is drawn there)
 export function waterAt(x, z) {
+  if (ponds.length) {
+    const P = pondAt(x, z);
+    if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; }
+  }
+  return waterAtOwn(x, z);
+}
+function waterAtOwn(x, z) {
   const lid = W.lakeId[cellIndex(x, z)];
   const F = W.flood;
   const qp = quarryPond(x, z);
   const ice = W.ice || 0;
   if (qp) return { level: qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
-  if (ponds.length) { const P = pondAt(x, z); if (P && height(x, z) < P.level) return { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice }; }
   if (lid >= 0 && height(x, z) < W.lakes[lid].level) return { level: W.lakes[lid].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
   const r = riverQuery(x, z);
   // (far out over a flooded bottomland the nearest-reach hash may find nothing: then only a spill can)
