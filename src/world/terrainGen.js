@@ -2149,30 +2149,37 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan) {
       if (++got >= n) break;
     }
   };
-  // the way out: a railroad flag stop on a big river near the north-east edge
+  // the way out: a railroad flag stop on the big river, toward one end of the map or the other (the seed
+  // says which: down the valley or up it), and you wake in the far corner on one side or the other. Nobody
+  // tells you which: the river is the only clue there is.
+  const upEnd = rnd() < 0.5, westSide = rnd() < 0.5;
+  // (the town keeps to the river, toward its end; you wake at the other end, off to one side or the other)
+  const along = (y) => (upEnd ? N - y : y) / N;
+  const towardTown = (x, y) => along(y); // (the town: how far toward its end of the river)
+  const fromTown = (x, y) => ((1 - along(y)) + (westSide ? N - x : x) / N) / 2;
   scan((x, y, k) => {
-    const ne = (x + (N - y)) / (2 * N);
-    if (ne < 0.62 || slopeAt(x, y) > 0.14 || !nearWater(x, y, 7, 1e6)) return 0; // on the big river
+    const ne = towardTown(x, y);
+    if (ne < 0.7 || slopeAt(x, y) > 0.14 || !nearWater(x, y, 7, 1e6)) return 0; // on the big river
     return ne - slopeAt(x, y);
   }, 1, 0, 'town');
   if (!sites.some((s) => s.kind === 'town')) scan((x, y, k) => {
-    const ne = (x + (N - y)) / (2 * N);
-    if (ne < 0.5 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 9, 1e6)) return 0;
+    const ne = towardTown(x, y);
+    if (ne < 0.58 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 9, 1e6)) return 0;
     return ne - slopeAt(x, y);
   }, 1, 0, 'town');
   if (!sites.some((s) => s.kind === 'town')) scan((x, y) => {
-    const ne = (x + (N - y)) / (2 * N);
-    if (ne < 0.65 || slopeAt(x, y) > 0.25) return 0;
+    const ne = towardTown(x, y);
+    if (ne < 0.7 || slopeAt(x, y) > 0.25) return 0;
     return ne * 2 - slopeAt(x, y) + (nearWater(x, y, 6, 600) ? 0.3 : 0);
   }, 1, 0, 'town');
-  // where you begin: the far south-west, by a small creek
+  // where you begin: the far corner from it, by a small creek
   scan((x, y, k) => {
-    const sw = ((N - x) + y) / (2 * N);
+    const sw = fromTown(x, y);
     if (sw < 0.8 || slopeAt(x, y) > 0.2 || !nearWater(x, y, 5, 80)) return 0;
     return sw;
   }, 1, 0, 'start');
   if (!sites.some((s) => s.kind === 'start')) scan((x, y) => {
-    const sw = ((N - x) + y) / (2 * N);
+    const sw = fromTown(x, y);
     return sw > 0.65 && slopeAt(x, y) < 0.35 ? sw * 2 - slopeAt(x, y) : 0;
   }, 1, 0, 'start');
   // homesteads on flat ground near creeks

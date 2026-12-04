@@ -27,6 +27,11 @@ export class UI {
     this.mapImg = null;
     this.mode = null;
     $('panel').addEventListener('click', (e) => this.onPanelClick(e));
+    // the pencil: a mark where you click on the map (where you reckon you are, or anything else), rubbed out
+    // with a right click
+    const toW = (e) => { const r = $('map').getBoundingClientRect(); return { x: -HALF + (e.clientX - r.left) / r.width * HALF * 2, z: -HALF + (e.clientY - r.top) / r.height * HALF * 2 }; };
+    $('map').addEventListener('click', (e) => { const g = this.game; if (g.debug?.on) return; const p = toW(e); (g.marks ||= []).push({ x: Math.round(p.x), z: Math.round(p.z) }); if (g.marks.length > 40) g.marks.shift(); this.openMap(); });
+    $('map').addEventListener('contextmenu', (e) => { const g = this.game, p = toW(e); let bi = -1, bd = 120; (g.marks || []).forEach((m, i) => { const d = Math.hypot(m.x - p.x, m.z - p.z); if (d < bd) { bd = d; bi = i; } }); if (bi >= 0) { g.marks.splice(bi, 1); this.openMap(); } });
     $('dlgChoices').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && this.dlgCb) this.dlgCb(+b.dataset.i); });
   }
 
@@ -368,16 +373,23 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
     }
     c.strokeStyle = 'rgba(255,243,192,0.6)'; c.lineWidth = 1.5; c.setLineDash([4, 4]);
     c.beginPath(); g.trail.forEach(([x, z], i) => { const [sx, sy] = toS(x, z); if (i) c.lineTo(sx, sy); else c.moveTo(sx, sy); }); c.stroke(); c.setLineDash([]);
-    const P = g.player;
-    const [px, py] = toS(P.pos.x, P.pos.z);
+    // your pencil marks
+    c.font = 'italic 15px "IM Fell English", serif'; c.textAlign = 'left';
+    for (const m of g.marks || []) { const [mx, my] = toS(m.x, m.z); c.strokeStyle = '#2a1a0c'; c.lineWidth = 3; c.beginPath(); c.moveTo(mx - 6, my - 6); c.lineTo(mx + 6, my + 6); c.moveTo(mx + 6, my - 6); c.lineTo(mx - 6, my + 6); c.stroke(); c.strokeStyle = '#e8d8b0'; c.lineWidth = 1.4; c.stroke(); }
+    // where you think you are: sure at a fix, a widening circle by dead reckoning since
+    const P = g.player, Rk = g.reck, rr = g.reckonR?.() ?? 0;
+    const [px, py] = Rk ? toS(Rk.ex, Rk.ez) : toS(P.pos.x, P.pos.z), rS = rr / (HALF * 2) * S;
+    if (rS > 4) { c.strokeStyle = 'rgba(255,243,192,0.75)'; c.lineWidth = 1.5; c.setLineDash([3, 5]); c.beginPath(); c.arc(px, py, rS, 0, 7); c.stroke(); c.setLineDash([]); }
     c.save(); c.translate(px, py); c.rotate(-P.yaw);
     c.fillStyle = '#fff3c0'; c.strokeStyle = '#000'; c.lineWidth = 3;
     c.beginPath(); c.moveTo(0, -14); c.lineTo(-8, 9); c.lineTo(0, 4); c.lineTo(8, 9); c.closePath(); c.stroke(); c.fill();
     c.restore();
+    if (rS > 4) { c.font = 'italic 15px "IM Fell English", serif'; c.textAlign = 'center'; c.fillStyle = '#ffd37a'; c.strokeStyle = '#000'; c.lineWidth = 4; const t = 'somewhere about here, by your reckoning'; c.strokeText(t, px, py + rS + 16); c.fillText(t, px, py + rS + 16); }
     c.font = '32px "IM Fell English SC", serif'; c.fillStyle = '#ffd37a'; c.textAlign = 'left'; c.strokeStyle = '#000'; c.lineWidth = 5;
     c.strokeText('The Backcountry', 30, 50); c.fillText('The Backcountry', 30, 50);
     c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#c06a1e';
     if (dl) { c.fillStyle = '#9fe'; c.fillText(`debug layer ${dl}: ${LN[dl]}   (1–7 layers, 0 off)`, 32, 100); c.fillStyle = '#c06a1e'; }
+    c.fillText('click: a pencil mark · right-click: rub one out', 32, 98);
     c.fillText(`world ${g.seed} · N is up · ` + (g.knowsWayOut() ? `${(g.distToExtraction() / 1000).toFixed(1)} km to the railroad` : 'the railroad: not yet sighted — look out from high ground (Q)'), 32, 76);
   }
 }
