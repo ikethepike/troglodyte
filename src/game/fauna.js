@@ -565,6 +565,7 @@ export class Fauna {
         // a bear with something to lose, or something to gain, does not give way so easily
         if (dist < (B.camp ? 11 : 22 * this.scentFactor(P.pos, B.pos))) {
           B.state = Math.random() < (B.camp || eating ? 0.75 : dist < 12 ? 0.55 : 0.25) && !fireNear ? 'huff' : 'leave'; B.t = 0;
+          B.defend = eating; B.lastD = dist; // (on a carcass it has something to keep: come on at it and it comes for you)
           g.audio?.bearHuff(B.pos, P.pos);
           if (B.state === 'huff') g.toast('A black bear rears up, popping its jaws. Stand your ground — don\'t run.');
         }
@@ -574,11 +575,13 @@ export class Fauna {
       case 'huff':
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
+        else if (B.defend && dist < 9 && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast('It will not give up its meat. It comes for you!', true); }
         else if (B.t > 3 + Math.random() * 2) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
         break;
       case 'bluff':
         want = toP; spd = 8;
-        if (dist < 5 || B.t > 2) { B.state = 'leave'; B.t = 0; }
+        if (P.noise > 0.8 && dist < 15) { B.state = 'charge'; B.t = 0; } // (run from a bluff and it is not a bluff)
+        else if (dist < 5 || B.t > 2) { B.state = 'leave'; B.t = 0; }
         break;
       case 'charge':
         want = toP; spd = 9.5;
