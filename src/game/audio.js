@@ -642,4 +642,35 @@ export class Audio {
   cough() { if (!this.ready) return; [0, 0.28].forEach((d) => this.voice({ f0: 180, f1: 140, dur: 0.18, formants: [[700, 2, 1], [1500, 3, 0.5]], gain: 0.15, at: d, jitter: 0.1, breath: 2, attack: 0.005 })); }
   shiver() { if (!this.ready) return; for (let i = 0; i < 10; i++) this.burst(0.03, rnd(2500, 3500), 2, 0.04, 'bandpass', null, this.pink, i * 0.05, 0.004); }
   fireRoar(level) { if (!this.ready || !this.fireG2) return; this.set(this.fireG2.gain, level * 0.45, 0.5); this.set(this.fireG2b.gain, level * 0.15, 0.5); }
+  // ---- birds and small life as signs (game/birds.js): everything here is heard from where it is ----
+  // a bunch of small birds going up: wings, and thin alarm notes
+  flutter(pos, from) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.5 * g + 0.02, p, 0.3, d);
+    for (let i = 0; i < 16; i++) this.burst(0.035, rnd(1400, 3200), 1.5, 0.05, 'bandpass', o, this.pink, i * 0.045 + Math.random() * 0.03, 0.004);
+    for (let i = 0; i < 5; i++) { const f = rnd(5200, 7200); this.tone(f, f * 0.93, 0.06, 'sine', 0.035, o, 0.004, 0.1 + i * 0.16 + Math.random() * 0.08); }
+  }
+  // the heron going off: a hoarse, slow croak, twice or three times
+  croak(pos, from) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.6 * g + 0.04, p, 0.4, d);
+    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) this.voice({ f0: rnd(150, 175), f1: rnd(105, 125), dur: 0.36, formants: [[850, 3, 1], [1700, 4, 0.7], [2600, 5, 0.3]], gain: 0.2, dest: o, at: 0.15 + i * 0.75 + Math.random() * 0.15, jitter: 0.3, breath: 2.5, attack: 0.02 });
+  }
+  // a red-tail high up: one long falling scream, thin with the distance
+  keer(pos, from) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.35 * g + 0.035, p, 0.6, d);
+    this.voice({ f0: 2900, f1: 1750, dur: 1.5, formants: [[2600, 3, 1], [3800, 4, 0.5]], gain: 0.07, dest: o, jitter: 0.12, breath: 1.6, attack: 0.05 });
+  }
+  // geese passing over: two-note honks, never quite together
+  honk(pos, from) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.4 * g + 0.06, p, 0.55, d);
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) { const f = rnd(330, 420), at = i * rnd(0.22, 0.5); this.voice({ f0: f, f1: f * 1.42, dur: 0.11, formants: [[900, 3, 1], [1900, 4, 0.5]], gain: 0.07, dest: o, at, jitter: 0.06, breath: 0.6, attack: 0.012 }); this.voice({ f0: f * 1.45, f1: f * 1.3, dur: 0.2, formants: [[1100, 3, 1], [2100, 4, 0.5]], gain: 0.08, dest: o, at: at + 0.11, jitter: 0.06, breath: 0.6, attack: 0.01 }); }
+  }
+  // swallows hunting: a quick dry twitter
+  twitter(pos, from) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.3 * g + 0.02, p, 0.25, d);
+    const n = 4 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < n; i++) { const f = rnd(3600, 5600); this.tone(f, f * rnd(0.8, 1.25), 0.045, 'sine', 0.03, o, 0.005, i * 0.07 + Math.random() * 0.02); }
+  }
+  // ---- end birds ----
 }
