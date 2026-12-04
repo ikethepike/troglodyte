@@ -848,7 +848,7 @@ function buildChunk(cx, cz) {
   if (liveHere.length) {
     // ---- the slides that went while you were here: the ground let go under what was laid out above
     useLiveSlides(true);
-    const before = LP, after = buildTerrain(cx, cz);
+    const before = LP, after = buildTerrain(cx, cz), afterP = after.pos;
     const lat = (P, x, z) => { const gx = (x - x0) / LSP, gz = (z - z0) / LSP, i = Math.min(SEG - 1, Math.max(0, Math.floor(gx))), j = Math.min(SEG - 1, Math.max(0, Math.floor(gz))), fx = gx - i, fz = gz - j, Y = (a, b) => P[((j + b) * NL + i + a) * 3 + 1]; return fx + fz < 1 ? Y(0, 0) + (Y(1, 0) - Y(0, 0)) * fx + (Y(0, 1) - Y(0, 0)) * fz : Y(1, 1) + (Y(0, 1) - Y(1, 1)) * (1 - fx) + (Y(1, 0) - Y(1, 1)) * (1 - fz); };
     const inAny = (x, z) => liveHere.some((S) => x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= S.z1);
     const gone = [];
@@ -866,7 +866,13 @@ function buildChunk(cx, cz) {
         const k = noiseD(x * 2.3 + 17, z * 2.3 - 5);
         let drop = sl > 0.3 && (zone === 1 || (zone === 2 && (tree ? k < -0.4 + bare * 1.3 : !LONG.has(t) && !ROCKS_SET.has(t) && k * 0.5 + 0.5 < bare * 1.05)));
         if (drop) { m.fill(0, o, o + 16); gone.push(x, z); continue; }
-        m[o + 13] += lat(after, x, z) - lat(before, x, z);
+        const dy0 = lat(afterP, x, z) - lat(before, x, z);
+        if (tree && Math.abs(dy0) > 0.01) {
+          // (a tree set down again as one is placed: the foot of the trunk on the lowest ground round it)
+          const sy = m[o + 5], fr = (TRUNK_R[t.replace('_o', '')] || 0.5) * sy * 1.35 + 0.1, hc = lat(afterP, x, z);
+          let gmin = hc; for (let a = 0; a < 6; a++) gmin = Math.min(gmin, lat(afterP, x + Math.cos(a * 1.047) * fr, z + Math.sin(a * 1.047) * fr));
+          m[o + 13] = Math.min(hc - 0.1, gmin + 0.4 * sy - 0.12);
+        } else m[o + 13] += dy0;
         if (tree && zone === 2 && sl > 0.3) { const lean = 0.26 * sl, a = noiseD(x * 1.7 - 3, z * 1.7 + 11) * 6.28, sy = m[o + 5]; m[o + 4] += Math.cos(a) * lean * sy; m[o + 6] += Math.sin(a) * lean * sy; }
       }
     }
@@ -879,8 +885,9 @@ function buildChunk(cx, cz) {
         if ((info.slide || 0) > 0.3 && info.slideZone === 1) continue;
         let near = false; for (let g = 0; g < gone.length && !near; g += 2) near = Math.abs(gone[g] - x) < 0.35 && Math.abs(gone[g + 1] - z) < 0.35;
         if (near) continue;
-        const dy = lat(after, x, z) - lat(before, x, z);
-        kept.push(x, z, colliders[q + 2], colliders[q + 3], colliders[q + 4] + dy, colliders[q + 5] + dy);
+        const dy = lat(afterP, x, z) - lat(before, x, z);
+        const solid = colliders[q + 3] === 0; // (brush keeps how hard it drags in the height slot)
+        kept.push(x, z, colliders[q + 2], colliders[q + 3], solid ? colliders[q + 4] + dy : colliders[q + 4], solid ? colliders[q + 5] + dy : colliders[q + 5]);
       } else for (let k = 0; k < 6; k++) kept.push(colliders[q + k]);
     }
     colliders.length = 0; colliders.push(...kept);
@@ -921,7 +928,7 @@ self.onmessage = (ev) => {
   if (d.type === 'slides') { setSlides(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);
-    msg.type = 'chunk';
+    msg.type = 'chunk'; msg.gen = d.gen;
     self.postMessage(msg, transfer);
   } else if (d.type === 'map') {
     const { hm, wet } = buildMap(d.res);

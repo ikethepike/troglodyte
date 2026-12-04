@@ -68,9 +68,8 @@ export class ChunkManager {
   // Everything outside the slide is laid out exactly as before (chunkWorker), so the swap shows nothing there.
   refresh(c, hold = false) {
     if (c.state !== 'ready') return; // (one still coming will come with the slide in it)
-    c.refresh = true; c.hold = hold; c.next = null;
-    this.workers[this.nextWorker++ % this.workers.length].postMessage({ type: 'chunk', cx: c.cx, cz: c.cz });
-    this.pending++;
+    c.refresh = (c.refresh || 0) + 1; c.hold = c.hold || hold; c.next = null;
+    this.ask(c.cx, c.cz, true);
   }
 
   reset() {
@@ -80,6 +79,14 @@ export class ChunkManager {
     this.fading = [];
     this.blocks.clear();
     this.pending = 0; this.arrivals = [];
+    this.gen = (this.gen || 0) + 1; // (a build asked for before this comes back to nothing)
+  }
+  // a chunk's build, from a worker; a chunk built again always goes to the same worker, so the last answer is
+  // the newest build (it has every 'slides' message sent before it)
+  ask(cx, cz, again = false) {
+    const w = again ? this.workers[(((cx * 73856093) ^ (cz * 19349663)) >>> 0) % this.workers.length] : this.workers[this.nextWorker++ % this.workers.length];
+    w.postMessage({ type: 'chunk', cx, cz, gen: this.gen || 0 });
+    this.pending++;
   }
 
   // one instance of every plant/rock/pickup geometry with the material it is drawn with,
@@ -119,8 +126,7 @@ export class ChunkManager {
     for (const w of want) {
       if (this.pending >= this.workers.length * 2) break;
       this.chunks.set(w.k, { cx: w.cx, cz: w.cz, state: 'pending', tier: null, trees: [], detail: null, colliders: [], interact: [] });
-      this.workers[this.nextWorker++ % this.workers.length].postMessage({ type: 'chunk', cx: w.cx, cz: w.cz });
-      this.pending++;
+      this.ask(w.cx, w.cz);
     }
     for (let n = 0; n < 2 && this.arrivals.length; n++) this.finalize(this.arrivals.shift());
 
@@ -237,11 +243,13 @@ export class ChunkManager {
 
   onMessage(d) {
     if (d.type === 'map') { const cbs = this.mapCallbacks; this.mapCallbacks = []; cbs.forEach((cb) => cb(d)); return; }
+    if ((d.gen ?? 0) !== (this.gen || 0)) return; // (asked for before a reset)
     this.pending--;
     const c = this.chunks.get(this.key(d.cx, d.cz));
-    if (c && c.refresh && c.state === 'ready') { c.refresh = false; c.next = d; if (!c.hold) this.arrivals.push(c); return; }
+    // (built again while one was already being built: only the last, the newest, is kept)
+    if (c && c.refresh && c.state === 'ready') { if (--c.refresh > 0) return; c.refresh = 0; c.next = d; if (!c.hold) this.arrivals.push(c); return; }
     if (!c || c.state !== 'pending') return;
-    if (c.stale) { c.stale = false; this.workers[this.nextWorker++ % this.workers.length].postMessage({ type: 'chunk', cx: d.cx, cz: d.cz }); this.pending++; return; }
+    if (c.stale) { c.stale = false; this.ask(d.cx, d.cz); return; }
     c.data = d;
     this.arrivals.push(c);
   }
@@ -272,6 +280,7 @@ export class ChunkManager {
   finalize(c, again = false) {
     if (!this.chunks.has(this.key(c.cx, c.cz))) return;
     if (!again && c.next) { this.swap(c); return; }
+    if (!again && c.stale) { c.stale = false; c.data = null; this.ask(c.cx, c.cz); return; } // (its build came back before the slide was heard of)
     const d = c.data;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(d.terr.pos, 3));

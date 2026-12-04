@@ -25,7 +25,8 @@ const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4
 const hashf = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
 const O = { in: 0, bare: 0, zone: 0, age: 0, ovS: 0, ovD: 0, notch: 0, damTop: -1e9, damW: 0 };
 // what the finished slide does at a point: { in, zone, bare } in O, and how far the ground moves
-const at = (S, x, z) => { O.in = 0; O.bare = 0; O.zone = 0; O.age = 0; O.ovS = 0; O.ovD = 0; O.notch = 0; O.damTop = -1e9; O.damW = 0; return slideShape(S, x, z, 0, noiseC, O); };
+// (h: the ground there, for a dam's ridge, which only covers what stands below its top; the change is the same)
+const at = (S, x, z, h = 0) => { O.in = 0; O.bare = 0; O.zone = 0; O.age = 0; O.ovS = 0; O.ovD = 0; O.notch = 0; O.damTop = -1e9; O.damW = 0; return slideShape(S, x, z, h, noiseC, O) - h; };
 
 export class Slides {
   constructor(game) {
@@ -70,7 +71,7 @@ export class Slides {
     for (const D of this.dams) woke = this.tickDam(D, dt) || woke;
     if (this.bev) this.stepBreach(dt);
     if (this.ev) this.step(dt);
-    else if ((this.checkT -= dt) <= 0) { this.checkT = 50; if (!frozen) woke = this.consider(); }
+    else if ((this.checkT -= dt) <= 0) { this.checkT = 50; if (!frozen && !this.bev) woke = this.consider() || woke; }
     // the first raw scar you come close to (an old one, or one you heard go)
     if ((this.noteT -= dt) <= 0 && !g.sleeping) {
       this.noteT = 2;
@@ -277,8 +278,9 @@ export class Slides {
     if (R.full) { // (grab took the drawn ground for the ground before: here that is the ground after)
       setSlideProgress(E.i, 1);
       R.full.fill(0);
-      for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q], x = pos.getX(v), z = pos.getZ(v); if (Math.abs(height(x, z) - (R.base[q] + at(S, x, z))) > 0.01) R.full[q] = 1; }
-      for (let q = 0; q < R.idx.length; q++) if (!R.full[q]) for (let k = Math.max(0, q - 3); k <= Math.min(R.idx.length - 1, q + 3); k++) if (R.full[k] === 1) { R.full[q] = 2; break; }
+      const N = SEG + 1, mark = new Uint8Array(pos.count), slot = new Int32Array(pos.count).fill(-1);
+      for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q], x = pos.getX(v), z = pos.getZ(v); slot[v] = q; if (Math.abs(height(x, z) - (R.base[q] + at(S, x, z))) > 0.01) mark[v] = 1; }
+      for (let v = 0; v < pos.count; v++) if (mark[v]) { const i0 = v % N, j0 = (v / N) | 0; for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const a = i0 + di, b = j0 + dj; if (a >= 0 && b >= 0 && a < N && b < N && slot[b * N + a] >= 0) R.full[slot[b * N + a]] = 1; } }
     }
     setSlideProgress(E.i, pe);
     E.chunks.push(R);
@@ -301,6 +303,8 @@ export class Slides {
     if (E.settled) return;
     E.settled = true;
     setSlideProgress(E.i, 1);
+    // (every vertex where it comes to rest, in case its build is late)
+    for (const R of E.chunks) { const c = R.c; if (!c.terrain || this.game.chunks.chunks.get(this.game.chunks.key(c.cx, c.cz)) !== c) continue; const pos = c.terrain.geometry.attributes.position; for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q]; pos.setY(v, R.full && R.full[q] ? height(pos.getX(v), pos.getZ(v)) : R.base[q] + at(E.fin, pos.getX(v), pos.getZ(v))); } this.finishMove(R, 1); }
     for (const B of E.wrecks) this.wreck(B, E.S, 1);
     if (E.S.hits?.creek) this.startDam(E.rec, E.S);
     for (const R of E.chunks) g.chunks.swap(R.c); // (or as soon as its build comes back)
@@ -332,7 +336,8 @@ export class Slides {
         _v.copy(geo.boundingSphere.center).applyMatrix4(m.matrix);
         const r = Math.min(geo.boundingSphere.radius, 9);
         let w = 0;
-        for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { at(fin, _v.x + a * r * 0.6, _v.z + b * r * 0.6); w = Math.max(w, O.ovD, O.ovS); }
+        const y0 = m.matrix.elements[13]; // (a dam's ridge reaches a building only if it stands over its foot)
+        for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { at(fin, _v.x + a * r * 0.6, _v.z + b * r * 0.6, y0); w = Math.max(w, O.ovD, O.ovS); }
         if (w < 0.35) continue;
         const thick = Math.max(0, at(fin, _v.x, _v.z));
         out.push({ m, site, parts, x: _v.x, z: _v.z, r, w, thick, y0: m.matrix.elements[13] });
@@ -346,10 +351,10 @@ export class Slides {
     const g = this.game, P = B.parts, near = (x, z, pad = 1) => Math.hypot(x - B.x, z - B.z) < B.r + pad;
     if (B.stripped) return;
     B.stripped = true; B.m.userData.wrecked = true;
-    const shove = 0.5 + B.thick * 0.5;
+    const shove = 0.5 + B.thick * 0.5, doorCols = new Set(P.doors.map((D) => D.collider));
     for (const c of P.cols) if (c._cells && near(c.x, c.z)) {
       g.colliders.remove(c);
-      if (c.box) g.colliders.insert({ ...c, _cells: null, x: c.x + S.ux * shove, z: c.z + S.uz * shove, y1: Math.min(c.y1, B.y0 + 1.7) });
+      if (c.box && !doorCols.has(c)) g.colliders.insert({ ...c, _cells: null, x: c.x + S.ux * shove, z: c.z + S.uz * shove, y1: Math.min(c.y1, B.y0 + 1.7) });
     }
     const drop = (arr, test) => { for (let k = arr.length - 1; k >= 0; k--) if (test(arr[k])) arr.splice(k, 1); };
     drop(g.indoors, (o) => P.indoors.includes(o) && near(o.x, o.z));
@@ -513,6 +518,7 @@ export class Slides {
     if (D.level < D.spill - 0.04) { this.setLevel(D, Math.min(D.spill - 0.04, D.level + Q * 72 * dt / Math.max(A, 40))); if (D.level >= D.spill - 0.05) D.rec.dam.state = 'full'; return null; }
     // spilling over the top, and cutting into it: sooner in high water
     D.fullT += dt;
+    if (this.bev) return null; // (one at a time: the other holds a little longer)
     if (Math.random() < dt * (1 + 4 * wetK) / (1200 * 1.6)) return this.breakOut(D);
     return null;
   }
@@ -546,7 +552,9 @@ export class Slides {
     return null;
   }
   stepBreach(dt) {
-    const g = this.game, B = this.bev, D = B.D, S = B.S;
+    const g = this.game, B = this.bev, D = B.D;
+    // (the live slides may have been set again since it began: write the cut to the one the ground reads)
+    const S = B.S = liveSlides()[this.gone.indexOf(D.rec)] || B.S;
     B.t += dt;
     const p = clamp(B.t / B.T, 0, 1), b = smoothstep(0, 0.7, p);
     if (!B.done) {
