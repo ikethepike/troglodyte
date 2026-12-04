@@ -8,6 +8,7 @@
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js)
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
+import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
 import { W, waterAt, height, riverAt, waterSource } from '../world/worldgen.js';
 
@@ -69,18 +70,16 @@ export class Hotbar {
     const cam = this.game.camera;
     const WOOD = [0.42, 0.29, 0.17], STEEL = [0.42, 0.42, 0.44], EDGE = [0.75, 0.74, 0.72], SKIN = [0.7, 0.52, 0.38], SLEEVE = [0.34, 0.22, 0.13];
     const BRASS = [0.45, 0.36, 0.18], LEATHER = [0.16, 0.11, 0.08], GLASS = [0.25, 0.32, 0.36];
-    const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const mat = heldMaterial;
     // hatchet in a fist
     const H = [];
-    H.push(prep(new THREE.CylinderGeometry(0.055, 0.065, 0.5, 7), SLEEVE, M(0.05, -0.36, 0.2, 1.2, 0, 0)));
-    H.push(prep(new THREE.SphereGeometry(0.062, 7, 6), SKIN, M(0.0, -0.14, 0.0, 0, 0, 0, 1.05, 1.25, 1.1)));
-    for (let i = 0; i < 4; i++) H.push(prep(new THREE.CapsuleGeometry(0.017, 0.05, 2, 5), SKIN, M(-0.045, -0.1 - i * 0.03, 0.03, 0, 0, Math.PI / 2)));
+    H.push(...gripHand(0.026, { xf: M(0, -0.14, 0) })); // (render/hands.js)
     H.push(prep(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), WOOD, M(0, 0.06, 0)));
     H.push(prep(new THREE.BoxGeometry(0.05, 0.075, 0.05), STEEL, M(0, 0.34, 0)));           // eye
     H.push(prep(new THREE.BoxGeometry(0.17, 0.06, 0.022), STEEL, M(0.1, 0.33, 0)));         // cheek
     H.push(prep(new THREE.BoxGeometry(0.02, 0.12, 0.02), EDGE, M(0.19, 0.33, 0)));          // bit
     H.push(prep(new THREE.BoxGeometry(0.045, 0.06, 0.045), STEEL, M(-0.045, 0.34, 0)));      // poll
-    this.hatchet = new THREE.Mesh(merge(H), mat());
+    this.hatchet = new THREE.Mesh(merge(H, false), mat());
     this.hatchet.scale.setScalar(0.33);
     this.hatchet.visible = false;
     cam.add(this.hatchet);
@@ -91,16 +90,16 @@ export class Hotbar {
       B.push(prep(new THREE.CylinderGeometry(0.038, 0.038, 0.02, 10), BRASS, M(sx * 0.042, 0, -0.065, Math.PI / 2, 0, 0)));
       B.push(prep(new THREE.CylinderGeometry(0.028, 0.028, 0.02, 10), BRASS, M(sx * 0.042, 0, 0.065, Math.PI / 2, 0, 0)));
       B.push(prep(new THREE.CircleGeometry(0.03, 10), GLASS, M(sx * 0.042, 0, -0.076, Math.PI, 0, 0)));
-      B.push(prep(new THREE.SphereGeometry(0.05, 7, 6), SKIN, M(sx * 0.1, -0.02, 0.01, 0, 0, 0, 0.8, 1.1, 1.3)));
     }
     B.push(prep(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 6), BRASS, M(0, 0.01, 0, Math.PI / 2, 0, 0)));
-    this.glasses = new THREE.Mesh(merge(B), mat());
+    // a hand round each barrel, fingers over the top and the thumb beneath
+    B.push(...gripHand(0.036, { xf: M(0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(0.45, -0.8, 0.4) }), ...leftHand(0.036, { xf: M(-0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(-0.45, -0.8, 0.4) }));
+    this.glasses = new THREE.Mesh(merge(B, false), mat());
     this.glasses.visible = false;
     cam.add(this.glasses);
     // a cut willow pole with a hand line
-    const R = [prep(new THREE.CylinderGeometry(0.012, 0.025, 1.9, 5), WOOD, M(0, 0.85, 0)), prep(new THREE.SphereGeometry(0.06, 7, 6), SKIN, M(0, -0.05, 0, 0, 0, 0, 1.05, 1.25, 1.1)),
-      prep(new THREE.CylinderGeometry(0.055, 0.065, 0.5, 7), SLEEVE, M(0.05, -0.28, 0.2, 1.2, 0, 0)), prep(new THREE.CylinderGeometry(0.003, 0.003, 1.2, 3), [0.8, 0.78, 0.7], M(0, 1.2, 0.15, 0.35, 0, 0))];
-    this.pole = new THREE.Mesh(merge(R), mat());
+    const R = [prep(new THREE.CylinderGeometry(0.012, 0.025, 1.9, 5), WOOD, M(0, 0.85, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) }), prep(new THREE.CylinderGeometry(0.003, 0.003, 1.2, 3), [0.8, 0.78, 0.7], M(0, 1.2, 0.15, 0.35, 0, 0))];
+    this.pole = new THREE.Mesh(merge(R, false), mat());
     this.pole.scale.setScalar(0.4); this.pole.visible = false; cam.add(this.pole);
     // the view through the glasses: two overlapping circles
     const ov = this.overlay = document.createElement('canvas');
@@ -281,17 +280,17 @@ export class Hotbar {
     // hatchet: a chopping arc
     this.hatchet.visible = this.held === 'hatchet' && !g.hideVM;
     if (this.hatchet.visible) {
-      this.hatchet.position.set(0.22 + bx * 0.4, -0.25 + by * 0.3 - sw + th * 0.05, -0.42 - th * 0.12);
+      this.hatchet.position.set(0.22 + bx * 0.4, -0.215 + by * 0.3 - sw + th * 0.05, -0.42 - th * 0.12);
       this.hatchet.rotation.set(-0.25 - th * 1.3 + (1 - th) * 0.2 * (P.thrustT > 0.17 ? -1 : 0), 0.2, 0.3 - th * 0.2);
     }
     // glasses: low in the right hand, or up at your eyes
     this.glasses.visible = this.held === 'glasses' && !g.hideVM && r < 0.95;
     if (this.glasses.visible) {
-      this.glasses.position.set(lerp(0.17, 0, r) + bx * 0.3, lerp(-0.25, -0.01, r) + by * 0.3 - sw, lerp(-0.36, -0.12, r));
+      this.glasses.position.set(lerp(0.17, 0, r) + bx * 0.3, lerp(-0.2, -0.01, r) + by * 0.3 - sw, lerp(-0.36, -0.12, r));
       this.glasses.rotation.set(lerp(-0.5, 0, r), lerp(0.3, 0, r), lerp(0.25, 0, r));
     }
     this.pole.visible = this.held === 'line' && !g.hideVM;
-    if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.27 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
+    if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
     if (this._t === undefined || (this._t -= dt) < 0) { this._t = 0.3; this.refresh(); }
   }
 

@@ -39,6 +39,8 @@ npm run build    # static build in dist/
 
 ### What's in your hands
 
+Everything is held by the same hand (`src/render/hands.js`), and the hand is sculpted, not assembled: fingers, palm, thumb and wrist are soft volumes blended into one another the way flesh joins, and the one skin over them is meshed when the game loads. Built from separate tubes and balls, every piece gets its own ink outline and the hand reads as bones; as one skin, the ink draws only its outline and the creases between the fingers. Four jointed fingers close round whatever the handle is, tighter on a thin one, with the thumb locked over the near side; the skin darkens in the creases, the knuckles are a little redder and the nails paler. Behind it are a turned-back cuff and a wool sleeve leaving the picture where your elbow would be. Both hands show on the field glasses, and the lantern hangs from fingers hooked through its bail. What you hold lags a little behind a turn of your head and rides your breathing, and never burns out to white beside its own torch. `tools/handsview.mjs` photographs each tool from your own eye, then the hand alone turned about (`STUDIO=1` for only that).
+
 - **Torch (1):** your light and your only weapon against animals. A lit torch or lantern moves to your left hand when you take a one-handed tool in your right.
 - **Lantern (2):** steady light that rain doesn't put out. It burns kerosene.
 - **Hatchet (3):** chop what a tree can spare:

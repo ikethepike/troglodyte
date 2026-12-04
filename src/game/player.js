@@ -4,6 +4,7 @@ import { clamp, lerp } from '../util/noise.js';
 import { resolveCircle, resolveLimbs } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
+import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 
 const FLAME_V = /* glsl */`
 uniform float uTime; varying vec2 vUv; varying float vH;
@@ -68,14 +69,11 @@ export class Player {
     // arm + hand + torch
     const SLEEVE = [0.34, 0.22, 0.13], SKIN = [0.7, 0.52, 0.38], STICK = [0.38, 0.26, 0.16], WRAP = [0.5, 0.4, 0.28];
     const P = [];
-    P.push(prep(new THREE.CylinderGeometry(0.055, 0.065, 0.5, 7), SLEEVE, M(0.05, -0.12, 0.25, 1.2, 0, 0)));
-    P.push(prep(new THREE.SphereGeometry(0.06, 7, 6), SKIN, M(0.0, 0.04, 0.0, 0, 0, 0, 1.0, 1.2, 1.1)));
-    for (let i = 0; i < 4; i++) P.push(prep(new THREE.CapsuleGeometry(0.017, 0.05, 2, 5), SKIN, M(-0.045, 0.08 - i * 0.03, 0.03, 0, 0, Math.PI / 2)));
-    P.push(prep(new THREE.CapsuleGeometry(0.018, 0.05, 2, 5), SKIN, M(0.0, 0.1, 0.05, 0.6, 0, 0.6)));
+    P.push(...gripHand(0.037, { xf: M(0, 0.02, 0) })); // (render/hands.js)
     P.push(prep(new THREE.CylinderGeometry(0.034, 0.042, 0.62, 7), STICK, M(-0.01, 0.12, 0, 0, 0, 0)));
     P.push(prep(new THREE.CylinderGeometry(0.075, 0.05, 0.2, 8), WRAP, M(-0.01, 0.48, 0, 0, 0, 0), 0.3));
     P.push(prep(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 8), [0.12, 0.09, 0.07], M(-0.01, 0.58, 0)));
-    this.armMesh = new THREE.Mesh(merge(P), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    this.armMesh = new THREE.Mesh(merge(P, false), heldMaterial());
     vm.add(this.armMesh);
     // flame quads (crossed)
     this.flameU = { uTime: { value: 0 }, uPower: { value: 1 }, uTint: { value: new THREE.Color(1, 0.6, 0.2) } };
@@ -119,6 +117,10 @@ export class Player {
     this.lantern.visible = false;
     this.lantern.scale.setScalar(0.5);
     cam.add(this.lantern);
+    // the hand that carries it by the bail (it doesn't swing with the lantern), a right and a left
+    const lh = (parts) => { const m = new THREE.Mesh(merge(parts, false), heldMaterial()); m.visible = false; cam.add(m); return m; };
+    const bail = M(0, 0, 0, 0.4, 0, Math.PI / 2);
+    this.lanHandR = lh(gripHand(0.012, { xf: bail, elbow: new THREE.Vector3(0.35, -0.5, 0.8) })); this.lanHandL = lh(leftHand(0.012, { xf: bail, elbow: new THREE.Vector3(-0.35, -0.5, 0.8) }));
     // the hand and whatever it holds go on the mask layer (outlined firmly, hatched lightly: post.js),
     // including tools put in it later
     const mark = (o) => o.traverse((c) => { if (c.isMesh) c.layers.enable(MASK_LAYER); });
@@ -126,7 +128,7 @@ export class Player {
     vm.add = (...os) => { os.forEach(mark); return THREE.Group.prototype.add.apply(vm, os); };
     this.vm = vm;
     cam.add(vm);
-    this.vmBase = new THREE.Vector3(0.18, -0.25, -0.39);
+    this.vmBase = new THREE.Vector3(0.19, -0.215, -0.4);
     vm.scale.setScalar(0.4);
     vm.position.copy(this.vmBase);
     vm.rotation.set(-0.32, 0.15, 0.38);
@@ -351,18 +353,22 @@ export class Player {
 
     // viewmodel sway
     const vm = this.vm;
-    this.bobX = bobX; this.bobY = bobY;
+    // what you hold lags a little behind a turn of the head and rides your breathing (not the camera: the hands only)
+    { const k = 1 - Math.exp(-dt * 9), wy = this.yaw - (this._ly ?? this.yaw), wp = this.pitch - (this._lp ?? this.pitch); this._ly = this.yaw; this._lp = this.pitch;
+      this.lagX = lerp(this.lagX || 0, clamp(Math.atan2(Math.sin(wy), Math.cos(wy)) / Math.max(dt, 1e-3) * 0.012, -0.05, 0.05), k); this.lagY = lerp(this.lagY || 0, clamp(-wp / Math.max(dt, 1e-3) * 0.01, -0.04, 0.04), k); }
+    const hx = bobX + this.lagX, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004;
+    this.bobX = hx; this.bobY = hy;
     // which hand holds the light: the right if it's the chosen tool, else the left while it's lit
     const hb = g.hotbar, held = hb ? hb.held : 'torch', up = hb ? hb.raise > 0.5 : false;
     const torchSide = up ? 0 : held === 'torch' ? 1 : this.torchLit ? -1 : 0;
     const lanSide = up ? 0 : held === 'lantern' ? 1 : this.lanternLit ? -1 : 0;
     const th = torchSide === 1 && this.thrustT > 0 ? Math.sin((1 - this.thrustT / 0.35) * Math.PI) : 0;
     if (torchSide === 1) {
-      vm.position.set(this.vmBase.x + bobX * 0.4 - th * 0.06, this.vmBase.y + bobY * 0.3 + th * 0.06 + (this.torchLit ? 0 : -0.03), this.vmBase.z - th * 0.2);
+      vm.position.set(this.vmBase.x + hx * 0.4 - th * 0.06, this.vmBase.y + hy * 0.3 + th * 0.06 + (this.torchLit ? 0 : -0.03), this.vmBase.z - th * 0.2);
       vm.rotation.set(-0.32 - th * 0.7, 0.15, 0.38 - th * 0.15);
       vm.scale.set(0.4, 0.4, 0.4);
     } else {
-      vm.position.set(-0.2 + bobX * 0.3, -0.29 + bobY * 0.25, -0.42);
+      vm.position.set(-0.2 + hx * 0.3, -0.29 + hy * 0.25, -0.42);
       vm.rotation.set(-0.3, -0.15, -0.34);
       vm.scale.set(-0.4, 0.4, 0.4);
     }
@@ -384,9 +390,10 @@ export class Player {
     // kerosene lantern
     this.lantern.visible = lanSide !== 0 && !g.hideVM;
     this.lanternGlow.visible = this.lanternLit;
-    if (lanSide === 1) { this.lantern.position.set(0.2 + bobX * 0.3, -0.27 + bobY * 0.5, -0.42); this.lantern.scale.setScalar(0.5); }
-    else { this.lantern.position.set(-0.21 + bobX * 0.3, -0.28 + bobY * 0.5, -0.42); this.lantern.scale.setScalar(0.45); }
-    this.lantern.rotation.z = Math.sin(g.time * 1.7) * 0.05 + bobX * 0.6; // it swings on its bail
+    if (lanSide === 1) { this.lantern.position.set(0.2 + hx * 0.3, -0.27 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.5); }
+    else { this.lantern.position.set(-0.21 + hx * 0.3, -0.28 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.45); }
+    this.lantern.rotation.z = Math.sin(g.time * 1.7) * 0.05 + hx * 0.6; // it swings on its bail
+    for (const [h, on] of [[this.lanHandR, lanSide === 1], [this.lanHandL, lanSide === -1]]) { h.visible = this.lantern.visible && on; if (h.visible) { const s = this.lantern.scale.x; h.scale.setScalar(s * 0.68); h.position.copy(this.lantern.position); h.position.y += 0.275 * s; } }
     if (this.lanternLit) {
       ti = 15 * (0.97 + Math.sin(g.time * 3) * 0.02) * (1 - g.env.dayFactor * 0.6);
       this.lantern.getWorldPosition(this.torchWorld);
