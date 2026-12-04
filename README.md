@@ -197,7 +197,7 @@ Some things can only be done when the calendar, the weather and the land all say
   - It is up from mid-spring, carries a knot of **red berries** from late summer through autumn, yellows and is gone by winter. Out of season there is nothing to find.
   - A digging stick (a stick in the satchel) or the hatchet takes the root. Dug **red**, the berries go back in the hole and the patch is there again next year. Dug **green**, it is gone for good.
   - Ten look-alike patches of wild sarsaparilla grow in the same kind of place: no berries at the top of the stalk, and nothing under them.
-  - The root is the best trade there is (the digger gives most), and it can be chewed (a little energy). The digger works the patches within 700 m of his camp himself, red ones only, a few a season.
+  - The root is the best trade there is (the digger gives most), and it can be chewed (a little energy). The digger works the patches within 700 m of his camp himself, red ones only (so they come back), the nearest first, on most days he is about, and never one you are within 80 m of.
 - **Sugaring.** A **spile** (a stick and the hatchet) and a **bark bucket** (tinder and cordage), with the hatchet in your hand at the trunk of a big maple: **E** taps it. Up to six taps.
   - The sap runs on freeze and thaw. A spell below −1 °C in the valley loads the trees (about a fifth of a day fills them); when it then stands between 1 and about 12 °C the sap comes down, and the run spends what the freeze put by. No freeze behind the thaw, no run; frozen, no run; a warm spell stops it and uses up the charge.
   - Only in bare woods: a maple in leaf gives nothing, and a run in the fall is a third of one in late winter.
