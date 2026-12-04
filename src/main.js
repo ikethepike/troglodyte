@@ -472,8 +472,9 @@ class Game {
   }
 
   onDawn() {
-    if (this.state !== 'playing' || this.sleeping) return;
-    this.picked.clear(); this.harvested.clear();
+    if (this.state !== 'playing') return;
+    this.picked.clear(); this.harvested.clear(); // (slept through or not: what was picked over has had its night)
+    if (this.sleeping) return;
     this.chunks.refreshDetail();
     this.toast(`Dawn, day ${this.env.day}.`, true);
     this.save(true);
@@ -964,6 +965,7 @@ class Game {
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
+    d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2)]); // (your own: a ring of stones stays where you made it)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
@@ -993,6 +995,7 @@ class Game {
     this.aftermath.fromJSON(d.after);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
+    for (const [x, z, burn, smoky] of d.fires || []) { const f = makeCampfire(this, x, height(x, z), z); f.burn = burn; f.smoky = smoky; this.fires.push(f); }
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
