@@ -164,6 +164,10 @@ export const NOTES = {
   alarm: 'When the jays and squirrels start scolding, something is walking under them, and the side it comes from is where. When the whole woods go quiet at once, it is close.',
   carrion: 'Vultures turning low over one place, day after day, mean something is dead under them. Crows on the ground mean there is still meat on it.',
   scent: 'Meat, fish, blood and cooking carry a long way downwind, and everything with a nose comes to see. Hang food in a tree, away from your bed, and keep a fire.',
+  // --- other people (game/folk.js)
+  folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',
+  still: 'A still is run on quiet nights, up a dark hollow. Come up on one with your light showing, like an honest man, or do not come up on it at all.',
+  folkrob: 'There are few enough people out here that everybody knows who took what. A camp you go through is a camp that is done with you.',
 };
 
 // How far each thing carries on the wind, 0..1 (ecology.js: scent). An item that sets its own `smell` keeps it.

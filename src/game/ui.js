@@ -322,7 +322,7 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
         const n = SITE_NAME[s.kind]; c.strokeText(n, sx, sy - 14); c.fillText(n, sx, sy - 14);
       }
     }
-    for (const f of g.fires) if (f.burn > 0) { const [sx, sy] = toS(f.x, f.z); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill(); }
+    for (const f of g.fires) if (f.burn > 0 && (!f.folk || f.folk.met)) { const [sx, sy] = toS(f.x, f.z); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill(); }
     if (g.fire.active) {
       c.fillStyle = 'rgba(255,90,20,0.85)';
       for (const b of g.fire.burning.values()) { const [sx, sy] = toS(b.x, b.z); c.fillRect(sx - 1.5, sy - 1.5, 3, 3); }
