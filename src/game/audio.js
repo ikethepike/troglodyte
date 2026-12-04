@@ -553,6 +553,12 @@ export class Audio {
   wispTouch() { if (!this.ready) return; const o = this.out(0.35, 0, 1); this.tone(1760, 220, 1.5, 'sine', 0.4, o); this.whisper(); }
   wispPop() { if (!this.ready) return; this.tone(2200, 3300, 0.3, 'sine', 0.18, this.out(0.4, 0, 0.8)); }
   wispHum(level) { if (!this.ready) return; this.set(this.wispG.gain, level * 0.025, 0.3); }
+  // a rattlesnake: dry clicks too fast to count, swelling in and held
+  rattle(pos, from, dur = 1.3) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.5 * g + 0.02, p, 0.12, d), n = Math.floor(dur / 0.019);
+    for (let i = 0; i < n; i++) this.burst(0.012, rnd(5200, 7600), 1.2, 0.5 * Math.min(1, i / 7) * Math.min(1, (n - i) / 5), 'bandpass', o, null, i * 0.019 + rnd(0, 0.003), 0.001);
+  }
   hiss() { if (!this.ready) return; this.burst(0.7, 3500, 0.6, 0.16, 'highpass', null, this.pink, 0, 0.01); }
   whoosh(lit) { if (!this.ready) return; this.burst(0.3, lit ? 700 : 1300, 0.7, lit ? 0.25 : 0.14, 'bandpass', null, this.pink, 0, 0.06); if (lit) this.burst(0.25, 300, 0.7, 0.1, 'lowpass', null, this.brown, 0.03, 0.05); }
   chop() { if (!this.ready) return; const o = this.out(1, 0.1, 0.2); this.burst(0.05, 1200, 2, 0.35, 'bandpass', o, null, 0, 0.0008); this.burst(0.14, 380, 4, 0.3, 'bandpass', o, null, 0.004, 0.002); this.burst(0.1, 120, 0.8, 0.3, 'lowpass', o, this.brown, 0.002); }

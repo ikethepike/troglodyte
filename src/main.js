@@ -30,6 +30,7 @@ import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
 import { Ecology } from './game/ecology.js';
 import { Birds } from './game/birds.js';
+import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
@@ -133,6 +134,7 @@ class Game {
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
     this.folk = new Folk(this);     // other people in the hills: seasonal camps, barter, news (game/folk.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
+    this.snakes = new Snakes(this); // rattlesnakes on the south rocks, copperheads in the leaves (game/snakes.js)
     this.birds = new Birds(this);   // birds and small life as signs (game/birds.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
     this.sim = (days, step) => this.debug.sim(days, step);
@@ -192,6 +194,7 @@ class Game {
     this.beacons.init();
     this.work.init();
     this.folk.init();
+    this.snakes.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -423,6 +426,7 @@ class Game {
 
   // ===================================================================== game flow
   newGame() {
+    this.snakes.fromJSON(null);
     const rnd = mulberry32(this.seed + 5);
     // what you happen to have on you is part of the challenge
     this.inv.add('matches', 3 + Math.floor(rnd() * 5));
@@ -594,6 +598,7 @@ class Game {
   }
 
   interact(o) {
+    if (this.snakes.hand()) return; // (a hand put down beside a snake)
     if (this.folk.interact(o) || this.work.interact(o)) return;
     if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
@@ -987,6 +992,7 @@ class Game {
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
+    d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
@@ -1017,6 +1023,7 @@ class Game {
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
+    this.snakes.fromJSON(d.snakes);
     this.folk.fromJSON(d.folk);
     this.titleFire.burn = 0;
     this.chunks.reset();
@@ -1194,6 +1201,7 @@ class Game {
     G.uPlayer.value.copy(P.pos);
     this.eco.update(dt);
     this.birds.update(dt);
+    this.snakes.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
     for (const D of this.doors || []) {

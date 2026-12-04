@@ -180,6 +180,7 @@ export class UI {
     if (has('geese') && ((y > 2.2 && y < 3.0) || y > 3.8 || y < 0.4)) out.push(y > 2.2 && y < 3.0 ? 'The geese are going south down the big river.' : 'The geese are coming back north.');
     if (has('rainfire') && (phz === 'prefront' || phz === 'warmfront' || W_.rain > 0.2)) out.push('Rain, or rain coming. A fire wants a roof over it tonight.');
     if (has('footing')) { if ((env.glaze || 0) > 0.1) out.push('Everything is glazed with ice. The steep ground is not to be hurried on.'); else if (G.uWet.value > 0.3 && Math.max(G.uAutumn.value * 0.8, bare) > 0.4) out.push('Wet leaves on the hillsides today. Mind your feet going down.'); }
+    if (has('rattler') && g.snakes) out.push(g.snakes.outlook());
     if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
     if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
     return `<h4>Almanac</h4><div class="sub">${head}</div>${out.map((l) => `<div class="sub">· ${l}</div>`).join('')}`;
@@ -232,7 +233,7 @@ export class UI {
     const why = {
       cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
       thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.',
-      lightning: 'Lightning found you on the ridge.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.',
+      lightning: 'Lightning found you on the ridge.', drown: 'The water took you downstream.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
       fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.',
     }[cause] || 'The mountains kept you.';
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>
