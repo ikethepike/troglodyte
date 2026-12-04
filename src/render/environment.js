@@ -44,6 +44,17 @@ void main(){
   c += vec3(1.0, 0.95, 0.85) * smoothstep(0.99996, 0.99999, dot(d, pol)) * uStars * 3.0;
   vec3 dub = normalize(vec3(0.18, 0.4, -0.9)), mer = normalize(vec3(0.16, 0.33, -0.93));
   c += vec3(1.0, 0.9, 0.75) * (smoothstep(0.99997, 0.99999, dot(d, dub)) + smoothstep(0.99997, 0.99999, dot(d, mer))) * uStars * 2.2;
+  // a shooting star now and then: a short stroke across a quarter of the sky, gone in half a second
+  if (uStars > 0.3) {
+    float slot = floor(uTime / 9.0), ph = (uTime - slot * 9.0) / 0.55, r1 = fract(sin(slot * 12.9898) * 43758.5453), r2 = fract(sin(slot * 78.233) * 24634.6345);
+    if (r1 < 0.3 && ph < 1.0) {
+      float a0 = r2 * 6.283, a1 = a0 + 1.9 + r1 * 3.0;
+      vec3 m0 = normalize(vec3(cos(a0) * 0.75, 0.55 + r2 * 0.35, sin(a0) * 0.75)), m1 = normalize(m0 + vec3(cos(a1), -0.45, sin(a1)) * 0.3);
+      vec3 head = normalize(mix(m0, m1, ph)), tail = normalize(mix(m0, m1, max(0.0, ph - 0.28)));
+      vec3 ax = head - tail; float tt = clamp(dot(d - tail, ax) / max(dot(ax, ax), 1e-8), 0.0, 1.0);
+      c += vec3(1.0, 0.97, 0.88) * (1.0 - smoothstep(0.0, 0.0022, length(d - (tail + ax * tt)))) * tt * (1.0 - ph * ph) * uStars * 2.5;
+    }
+  }
   // the moon, as much of it as the sun lights: a crescent after new, the right half at first quarter, the
   // whole disc at full; the dark of it faintly there (earthshine)
   vec3 mx = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir)), my = cross(uMoonDir, mx);
