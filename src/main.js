@@ -12,7 +12,8 @@ import { FloodWreck } from './game/floodwreck.js';
 import { HouseFire } from './game/housefire.js';
 import { RoomSmoke } from './render/roomsmoke.js';
 import { Weathering } from './game/weathering.js';
-import { segObb } from './world/structure/obb.js';
+import * as OBB from './world/structure/obb.js';
+const { segObb } = OBB;
 import { InkPost, MASK_LAYER } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
 import { FarLand } from './render/farland.js';
@@ -48,7 +49,7 @@ import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
 import * as WG from './world/worldgen.js';
-window.THREE = THREE; window.G = G; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
+window.THREE = THREE; window.G = G; window.OBB = OBB; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
 window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
 window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
@@ -425,7 +426,7 @@ class Game {
     for (const f of this.floors) {
       if (Math.abs(x - f.x) > f.br + 0.1 || Math.abs(z - f.z) > f.br + 0.1) continue;
       const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
-      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65) { gnd = f.y; onFloor = true; }
+      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65 && (!f.solid || f.solid(x, z))) { gnd = f.y; onFloor = true; } // (a floor with boards gone: only where one is left)
     }
     return { ground: gnd, onFloor };
   }

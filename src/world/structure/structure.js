@@ -269,7 +269,7 @@ export class Structure {
           if (obbContainsXZ(m.obb, p.x, p.z, 0.02)) hit.add(m.i);
         }
       }, 0.5);
-      if (hit.size) this.floorL.push({ f, ms: [...hit], on: true, pts });
+      if (hit.size) { const L = { f, ms: [...hit], on: true, pts }; this.floorL.push(L); f.solid = (x, z) => this.floorSolid(L, x, z); }
     }
     // rooms: what is over them (the roof, a ceiling, a loft floor), sampled on a grid
     for (const f of g.indoors) {
@@ -285,6 +285,13 @@ export class Structure {
       if (cov0 < 0.3) continue; // (not this building's room)
       this.rooms.push({ f, cells, cov0, on: true, cover: 1 });
     }
+  }
+  // is there still a board of this floor under a point (world)?
+  floorSolid(L, x, z) {
+    if (L.ms.every((i) => this.members[i].state === STANDING)) return true;
+    const lp = this.toLocal(_w.set(x, L.f.y, z));
+    for (const i of this.restCell2(lp.x, lp.z)) { const m = this.members[i]; if (m.state !== STANDING) continue; const A = obbAabb(m.obb); if (Math.abs(A.y1 - lp.y) < 0.12 && A.y1 - A.y0 < 0.6 && obbContainsXZ(m.obb, lp.x, lp.z, 0.1)) return true; }
+    return false;
   }
   // the floor (structure space) at a point: the highest floor member a body would stand on near ground level
   baseY(lx, lz) {
@@ -308,8 +315,7 @@ export class Structure {
     }
     for (const L of this.floorL) {
       if (!L.on) continue;
-      const v = L.ms.filter(standing).length / L.ms.length;
-      if (v < 0.5) { const i = g.floors.indexOf(L.f); if (i >= 0) g.floors.splice(i, 1); L.on = false; }
+      if (!L.ms.some(standing)) { const i = g.floors.indexOf(L.f); if (i >= 0) g.floors.splice(i, 1); L.on = false; } // (else: you stand where a board still is: floorSolid)
     }
     for (const R of this.rooms) {
       if (!R.on) continue;

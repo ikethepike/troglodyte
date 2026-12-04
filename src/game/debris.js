@@ -3,7 +3,7 @@ import { groundAt, waterAt } from '../world/worldgen.js';
 import { boxCollider } from '../util/spatial.js';
 import { merge } from '../world/geometries.js';
 import { MATS as SMATS, STANDING } from '../world/structure/structure.js';
-import { obbCorners, segObb, obbContainsXZ } from '../world/structure/obb.js';
+import { obbCorners, segObb, obbContainsXZ, obbTouch } from '../world/structure/obb.js';
 
 // What comes down: every member that falls out of a building (a rafter, a course of shakes, a door, a stone
 // of the chimney) becomes a piece that falls, strikes, tumbles and comes to rest: on the ground, on the floor
@@ -47,6 +47,9 @@ export class Debris {
     let lo = 1e9, top = -1e9; for (const cc of _c) lo = Math.min(lo, cc.y);
     for (const cc of _c) top = Math.max(top, this.support(cc.x, cc.z, o.pos.y, o.m, true)); // (onto a floor under where it was)
     p.pos.y += top - lo; p.mesh.position.copy(p.pos);
+    // (not through a wall or a bed: turned another way, or nearer the middle of the room; else it went to rot)
+    if (this.clips(p) && (o.tries = (o.tries || 0) + 1) < 7) { o.outward *= 0.4; o.pos = o.pos.clone().lerp(o.center, 0.25).setY(o.pos.y); return this.layPiece(o, rnd); }
+    if (this.clips(p)) { if (o.m) o.m.state = 2; return; }
     this.rest(p);
   }
   // back where it lay when the game was saved
@@ -56,6 +59,26 @@ export class Debris {
     const p = { S, m, g, mat: S.mat, pos, q, u: m.obb.u, h: m.obb.h, mass: m.mass, burn: 0 };
     p.mesh = new THREE.Mesh(g, S.mat); p.mesh.position.copy(pos); p.mesh.quaternion.copy(q);
     this.rest(p);
+  }
+  // does a piece at rest cut into anything still standing? (more than a couple of centimetres)
+  clips(p) {
+    const box = { c: p.pos, u: p.u.map((u) => u.clone().applyQuaternion(p.q)), h: p.h.map((v) => Math.max(0.005, v - 0.025)) };
+    let hit = false;
+    this.game.structures?.near(p.pos.x, p.pos.z, Math.max(...p.h) + 1, (S) => {
+      if (hit) return;
+      const Mi = S.Mi, rq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(Mi));
+      const lb = { c: S.toLocal(box.c.clone()), u: box.u.map((u) => u.clone().applyQuaternion(rq)), h: box.h };
+      const seen = new Set(), pts = [lb.c, ...obbCorners(lb, [])];
+      // (and along its length: a long piece crosses members its ends and middle don't)
+      const k = lb.h[0] >= lb.h[1] && lb.h[0] >= lb.h[2] ? 0 : lb.h[1] >= lb.h[2] ? 1 : 2, n = Math.ceil(lb.h[k] / 0.2);
+      for (let q = -n; q <= n; q++) pts.push(lb.c.clone().addScaledVector(lb.u[k], (q / n) * lb.h[k]));
+      for (const cc of pts) for (const i of S.restCell2(cc.x, cc.z)) {
+        if (seen.has(i)) continue; seen.add(i);
+        const m = S.members[i]; if (m.state !== STANDING || m === p.m) continue;
+        if (obbTouch(lb, m.obb, 0)) { hit = true; return; }
+      }
+    });
+    return hit;
   }
   // a door torn off its hinges
   dropDoor(D, rnd = null) {
@@ -97,6 +120,22 @@ export class Debris {
     });
     return top;
   }
+  // a point (world) inside a member still standing: the shortest way out of it, in the world, or null
+  pushOut(pt, self) {
+    let best = null, bl = 1e9;
+    this.game.structures?.near(pt.x, pt.z, 1.5, (S) => {
+      const lp = S.toLocal(_a.copy(pt));
+      for (const i of S.restCell2(lp.x, lp.z)) {
+        const m = S.members[i]; if (m.state !== STANDING || m === self) continue;
+        const o = m.obb; _r.subVectors(lp, o.c);
+        let k = -1, pen = 1e9, sg = 1;
+        for (let a = 0; a < 3; a++) { const d = _r.dot(o.u[a]), pa = o.h[a] - Math.abs(d); if (pa <= 0.004) { k = -2; break; } if (pa < pen) { pen = pa; k = a; sg = d < 0 ? -1 : 1; } }
+        if (k < 0 || pen > 0.6 || pen >= bl) continue;
+        bl = pen; best = o.u[k].clone().multiplyScalar(sg * (pen + 0.004)).transformDirection(S.M).multiplyScalar(pen + 0.004);
+      }
+    });
+    return best;
+  }
   step(p, dt) {
     p.t += dt;
     const g = this.game;
@@ -136,6 +175,16 @@ export class Debris {
         p.spin.addScaledVector(rn, j / p.I);
         // a hard strike on what's below: a weak member gives way under a heavy piece
         if (-_v.y > 4 && p.mass > 30) this.strikeBelow(c, p, -_v.y);
+      }
+    }
+    // the walls and what else still stands: pushed out of it, the speed into it lost
+    if (p.m !== undefined) {
+      const pts = [..._c, p.pos];
+      for (const c of pts) {
+        const push = this.pushOut(c, p.m); if (!push) continue;
+        p.pos.add(push); _n.copy(push).normalize(); const vn = p.vel.dot(_n); if (vn < 0) p.vel.addScaledVector(_n, -1.2 * vn);
+        p.vel.multiplyScalar(0.85); p.spin.multiplyScalar(0.8); p.contact = p.contact || push.y > 0.5 * push.length();
+        break; // (one a step: the next step finds the next)
       }
     }
     if (p.contact) {

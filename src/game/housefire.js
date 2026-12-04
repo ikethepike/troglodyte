@@ -33,7 +33,7 @@ export class HouseFire {
   // the floor members right under a point (structure space)
   under(S, x, y, z) {
     const lp = S.toLocal(_v.set(x, y, z)), out = [];
-    for (const i of S.restCell2(lp.x, lp.z)) { const m = S.members[i]; if (m.state !== STANDING) continue; const A = obbAabb(m.obb); if (A.y1 > lp.y + 0.15 || A.y1 < lp.y - 0.5) continue; if (obbContainsXZ(m.obb, lp.x, lp.z, 0.15)) out.push(m); }
+    for (const i of S.restCell2(lp.x, lp.z)) { const m = S.members[i]; if (m.state !== STANDING) continue; const A = obbAabb(m.obb); if (A.y1 > lp.y + 0.15 || A.y1 < lp.y - 0.5) continue; if (obbContainsXZ(m.obb, lp.x, lp.z, 0.45)) out.push(m); } // (the boards the fire's bed covers)
     return out;
   }
   // ---------------------------------------------------------------- setting a member alight
@@ -129,7 +129,7 @@ export class HouseFire {
           const n = S.members[j]; if (n.state !== STANDING || n.burn > 0) continue;
           const f = SMATS[n.mat]?.fuel ?? 0; if (f <= 0.05) continue;
           const dy = n.obb.c.y - m.obb.c.y, k = dy > 0.15 ? 1.6 : dy < -0.15 ? 0.35 : 1;
-          n.heat = (n.heat || 0) + dt * 0.022 * k * f * (1 - (n.wet || 0)) * (0.7 + n.wx * 0.6);
+          n.heat = (n.heat || 0) + dt * 0.03 * k * f * (1 - (n.wet || 0)) * (0.7 + n.wx * 0.6);
           if (n.heat > 1) add.push(n);
         }
         if (m.cond <= 0.08) { B.set.delete(m); m.burn = 0; if (Math.random() < 0.45) S.remove(m, 'fire'); else { m.char = 1; S.fall(m, 'fire'); } B.changed = true; }
@@ -192,17 +192,29 @@ export class HouseFire {
     const all = [];
     for (const [S, B] of this.burning) {
       let n = 0; _w.set(0, 0, 0);
-      // (what shows: the outside of it first, the roof, then the nearest)
-      for (const m of B.set) { const p = S.toWorld(_v.copy(m.obb.c)); _w.add(p); n++; all.push([p.distanceToSquared(P) * (m.layer === 'outer' || m.kind === 'roofing' ? 0.15 : m.layer === 'inner' ? 0.6 : 1), p.clone(), m]); }
+      for (const m of B.set) {
+        const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2;
+        // up its length a flame every metre or so, sitting on its top face (not stood up inside it)
+        const top = o.h[0] * Math.abs(o.u[0].y) + o.h[1] * Math.abs(o.u[1].y) + o.h[2] * Math.abs(o.u[2].y);
+        const nf = Math.max(1, Math.min(3, Math.round(2 * o.h[k] / 1.1)));
+        const vis = m.layer === 'outer' || m.kind === 'roofing' ? 0.15 : m.layer === 'inner' ? 0.6 : 1;
+        for (let q = 0; q < nf; q++) {
+          const t = nf === 1 ? 0 : (q / (nf - 1) - 0.5) * 1.6 * o.h[k];
+          const lp = _v.copy(o.c).addScaledVector(o.u[k], t); lp.y += top;
+          const p = S.toWorld(lp, new THREE.Vector3());
+          if (q === 0) { _w.add(p); n++; }
+          all.push([p.distanceToSquared(P) * vis, p, m]);
+        }
+      }
       if (n) { B.light.pos.copy(_w.multiplyScalar(1 / n)).y += 1; B.light.intensity = Math.min(60, 10 + n * 1.2); }
     }
     all.sort((a, b) => a[0] - b[0]);
-    const N = Math.min(44, all.length);
-    while (this.flames.length < N) { const f = makeFlame(0.9, 1.4); g.scene.add(f); this.flames.push(f); }
+    const N = Math.min(64, all.length);
+    while (this.flames.length < N) { const f = makeFlame(0.8, 1.1); g.scene.add(f); this.flames.push(f); }
     this.flames.forEach((f, i) => {
       if (i >= N) { f.visible = false; return; }
-      const [, p, m] = all[i], s = Math.min(3.2, 0.9 + m.long * 0.35) * Math.min(1, m.burnT / 6 + 0.3);
-      f.visible = true; f.position.copy(p); f.position.y -= 0.2; f.scale.set(s, s * 1.3, s); f.userData.u.uPower.value = Math.min(1, m.burn);
+      const [, p, m] = all[i], s = (0.75 + Math.min(0.55, Math.sqrt(m.vol) * 0.9)) * Math.min(1, m.burnT / 5 + 0.35);
+      f.visible = true; f.position.copy(p); f.scale.set(s, s * 1.1, s); f.userData.u.uPower.value = Math.min(1, m.burn);
     });
     // smoke: a column off each burning building, at the vents of each smoky room
     const want = [];

@@ -289,7 +289,16 @@ export function windowUnit(b, f, op, T, o = {}) {
     for (const sd of [-1, 1]) {
       const hang = rnd() < 0.2; // (one hanging by a hinge)
       const t0 = c + sd * (w / 2 + 0.1), t1 = t0 + sd * w / 2;
-      if (hang) { const a = f.P(t0 + sd * 0.05, y1 - 0.1, oo + 0.06), e = f.P(t1, y0 + 0.2, oo + 0.25); beam(b, a, e, 0.04, w / 2 - 0.02, o.shutterC || C.board, 0.08); }
+      if (hang) {
+        // a panel turned down about its top hinge, in the plane of the wall (one hinge left: it swings out a little)
+        const hw = w / 2 - 0.02, hh = y1 - y0 - 0.04, g = new THREE.BoxGeometry(hw, hh, 0.03);
+        const up = new THREE.Vector3(0, 1, 0), nrm = f.axis === 'x' ? new THREE.Vector3(0, 0, f.out) : new THREE.Vector3(f.out, 0, 0);
+        const along = new THREE.Vector3().crossVectors(up, nrm), tdir = f.axis === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1), k = sd * Math.sign(along.dot(tdir)); // (a right-handed frame: the panel not turned inside out)
+        g.translate(k * hw / 2, -hh / 2, 0); g.rotateZ(k * (0.35 + rnd() * 0.5)); g.rotateY(k * 0.15);
+        const m = new THREE.Matrix4().makeBasis(along, up, nrm);
+        m.setPosition(f.P(t0, y1 - 0.02, oo + 0.07));
+        b.geom(g, o.shutterC || C.board, m, 0.08);
+      }
       else f.boxAt(b, Math.min(t0, t1), Math.max(t0, t1), y0 + 0.02, y1 - 0.02, oo + 0.05, oo + 0.08, o.shutterC || C.board, 0.08);
     }
   }
@@ -494,7 +503,8 @@ export function gableBoards(b, x, out, zc, half, yP, p, o = {}) {
 // ridge. Stones laid in courses (each course a member; a chimney comes down course by course).
 export function stoneChimney(b, xW, out, zc, yF, yTop, o = {}) {
   const rnd = b.rnd, W = o.w || 1.7, D = o.d || 1.0, fw = o.fw || 1.0, fh = o.fh || 0.95, SW = 0.78, SD = 0.66;
-  const g0 = (() => { const [wx, wz] = b.w(xW + out * D / 2, zc); return Math.min(yF - 0.4, b.groundY(wx, wz) - b.y) - 0.3; })();
+  // (down to the lowest ground under its footprint: on a slope the downhill side reaches down to it)
+  const g0 = (() => { let g = yF - 0.4; for (const a of [0, 0.5, 1]) for (const c of [-0.5, 0, 0.5]) { const [wx, wz] = b.w(xW + out * D * a, zc + c * W); g = Math.min(g, b.groundY(wx, wz) - b.y); } return g - 0.3; })();
   const yS = yF + fh + 0.9; // (the shoulders)
   let y = g0, k = 0;
   while (y < yTop) {
@@ -502,7 +512,7 @@ export function stoneChimney(b, xW, out, zc, yF, yTop, o = {}) {
     const s = Math.max(0, Math.min(1, (y - yS) / 0.6)), w = W + (SW - W) * s, d = D + (SD - D) * s;
     const x0 = xW, x1 = xW + out * d, xa = Math.min(x0, x1), xb = Math.max(x0, x1), za = zc - w / 2, zb = zc + w / 2;
     const fire = y < yF + fh && yy > yF - 0.05; // (at the firebox: open on the room side)
-    b.member({ mat: 'stone', kind: 'chimney', anchor: k < 3 && y < yF }, () => {
+    b.member({ mat: 'stone', kind: 'chimney', anchor: y < g0 + 0.6 }, () => {
       const T = new Tris();
       const course = (u0, u1, axis, fixed, thick) => {
         let u = u0;
@@ -531,7 +541,7 @@ export function stoneChimney(b, xW, out, zc, yF, yTop, o = {}) {
   // the lintel stone and the hearth
   b.as({ mat: 'stone', kind: 'lintel' });
   b.box(0.3, 0.24, fw + 0.5, xW + out * 0.15, yF + fh + 0.12, zc, C.stone[2], 0, 0, 0, 0.05);
-  b.as({ mat: 'stone', kind: 'hearth', anchor: true });
+  b.as({ mat: 'stone', kind: 'hearth' }); // (on the floor and against the firebox: held by them)
   b.box(0.7, 0.06, fw + 0.6, xW - out * 0.25, yF + 0.0, zc, C.stone[0], 0, 0, 0, 0.06);
   b.box(D - 0.2, 0.08, fw - 0.05, xW + out * (D / 2 - 0.1), yF - 0.02, zc, tint(C.stone[4], 0.6), 0, 0, 0, 0.05); // (the firebox floor, black)
   b.as({ mat: 'stone', kind: 'chimney' });

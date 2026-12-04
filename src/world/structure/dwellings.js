@@ -50,7 +50,9 @@ function ceiling(b, x0, x1, z0, z1, y, o = {}) {
   for (let i = 0; i <= nj; i++) b.box(0.06, 0.15, z1 - z0, x0 + (x1 - x0) * i / nj, y + 0.095, (z0 + z1) / 2, C.frame, 0, 0, 0, 0.05);
   b.as({ mat: 'board', kind: o.loft ? 'floor' : 'ceiling', layer: 'inner', salvage: true });
   const n = Math.ceil((z1 - z0) / 0.2);
-  for (let i = 0; i < n; i++) b.box(x1 - x0, 0.022, (z1 - z0) / n + 0.004, (x0 + x1) / 2, y + 0.011, z0 + (i + 0.5) * (z1 - z0) / n, tint(o.col || C.inner, 0.9 + rnd() * 0.15), 0, 0, 0, 0.04);
+  // (a ceiling's boards are nailed up under the joists; a loft's floor is laid on top of them)
+  const by = o.loft ? y + 0.17 + 0.011 : y + 0.011;
+  for (let i = 0; i < n; i++) b.box(x1 - x0, 0.022, (z1 - z0) / n + 0.004, (x0 + x1) / 2, by, z0 + (i + 0.5) * (z1 - z0) / n, tint(o.col || C.inner, 0.9 + rnd() * 0.15), 0, 0, 0, 0.04);
   b.as(null);
 }
 // a partition across the house at x (or z), with a doorway: studs and boards both sides
@@ -64,6 +66,8 @@ function partition(b, axis, fixed, a0, a1, y0, y1, door) {
     for (const [s0, s1] of spans(a0, a1, cuts)) { f.boxAt(b, s0, s1, y, yy, -0.07, -0.05, tint(C.inner, 0.9 + rnd() * 0.15), 0.03); f.boxAt(b, s0, s1, y, yy, 0.05, 0.07, tint(C.inner, 0.9 + rnd() * 0.15), 0.03); }
   }
   b.as(null);
+  // (what you bump into: the partition, its doorway open)
+  for (const [s0, s1] of spans(a0, a1, ops.map((o) => [o.c - o.w / 2 + 0.05, o.c + o.w / 2 - 0.05]))) { const m = (s0 + s1) / 2, h = (s1 - s0) / 2; if (axis === 'x') b.collideBox(m, fixed, h, 0.1, 0, b.y - 1, b.y + y1 + 0.2); else b.collideBox(fixed, m, 0.1, h, 0, b.y - 1, b.y + y1 + 0.2); }
   return { f, ops };
 }
 
@@ -93,11 +97,11 @@ export function logHouse(b, o = {}) {
   for (const W of walls) for (const op of W.ops) { if (op.door) { doorCasing(b, W.f, op, T); hangDoor(b, W.f, op, { col: tint(C.sill, 1.1), jambs: true }); } else if (!op.fire) windowUnit(b, W.f, op, T, { trim: null, rows: 2, cols: 2, shutters: rnd() < 0.3 }); }
   // the loft over the back half, a ladder up to it
   const top = pen.top;
-  ceiling(b, x0 + T / 2, x1 - T / 2, z0 + T / 2, -0.2, top - 0.17, { loft: true, col: C.floor });
+  ceiling(b, x0 + T / 2, x1 - T / 2, z0 + T / 2, -0.2, top - 0.36, { loft: true, col: C.floor }); // (its boards under the rafters' feet)
   b.as({ mat: 'board', kind: 'ladder', layer: 'content' });
   const lx = side < 0 ? x1 - 0.7 : x0 + 0.7;
   for (const s of [-0.2, 0.2]) beam(b, new THREE.Vector3(lx + s, FY, 0.4), new THREE.Vector3(lx + s, top - 0.15, -0.15), 0.05, 0.06, C.frame);
-  for (let k = 1; k < 7; k++) { const t = k / 7; b.box(0.44, 0.04, 0.04, lx, FY + (top - 0.15 - FY) * t, 0.4 - 0.55 * t, C.frame, 0, 0, 0, 0.05); }
+  for (let k = 1; k < 7; k++) { const t = k / 7; b.box(0.44, 0.04, 0.04, lx, FY + (top - 0.33 - FY) * t, 0.4 - 0.55 * t, C.frame, 0, 0, 0, 0.05); }
   b.as(null);
   // the roof: ridge along x, gables boarded
   const p = o.pitch ?? 0.7 + rnd() * 0.2, half = HD + T / 2;
@@ -227,10 +231,10 @@ export function frameHouse(b, o = {}) {
   if (two) {
     const yU = FY + H / 2;
     ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yU - 0.2, { col: C.floor, loft: true });
-    b.floor(0, 0, HW - 0.15, HD - 0.15, yU - 0.2 + 0.172);
+    b.floor(0, 0, HW - 0.15, HD - 0.15, yU - 0.2 + 0.192);
     // the stair, up the hall from the front door to the back wall
     b.as({ mat: 'board', kind: 'stair', layer: 'content' });
-    const n = 13, rise = (yU - 0.2 + 0.17 - FY) / n, run = (HD * 2 - 1.6) / n;
+    const n = 13, rise = (yU - 0.2 + 0.192 - FY) / n, run = (HD * 2 - 1.6) / n;
     for (let k = 1; k <= n; k++) { const zz = HD - 1.3 - k * run, yy = FY + k * rise; b.box(0.9, 0.04, run + 0.03, -0.45, yy - 0.02, zz, C.floor, 0, 0, 0, 0.05); b.floor(-0.45, zz, 0.45, run / 2, yy); }
     beam(b, new THREE.Vector3(-0.92, FY, HD - 1.3), new THREE.Vector3(-0.92, yU, HD - 1.3 - n * run), 0.05, 0.25, C.frame);
     b.as(null);
@@ -298,8 +302,9 @@ export function frameHouse(b, o = {}) {
     const bx = bedR.x + (bedR.hx - 0.75) * (door.c > 0 ? -1 : 1);
     F('bed', Math.max(ins.x0 + 0.55, Math.min(ins.x1 - 0.55, bx)), back, 0);
     if (o.chimney === 'pipe' || o.chimney === 'flue') F('stove', o.chimney === 'flue' ? HW * 0.2 + 0.25 : HW - 0.35, o.chimney === 'flue' ? -0.2 + 0.15 : -HD * 0.3 + 0.15, Math.PI, { pipeTo: o.chimney === 'pipe' ? yW1 - 0.2 : yW1 - 0.1 });
-    F('table', R0.x * 0.3 + (rnd() - 0.5), R0.z + 0.3, rnd() * 0.3);
-    F('chair', R0.x * 0.3 + 0.4, R0.z + 0.95, Math.PI + (rnd() - 0.5) * 0.6, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });
+    const tX = o.rooms === 'hall' ? R0.x : R0.x * 0.3 + (rnd() - 0.5) * 0.6; // (in its room: the I-house's hall is the stair's)
+    F('table', tX, R0.z + 0.3, rnd() * 0.3);
+    F('chair', tX + 0.4, R0.z + 0.95, Math.PI + (rnd() - 0.5) * 0.6, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });
     F('shelf', ins.x0 + 0.7, ins.z0 + 0.15, 0);
     if (rnd() < 0.7) F('trunk', ins.x1 - 0.55, ins.z1 - 0.4, Math.PI / 2);
     if (rnd() < 0.6) F('washstand', ins.x1 - 0.4, ins.z0 + 0.3, 0);
@@ -320,7 +325,7 @@ export function logCrib(b, o = {}) {
   const rnd = b.rnd, HW = o.hw ?? 1.3, HD = o.hd ?? 1.2, FY = o.fy ?? 0.2, H = o.H ?? 2.0, T = 0.24, hewn = o.hewn ?? false;
   const door = { c: 0, w: 0.9, y0: FY, y1: FY + 1.7, door: true }, ops = { front: o.noDoor ? [] : [door], back: [], left: [], right: [] };
   if (!o.onGround) piersRound(b, -HW, HW, -HD, HD, FY - 0.23);
-  if (o.floor !== false) floorFrame(b, -HW, HW, -HD, HD, FY);
+  if (o.floor !== false) { floorFrame(b, -HW, HW, -HD, HD, FY); b.floor(0, 0, HW, HD, FY); }
   const pen = logPen(b, -HW, HW, -HD, HD, FY - 0.03, H, { hewn, ...ops, logC: o.logC });
   const walls = boxWalls(-HW, HW, -HD, HD, ops);
   for (const W of walls) for (const op of W.ops) if (op.door) { doorCasing(b, W.f, op, T); hangDoor(b, W.f, op, { jambs: true }); }
@@ -337,7 +342,7 @@ export function boardShed(b, o = {}) {
   const rnd = b.rnd, HW = o.hw ?? 0.65, HD = o.hd ?? 0.65, FY = o.fy ?? 0.1, H = o.H ?? 2.0, T = 0.08;
   const door = { c: 0, w: 0.8, y0: FY, y1: FY + 1.8, door: true }, ops = { front: [door], back: [], left: [], right: [] };
   for (const [x, z] of [[-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD]]) stonePier(b, x, z, FY - 0.05, 0.3);
-  floorFrame(b, -HW, HW, -HD, HD, FY, { sill: 0.1 });
+  floorFrame(b, -HW, HW, -HD, HD, FY, { sill: 0.1 }); b.floor(0, 0, HW, HD, FY);
   const walls = boxWalls(-HW, HW, -HD, HD, ops);
   for (const W of walls) frameWall(b, W.f, FY - 0.02, FY + H, W.ops, { siding: 'batten', inner: C.board });
   for (const W of walls) for (const op of W.ops) if (op.door) { doorCasing(b, W.f, op, T); const D = hangDoor(b, W.f, op); }
@@ -351,7 +356,7 @@ export function boardShed(b, o = {}) {
 export function cornCrib(b) {
   const rnd = b.rnd, HW = 1.5, HD = 0.85, FY = 0.65, H = 2.0;
   for (const [x, z] of [[-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD], [0, -HD], [0, HD]]) stonePier(b, x, z, FY - 0.2, 0.32);
-  floorFrame(b, -HW, HW, -HD, HD, FY, { bw: 0.12 });
+  floorFrame(b, -HW, HW, -HD, HD, FY, { bw: 0.12 }); b.floor(0, 0, HW, HD, FY);
   b.as({ mat: 'board', kind: 'post' });
   for (const [x, z] of [[-HW, -HD], [HW, -HD], [-HW, HD], [HW, HD]]) b.box(0.1, H, 0.1, x, FY + H / 2, z, C.frame, 0, 0, 0, 0.05);
   // the slats: air between them, on purpose
@@ -372,10 +377,12 @@ export function springhouse(b) {
   const door = { c: 0, w: 0.85, y0: 0.05, y1: 1.85, door: true };
   // the stone walls below, laid up dry round the spring run
   b.as(null);
+  const lowG = (ax, fixed, a0, a1) => { let g = 0; for (let t = a0; t <= a1 + 0.01; t += (a1 - a0) / 4) { const [wx, wz] = ax === 'x' ? b.w(t, fixed) : b.w(fixed, t); g = Math.min(g, b.groundY(wx, wz) - b.y); } return g; };
   const stoneWall = (ax, fixed, a0, a1, out, cut) => {
-    for (let y = -0.2; y < H1; ) {
+    const g0 = lowG(ax, fixed, a0, a1) - 0.25;
+    for (let y = g0; y < H1; ) {
       const h = 0.18 + rnd() * 0.12, yy = Math.min(H1, y + h);
-      b.member({ mat: 'stone', kind: 'wall', anchor: y < 0.1 }, () => {
+      b.member({ mat: 'stone', kind: 'wall', anchor: y < g0 + 0.3 }, () => {
         const T2 = new Tris();
         for (const [s0, s1] of spans(a0 - T / 2, a1 + T / 2, cut && yy > cut.y0 ? [[cut.c - cut.w / 2, cut.c + cut.w / 2]] : [])) {
           let s = s0; while (s < s1 - 0.02) { const w = Math.min(s1 - s, 0.22 + rnd() * 0.35), col = tint(C.stone[Math.floor(rnd() * 5)], 0.85 + rnd() * 0.25), o2 = (rnd() - 0.5) * 0.03; T2.box8(ax === 'x' ? corners(s, s + w - 0.01, y, yy - 0.01, fixed - T / 2 + o2, fixed + T / 2 + o2) : corners(fixed - T / 2 + o2, fixed + T / 2 + o2, y, yy - 0.01, s, s + w - 0.01), col); s += w; }
@@ -408,7 +415,7 @@ export function logBarn(b, o = {}) {
     for (const [x, z] of [[cx - cw, -cd], [cx + cw, -cd], [cx - cw, cd], [cx + cw, cd]]) stonePier(b, x, z, 0.12, 0.4);
   }
   const top = 0.15 + Math.round(H / 0.28) * 0.28, X = gap / 2 + cw * 2 + T / 2;
-  ceiling(b, -X, X, -cd - T / 2, cd + T / 2, top - 0.02, { col: C.floor, loft: true });
+  ceiling(b, -X, X, -cd - T / 2, cd + T / 2, top - 0.19, { col: C.floor, loft: true });
   // the loft walls: board and batten on a frame, red for some
   const paint = o.paint ?? (rnd() < 0.4 ? PAINT.red : null), y1 = top + 1.3;
   for (const W of boxWalls(-X, X, -cd, cd, {})) frameWall(b, W.f, top, y1, [], { siding: 'batten', paint, inner: C.board });
@@ -422,9 +429,11 @@ export function powderHouse(b) {
   const rnd = b.rnd, HW = 1.3, HD = 1.3, H = 2.2, T = 0.4;
   const door = { c: 0, w: 1.0, y0: 0.02, y1: 1.85, door: true };
   const wall = (ax, fixed, a0, a1, cut) => {
-    for (let y = -0.25; y < H; ) {
+    let g0 = 0; for (let t = a0; t <= a1 + 0.01; t += (a1 - a0) / 4) { const [wx, wz] = ax === 'x' ? b.w(t, fixed) : b.w(fixed, t); g0 = Math.min(g0, b.groundY(wx, wz) - b.y); }
+    g0 -= 0.25;
+    for (let y = g0; y < H; ) {
       const h = 0.2 + rnd() * 0.12, yy = Math.min(H, y + h);
-      b.member({ mat: 'stone', kind: 'wall', anchor: y < 0.05 }, () => {
+      b.member({ mat: 'stone', kind: 'wall', anchor: y < g0 + 0.3 }, () => {
         const T2 = new Tris();
         const cuts = cut && yy > cut.y0 && y < cut.y1 ? [[cut.c - cut.w / 2, cut.c + cut.w / 2]] : [];
         for (const [s0, s1] of spans(a0 - T / 2, a1 + T / 2, cuts)) {
