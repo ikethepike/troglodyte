@@ -233,6 +233,7 @@ Events are drawn at random, weighted by season, weather and where you are standi
 - **Wildfires** start from lightning, from embers on the wind, or from your own careless campfire.
 - **Black bears** usually leave, sometimes bluff-charge, and rarely attack.
 - **Falling dead trees** in high wind.
+- **Rain on a fire:** an open fire burns down two and three times as fast in rain and a hard rain beats it out, awake or asleep; thick timber overhead helps, and a lean-to, a roof or a rock house keeps it altogether. With wet wood smoking and matches failing in the wet (`work.js`), where the fire is built is most of keeping one through a wet night.
 - **Footing** (`player.js`): steep ground that is slick puts down anyone who hurries on it. Wet leaves in the fall are the worst of it, then a glaze after freezing rain, rain-greased clay and crusted snow; going downhill is worse than up. A fall costs a little, a fall at a run downhill can turn an ankle. At a walk you mostly keep your feet, and crouched you always do. `tools/sliptest.mjs` counts the falls.
 
 ## How the world is built

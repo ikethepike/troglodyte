@@ -673,6 +673,19 @@ class Game {
 
   fadeTo(fn, dur = 0.6) { this.fadeDir = 1; this.fadeDur = dur; this.fadeFn = fn; }
   absTime() { return this.env.day + this.env.time; }
+  // What the weather does to a fire in the open (awake or asleep): rising water puts it out at once; rain
+  // beats it down, the harder the faster, less under trees and not at all under a roof, a lean-to or
+  // a rock house. A fire kept up through a wet night is one somebody fed, or built where it was dry.
+  weatherFire(f, dt) {
+    if (f.burn <= 0 || f === this.titleFire) return;
+    const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = waterAt(f.x, f.z);
+    if (w && w.level > f.y + 0.1) { f.burn = 0; if (near && !f.folk) this.toast('Floodwater swamps your fire.'); return; }
+    const rain = this.env.weather.rain;
+    if (rain < 0.2 || f.folk) return; // (other people know where to build one)
+    if (this.work.covered(f.x, f.z)) return;
+    f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
+    if (f.burn <= 0) { f.burn = 0; if (near) { this.toast(this.sleeping ? 'The rain has beaten your fire out while you slept.' : 'The rain has beaten your fire out.'); this.learn('rainfire'); } }
+  }
   // a snare standing in the world (new, or out of a save: s carries what is known of it)
   setSnare(s) {
     const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : s.caught ? 0xb08a60 : 0x8a7a60 }));
@@ -867,7 +880,7 @@ class Game {
         const dt = Math.min(4, secs); secs -= dt;
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
-        for (const f of this.fires) updateFire(f, dt);
+        for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); }
         this.fire.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
@@ -1186,8 +1199,7 @@ class Game {
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
-      const w = waterAt(f.x, f.z);
-      if (f.burn > 0 && w && w.level > f.y + 0.1) { f.burn = 0; if (Math.hypot(f.x - P.pos.x, f.z - P.pos.z) < 40) this.toast('Floodwater swamps your fire.'); }
+      this.weatherFire(f, dt);
       if (f.burn > 0 && f !== this.titleFire && !f.folk && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
         if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
       }

@@ -178,6 +178,7 @@ export class UI {
     if (has('ice') && (env.ice || 0) > 0.5) out.push(`There is ice on the still water, ${Math.round(env.ice)} cm of it or so${env.ice < 8 ? ', and none of it to be trusted' : ''}.`);
     if ((has('south') || has('sun')) && (env.snowCover || 0) > 0.1) out.push('Snow is going from the south slopes first and lying on in the north coves.');
     if (has('geese') && ((y > 2.2 && y < 3.0) || y > 3.8 || y < 0.4)) out.push(y > 2.2 && y < 3.0 ? 'The geese are going south down the big river.' : 'The geese are coming back north.');
+    if (has('rainfire') && (phz === 'prefront' || phz === 'warmfront' || W_.rain > 0.2)) out.push('Rain, or rain coming. A fire wants a roof over it tonight.');
     if (has('footing')) { if ((env.glaze || 0) > 0.1) out.push('Everything is glazed with ice. The steep ground is not to be hurried on.'); else if (G.uWet.value > 0.3 && Math.max(G.uAutumn.value * 0.8, bare) > 0.4) out.push('Wet leaves on the hillsides today. Mind your feet going down.'); }
     if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
     if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
