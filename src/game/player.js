@@ -3,6 +3,7 @@ import { prep, merge, M } from '../world/geometries.js';
 import { clamp, lerp } from '../util/noise.js';
 import { resolveCircle, resolveLimbs } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
+import { G } from '../render/materials.js';
 
 const FLAME_V = /* glsl */`
 uniform float uTime; varying vec2 vUv; varying float vH;
@@ -220,10 +221,30 @@ export class Player {
       // steep ground slows you to a scramble; a rock face (over ~50°) can't be walked up at all
       if (climb > 1.2) speed = 0;
       else if (climb > 0.55) speed *= clamp(1.3 - climb * 0.75, 0.25, 1);
+      // Footing. Ground that is steep and slick puts down anyone who hurries on it: wet leaves in the
+      // fall (the worst of it, on a downhill), a glaze of ice after freezing rain, rain-greased clay,
+      // crusted snow. Going slowly, or crouched with a hand down, you keep your feet.
+      const env = g.env, wet = G.uWet.value, steep = Math.abs(climb) - 0.22;
+      this.slipT = Math.max(0, (this.slipT || 0) - dt);
+      if (steep > 0 && speed > 3 && !this.slipT && !g.godMode) {
+        const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
+        const glaze = (env.glaze || 0) * 2.2, clay = wet * 0.5, crust = (env.snowCover || 0) > 0.3 && (env.valleyTemp ?? 5) < -3 ? 0.5 : 0;
+        const slick = Math.max(leaves, glaze, clay, crust);
+        if (slick > 0.12 && Math.random() < dt * slick * steep * (sprint ? 0.9 : 0.07) * (climb < 0 ? 1.6 : 0.7)) {
+          this.slipT = 8; const d = climb < 0 ? 1 : -1;
+          this.vel.x += ahead.x * d * 5; this.vel.z += ahead.z * d * 5; this.slow = Math.max(this.slow || 0, 0.85);
+          this.hurt(2 + Math.random() * 4, 'fall'); g.audio?.thud();
+          const how = slick === glaze ? 'on the ice' : slick === leaves ? 'on the wet leaves' : slick === crust ? 'on the crust' : 'in the wet clay';
+          if (sprint && climb < 0 && Math.random() < 0.25) { this.sprain = 1; g.toast(`Your feet go out from under you ${how}, and you come down on a turned ankle. Bind it.`); }
+          else g.toast(`Your feet go out from under you ${how}.`);
+          g.learn?.('footing');
+        }
+      }
     }
 
     const slowF = this.slow || 0;
     speed *= 1 - slowF;
+    if (this.slipT > 6.6) speed *= 0.1; // (down, and getting up)
     // deep snow in the open drags at every step; under the trees it lies thinner
     const snow = g.env.snowCover || 0;
     if (snow > 0.3 && !surf.onFloor && this.pos.y > (g.env.snowLineY ?? -1e9)) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);

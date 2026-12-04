@@ -233,6 +233,7 @@ Events are drawn at random, weighted by season, weather and where you are standi
 - **Wildfires** start from lightning, from embers on the wind, or from your own careless campfire.
 - **Black bears** usually leave, sometimes bluff-charge, and rarely attack.
 - **Falling dead trees** in high wind.
+- **Footing** (`player.js`): steep ground that is slick puts down anyone who hurries on it. Wet leaves in the fall are the worst of it, then a glaze after freezing rain, rain-greased clay and crusted snow; going downhill is worse than up. A fall costs a little, a fall at a run downhill can turn an ankle. At a walk you mostly keep your feet, and crouched you always do. `tools/sliptest.mjs` counts the falls.
 
 ## How the world is built
 
@@ -797,6 +798,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `damview.mjs`: views of mills and beaver ponds
 - `evalpage.mjs`: load a world and evaluate any expression
 - `errs.mjs`: loads a world and prints console, page and worker errors (a module worker that fails to load is otherwise silent)
+- `sliptest.mjs`: footing: runs, walks and crouches down a steep wooded slope dry, on wet autumn leaves and on glaze, and counts the falls
 - `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks
 - `houses.mjs`: building floors against the drawn ground

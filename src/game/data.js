@@ -170,6 +170,7 @@ export const NOTES = {
   thermal: 'A hawk turning without a wingbeat is riding warm air up off a slope the sun is on: the dry, warm side of the hill. No hawks up by noon means heavy air, and weather on the way.',
   geese: 'Geese go over high in a line when the year turns: south ahead of the cold, north behind it. They keep to the big river\'s valley. Their heading is a compass, by night as well: you hear them.',
   butterflies: 'Butterflies work a meadow that is in flower with the sun on it and no wind. Where they are, so are the bees, and what is in bloom is worth knowing.',
+  footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Go slow on it, or go down with a hand on the ground; do not run.',
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',
   still: 'A still is run on quiet nights, up a dark hollow. Come up on one with your light showing, like an honest man, or do not come up on it at all.',
