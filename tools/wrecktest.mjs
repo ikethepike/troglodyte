@@ -10,26 +10,27 @@ const page = await browser.newPage({ viewport: { width: +(E.W || 960), height: +
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') logs.push('ERR: ' + m.text()); });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}${E.NOAGE ? '&noage' : ''}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
-const info = await page.evaluate(([kind, n, dist, bearing]) => {
+const info = await page.evaluate(([kind, n, dist, bearing, sid]) => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
   const st = document.createElement('style'); st.textContent = 'body > *:not(#c) { display: none !important; }'; document.head.appendChild(st);
   const sites = WG.W().sites.filter((s) => s.kind === kind);
   const s = sites[Math.min(n, sites.length - 1)];
   // the biggest structure with a room at that site
-  let S = null;
-  game.structures.near(s.x, s.z, 30, (T) => { T.prepare(); if (T.rooms.length && (!S || T.members.length > S.members.length)) S = T; });
+  let S = sid ? game.structures.byId(sid) : null;
+  if (!S) game.structures.near(s.x, s.z, 30, (T) => { T.prepare(); if (T.rooms.length && (!S || T.members.length > S.members.length)) S = T; });
   if (!S) game.structures.near(s.x, s.z, 30, (T) => { if (!S || T.members.length > S.members.length) S = T; });
-  window.__S = S;
+  if (!S) S = game.structures.list.find((T) => T.rooms?.length);
+  S.prepare(); window.__S = S;
   const c = S.center, a = bearing, cx = c.x + Math.sin(a) * dist, cz = c.z + Math.cos(a) * dist, cy = Math.max(WG.groundAt(cx, cz), c.y - 2) + 3.2;
   game.player.spawn(cx + 30, cz + 30, 0);
   game.debugCam = { x: cx, y: cy, z: cz, yaw: Math.atan2(cx - c.x, cz - c.z), pitch: Math.atan2(c.y - cy, dist) };
   return { id: S.id, members: S.members.length, rooms: S.rooms.length, cols: S.cols.filter((k) => k.on).length, floors: S.floorL.filter((k) => k.on).length, c: [c.x, c.y, c.z].map((v) => +v.toFixed(1)), r: +S.radius.toFixed(1) };
-}, [E.KIND || 'homestead', +(E.N || 0), +(E.DIST || 13), +(E.BEARING || 0.6)]);
+}, [E.KIND || 'homestead', +(E.N || 0), +(E.DIST || 13), +(E.BEARING || 0.6), E.SID || null]);
 console.log(JSON.stringify(info));
 await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 30000 }).catch(() => {});
 await page.waitForTimeout(2000);
 await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_0before.png` });
-const did = await page.evaluate((cause) => {
+const did = await page.evaluate(([cause, AMP, UP]) => {
   const S = window.__S, c = S.center, THREE = { V: (x, y, z) => S.center.clone().set(x, y, z) };
   const top = (() => { let y = -1e9; for (const m of S.members) y = Math.max(y, S.toWorld(m.obb.c.clone()).y); return y; })();
   if (cause === 'tree') {
@@ -53,10 +54,18 @@ const did = await page.evaluate((cause) => {
     game.aftermath.blowDown(best, [(c.x - best.x) / L, (c.z - best.z) / L]);
     return { tree: best.t, d: +best.d.toFixed(1) };
   }
+  if (cause === 'surge') {
+    // a slide dam upstream has broken: the outburst comes down the creek (game/slides.js stepBreach)
+    const r = WG.riverRaw(c.x, c.z), ri = r.ri, R = WG.W().rivers[ri], along = R[r.i].along ?? 0, a0 = Math.max(0, along - UP), amp = +(window.__amp || AMP);
+    const t0 = performance.now();
+    window.__surge = setInterval(() => { const t = (performance.now() - t0) / 1000, front = a0 + 70 * t, A = amp * (1 - Math.min(1, Math.max(0, (t - 14) / 10))); if (t > 26) { WG.setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); } else { WG.setSurge({ ri, a0, a1: front, amp: A, L: 600 }); G.uSurge.value.set(ri, a0, front, A); G.uSurgeL.value = 600; } }, 50);
+    return { ri, along: Math.round(along), d: +r.d.toFixed(1) };
+  }
+  if (cause === 'flood') { const F = WG.W().flood; window.__floodHold = setInterval(() => { F.fast = Math.min(1.4, F.fast + 0.02); F.slow = Math.min(1.2, F.slow + 0.015); }, 100); return { flood: true }; }
   if (cause === 'hit') { const out = game.structures.hit({ p: THREE.V(c.x, top - 0.5, c.z), dir: THREE.V(0, -1, 0), energy: 60000, radius: 2.2, cause: 'struck' }); return { broke: out.length }; }
   if (cause === 'piers') { let n = 0; for (const m of S.members) if (m.anchor && m.mat === 'stone') { S.fall(m, 'scour'); n++; } const f = S.settle('scour'); return { piers: n, fell: f.length }; }
   return {};
-}, CAUSE);
+}, [CAUSE, +(E.AMP || 3.2), +(E.UP || 400)]);
 console.log(JSON.stringify(did));
 // the tree: driven frame by frame in the page (its trunk swept against the building each step)
 if (CAUSE === 'tree') await page.evaluate(() => new Promise((res) => {
@@ -88,7 +97,7 @@ if (CAUSE === 'tree') await page.evaluate(() => new Promise((res) => {
   };
   requestAnimationFrame(step);
 }));
-for (const [k, t] of [[1, 600], [2, 1400], [3, 4000]]) { await page.waitForTimeout(t); await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_${k}.png` }); }
+for (const [k, t] of (CAUSE === 'surge' ? [[1, 5000], [2, 3000], [3, 4000]] : [[1, 600], [2, 1400], [3, 4000]])) { await page.waitForTimeout(t); await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_${k}.png` }); }
 await page.waitForTimeout(6000);
 await page.screenshot({ path: `${OUT}/wreck_${CAUSE}_9after.png` });
 const after = await page.evaluate(() => {

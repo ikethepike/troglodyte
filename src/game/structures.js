@@ -14,8 +14,10 @@ export class Structures {
   }
   add(S) {
     this.list.push(S);
-    const c = S.center; this.hash.insert({ x: c.x, z: c.z, r: S.radius + 1, S });
+    const c = S.center; this.hash.insert(S.hashE = { x: c.x, z: c.z, r: S.radius + 1, S });
   }
+  // where it stands has changed (a house carried off by the flood)
+  move(S) { if (S.hashE) this.hash.remove(S.hashE); const c = S.center; this.hash.insert(S.hashE = { x: c.x, z: c.z, r: S.radius + 1, S }); S.restCells = S.restCells; }
   near(x, z, r, fn) { this.hash.query(x, z, r, (o) => { if (Math.hypot(o.x - x, o.z - z) < o.r + r) fn(o.S); }); }
   byId(id) { return this.list.find((S) => S.id === id); }
   // how hard a member is to break: the energy (J) that snaps it, by what it is, how big and how sound

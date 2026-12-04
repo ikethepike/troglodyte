@@ -85,8 +85,9 @@ export class Structure {
     this.game.structures?.add(this);
     return m;
   }
-  merged() {
-    const parts = []; for (const m of this.members) if (m.state === STANDING) parts.push(m.geo);
+  merged() { return this.mergedOf(this.members.filter((m) => m.state === STANDING)); }
+  mergedOf(list) {
+    const parts = list.map((m) => m.geo);
     if (!parts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); return g; }
     return merge(parts);
   }

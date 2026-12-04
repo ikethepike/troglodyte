@@ -865,9 +865,9 @@ function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
 }
 
 // would this footprint stand in water in an ordinary flood? (nobody builds where the creek comes up)
-function wetFootprint(x, z, hx, hz, yaw) {
+function wetFootprint(x, z, hx, hz, yaw, fast = 0.6, slow = 0.5) {
   const F = W.flood, saved = { fast: F.fast, slow: F.slow };
-  F.fast = 0.6; F.slow = 0.5;
+  F.fast = fast; F.slow = slow;
   let wet = false;
   const c = Math.cos(yaw), sn = Math.sin(yaw);
   for (const [a, b] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1]]) {
@@ -892,7 +892,9 @@ function buildGhostTown(game, L) {
       const x = L.x + sx * t + nx * off, z = L.z + sz * t + nz * off;
       // house front (+z local) faces the street
       const yaw = Math.atan2(-nx * side, -nz * side);
-      if (wetFootprint(x, z, 3.6, 4.4, yaw)) continue; // (that lot floods: nobody built there)
+      // (that lot floods: nobody built there, mostly; but the company built some of the row down by the creek
+      // anyway, where an ordinary spring flood comes up under the floors: game/floodwreck.js. Not in the creek.)
+      if (wetFootprint(x, z, 3.6, 4.4, yaw) && (rnd() < 0.55 || wetFootprint(x, z, 3.6, 4.4, yaw, 0.12, 0.08))) continue;
       // company houses: all built to one plan, told apart only by the paint the families put on
       frameHouse(game, x, L.h, z, yaw + (rnd() - 0.5) * 0.05, rnd, `${L.id}-h${n++}`, { w: 2.7, d: 3.4, h: 2.6, porch: true, paint: COMPANY_PAINT[Math.floor(rnd() * COMPANY_PAINT.length)], lootA: townLoot(rnd, 1 + Math.floor(rnd() * 2)), lootB: townLoot(rnd, rnd() < 0.5 ? 1 : 0) });
     }
