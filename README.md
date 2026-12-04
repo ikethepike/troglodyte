@@ -687,6 +687,20 @@ One instanced mesh draws every bird (44 instances, one draw; the wingbeat is in 
 
 `tools/birdtest.mjs` sets the season, the hour, the weather and the front by hand and counts what is up: each sign on in its conditions and off out of them, and no new shader program at the end. `tools/shots/birds.mjs` photographs them (`SHOTS=tools/shots/birds.mjs node tools/gallery.mjs`).
 
+### Snakes (`src/game/snakes.js`)
+
+Two snakes, and neither comes after you.
+
+- **Timber rattlesnakes** den in steep, open ground that faces south: a few dens to the map (placed from the seed), three snakes to a den, each with its own flat stone.
+  - They are cold-blooded, and what they do follows how warm the rock is, not the clock. The stone in the sun runs some 11 °C over the air: with it at 17 °C or better they lie out (a cool bright morning in spring or autumn is the time); with the air over 27 °C they are under the ledge; on a night of 18 °C or more they are abroad a few metres off; in rain they are in; from late autumn until the spring is well on they are below ground. Not every snake is out every day.
+  - Coiled and still, they are hard to see. Within about 4 m one rattles (a dry buzz, placed left and right): stop, find it, go round. Crouched and slow you see it first, at 5 m, and it lets you come nearer before it minds you.
+  - Step within 0.8 m, or put a hand down to anything while one lies within arm's reach, and it strikes once and is gone. A lit torch pushed at it moves it off for the day.
+- **Copperheads** lie in the leaves of the low thick woods on warm evenings and nights from late spring to early autumn. No rattle, and the colour of the leaves. A torch or lantern carried shows one at 3 m and it slides off; in the dark you find it with your foot. The bite is the milder.
+- **A bite** is serious and not the end. About a quarter are dry. The rest: the venom comes down over most of a day, faster lying still and with water in you, slower if you run; what it costs you is small at rest, several times that walking and most of your health if you run on it the whole way. It slows you and takes your wind while it lasts. Asleep counts as rest and will not by itself kill you. It is saved with the game.
+- Field notes on the first rattle, the first bite and the first copperhead; the almanac says whether it is snake weather.
+
+`tools/snaketest.mjs` sets the season, hour and weather by hand and asks what they are doing, then walks up to one, onto one, runs the bite out lying still and running, and tries the torch and the light (`SHOTS=dir` photographs one on its stone).
+
 ### Wildfire (`src/game/wildfire.js`)
 
 A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on the 8 m grid.
@@ -821,6 +835,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `evalpage.mjs`: load a world and evaluate any expression
 - `errs.mjs`: loads a world and prints console, page and worker errors (a module worker that fails to load is otherwise silent)
 - `yeartest.mjs`: a year in the life: a bot lives one whole turning year through the game's own entry points with the frame stepped by hand (about a minute a day): goes round a creek, a pond, the flower fields, bee trees, sang coves, a ridge, pine stumps, maples and the camps, puts a hand to everything in reach, throws, fishes, chops, taps, snares, makes and eats what it can, lights a fire and sleeps by the real sleep, saves and reloads once a season and checks what came back, with a fire set in the first spring so the summer greens a scar. Reports page errors, numbers that are not numbers, toasts that read wrong, what a save lost, and a line a season of what happened (`TOASTS=1` lists every toast seen)
+- `snaketest.mjs`: snakes: when they lie out and when they do not, the rattle, the strike, the bite's course, the torch and the light
 - `sliptest.mjs`: footing: runs, walks and crouches down a steep wooded slope dry, on wet autumn leaves and on glaze, and counts the falls
 - `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks

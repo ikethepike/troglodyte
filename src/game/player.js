@@ -172,6 +172,7 @@ export class Player {
     if (st.health < 30) speed *= 0.85;
     if (st.warmth <= 0) speed *= 0.8;
     if (this.sprain > 0) speed *= 0.6;
+    if (this.venom > 0.05) speed *= 1 - 0.35 * Math.min(1, this.venom); // (a snakebite: game/snakes.js)
     if (g.hotbar && g.hotbar.raise > 0.5) speed *= 0.35; // glasses up: you shuffle
     if (st.energy < 15) speed *= 0.78;
 
