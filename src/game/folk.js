@@ -147,7 +147,7 @@ export class Folk {
       c.sit = add(c, Gk.sit, 1.45, 0.5, -1.9); c.stand = add(c, Gk.stand, st ? 1.2 : 1.7, st ? 1.1 : -1.2, st ? -2.3 : -0.9);
       c.io = { x: c.sit.position.x, y: c.y + 1.1, z: c.sit.position.z, r: 1.9, kind: 'folk', camp: c };
       c.sio = { x: c.parts[0].position.x, y: c.y + 0.6, z: c.parts[0].position.z, r: 1.8, kind: 'folkstore', camp: c };
-      c.ioOn = c.sioOn = false;
+      c.ioOn = c.sioOn = false; c.fioOn = true; c.wasLit = false;
       // what a person cannot walk through: the kit (the pot, the meat pole, the rack) and the bedroll end of the tarp
       c.cols = [{ x: c.parts[1].position.x, z: c.parts[1].position.z, r: st ? 0.85 : 0.6, kind: 0 }, { x: c.parts[0].position.x, z: c.parts[0].position.z, r: 0.7, kind: 0 }]; c.colOn = false;
       for (const m of [c.sit, c.stand]) m.userData.home = [m.position.clone(), m.rotation.y];
@@ -157,7 +157,10 @@ export class Folk {
   // ------------------------------------------------------------------ who is where, now
   inSeason(c, y = this.game.env.year) { const K = c.K; return (y >= K.from && y < K.to) || (y + 4 >= K.from && y + 4 < K.to); }
   // not every day: off to the store, or working the far side of his country (the same for a given day)
-  homeDay(c, day = this.game.env.day) { return hash2i(day, c.id * 7 + 3, this.game.seed) > (c.kind === 'still' ? 0.4 : 0.28); }
+  // (a night belongs to the day it began on: who was home at dusk is home till noon, and a man let in at
+  // a still at ten is not a stranger at midnight)
+  nightDay() { const e = this.game.env; return e.day - (e.time < 0.5 ? 1 : 0); }
+  homeDay(c, day = this.nightDay()) { return hash2i(day, c.id * 7 + 3, this.game.seed) > (c.kind === 'still' ? 0.4 : 0.28); }
   up(c) { return this.inSeason(c) && this.game.absTime() >= c.gone; }   // the camp is standing
   // 'away' (nobody today; or no camp), 'out' (at his work), 'in' (by the fire), 'asleep'
   stateOf(c) {
@@ -245,7 +248,8 @@ export class Folk {
       // come in for the season: a fresh outfit, and last year forgotten
       if (ins && !c.inS) { c.stock = c.K.gives.map((a) => a[2]); c.sour = c.robbed = false; c.gone = Math.min(c.gone, now); }
       c.inS = ins;
-      if (env.day !== c.day) { if (c.day >= 0) this.newDay(c); c.day = env.day; c.hailed = false; }
+      if (env.day !== c.day) { if (c.day >= 0) this.newDay(c); c.day = env.day; }
+      { const nd = this.nightDay(); if (nd !== c.nd) { if (c.nd != null) c.hailed = false; c.nd = nd; } }
       const up = this.up(c), was = c.state, s = c.state = this.stateOf(c);
       // back in camp to find it gone through
       if (s === 'in' && was !== 'in' && c.robbed && !c.sour) {
@@ -277,7 +281,14 @@ export class Folk {
     const io = s === 'in' || s === 'asleep', sio = up && (s === 'out' || s === 'away');
     if (io !== c.ioOn) { c.ioOn = io; io ? g.interactables.insert(c.io) : g.interactables.remove(c.io); }
     if (sio !== c.sioOn) { c.sioOn = sio; sio ? g.interactables.insert(c.sio) : g.interactables.remove(c.sio); }
-    if (this.lit(c)) f.burn = Math.max(f.burn, s === 'in' ? 150 : 45); else if (f.burn > 20) f.burn = 20; // (banked for the night, cold when he is out)
+    // (banked when he turns in or goes out, once: what you put on it after that is yours. With the camp
+    // struck there is no ring to light)
+    const lit = this.lit(c);
+    if (lit) f.burn = Math.max(f.burn, s === 'in' ? 150 : 45); else if (c.wasLit && f.burn > 20) f.burn = 20;
+    c.wasLit = lit;
+    if (f.mesh) f.mesh.visible = up;
+    if (!up) f.burn = 0;
+    if (f.interact && up !== c.fioOn) { c.fioOn = up; up ? g.interactables.insert(f.interact) : g.interactables.remove(f.interact); }
   }
   leave(c, days, say) { c.gone = this.game.absTime() + days; c.offer = null; c.state = 'away'; c.fire.burn = 0; if (say) this.game.toast(say); this.show(c); }
 
@@ -287,7 +298,7 @@ export class Folk {
     // the digger digs: a patch within his reach, most days he is about (work.js diggerTakes)
     if (c.kind === 'digger' && this.up(c) && this.homeDay(c, c.day) && hash2i(c.day, c.id, 35) < 0.6) { const S = g.work?.diggerTakes?.(c.x, c.z); if (S) c.dugN = (c.dugN || 0) + 1; }
     if (c.kind !== 'hunter' || !this.up(c) || !this.homeDay(c, c.day) || hash2i(c.day, c.id, 33) > 0.5 || !eco?.nearest) return;
-    const D = eco.nearest('deer', c.x, c.z, 700); if (!D) return;
+    const D = eco.nearest('deer', c.x, c.z, 700, true); if (!D) return; // (free: not one that is standing in front of you)
     // killed toward where they were using, dressed where it fell: the gut pile is what he leaves
     const d = hyp(D.x, D.z, c.x, c.z) || 1, r = 90 + hash2i(c.day, c.id, 34) * 80, x = c.x + (D.x - c.x) / d * r, z = c.z + (D.z - c.z) / d * r;
     const k = eco.die(D, 'hunter', x, z); if (k) { k.meat = 1; k.hide = 0; eco.relabel?.(k); c.kill = [Math.round(x), Math.round(z), c.day]; }
@@ -371,12 +382,12 @@ export class Folk {
   // ------------------------------------------------------------------ keeping
   toJSON() {
     if (!this.built) return this.loaded || null;
-    return this.camps.map((c) => [+c.gone.toFixed(2), c.sour ? 1 : 0, c.robbed ? 1 : 0, c.met ? 1 : 0, c.stock, c.oi, c.ni, c.inS ? 1 : 0, c.day, c.pull ? +c.pull.toFixed(2) : 0, c.talked, c.kill || 0]);
+    return this.camps.map((c) => [+c.gone.toFixed(2), c.sour ? 1 : 0, c.robbed ? 1 : 0, c.met ? 1 : 0, c.stock, c.oi, c.ni, c.inS ? 1 : 0, c.day, c.pull ? +c.pull.toFixed(2) : 0, c.talked, c.kill || 0, c.hailed ? 1 : 0]);
   }
   fromJSON(d) {
     if (!d) return;
     if (!this.built) { this.loaded = d; return; }
-    d.forEach((a, i) => { const c = this.camps[i]; if (!c) return; c.gone = a[0]; c.sour = !!a[1]; c.robbed = !!a[2]; c.met = !!a[3]; if (a[4]?.length === c.stock.length) c.stock = a[4].slice(); c.oi = a[5] || 0; c.ni = a[6] || 0; c.inS = !!a[7]; c.day = a[8] ?? -1; c.pull = a[9] || 0; c.talked = a[10] ?? -1; c.kill = a[11] || null; c.offer = null; });
+    d.forEach((a, i) => { const c = this.camps[i]; if (!c) return; c.gone = a[0]; c.sour = !!a[1]; c.robbed = !!a[2]; c.met = !!a[3]; if (a[4]?.length === c.stock.length) c.stock = a[4].slice(); c.oi = a[5] || 0; c.ni = a[6] || 0; c.inS = !!a[7]; c.day = a[8] ?? -1; c.pull = a[9] || 0; c.talked = a[10] ?? -1; c.kill = a[11] || null; c.hailed = !!a[12]; c.nd = this.nightDay(); c.offer = null; });
     this.tick(0);
   }
 }

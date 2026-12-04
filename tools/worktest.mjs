@@ -260,6 +260,22 @@ report(await page.evaluate(() => {
   inv.add('hatchet'); w.interact(S.io); R.push(['split: two of fatwood', S.cut && inv.count('fatwood') === 2]);
   w.interact(S.io); R.push(['once', inv.count('fatwood') === 2 && w.label(S.io) === '']);
   const fu = P.stats.fuel = 10; g.craft('fattorch'); R.push(['fatwood feeds the torch', P.stats.fuel > fu && inv.count('fatwood') === 1]);
+  // what has nothing to offer has no prompt
+  const at = (o) => { let n = 0; g.interactables.query(o.x, o.z, 1, (q) => { if (q === o) n++; }); return n; };
+  R.push(['a cut stump is no longer something to stop at', at(S.io) === 0 && at(w.stumps[1].io) === 1]);
+  when('winter', 0.5, 0.5, -2); run(2, 1.1); const off = at(w.patches[0].io); when('summer', 0.3, 0.5, 20); run(2, 1.1);
+  R.push(['nor a flower patch out of bloom', off === 0 && at(w.patches[0].io) === 1]);
+  // a rack taken down is dry wood, whatever the ground is
+  inv.remove('sticks', 99); run(2, 1.1); w.damp = 1; w.wet = 0; w.interact({ kind: 'rack' }); inv.add('sticks', 4); run(2, 1.1);
+  R.push(['sticks off a rack taken down are dry', w.wet === 0]); w.damp = 0;
+  // bait: the least that will do, and again at every reset
+  const sn = { x: P.pos.x + 1, z: P.pos.z, setAt: g.absTime(), caught: false, mesh: fake(), sign: 1 }; g.snares.push(sn);
+  for (const k of ['acorns', 'nuts', 'berries', 'blackberries', 'persimmon', 'pawpaw', 'apple', 'honey']) inv.remove(k, 99);
+  inv.add('honey', 1); inv.add('acorns', 1); toasts.length = 0; w.snares(0.001);
+  R.push(['a set is baited with the cheapest thing that will do, and says so', sn.bait === 1 && inv.count('honey') === 1 && inv.count('acorns') === 0 && /Baited with/.test(toasts.join('|')), toasts.find((t) => /Baited/.test(t))]);
+  w.snares(0.001); R.push(['once a set', inv.count('honey') === 1]);
+  sn.bait = 0; sn.setAt += 0.01; w.snares(0.001); R.push(['and again when it is reset', sn.bait === 1 && inv.count('honey') === 0]);
+  g.snares.splice(g.snares.indexOf(sn), 1); inv.remove('honey', 9);
   w.wet = 0.5; w.damp = 0.3;
   g.save(true);
   return R;

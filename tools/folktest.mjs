@@ -22,7 +22,7 @@ const setup = () => page.evaluate(() => {
   window.wx = (rain, wind = 0.1, cloud = rain > 0 ? 1 : 0) => { for (const o of [env.weather, env.target]) if (o) Object.assign(o, { rain, wind, cloud, storm: 0, fog: 0 }); env.precipSnow = false; };
   // the year (0 spring .. 4) and the hour; then a day he is at home on
   window.when = (year, hr) => { const y = ((year % 4) + 4) % 4, n = ['spring', 'summer', 'autumn', 'winter'][Math.floor(y)]; g.season = n; env.setSeason(n, y % 1); env.time = hr / 24; };
-  window.homeDay = (c, yes = true) => { for (let d = env.day + 1; d < env.day + 400; d++) if (f.homeDay(c, d) === yes) { env.day = d; c.day = d; return d; } };
+  window.homeDay = (c, yes = true) => { for (let d = env.day + 1; d < env.day + 400; d++) if (f.homeDay(c, d - (env.time < 0.5 ? 1 : 0)) === yes) { env.day = d; c.day = d; return d; } };
   window.camp = (k) => f.camps.find((c) => c.kind === k);
   window.mid = (c) => (c.K.from + c.K.to) / 2;
   window.fresh = (c) => { c.gone = 0; c.sour = c.robbed = c.hailed = false; c.pull = 0; c.offer = null; c.talked = -1; c.stock = c.K.gives.map((a) => a[2]); };
@@ -64,7 +64,7 @@ report(await page.evaluate(() => {
   when(mid(c), 12); f.tick(1);
   R.push(['noon: out at his work, the fire let go, the camp standing empty', c.state === 'out' && c.fire.burn <= 20 && !c.sit.visible && !c.stand.visible && c.parts[0].visible && c.sioOn && !c.ioOn]);
   wx(0.7); f.tick(1); R.push(['a wet day keeps him in camp with the fire up', c.state === 'in' && c.fire.burn >= 150 && c.stand.visible]); wx(0);
-  when(mid(c), 1); f.tick(1); R.push(['the small hours: asleep, the fire banked', c.state === 'asleep' && c.fire.burn <= 20 && c.ioOn && /asleep/.test(f.label(c.io))]);
+  when(mid(c), 1); g.env.day++; c.day = g.env.day; f.tick(1); R.push(['the small hours: asleep, the fire banked', c.state === 'asleep' && c.fire.burn <= 20 && c.ioOn && /asleep/.test(f.label(c.io))]);
   when(mid(c), 18); homeDay(c, false); f.tick(1); R.push(['a day he is off somewhere: nobody, no fire', c.state === 'away' && c.fire.burn <= 20 && c.parts[0].visible]);
   when(c.K.to + 0.3, 18); homeDay(c); f.tick(1); c.fire.burn = 0;
   R.push(['out of season: no camp, no smoke', c.state === 'away' && !c.parts[0].visible && !c.ioOn && !c.sioOn && !g.beacons.sources().some((s) => Math.hypot(s.x - c.x, s.z - c.z) < 1)]);
@@ -185,6 +185,22 @@ report(await page.evaluate(() => {
     secs = 0; while (f.visit && secs < 200) { f.visiting(0.25); secs += 0.25; }
     R.push(['and goes home: back by his own fire, and not out again for some days', !f.visit && !h.visiting && h.sit.position.distanceTo(h.sit.userData.home[0]) < 1e-6 && f.vnext > now() + 2.9 && (f.tick(1), h.state === 'in' && h.sit.visible && h.ioOn)]);
     g.fires.splice(g.fires.indexOf(mine), 1); empty(); f.vnext = 0;
+  }
+  // a night is one night: midnight changes nobody's mind
+  {
+    wx(0, 0.1); when(1.5, 22); homeDay(s); fresh(s); P.torchLit = true; P.spawn(s.x + 30, s.z, 0); f.tick(1); const was = s.hailed && s.state === 'in';
+    let held = 0; for (let k = 0; k < 40; k++) { g.env.time = 22 / 24; homeDay(s); fresh(s); s.hailed = true; s.nd = f.nightDay(); f.tick(1); g.env.day++; g.env.time = 1 / 24; P.torchLit = false; f.tick(1); if (s.state === 'in' && s.hailed && s.gone <= now()) held++; }
+    R.push(['let in at a still at ten, you are not a stranger at one in the morning (40 nights)', was && held === 40, `${held} of 40`]);
+    P.torchLit = false; let slept = 0; for (let k = 0; k < 40; k++) { when(mid(h), 23); homeDay(h); fresh(h); f.tick(1); const a = h.state; g.env.day++; g.env.time = 2 / 24; f.tick(1); if (a === 'asleep' && h.state === 'asleep') slept++; }
+    R.push(['and a man asleep at eleven is asleep at two', slept === 40, `${slept} of 40`]);
+    // his fire ring: yours to use while he is out, and not there when the camp is not
+    const near = (c) => { let n = 0; g.interactables.query(c.x, c.z, 1, (o) => { if (o === c.fire.interact) n++; }); return n; };
+    when(mid(h), 18); homeDay(h); fresh(h); P.spawn(h.x + 300, h.z, 0); f.tick(1); const litB = h.fire.burn;
+    g.env.time = 12 / 24; f.tick(1); const banked = h.fire.burn; h.fire.burn = 300; f.tick(1); f.tick(1);
+    R.push(['his fire is banked once when he goes out; what you put on it after is left alone', litB >= 150 && banked === 20 && h.fire.burn === 300 && near(h) === 1, `${litB} -> ${banked}, then yours: ${h.fire.burn}`]);
+    f.leave(h, 2, ''); R.push(['a struck camp has no fire ring to light', near(h) === 0 && !h.fire.mesh.visible && h.fire.burn === 0]);
+    fresh(h); when(mid(h), 18); f.tick(1); R.push(['and it is back with the camp', near(h) === 1 && h.fire.mesh.visible && h.fire.burn >= 150]);
+    s.hailed = true;
   }
   // leave something of each kind in the save
   fresh(d); d.robbed = true; d.met = true; d.stock[0] = 1; s.gone = now() + 3; h.oi = 5;

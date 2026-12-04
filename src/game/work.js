@@ -30,7 +30,7 @@ import { mulberry32, clamp, smoothstep } from '../util/noise.js';
 const hyp = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 const NAMES = ['north', 'north-north-east', 'north-east', 'east-north-east', 'east', 'east-south-east', 'south-east', 'south-south-east', 'south', 'south-south-west', 'south-west', 'west-south-west', 'west', 'west-north-west', 'north-west', 'north-north-west'];
 const bearing = (dx, dz) => NAMES[Math.round(((Math.atan2(dx, -dz) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 8)) % 16];
-const BAIT = ['apple', 'persimmon', 'pawpaw', 'blackberries', 'berries', 'honey', 'nuts', 'acorns']; // what a rabbit or a coon comes to
+const BAIT = ['acorns', 'nuts', 'berries', 'blackberries', 'persimmon', 'pawpaw', 'apple', 'honey']; // what a rabbit or a coon comes to, the cheapest first
 const lam = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 const MAXTAP = 6, MAXPILE = 4, SAP_FULL = 4;
 
@@ -125,8 +125,9 @@ export class Work {
         fm.setMatrixAt(i * per + k, M.compose(p, q, s));
         fm.setColorAt(i * per + k, c.setHex(k % 3 === 0 ? 0xe9d24a : k % 3 === 1 ? 0xf2efe4 : 0xb48ad0));
       }
-      P.io = { x: P.x, y: P.y + 0.4, z: P.z, r: 2.6, kind: 'beepatch', patch: P }; g.interactables.insert(P.io);
+      P.io = { x: P.x, y: P.y + 0.4, z: P.z, r: 2.6, kind: 'beepatch', patch: P };
     });
+    this.patchOn = false;
     fm.count = this.patches.length * per; fm.frustumCulled = false; this.flowers = add(fm);
     // stumps
     const st = new THREE.CylinderGeometry(0.26, 0.4, 0.6, 7); st.translate(0, 0.28, 0);
@@ -143,8 +144,8 @@ export class Work {
       const P = [], gcol = [0.2, 0.36, 0.13];
       const stemG = new THREE.CylinderGeometry(0.008, 0.011, 0.26, 4).toNonIndexed(); stemG.translate(0, 0.13, 0); P.push(stemG);
       for (let pr = 0; pr < 3; pr++) for (let l = 0; l < 5; l++) {
-        const lf = new THREE.ConeGeometry(0.03, l === 2 ? 0.13 : l === 1 || l === 3 ? 0.11 : 0.06, 4).toNonIndexed();
-        lf.scale(1, 1, 0.12); lf.rotateZ(-Math.PI / 2); lf.translate(0.11 + (l === 2 ? 0.03 : 0), 0, 0); lf.rotateY((l - 2) * 0.62); lf.translate(0.05, 0, 0); lf.rotateZ(0.12); lf.rotateY(pr * 2.094 + 0.3); lf.translate(0, 0.26, 0); P.push(lf);
+        const lf = new THREE.ConeGeometry(0.042, l === 2 ? 0.14 : l === 1 || l === 3 ? 0.12 : 0.065, 4).toNonIndexed();
+        lf.scale(0.1, 1, 1); lf.rotateZ(-Math.PI / 2); lf.translate(0.11 + (l === 2 ? 0.03 : 0), 0, 0); lf.rotateY((l - 2) * 0.62); lf.translate(0.05, 0, 0); lf.rotateZ(0.12); lf.rotateY(pr * 2.094 + 0.3); lf.translate(0, 0.26, 0); P.push(lf);
       }
       for (const geo of P) { const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(gcol, i * 3); geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
       const tot = Math.max(1, this.sang.reduce((a, S) => a + S.n, 0));
@@ -154,7 +155,7 @@ export class Work {
       const r4 = mulberry32(4411); let i = 0;
       for (const S of this.sang) {
         S.i0 = i; S.at = [];
-        for (let k = 0; k < S.n; k++, i++) { const a = r4() * 6.28, d = 0.25 + r4() * 0.9, x = S.x + Math.cos(a) * d, z = S.z + Math.sin(a) * d; S.at.push([x, height(x, z) - 0.01, z, r4() * 6.28, (S.fake ? 1.05 : 0.85) + r4() * 0.45]); }
+        for (let k = 0; k < S.n; k++, i++) { const a = r4() * 6.28, d = 0.25 + r4() * 0.9, x = S.x + Math.cos(a) * d, z = S.z + Math.sin(a) * d; S.at.push([x, height(x, z) - 0.01, z, r4() * 6.28, (S.fake ? 1.15 : 1.0) + r4() * 0.45]); }
         S.io = { x: S.x, y: S.y + 0.3, z: S.z, r: 1.7, kind: 'sang', sang: S }; S.ioOn = false;
       }
       pm.frustumCulled = bm.frustumCulled = false; pm.count = bm.count = i; this.sangShown = null;
@@ -194,6 +195,7 @@ export class Work {
     this.sangTick();
     const bloom = this.bloom();
     if (this.flowers) this.flowers.visible = bloom > 0.2 && !env.underground;
+    if ((bloom > 0.2) !== this.patchOn) { this.patchOn = bloom > 0.2; for (const P of this.patches) this.patchOn ? g.interactables.insert(P.io) : g.interactables.remove(P.io); } // (dry heads: nothing to stop at)
   }
 
   // what you carry: wood gathered since the last look takes the ground's wet, unless it came off a standing
@@ -438,9 +440,13 @@ export class Work {
     for (const s of g.snares) {
       if (s.sign == null) {
         s.sign = this.sign(s.x, s.z);
-        const b = BAIT.find((k) => g.inv.has(k)); if (b && !g.sleeping) { g.inv.remove(b); s.bait = 1; g.toast(`Baited with ${ITEMS[b].name.toLowerCase()}.`); }
         if (!g.sleeping) g.later(3, () => g.toast(s.sign > 0.85 ? 'Good sign here: a run through the brush, droppings, a nipped twig.' : s.sign > 0.5 ? 'Some sign. It may do.' : 'No sign here to speak of. A snare catches where the rabbits already go: brushy edges, near water.'));
         g.learn('snaresign');
+      }
+      // baited at every set and reset, out of the satchel, with the least of what would do (and told)
+      if (s.baitAt !== s.setAt && !s.caught && !s.robbed && !g.sleeping && hyp(s.x, s.z, g.player.pos.x, g.player.pos.z) < 6) {
+        s.baitAt = s.setAt;
+        if (!s.bait) { const b = BAIT.find((k) => g.inv.has(k)); if (b) { g.inv.remove(b); s.bait = 1; g.toast(`Baited with ${ITEMS[b].name.toLowerCase()}.`); } }
       }
       const pack = K && K.n > 0 && hyp(K.x, K.z, s.x, s.z) < 450 ? 0.5 : 1; // (hunted ground is thin ground)
       if (!s.caught && !s.robbed && now - s.setAt > 0.08 && Math.random() < 5.5 * days * s.sign * (s.bait ? 1.8 : 1) * pack * (g.env.isNight ? 1.4 : 0.8)) { s.caught = true; s.at = now; s.bait = 0; s.mesh.material.color.setHex(0xb08a60); }
@@ -473,7 +479,7 @@ export class Work {
       case 'fatstump': {
         const S = o.stump; if (S.cut) return true;
         if (!g.inv.has('hatchet')) { g.toast('The heart of the stump is hard and heavy with pitch. A hatchet would split it out.'); return true; }
-        S.cut = true; g.inv.add('fatwood', 2); g.audio.chop?.(); g.toast('+2 Fatwood. It smells of turpentine and will light in a downpour.'); g.learn('fatwood');
+        S.cut = true; g.interactables.remove(S.io); g.inv.add('fatwood', 2); g.audio.chop?.(); g.toast('+2 Fatwood. It smells of turpentine and will light in a downpour.'); g.learn('fatwood');
         return true;
       }
       case 'saptap': this.collect(o.tap); return true;
@@ -486,7 +492,7 @@ export class Work {
         g.toast('Sprung, and empty: a tuft of fur and a drag mark going off into the laurel. Something ate your rabbit for you. You reset it.'); g.learn('snaresign');
         return true;
       }
-      case 'deadwood': case 'loot': this.dryWood(9); return false; // (standing dead, or out of a building: dry)
+      case 'deadwood': case 'loot': case 'rack': this.dryWood(9); return false; // (standing dead, out of a building, or a rack that has stood by a fire: dry)
     }
     return false;
   }
@@ -526,8 +532,10 @@ export class Work {
   fromJSON(d) {
     if (!d) return;
     if (!this.built) { this.loaded = d; return; }
+    const g = this.game;
     (d.trees || []).forEach((a, i) => { const t = this.trees[i]; if (t) { t.honey = a[0]; t.robbed = a[1] || null; t.dead = !!a[2]; } });
-    for (const id of d.stumps || []) if (this.stumps[id]) this.stumps[id].cut = true;
+    for (const S of this.stumps) if (S.cut) { S.cut = false; g.interactables.insert(S.io); }
+    for (const id of d.stumps || []) if (this.stumps[id]) { this.stumps[id].cut = true; g.interactables.remove(this.stumps[id].io); }
     this.lines = d.lines || [];
     for (const T of [...this.taps]) { this.game.interactables.remove(T.io); T.mesh.visible = false; } this.taps = [];
     for (const p of [...this.piles]) { this.game.interactables.remove(p.io); p.mesh.visible = false; } this.piles = [];
