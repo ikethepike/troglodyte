@@ -4,7 +4,7 @@
 import { makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 import { GRID, WORLD, CELL, HALF } from './terrainGen.js';
 import { makeGeology, ROCK } from './geology.js';
-import { prepSlide, slideShape } from './slides.js';
+import { prepSlide, slideShape, crackShape } from './slides.js';
 export { ROCK };
 
 export { GRID, WORLD, CELL, HALF };
@@ -587,6 +587,12 @@ export function sample(x, z, out) {
     if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) continue;
     h = slideShape(S, x, z, h, nC, SLO);
   }
+  SLO.crack = 0; SLO.pre = 0;
+  for (let i = 0; i < cracks.length; i++) {
+    const S = cracks[i];
+    if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) continue;
+    h = crackShape(S, x, z, h, nC, SLO);
+  }
   const hSl = h; // (the ground with the slides in it, before anything was cut or built: what one that reaches lies over)
   let wet = 0, riverD = r.d, bar = 0, pond = 0, bedrock = 0;
   if (r.d < 40) {
@@ -830,13 +836,17 @@ export function sample(x, z, out) {
     out.r = clamp(0.5 + tp / 22 + (out.elev - 0.5) * 0.4, 0, 1);
     out.road = road; out.roadD = roadD; out.lake = lid; out.bar = bar; out.pond = pond; out.rail = rail; out.railD = railD;
     out.gob = gob; out.amd = amd0;
-    out.slide = SLO.in; out.slideBare = SLO.bare; out.slideZone = SLO.zone; out.slideAge = SLO.age;
+    out.slide = SLO.in; out.slideBare = Math.max(SLO.bare, SLO.crack * 0.85); out.slideZone = SLO.zone; out.slideAge = SLO.age; out.slidePre = SLO.pre;
   }
   return h;
 }
 export function height(x, z) { return sample(x, z, null); }
 // The slides that went while you were here, on top of the world's own (every thread is given the same list:
 // main.js, chunkWorker 'slides'). Each is { ...a site from W.slideSites, age, p }.
+// waiting hollows whose heads have begun to crack (game/slides.js warns of them)
+let cracks = [];
+export function setCracks(list) { cracks = (list || []).map((S) => prepSlide({ ...S, p: 0, age: 0 })); }
+export function crackList() { return cracks; }
 export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); }
 export function liveSlides() { return live; }
 // set how far a slide going right now has got (the main thread animates it; the workers only ever see 1)
