@@ -189,7 +189,7 @@ export class Boat {
     if (aground !== !!b.aground) { b.aground = aground; if (aground) { g.toast('She grinds onto the gravel and stops.'); g.learn?.('aground'); g.audio?.thud?.(); b.ux = b.uz = 0; } }
     if (iced) { b.ux = b.uz = 0; }
     else if (aground) { // shoved along the bottom, a hand's width at a time
-      b.ux = hx * fwd * stroke * 0.5; b.uz = hz * fwd * stroke * 0.5;
+      b.ux = hx * fwd * stroke * 0.9; b.uz = hz * fwd * stroke * 0.9;
       if (fwd) P.stats.stamina = Math.max(0, P.stats.stamina - dt * 1.5);
     } else {
       const acc = fwd * stroke * 1.5 * reach * (P.stats.stamina > 3 ? 1 : 0.4);
@@ -218,7 +218,7 @@ export class Boat {
     const rough = iced || !w ? 0 : clamp(((w.speed ?? 0) - 1.25) / 1.2, 0, 1) * clamp(cv / 1.2, 0, 1);
     if (rough > 0) {
       const kick = (Math.random() - 0.5) * rough * 1.6 * dt * 6; b.yaw += kick; P.yaw += kick * 0.6;
-      b.bilge += dt * rough * rough * 0.11; g.shake = Math.max(g.shake || 0, rough * 0.05);
+      b.bilge += dt * rough * rough * 0.06; g.shake = Math.max(g.shake || 0, rough * 0.05);
       if (!b.roughT || g.time - b.roughT > 30) { b.roughT = g.time; g.toast('White water. She bucks and slews, and it comes in over the side.'); g.learn?.('whitewater'); }
       if (Math.random() < dt * rough * 0.5) g.audio?.splash?.();
     } else b.bilge = Math.max(0, b.bilge - dt * 0.02); // (you bail with your hands when it is quiet)
