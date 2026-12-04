@@ -492,10 +492,18 @@ export function makeWaterMaterial() {
       { float wsp = vFlow2.x * 0.8 + 0.15; vec2 wp = vec2(vFlow.x / 0.3 - uTime * wsp, vAcross.x) * vec2(2.1, 3.3);
         float w0 = vn(wp) + vn(wp * 2.7 + 3.0) * 0.5;
         vec3 wg = vec3(vn(wp + vec2(0.3, 0.0)) + vn(wp * 2.7 + vec2(3.81, 3.0)) * 0.5 - w0, 0.0, vn(wp + vec2(0.0, 0.3)) + vn(wp * 2.7 + vec2(3.0, 3.81)) * 0.5 - w0);
-        normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * 0.55 * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
+        // cat's paws: on slack water a gust shows as a dark roughened patch running downwind (the same
+        // gusts the trees bend to), and between them the pool lies smooth
+        vec2 gp = vWPos.xz * 0.03 - uWindOff * 0.3;
+        float paw = smoothstep(0.35, 0.85, vn(gp) * 0.7 + vn(gp * 2.3 + 7.0) * 0.3) * min(1.0, length(uWind) * 0.8) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x));
+        vec2 pp = vWPos.xz * 5.0 - uWindOff * 4.0; float p0 = vn(pp);
+        wg += vec3(vn(pp + vec2(0.4, 0.0)) - p0, 0.0, vn(pp + vec2(0.0, 0.4)) - p0) * paw * 2.2;
+        normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * (0.55 - 0.2 * (1.0 - paw) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x))) * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
+    sh.uniforms.uWind = G.uWind; sh.uniforms.uWindOff = G.uWindOff;
+    sh.fragmentShader = 'uniform vec2 uWind, uWindOff;\n' + sh.fragmentShader;
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water14';
+  m.customProgramCacheKey = () => 'water15';
   return m;
 }
 
