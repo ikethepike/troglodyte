@@ -1,0 +1,318 @@
+import * as THREE from 'three';
+import { merge } from '../geometries.js';
+import { groundAt } from '../worldgen.js';
+import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners, obbDist } from './obb.js';
+
+// ------------------------------------------------------------------ a structure, member by member
+// Everything built in the hills is made of members: a sill, a stud, a log, the daub between two logs, a
+// course of clapboard on one wall, a course of shakes on one side of the roof, a rafter, a stone course of a
+// chimney, a sash, a bed. Each keeps what it is made of, how sound it is (cond), how weathered its surface
+// is (wx), and whether it still stands. What touches what (the contact graph, found from the members' own
+// boxes) carries the load down to what sits on the ground; take members out (a tree through the roof, the
+// creek under the sills, the rot, a fire, a man with a pry bar) and whatever no longer has a way down to the
+// ground, or has lost the end it rested on, comes down after them. The drawn building is the members still
+// standing, merged into one mesh again when they change; its walls, floors and rooms (what you bump into,
+// stand on, shelter in) are found from the members that make them, so the building you see and the one you
+// walk in are the same building however much of it is left.
+
+export const STANDING = 0, FALLEN = 1, GONE = 2;
+// what each material weighs (kg/m³, of the member's box: a board or a log fills most of its box) and how it burns
+export const MATS = {
+  log: { rho: 520, fuel: 1, char: 0.7 }, hewn: { rho: 560, fuel: 1, char: 0.7 }, board: { rho: 450, fuel: 1, char: 0.9 },
+  paint: { rho: 450, fuel: 1, char: 0.9 }, shake: { rho: 420, fuel: 1.15, char: 1 }, daub: { rho: 1500, fuel: 0.05, char: 0 },
+  stone: { rho: 2300, fuel: 0, char: 0 }, brick: { rho: 1900, fuel: 0, char: 0 }, tin: { rho: 600, fuel: 0, char: 0 },
+  iron: { rho: 3000, fuel: 0, char: 0 }, glass: { rho: 2500, fuel: 0, char: 0 }, cloth: { rho: 250, fuel: 1.3, char: 1 },
+  paper: { rho: 300, fuel: 1.4, char: 1 }, earth: { rho: 1600, fuel: 0, char: 0 }, dark: { rho: 0, fuel: 0, char: 0 },
+};
+// what a part is made of, read from its colour and shape (for the builders that only say a colour)
+export function guessMat(g) {
+  const col = g.attributes.color; if (!col) return 'board';
+  let r = 0, gg = 0, b = 0; const m = Math.min(6, col.count); for (let k = 0; k < m; k++) { r += col.getX(k); gg += col.getY(k); b += col.getZ(k); } r /= m; gg /= m; b /= m;
+  if (r + gg + b < 0.2) return 'dark';
+  if (b > r * 1.02) return b > 0.5 ? 'paint' : 'glass';
+  const lum = (r + gg + b) / 3, grey = Math.abs(r - b) < 0.06 + lum * 0.08;
+  g.computeBoundingBox(); const s = new THREE.Vector3(); g.boundingBox.getSize(s);
+  if (grey && lum < 0.3) return 'iron';
+  if (grey && lum < 0.4 && s.y < 0.15 && Math.max(s.x, s.z) > 2) return 'tin';
+  if (grey) return 'stone';
+  if (r > 0.45 && gg < 0.26 || lum > 0.58) return 'paint';
+  return 'board';
+}
+
+export class Member {
+  constructor(i, geo, o = {}) {
+    this.i = i; this.geo = geo;
+    this.mat = o.mat || guessMat(geo);
+    this.kind = o.kind || 'part';
+    this.obb = o.obb || obbOfGeometry(geo);
+    this.vol = obbVolume(this.obb);
+    this.mass = Math.max(0.5, this.vol * (MATS[this.mat]?.rho ?? 500) * (o.fill ?? (this.mat === 'log' ? 0.75 : 1)));
+    this.state = STANDING;
+    this.cond = o.cond ?? 1;          // how sound it is: 1 new .. 0 rotted through
+    this.wx = o.wx ?? 0;              // how weathered its face is
+    this.char = 0;                    // how burnt
+    this.heat = 0; this.burn = 0;     // (game/housefire.js)
+    this.anchor = !!o.anchor;         // set on or into the ground (a pier, a post set in the earth, a sill on a stone)
+    this.layer = o.layer || 'frame';  // outer (siding, roofing), inner (sheathing, daub), frame, content
+    this.strength = o.strength ?? (this.mat === 'stone' || this.mat === 'brick' ? 3 : this.mat === 'iron' ? 4 : 1);
+    this.links = null;                // the members it touches (prepare)
+    this.sides0 = 0;                  // which ends it rested on when sound (bit 1: −, bit 2: +)
+    this.salvage = !!o.salvage;
+  }
+  get standing() { return this.state === STANDING; }
+  get long() { return 2 * Math.max(this.obb.h[0], this.obb.h[1], this.obb.h[2]); }
+}
+
+const _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+let SID = 0;
+export class Structure {
+  constructor(game, x, y, z, yaw, o = {}) {
+    this.game = game; this.x = x; this.y = y; this.z = z; this.yaw = yaw;
+    this.id = o.id || `s${SID++}`; this.kind = o.kind || 'building'; this.site = o.site || null;
+    this.members = []; this.mesh = null; this.dirty = false; this.rev = 0;
+    this.prepared = false; this.mat = null;
+  }
+  add(geo, o) { const m = new Member(this.members.length, geo, o); this.members.push(m); return m; }
+  // the members as one mesh, placed in the world
+  finish(mat) {
+    this.mat = mat;
+    const m = new THREE.Mesh(this.merged(), mat);
+    m.position.set(this.x, this.y, this.z); m.rotation.set(0, this.yaw, 0);
+    m.updateMatrix(); m.matrixAutoUpdate = false;
+    m.userData.structure = this;
+    this.mesh = m;
+    this.game.scene.add(m);
+    this.game.structures?.add(this);
+    return m;
+  }
+  merged() {
+    const parts = []; for (const m of this.members) if (m.state === STANDING) parts.push(m.geo);
+    if (!parts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); return g; }
+    return merge(parts);
+  }
+  remesh() {
+    if (!this.mesh) return;
+    const old = this.mesh.geometry; this.mesh.geometry = this.merged(); old.dispose();
+    this.dirty = false; this.rev++;
+  }
+  // structure space <-> the world (the mesh's own matrix: some builders move their mesh after finishing it)
+  get M() { if (this.mesh.matrixAutoUpdate) this.mesh.updateMatrix(); return this.mesh.matrix; }
+  toWorld(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(this.M); }
+  toLocal(v, out = new THREE.Vector3()) { return out.copy(v).applyMatrix4(_mi.copy(this.M).invert()); }
+  get radius() { const g = this.mesh?.geometry; if (!g) return 1; if (!g.boundingSphere) g.computeBoundingSphere(); return g.boundingSphere.radius; }
+  get center() { const g = this.mesh.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); return this.toWorld(g.boundingSphere.center); }
+
+  // ---------------------------------------------------------------- what touches what (first time it's needed)
+  prepare() {
+    if (this.prepared) return; this.prepared = true;
+    const ms = this.members, n = ms.length;
+    const bb = ms.map((m) => obbAabb(m.obb)), order = [...ms.keys()].sort((a, b) => bb[a].x0 - bb[b].x0);
+    for (const m of ms) m.links = [];
+    const eps = 0.035;
+    for (let ii = 0; ii < n; ii++) {
+      const a = order[ii], A = bb[a];
+      for (let jj = ii + 1; jj < n; jj++) {
+        const b = order[jj], B = bb[b];
+        if (B.x0 > A.x1 + eps) break;
+        if (B.y0 > A.y1 + eps || A.y0 > B.y1 + eps || B.z0 > A.z1 + eps || A.z0 > B.z1 + eps) continue;
+        if (!obbTouch(ms[a].obb, ms[b].obb, eps)) continue;
+        ms[a].links.push(b); ms[b].links.push(a);
+      }
+    }
+    // on the ground: the lowest corners at or under the ground as drawn
+    const M = this.M, cs = [];
+    for (const m of ms) {
+      if (m.anchor) continue;
+      obbCorners(m.obb, cs); let lo = 1e9; for (const c of cs) { c.applyMatrix4(M); lo = Math.min(lo, c.y); }
+      for (const c of cs) if (c.y < lo + 0.06 && c.y <= groundAt(c.x, c.z) + 0.14) { m.anchor = true; break; }
+    }
+    // the ends each long member rests on, sound
+    for (const m of ms) m.sides0 = this.sides(m);
+    this.linkWorld();
+  }
+  // which ends of a long lying member are held: by a member below it or beside it at that end
+  sides(m) {
+    const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, ax = o.u[k];
+    if (Math.abs(ax.y) > 0.75 || o.h[k] < 0.6) return 0; // (upright, or short: not a span)
+    let s = 0;
+    for (const j of m.links) {
+      const n = this.members[j]; if (n.state !== STANDING) continue;
+      if (n.obb.c.y > o.c.y + o.h[1] * 0.5 + 0.25 && !n.anchor) continue; // (what lies on it does not hold it up)
+      const t = _v.subVectors(n.obb.c, o.c).dot(ax), tt = Math.max(-o.h[k], Math.min(o.h[k], t));
+      if (tt < -o.h[k] * 0.3) s |= 1; else if (tt > o.h[k] * 0.3) s |= 2; else s |= 4;
+    }
+    return s;
+  }
+  // ---------------------------------------------------------------- what stands and what comes down
+  // From the members on the ground, through what still stands, to everything held; then each long lying
+  // member that has lost an end it rested on. Returns the members that came down this time.
+  settle(cause = 'settle') {
+    this.prepare();
+    const ms = this.members, fell = [];
+    for (let pass = 0; pass < 12; pass++) {
+      const held = new Uint8Array(ms.length), q = [];
+      for (const m of ms) if (m.state === STANDING && m.anchor && m.cond > 0.04) { held[m.i] = 1; q.push(m.i); }
+      while (q.length) { const i = q.pop(); for (const j of ms[i].links) if (!held[j] && ms[j].state === STANDING && ms[j].cond > 0.04) { held[j] = 1; q.push(j); } }
+      let any = false;
+      for (const m of ms) {
+        if (m.state !== STANDING) continue;
+        let down = !held[m.i] || m.cond <= 0.04;
+        if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+        if (down) { this.fall(m, cause); fell.push(m); any = true; }
+      }
+      if (!any) break;
+    }
+    if (fell.length) { this.dirty = true; this.derive(); }
+    return fell;
+  }
+  // a member comes away (to the debris: game/debris.js), with what it was given
+  fall(m, cause, vel = null, spin = null) {
+    if (m.state !== STANDING) return;
+    m.state = FALLEN; m.cause = cause; this.dirty = true;
+    this.game.debris?.spawn(this, m, vel, spin);
+  }
+  // gone for good (salvaged, burnt to nothing)
+  remove(m, cause) { if (m.state === STANDING) { m.state = GONE; m.cause = cause; this.dirty = true; } }
+
+  // ---------------------------------------------------------------- the gameplay building, from the members
+  // Every wall collider, floor, room, door, shelter and sleeping place near the building is tied, the first
+  // time the building is touched, to the members that make it (by where they are, whoever built them), and
+  // from then on stands only as long as enough of them do.
+  linkWorld() {
+    const g = this.game, c = this.center, r = this.radius + 2, Mi = _mi.copy(this.M).invert();
+    const ms = this.members;
+    const loc = (x, y, z) => _w.set(x, y, z).applyMatrix4(Mi);
+    const inRect = (f, fn, step = 0.35) => { // sample points over a rotated rectangle (boxCollider form)
+      const nx = Math.max(1, Math.ceil(f.hx * 2 / step)), nz = Math.max(1, Math.ceil(f.hz * 2 / step));
+      for (let a = 0; a <= nx; a++) for (let b = 0; b <= nz; b++) {
+        const lx = -f.hx + (2 * f.hx * a) / nx, lz = -f.hz + (2 * f.hz * b) / nz;
+        fn(f.x + lx * f.ca - lz * f.sa, f.z + lx * f.sa + lz * f.ca);
+      }
+    };
+    this.cols = []; this.floorL = []; this.rooms = [];
+    // walls: the members inside the collider's box, up to head height
+    const seen = new Set();
+    g.colliders.query(c.x, c.z, r, (col) => {
+      if (seen.has(col) || col.kind === 2) return; seen.add(col);
+      const y0 = Math.max(col.y0 ?? -1e9, -1e8), y1 = Math.min(col.y1 ?? 1e9, 1e8);
+      const hit = new Set();
+      const test = (x, z) => {
+        for (const m of ms) {
+          if (m.state !== STANDING || m.layer === 'content' || hit.has(m.i)) continue;
+          const p = loc(x, m.obb.c.y, z); // (structure space: the member's own height, then checked against the collider's span)
+          if (!obbContainsXZ(m.obb, p.x, p.z, 0.04)) continue;
+          const wy = this.toWorld(m.obb.c, _v).y, hy = Math.max(m.obb.h[0] * Math.abs(m.obb.u[0].y), m.obb.h[1] * Math.abs(m.obb.u[1].y), m.obb.h[2] * Math.abs(m.obb.u[2].y));
+          if (wy + hy < y0 || wy - hy > y1) continue;
+          hit.add(m.i);
+        }
+      };
+      if (col.box) inRect(col, test, 0.3); else test(col.x, col.z);
+      if (!hit.size) return;
+      // (only what stands from the floor to head height makes a wall: a roof over a collider's box doesn't)
+      const lo = this.toLocal(_v.set(col.x, 0, col.z)), base = this.baseY(lo.x, lo.z);
+      const wall = [...hit].filter((i) => { const o = ms[i].obb, A = obbAabb(o); return A.y0 < base + 1.8 && A.y1 > base + 0.3; });
+      if (!wall.length) return;
+      this.cols.push({ col, ms: wall, v0: wall.reduce((s, i) => s + ms[i].vol, 0), y10: col.y1, on: true });
+    });
+    // floors: the boards (or the stones) whose top is at the floor's height
+    for (const f of g.floors) {
+      if (Math.hypot(f.x - c.x, f.z - c.z) > r + f.br) continue;
+      const hit = new Set(); let pts = 0;
+      inRect(f, (x, z) => {
+        pts++;
+        for (const m of ms) {
+          if (m.state !== STANDING || hit.has(m.i)) continue;
+          const p = loc(x, f.y, z), A = obbAabb(m.obb);
+          if (A.y1 < p.y - 0.3 || A.y1 > p.y + 0.12 || A.y1 - A.y0 > 1.5) continue;
+          if (obbContainsXZ(m.obb, p.x, p.z, 0.02)) hit.add(m.i);
+        }
+      }, 0.5);
+      if (hit.size) this.floorL.push({ f, ms: [...hit], on: true, pts });
+    }
+    // rooms: what is over them (the roof, a ceiling, a loft floor), sampled on a grid
+    for (const f of g.indoors) {
+      if (Math.hypot(f.x - c.x, f.z - c.z) > r + f.br) continue;
+      const lo = this.toLocal(_v.set(f.x, 0, f.z)), floorY = this.baseY(lo.x, lo.z);
+      const cells = [];
+      inRect(f, (x, z) => {
+        const p = loc(x, 0, z), over = []; p.y = floorY + 1.9; // (structure space: the plan point, at head height over the floor)
+        for (const m of ms) { const A = obbAabb(m.obb); if (A.y0 < p.y || A.y0 > p.y + 9 || m.layer === 'content') continue; if (obbContainsXZ(m.obb, p.x, p.z, 0.0) && Math.max(A.x1 - A.x0, A.z1 - A.z0) > 0.3) over.push(m.i); }
+        cells.push({ x, z, over });
+      }, 0.5);
+      const cov0 = cells.filter((k) => k.over.length).length / Math.max(1, cells.length);
+      if (cov0 < 0.3) continue; // (not this building's room)
+      this.rooms.push({ f, cells, cov0, on: true, cover: 1 });
+    }
+  }
+  // the floor (structure space) at a point: the highest floor member a body would stand on near ground level
+  baseY(lx, lz) {
+    let y = -1e9;
+    for (const m of this.members) { const A = obbAabb(m.obb); if (A.y1 > 1.6 || A.y1 - A.y0 > 1.2) continue; if (obbContainsXZ(m.obb, lx, lz, 0.1)) y = Math.max(y, A.y1); }
+    if (y < -1e8) { const w = this.toWorld(_v.set(lx, 0, lz)); y = this.toLocal(_v.set(w.x, groundAt(w.x, w.z), w.z)).y; }
+    return y;
+  }
+  derive() {
+    if (!this.prepared) return;
+    const g = this.game, ms = this.members, standing = (i) => ms[i].state === STANDING;
+    for (const L of this.cols) {
+      if (!L.on) continue;
+      const v = L.ms.reduce((s, i) => s + (standing(i) ? ms[i].vol : 0), 0) / (L.v0 || 1);
+      if (v < 0.35) { g.colliders.remove(L.col); L.on = false; }
+      else if (v < 0.75) { // (half down: what's left is rubble and a broken wall you can step over in places)
+        let top = -1e9; for (const i of L.ms) if (standing(i)) top = Math.max(top, this.toWorld(_v.copy(ms[i].obb.c), _v).y + 0.3);
+        if (top < (L.col.y1 ?? 1e9)) { g.colliders.remove(L.col); L.col.y1 = top; g.colliders.insert(L.col); }
+      }
+    }
+    for (const L of this.floorL) {
+      if (!L.on) continue;
+      const v = L.ms.filter(standing).length / L.ms.length;
+      if (v < 0.5) { const i = g.floors.indexOf(L.f); if (i >= 0) g.floors.splice(i, 1); L.on = false; }
+    }
+    for (const R of this.rooms) {
+      if (!R.on) continue;
+      R.cover = R.cells.filter((k) => k.over.some(standing)).length / Math.max(1, R.cells.length) / Math.max(0.01, R.cov0);
+      if (R.cover < 0.55) {
+        R.on = false; const i = g.indoors.indexOf(R.f); if (i >= 0) g.indoors.splice(i, 1);
+        const inR = (x, z) => g.inside([R.f], x, z);
+        for (let k = g.shelters.length - 1; k >= 0; k--) if (inR(g.shelters[k].x, g.shelters[k].z)) g.shelters.splice(k, 1);
+        g.interactables.query(R.f.x, R.f.z, R.f.br + 0.5, (o) => { if (o.kind === 'sleep' && inR(o.x, o.z)) g.interactables.remove(o); });
+      }
+    }
+    // a door whose wall has gone comes off its hinges
+    for (const D of g.doors || []) {
+      if (D.gone || D.S && D.S !== this) continue;
+      const L = this.cols.find((k) => !k.on && Math.hypot(k.col.x - D.interact.x, k.col.z - D.interact.z) < (k.col.br ?? 1) + 0.6);
+      if (L) g.debris?.dropDoor?.(D);
+    }
+  }
+  // how much roof is over a point (0..1): for the rain, the snow, the shelter, the smoke
+  roofAt(x, z) {
+    for (const R of this.rooms || []) {
+      if (!this.game.inside([R.f], x, z)) continue;
+      let best = null, bd = 1e9; for (const k of R.cells) { const d = (k.x - x) ** 2 + (k.z - z) ** 2; if (d < bd) { bd = d; best = k; } }
+      return best && best.over.some((i) => this.members[i].state === STANDING) ? 1 : 0;
+    }
+    return null;
+  }
+  // a plan grid of which members lie over each half-metre cell (what a falling piece can come to rest on)
+  restGrid() {
+    const C = 0.5, cells = new Map();
+    for (const m of this.members) {
+      const A = obbAabb(m.obb);
+      for (let i = Math.floor(A.x0 / C); i <= Math.floor(A.x1 / C); i++) for (let j = Math.floor(A.z0 / C); j <= Math.floor(A.z1 / C); j++) {
+        const k = i * 4099 + j; let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(m.i);
+      }
+    }
+    this.restCells = cells;
+  }
+  restCell(x, z) {
+    if (!this.restCells) this.restGrid();
+    const l = this.toLocal(_w.set(x, 0, z)); return this.restCells.get(Math.floor(l.x / 0.5) * 4099 + Math.floor(l.z / 0.5));
+  }
+  // the members a point in the world is in or near (for a strike)
+  near(p, r, out = []) {
+    const lp = this.toLocal(p, new THREE.Vector3());
+    for (const m of this.members) if (m.state === STANDING && obbDist(m.obb, lp) < r) out.push(m);
+    return out;
+  }
+}

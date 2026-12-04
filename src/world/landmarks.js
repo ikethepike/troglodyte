@@ -5,6 +5,7 @@ import { G, MATS } from '../render/materials.js';
 import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
 import { mulberry32, lerp, smoothstep } from '../util/noise.js';
+import { Structure } from './structure/structure.js';
 
 
 const WOOD = [0.42, 0.31, 0.21], WOOD_D = [0.28, 0.2, 0.14], WOOD_L = [0.56, 0.44, 0.31];
@@ -228,6 +229,8 @@ class Build {
     return o;
   }
   worldPos(lx, ly, lz) { const [wx, wz] = this.w(lx, lz); return new THREE.Vector3(wx, this.y + ly, wz); }
+  // The parts become the members of a structure (world/structure/structure.js): drawn as one mesh, but each
+  // one able to break, fall, burn or rot out on its own, and the building's walls, floors and rooms with it.
   finish(mat = MATS.build, tilt = null) {
     if (this.autoPiers) this.underpin();
     if (this.age && mat === MATS.build) {
@@ -235,14 +238,22 @@ class Build {
       // and the oldest have settled out of true
       if (!tilt && this.age.lean && this.age.decay > 0.55) { const r = mulberry32(this.age.seed + 5), a = (this.age.decay - 0.55) * 0.16; tilt = [(r() - 0.5) * a, (r() - 0.5) * a]; }
     }
-    const g = merge(this.parts);
-    const m = new THREE.Mesh(g, mat);
-    m.position.set(this.x, this.y, this.z);
-    m.rotation.set(0, this.yaw, 0);
-    if (tilt) { m.rotation.x = tilt[0]; m.rotation.z = tilt[1]; m.rotation.order = 'YXZ'; }
-    m.updateMatrix(); m.matrixAutoUpdate = false;
-    this.game.scene.add(m);
-    return m;
+    // out of true: a timber building racks (the walls lean over, the sills stay on their stones), it doesn't
+    // tip over whole, so the floor stays level under you and the doors still hang in their frames
+    if (tilt) {
+      const [rx, rz] = tilt, shear = (g, y0 = 0) => { const P = g.attributes.position; for (let k = 0; k < P.count; k++) { const h = Math.max(0, P.getY(k) - y0); P.setX(k, P.getX(k) - rz * h); P.setZ(k, P.getZ(k) + rx * h); } P.needsUpdate = true; };
+      this.parts.forEach((g, i) => { if (!this.piers?.has(i)) shear(g); });
+      for (const D of this.doors || []) {
+        if (D.sheared) continue; D.sheared = true;
+        const ly = D.mesh.position.y - this.y, ox = -rz * ly, oz = rx * ly;
+        shear(D.mesh.geometry); // (the leaf, from its foot; the hinge moves with the wall at the door's sill)
+        D.mesh.position.x += ox * this.c + oz * this.s; D.mesh.position.z += -ox * this.s + oz * this.c;
+      }
+    }
+    const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
+    this.parts.forEach((g, i) => S.add(g, { anchor: !!this.piers?.has(i) }));
+    for (const D of this.doors || []) D.S = S;
+    return S.finish(mat);
   }
 }
 
