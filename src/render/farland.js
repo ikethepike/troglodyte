@@ -94,7 +94,7 @@ export class FarLand {
     this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, uSnowLine: G.uSnowLine, uSkyCol: G.uSkyCol, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, uSnowLine: G.uSnowLine, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tLand; uniform float uFarR, uHalf; uniform vec3 uEye;
@@ -113,7 +113,7 @@ export class FarLand {
           vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol; uniform float uAutumn, uSnow, uSnowLine, uWet, uTime, uBare;
+          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uSnowLine, uWet, uTime, uBare;
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
           float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -128,7 +128,12 @@ export class FarLand {
           vec2 cq = vWPos.xz / 11.0, ci = floor(cq);
           float cr = h21(ci), cr2 = h21(ci + 31.0);
           vec2 cf = fract(cq) - 0.5 - (vec2(cr2, h21(ci + 57.0)) - 0.5) * 0.45;
-          float crown = (1.0 - smoothstep(0.12, 0.52, length(cf))) * (1.0 - smoothstep(350.0, 1300.0, dist));
+          // (no two crowns the same round: lobed, of their own size, lit on the side toward the sun and
+          // dark on the other, with the gap between them in shadow)
+          float crad = length(cf) * (0.85 + 0.5 * cr) + (vn(vWPos.xz * 0.55 + cr * 9.0) - 0.5) * 0.22;
+          float crownF = 1.0 - smoothstep(350.0, 1300.0, dist);
+          float crown = (1.0 - smoothstep(0.14, 0.5, crad)) * crownF;
+          float cside = clamp(dot(normalize(cf + 1e-4), normalize(uSunDirF.xz + 1e-4)) * smoothstep(0.1, 0.4, crad), -1.0, 1.0) * crownF;
           float stand = vn(vWPos.xz * 0.012) * 0.6 + vn(vWPos.xz * 0.045 + 9.0) * 0.4;
           bool conifer = cr2 < ever;
           // (a crown's own colour inside its crown; between crowns, and far off, the stand's)
@@ -143,7 +148,7 @@ export class FarLand {
           broad = mix(broad, twigs, uBare);
           vec3 con = vec3(0.045, 0.085, 0.05) * (0.8 + crm * 0.4);
           float coniferK = mix(smoothstep(-0.08, 0.08, ever - stand * 0.8), conifer ? 1.0 : 0.0, own);
-          vec3 wood = mix(broad, con, coniferK) * (0.78 + 0.36 * crown + 0.5 * (stand - 0.5)) * (0.9 + 0.2 * vn(vWPos.xz * 0.3)) * 1.25;
+          vec3 wood = mix(broad, con, coniferK) * (0.74 + 0.4 * crown + 0.16 * cside + 0.5 * (stand - 0.5)) * (0.9 + 0.2 * vn(vWPos.xz * 0.3)) * mix(0.8, 1.2, smoothstep(250.0, 900.0, dist));
           can = smoothstep(0.06, 0.42, can);
           // open ground: summer grass, tawny from autumn to spring
           vec3 meadow = mix(vec3(0.3, 0.34, 0.13), vec3(0.44, 0.36, 0.19), max(uAutumn, uBare)) * (0.85 + 0.3 * stand);
@@ -167,7 +172,7 @@ export class FarLand {
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland1';
+    mat.customProgramCacheKey = () => 'farland2';
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.matrixAutoUpdate = false; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; // (after the near ground: mostly hidden behind it)
     this.game.scene.add(this.mesh);
