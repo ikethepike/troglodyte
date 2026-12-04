@@ -1,5 +1,6 @@
 import { NOTES, ITEMS, RECIPES, CONTROLS, INTRO } from './data.js';
 import { W, GRID, HALF } from '../world/worldgen.js';
+import { G } from '../render/materials.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -146,9 +147,40 @@ export class UI {
       rec += `<div class="recipe ${ok ? '' : 'no'}" data-craft="${r.id}"><div class="rn">${r.name}</div><div class="rq">${need}${r.fire ? ' · near fire' : ''}${r.water ? ' · at running water' : ''}</div><div class="rd">${r.desc}</div></div>`;
     }
     this.show(`<h3>Satchel</h3><div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · clothing warmth ${g.insulation()}</div>
+      ${this.almanac()}
       <div class="cols"><div><h4>Carried</h4>${items}</div><div><h4>Make &amp; Mend</h4>${rec}</div></div>
       ${g.notes && g.notes.size ? `<h4>Field notes</h4>${[...g.notes].map((n) => `<div class="sub">· ${NOTES[n]}</div>`).join('')}` : ''}
       <div class="close"><button data-act="close">Close (Tab)</button></div>`);
+  }
+
+  // The almanac: where the year stands, and what you know how to read in it today. Every line past the
+  // first is a field note put to work: you are told the sap is running only once you know what makes it
+  // run. Nothing here is hidden knowledge of the simulation; it is what a person who knew the signs
+  // would say on stepping out of the door.
+  almanac() {
+    const g = this.game, env = g.env, has = (n) => g.notes?.has(n), W_ = env.weather, y = env.year ?? 0, fr = y % 1, out = [];
+    const sn = ['spring', 'summer', 'autumn', 'winter'][Math.floor(y) % 4], nx = ['summer', 'autumn', 'winter', 'spring'][Math.floor(y) % 4];
+    const left = Math.max(1, Math.ceil((1 - fr) * 6)), ph = env.moonPhase ?? 0;
+    const moon = ph < 0.03 || ph > 0.97 ? 'no moon' : ph < 0.22 ? 'a new crescent' : ph < 0.28 ? 'a half moon, waxing' : ph < 0.47 ? 'a moon near full' : ph < 0.53 ? 'the full moon' : ph < 0.72 ? 'a moon past full' : ph < 0.78 ? 'a half moon, waning' : 'an old crescent, up before dawn';
+    const head = `${fr < 0.33 ? 'Early' : fr < 0.67 ? 'High' : 'Late'} ${sn}: ${left} ${left > 1 ? 'days' : 'day'} to ${nx}. Tonight, ${moon}.`;
+    const T = env.valleyTemp ?? 10, bare = G.uBare.value, phz = env.syn?.phase;
+    if (has('swallows') || has('geese')) { if (phz === 'prefront' || phz === 'warmfront') out.push('The air has gone soft and the birds are feeding low. Weather is coming.'); else if (phz === 'postfront') out.push('The wind is round in the north-west behind the front. It will clear and turn cold.'); }
+    if (has('sugar') && bare > 0.6) out.push((g.work?.running?.(g.player.pos.y) || 0) > 0 ? 'A freeze and now a thaw: the sap is running in the maples.' : sn === 'winter' || sn === 'spring' ? 'The woods are bare, but the sap wants a freezing night and a thawing day.' : 'A thin fall run of sap is possible after a frost.');
+    if (has('beeline')) { const b = g.work?.bloom?.() || 0; if (b > 0.2) out.push(T > 12 && W_.rain < 0.05 ? 'The open ground is in flower and the bees are working it.' : 'There is bloom on the open ground, when it is warm and dry enough for bees.'); }
+    if (has('acorn') && (sn === 'summer' || sn === 'autumn')) { const m = g.eco?.mast?.() ?? 0.5; out.push(m > 0.65 ? 'The oaks are loaded this year. The game will be under them come fall.' : m < 0.35 ? 'The oaks have next to nothing on them. A lean fall for everything that eats acorns.' : 'A middling year for acorns.'); }
+    if (has('morel') && sn === 'spring') out.push('Morel time in the damp woods' + ((g.fire?.state || []).includes?.(2) ? ', and thick where the fire went.' : '.'));
+    if (has('ramps') && sn === 'spring') out.push('Ramps are up in the rich coves, before the leaves close over.');
+    if (has('blackberry') && sn === 'summer') out.push('Blackberries are ripe along the old fields and the scars.');
+    if (has('pawpaw') && sn === 'autumn') out.push('Pawpaws are dropping in the creek bottoms.');
+    if (has('persimmon') && (sn === 'autumn' || sn === 'winter')) out.push(g.forage?.frosted ? 'There has been a frost: the persimmons are sweet.' : 'Persimmons hang ripe to look at, and will pucker your mouth until a frost.');
+    if (has('hatch') && sn !== 'winter') out.push(T > 8 && T < 27 && W_.wind < 0.4 && W_.rain < 0.25 ? 'A mild still day. If it holds, there will be flies on the water at dusk and trout up for them.' : 'No hatch to speak of this evening: ' + (T <= 8 ? 'the water is too cold.' : T >= 27 ? 'it is too hot.' : 'the weather is against it.'));
+    if (has('wetwood') && (g.work?.damp || 0) > 0.45) out.push('The down wood is soaked through. Burn what was cut standing, or split out the dry heart.');
+    if (has('ice') && (env.ice || 0) > 0.5) out.push(`There is ice on the still water, ${Math.round(env.ice)} cm of it or so${env.ice < 8 ? ', and none of it to be trusted' : ''}.`);
+    if ((has('south') || has('sun')) && (env.snowCover || 0) > 0.1) out.push('Snow is going from the south slopes first and lying on in the north coves.');
+    if (has('geese') && ((y > 2.2 && y < 3.0) || y > 3.8 || y < 0.4)) out.push(y > 2.2 && y < 3.0 ? 'The geese are going south down the big river.' : 'The geese are coming back north.');
+    if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
+    if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
+    return `<h4>Almanac</h4><div class="sub">${head}</div>${out.map((l) => `<div class="sub">· ${l}</div>`).join('')}`;
   }
 
   openPause() {

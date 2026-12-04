@@ -71,6 +71,8 @@ The country teaches you, and you write it down the first time:
 
 Notes appear as a toast when you learn them, are kept in the satchel (Tab) and are saved with your game.
 
+**The almanac** heads the satchel: where the year stands, the moon, and what you know how to read in the day. Each line past the first is a field note put to work, so the page grows as you learn: the sap is running, the oaks are loaded or have failed, weather is coming, there will be a hatch at dusk, the down wood is soaked, who is likely camped in the hills this season. It tells you nothing the signs would not tell a person who knew them.
+
 ### Tracks
 Snow lying on open ground, and the mud and gravel along the water, take prints:
 - your own boots behind you
