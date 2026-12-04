@@ -164,7 +164,7 @@ uniform vec2 uCamOff;
 uniform float uFlash, uDread, uDamage, uFade, uExposure, uCold, uWet, uLantern, uBoilAmp;
 uniform float uInk, uColorMix;
 uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
-uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
+uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
 varying vec2 vUv;
 
@@ -372,6 +372,14 @@ void main(){
   vec3 edgeLit = vec3(0.04, 0.012, 0.012);
   vec3 ec = mix(edgeDark, edgeLit, smoothstep(0.06, 0.22, t));
   c = mix(c, ec, edge * 0.85);
+  // by night the print's warm block is the fire's and the lamp's alone: what the moon and the stars
+  // light is pulled in cold, blue-silver at the same value, so a camp's glow stands in the dark as
+  // the one warm thing (a pixel is the fire's by its colour: firelight is nearly all red)
+  if (uMoonK > 0.001) {
+    float fireLit = smoothstep(3.3, 6.0, col.r / max(col.b, 1e-5)) * smoothstep(0.002, 0.02, dot(col, LW));
+    float v2 = dot(c, LW);
+    c = mix(c, (v2 * 1.45 + 0.006) * vec3(0.66, 0.86, 1.32), uMoonK * (1.0 - fireLit) * (1.0 - smoothstep(0.5, 0.75, t))); // (a spark of its own - a firefly, a far lamp - keeps its colour)
+  }
 
   // scratchboard specks in the void, and paper grain
   float speck = step(0.9965, h21(floor(fc * 0.5) + bt * 3.1)) * (1.0 - smoothstep(0.0, 0.2, t));
@@ -436,7 +444,7 @@ export class InkPost {
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
       // scenes than that land lower), contrast (0..0.5), hatch amount
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
-      uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
+      uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
     };
     const U = this.uniforms;
@@ -521,6 +529,7 @@ export class InkPost {
     U.uFar.value = camera.far;
     U.uFogD.value = scene.fog?.density || 0;
     camera.updateMatrixWorld();
+    U.uMoonK.value = this.moonK || 0;
     { // where the sun stands on the screen (shafts): only in front of you, fading out as it leaves the picture
       const sd = this.sunDir, k = this.shaft || 0, v = this._sv || (this._sv = new THREE.Vector3());
       let z = 0;

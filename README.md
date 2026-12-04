@@ -742,6 +742,8 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
   - World generation and chunk streaming run in Web Workers.
   - Adaptive resolution is driven by a hardware GPU timer query.
 
+By night the print's warm block belongs to the fire and the lamp alone: what the moon and the stars light is pulled in cold, blue-silver at the same value, so a camp's glow stands in the dark as the one warm thing (yours, or somebody else's across the valley).
+
 The line has aerial perspective as the tone has: the near ridge is drawn hard, each range behind it lighter, and the last one against the sky is hardly more than a change of tone.
 
 ### Sound (`src/game/audio.js`)

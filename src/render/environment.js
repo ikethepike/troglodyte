@@ -673,6 +673,7 @@ export class Environment {
     this.moonUp = smoothstep(-0.03, 0.14, moonDir.y);
     const moonLight = this.moonIllum * this.moonUp;
     this.moonLight = moonLight;
+    if (this.game.post) this.game.post.moonK = this.underground ? 0 : (1 - smoothstep(0.05, 0.3, this.dayFactor)) * (0.45 + 0.4 * moonLight); // (the night's cold cast, post.js)
     this.skyU.uMoon.value = (0.2 + 0.8 * night) * (1 - W.cloud * 0.5) * (0.15 + this.moonIllum * 0.85) * smoothstep(-0.06, 0.02, moonDir.y);
     this.skyU.uMoonPhase.value = this.moonPhase;
     this.skyU.uStars.value = smoothstep(0.4, 0.9, night) * (1 - W.cloud);
