@@ -112,25 +112,31 @@ const SNOW_PARS = /* glsl */`
 uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
 varying vec3 vWPos;
 `;
+// (each part only when it is there at all: a summer's day doesn't pay for the snow's noise on every leaf;
+// with its amount at 0 each mix below leaves the colour exactly as it was)
 const SNOW_FRAG = /* glsl */`
 {
   vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-  float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
-  float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
-  float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
-  // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
-  // north-facing coves hold it longest (world +z is south)
-  s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
-  // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
-  // open sunny ground and lies on in the hollows the winter sun never reaches)
-  s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
-  s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
-  diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+  if (uSnow > 0.0) {
+    float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
+    float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
+    float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
+    // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
+    // north-facing coves hold it longest (world +z is south)
+    s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
+    // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
+    // open sunny ground and lies on in the hollows the winter sun never reaches)
+    s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
+    s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
+    diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+  } else diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
   // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
   // (it goes first where the morning sun reaches, and lies on in the ridge's shadow and the north coves)
-  float fr = SKYK * uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
+  if (uFrost > 0.0) {
+    float fr = SKYK * uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
+  }
   // freezing rain: a clear glassy rind on every twig and stone, catching the light
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7 * SKYK);
 }
@@ -397,9 +403,10 @@ export function makeTerrainMaterial() {
         }`)
       // the ground's own roughness, for the low sun to rake across
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
+        { float bk = 1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)); // (none past 90 m: nothing to work out there)
+          if (bk > 0.0) { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
           vec3 bg = vec3(vn(bp + vec2(0.25, 0.0)) + vn(bp * 3.1 + vec2(4.775, 4.0)) * 0.4 - b0, 0.0, vn(bp + vec2(0.0, 0.25)) + vn(bp * 3.1 + vec2(4.0, 4.775)) * 0.4 - b0);
-          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)))); }`);
+          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
   m.customProgramCacheKey = () => 'terrain7';

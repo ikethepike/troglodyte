@@ -234,6 +234,7 @@ class Game {
       WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
     }
     this.env.sunField.init();
+    this.fire.buildFuels(); // (now, while the world is being made: the first time anything burns is no time to work out the whole range's fuels)
     this.far.init();
     this.beacons.init();
     this.work.init();
@@ -399,6 +400,8 @@ class Game {
     if (q === 'low') { this.chunks.radius = 2; this.chunks.detailRadius = 80; this.post.dpr = 1; this.maxScale = 0.75; G.uPopDist.value = 32; }
     else if (q === 'high') { this.chunks.radius = 4; this.chunks.detailRadius = 130; this.post.dpr = Math.min(dpr, 2); this.maxScale = 1; G.uPopDist.value = 50; }
     else { this.chunks.radius = 3; this.chunks.detailRadius = 112; this.post.dpr = Math.min(dpr, 1.5); this.maxScale = 1; G.uPopDist.value = 42; }
+    // (the full trees out to 100 m; on low, to 70 m: the rest the lighter model, which from that far is the same tree)
+    Object.assign(this.chunks.lod, q === 'low' ? { nearIn: 70, nearOut: 85 } : { nearIn: 100, nearOut: 118 });
     // wildfire smoke volume: a fraction of the scene's resolution and march steps (tools/smokeprof.mjs)
     const sm = this.post.smoke; if (sm) { [sm.res, sm.steps] = q === 'low' ? [0.25, 24] : q === 'high' ? [0.5, 48] : [0.35, 36]; }
     // the trees' own shadows near you (light.js): none on low; a bigger, sharper map drawn more often on high
@@ -1480,7 +1483,7 @@ class Game {
     const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     box.setAttribute('color', new THREE.BufferAttribute(new Float32Array(box.attributes.position.count * 3).fill(1), 3));
     for (const m of [new THREE.MeshLambertMaterial({ color: 0x3a3a24, flatShading: true }), new THREE.MeshLambertMaterial({ color: 0x8a7a60 }), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })]) {
-      const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; g.add(mesh);
+      const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; mesh.castShadow = true; g.add(mesh);
     }
     this.scene.add(g);
     // every object visible and un-culled for one frame, so every program is linked *and used*
@@ -1493,7 +1496,14 @@ class Game {
     const unmarked = [];
     this.scene.traverse((o) => { if (o.isMesh && !o.layers.isEnabled(MASK_LAYER)) { unmarked.push(o); o.layers.enable(MASK_LAYER); } });
     r.setRenderTarget(this.post.rt);
-    try { r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera); } catch (e) { console.warn('warm-up', e); }
+    // (the shadow map drawn too, so what casts into it - the leaf cards, the buildings - has its depth programs
+    // now, not the first time one comes within its reach; and the wildfire's smoke volume, which is drawn only
+    // while something burns)
+    if (r.shadowMap.enabled) r.shadowMap.needsUpdate = true;
+    try {
+      r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera);
+      const sm = this.post.smoke; if (sm && !sm.active) { sm.active = true; sm.render(r, this.post.cam, 0); sm.active = false; }
+    } catch (e) { console.warn('warm-up', e); }
     r.setRenderTarget(null);
     for (const o of unmarked) o.layers.disable(MASK_LAYER);
     for (const o of hidden) o.visible = false;

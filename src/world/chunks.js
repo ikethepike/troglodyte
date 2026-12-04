@@ -56,6 +56,7 @@ export class ChunkManager {
     this.chunks = new Map();
     this.pending = 0;
     this.radius = 3;
+    this.lod = { nearIn: NEAR_IN, nearOut: NEAR_OUT, midIn: MID_IN, midOut: MID_OUT };
     this.detailRadius = 115;
     this.enabled = true;
     this.workers = [];
@@ -134,6 +135,7 @@ export class ChunkManager {
       m.instanceMatrix.array.set(new THREE.Matrix4().makeTranslation(at.x, at.y - 30, at.z).elements);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
       m.frustumCulled = false;
+      if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; } // (and drawn into the shadow map as the blocks are: buildBlock)
       g.add(m);
     };
     for (const set of [F.near, F.lod1, F.bare0, F.bare1]) for (const t in set) one(set[t], PICKUP_TYPES[t] ? MATS.pickup : MATS[MAT_OF[t]] || MATS.static);
@@ -172,7 +174,7 @@ export class ChunkManager {
       if (d > (R + 1.4) * CHUNK) { this.unload(k, c); continue; }
       if (c.state !== 'ready') continue;
       const wasNear = c.tier === 'near', wasMid = c.tier === 'mid' || wasNear;
-      const tier = d < (wasNear ? NEAR_OUT : NEAR_IN) ? 'near' : d < (wasMid ? MID_OUT : MID_IN) ? 'mid' : 'far';
+      const L = this.lod, tier = d < (wasNear ? L.nearOut : L.nearIn) ? 'near' : d < (wasMid ? L.midOut : L.midIn) ? 'mid' : 'far';
       if (tier !== c.tier && tierBudget > 0) { tierBudget--; this.setTier(c, tier); }
       if (d < this.detailRadius && !c.detail) this.buildDetail(c);
       else if (d > this.detailRadius + 40 && c.detail) this.dropDetail(c);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, waterAt, surgeOn, groundAt, nearestWaterDist } from '../world/worldgen.js';
+import { W, surgeOn, groundAt, nearestWaterDist, waterNear } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb } from '../world/structure/obb.js';
 
@@ -47,7 +47,7 @@ export class FloodWreck {
   water(x, z) {
     const C = this.cache; let key;
     if (C) { key = Math.round(x) * 65536 + Math.round(z); if (C.has(key)) return C.get(key); }
-    const w = waterAt(x, z); const l = w && (Math.hypot(w.fx, w.fz) || 1), o = w ? { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l } : null;
+    const w = waterNear(x, z); const l = w && (Math.hypot(w.fx, w.fz) || 1), o = w ? { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l } : null;
     if (C) C.set(key, o);
     return o;
   }

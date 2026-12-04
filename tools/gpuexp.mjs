@@ -44,6 +44,10 @@ await page.evaluate(([site, scale]) => {
     }).map(([k, reps]) => [k, [() => { P.__m = P.mat; let f = P.mat.fragmentShader; for (const [a, b] of reps) { if (!f.includes(a.replace(/\\n/g, '\n'))) console.log('MISSING', k, a); f = f.replace(a.replace(/\\n/g, '\n'), b.replace(/\\n/g, '\n')); } P.mat = new P.mat.constructor({ vertexShader: P.mat.vertexShader, fragmentShader: f, uniforms: P.mat.uniforms, depthTest: false, depthWrite: false }); }, () => { P.mat.dispose(); P.mat = P.__m; }]])),
     'ink:hash': [() => { P.__m = P.mat; P.mat = P.mat.clone(); P.mat.uniforms = P.__m.uniforms; P.mat.defines = { VN_HASH: '' }; }, () => { P.mat.dispose(); P.mat = P.__m; }],
     'ink:warm': [() => { P.uniforms.uCold.value = 0.9; }, () => {}],
+    // solid things first (terrain, buildings, rocks), so the leaves behind them are never shaded
+    order: [() => { game.scene.traverse((o) => { if (!o.isMesh) return; const m = o.material; if (o.geometry?.attributes.aTrail) o.renderOrder = -2; else if (m && !m.alphaTest && !m.transparent && o.renderOrder === 0 && !(m.uniforms)) o.renderOrder = -1; }); }, () => { game.scene.traverse((o) => { if (o.renderOrder === -1 || o.renderOrder === -2) o.renderOrder = 0; }); }],
+    near70: [() => { Object.assign(game.chunks.lod, { nearIn: 70, nearOut: 85 }); }, () => { Object.assign(game.chunks.lod, { nearIn: 100, nearOut: 118 }); }],
+    near55: [() => { Object.assign(game.chunks.lod, { nearIn: 55, nearOut: 70 }); }, () => { Object.assign(game.chunks.lod, { nearIn: 100, nearOut: 118 }); }],
     nosmoke: [() => { P.__sr = P.smoke.render; P.smoke.render = () => {}; }, () => { P.smoke.render = P.__sr; }],
     half: [() => P.setScale(scale * 0.5), () => P.setScale(scale)],
   };
@@ -53,7 +57,7 @@ await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chu
 await page.waitForTimeout(3000);
 const read = async () => {
   await page.evaluate(() => window.__hold());
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(+(E.SETTLE || 700));
   const xs = await page.evaluate(() => new Promise((res) => {
     const xs = [], P = game.post; let n = 0;
     const f = () => { if (P.gpuMs > 0) xs.push(P.gpuMs); P.gpuMs = -1; if (++n < 160) requestAnimationFrame(f); else res(xs); };
@@ -62,14 +66,21 @@ const read = async () => {
   xs.sort((a, b) => a - b); return xs[xs.length >> 1];
 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : ['nomask', 'noshadowdraw', 'noink', 'nosmoke', 'half', '-trees', '-shrubs', '-groundcover', '-terrain', '-farland', '-water', '-buildings'];
+// each change: REPS rounds of (full frame, changed) read back to back; the median of the paired differences
+const REPS = +(E.REPS || 1);
 let base = await read();
 console.log('full frame', base.toFixed(2), 'ms');
 for (const n of names) {
-  await page.evaluate((n) => window.__exp[n][0](), n);
-  const v = await read();
-  await page.evaluate((n) => window.__exp[n][1](), n);
-  const b2 = await read();
-  const b = (base + b2) / 2; base = b2;
-  console.log(n.padEnd(14), 'saves', (b - v).toFixed(2).padStart(6), 'ms  (', v.toFixed(2), 'vs', b.toFixed(2), ')');
+  const ds = [], vs = [], bs = [];
+  for (let r = 0; r < REPS; r++) {
+    await page.evaluate((n) => window.__exp[n][0](), n);
+    const v = await read();
+    await page.evaluate((n) => window.__exp[n][1](), n);
+    const b2 = await read();
+    const b = (base + b2) / 2; base = b2;
+    ds.push(b - v); vs.push(v); bs.push(b);
+  }
+  const med = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  console.log(n.padEnd(14), 'saves', med(ds).toFixed(2).padStart(6), 'ms  (', med(vs).toFixed(2), 'vs', med(bs).toFixed(2), ')', REPS > 1 ? ' all: ' + ds.map((d) => d.toFixed(2)).join(' ') : '');
 }
 await browser.close();

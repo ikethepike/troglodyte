@@ -186,6 +186,13 @@ void main(){
 }
 `;
 
+// The scene's own order for what is opaque: three's (render order, then material, then near to far), but
+// everything solid before anything cut out of a leaf card (alphaTest): the ground, the buildings and the rocks
+// fill the depth first, so the leaves behind a hill or a wall are never shaded. (Cut-out fragments can't be
+// skipped by the GPU ahead of time the way solid ones can; drawn after the solid things, most of the hidden
+// ones fail the depth test before they are shaded.) The picture is the same: the depth test decides it.
+const cut = (m) => (m.alphaTest > 0 ? 1 : 0);
+export const sceneSort = (a, b) => (a.groupOrder - b.groupOrder) || (a.renderOrder - b.renderOrder) || (cut(a.material) - cut(b.material)) || (a.material.id - b.material.id) || (a.z - b.z) || (a.id - b.id);
 const maskKind = (o) => (o.isSkinnedMesh ? 4 : 0) + (o.isInstancedMesh ? 2 : 0) + (o.instanceColor ? 1 : 0);
 const maskSort = (a, b) => (maskKind(a.object) - maskKind(b.object)) || (a.z - b.z) || (a.id - b.id);
 
@@ -455,6 +462,7 @@ void main(){
 export class InkPost {
   constructor(renderer) {
     this.renderer = renderer;
+    renderer.setOpaqueSort(sceneSort);
     this.scale = 1;
     this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const dt = new THREE.DepthTexture(1, 1);
@@ -619,7 +627,7 @@ export class InkPost {
     // by kind, not in the scene's own order, three works out which program only at each change of kind)
     r.setOpaqueSort(maskSort);
     r.render(scene, camera);
-    r.setOpaqueSort(null);
+    r.setOpaqueSort(sceneSort);
     scene.matrixWorldAutoUpdate = mwa;
     scene.overrideMaterial = ov; camera.layers.mask = lm; scene.background = bg; scene.fog = fog;
     r.setClearColor(this._cc, ca);

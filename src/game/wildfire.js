@@ -273,12 +273,14 @@ export class Wildfire {
     for (const [d, b] of list) {
       const per = d < 70 ? 8 : d < 150 ? 5 : d < 300 ? 3 : 1;
       const life = 1 - Math.abs(b.t / b.life - 0.4) * 1.3;
+      const fy = b.fy || (b.fy = new Float32Array(8).fill(NaN)); // (each tongue's footing, looked up the first time it is drawn: the ground under a burning cell doesn't move)
       for (let i = 0; i < per && n < this.MAX; i++) {
         const seed = ((b.x * 13.1 + b.z * 7.7 + i * 3.3) % 1 + 1) % 1, s2 = ((seed * 7.31 + i * 0.37) % 1);
         // a fire front is many tongues: a few tall, most short, set across the cell on its own ground
         const hgt = Math.max(1.2, (b.flame || 2) * 1.35) * Math.max(0.3, life) * (0.45 + Math.pow(s2, 2) * 1.2) * (d > 250 ? 1.4 : 1);
         const fx = b.x + (seed - 0.5) * 7, fz = b.z + (s2 - 0.5) * 7;
-        p.set(fx, height(fx, fz) - 0.2, fz);
+        if (fy[i] !== fy[i]) fy[i] = height(fx, fz) - 0.2;
+        p.set(fx, fy[i], fz);
         s.set(hgt * (0.6 + seed * 0.35), hgt * 1.15, 1);
         m.compose(p, q, s);
         this.mesh.setMatrixAt(n, m);
@@ -295,11 +297,18 @@ export class Wildfire {
     for (const [d, b] of list) {
       if (e >= 1596 || d > 300) break;
       const u = b.t / b.life;
-      for (const [ox, oz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
-        const ex = b.x + ox, ez = b.z + oz, hy = height(ex, ez);
-        nrm.set(height(ex - 1.5, ez) - height(ex + 1.5, ez), 3, height(ex, ez - 1.5) - height(ex, ez + 1.5)).normalize();
-        tq.setFromUnitVectors(up, nrm);
-        p.set(ex, hy + 0.06, ez); s.set(CELL * 0.62, 1, CELL * 0.62); m.compose(p, tq, s);
+      if (!b.em) { // (the four tiles, laid once on the cell's ground: five looks at the ground each)
+        b.em = new Float32Array(64); let o = 0;
+        for (const [ox, oz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+          const ex = b.x + ox, ez = b.z + oz, hy = height(ex, ez);
+          nrm.set(height(ex - 1.5, ez) - height(ex + 1.5, ez), 3, height(ex, ez - 1.5) - height(ex, ez + 1.5)).normalize();
+          tq.setFromUnitVectors(up, nrm);
+          p.set(ex, hy + 0.06, ez); s.set(CELL * 0.62, 1, CELL * 0.62); m.compose(p, tq, s);
+          m.toArray(b.em, o); o += 16;
+        }
+      }
+      for (let t = 0; t < 4; t++) {
+        m.fromArray(b.em, t * 16);
         this.embers.setMatrixAt(e, m);
         this.emberA.setX(e, Math.min(1, u * 3) * (1 - u * 0.6));
         e++;
