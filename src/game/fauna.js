@@ -146,6 +146,9 @@ export class Fauna {
     this.herdT = 10;
     this.bear = { m: makeBear(), pos: new THREE.Vector3(), yaw: 0, state: 'off', t: 0, speed: 0, gait: 0, seed: 3 };
     this.bear.m.visible = false; s.add(marked(this.bear.m));
+    // a sow's cubs: the same bear, small (her first year), at her heels or up a tree
+    this.cubs = [];
+    for (let i = 0; i < 2; i++) { const m = makeBear(); m.scale.setScalar(0.42); m.visible = false; s.add(marked(m)); this.cubs.push({ m, pos: new THREE.Vector3(), yaw: 0, state: 'off', t: 0, speed: 0, gait: 0, seed: 7 + i * 5, up: 0 }); }
     this.critters = [];
     for (let i = 0; i < 8; i++) {
       const kind = i < 5 ? 'squirrel' : 'rabbit';
@@ -562,6 +565,13 @@ export class Fauna {
           if (gd > (B.camp ? 9 : 2.2)) { spd = 1.7; want = Math.atan2(B.gx - B.pos.x, B.gz - B.pos.z); }
           else { spd = 0; eating = !B.camp; if (B.atBag && (B.bagT = (B.bagT || 0) + dt) > 18) { B.state = 'leave'; B.t = 0; B.bagT = 0; } }   // (it cannot reach the bag, and gives it up)
         }
+        // a sow with her cubs about will not give way at all: come near them and she rears to face you
+        const cubNear = B.cubs > 0 && this.cubs.some((C) => C.state !== 'off' && Math.hypot(P.pos.x - C.pos.x, P.pos.z - C.pos.z) < 30);
+        if (cubNear && !fireNear) {
+          B.state = 'huff'; B.t = 0; B.defend = true; B.lastD = dist; g.audio?.bearHuff(B.pos, P.pos);
+          if (!B.cubsTold) { B.cubsTold = true; g.toast('Cubs! They go up a tree like squirrels, and the sow turns, rears and pops her jaws at you. Back away. Slowly.', true); g.learn?.('cubs', { x: B.pos.x, y: B.pos.y + 1, z: B.pos.z }); g.tell?.('you came between a sow and her cubs.', 'bear'); }
+          break;
+        }
         // a bear with something to lose, or something to gain, does not give way so easily
         if (dist < (B.camp ? 11 : 22 * this.scentFactor(P.pos, B.pos))) {
           B.state = Math.random() < (B.camp || eating ? 0.75 : dist < 12 ? 0.55 : 0.25) && !fireNear ? 'huff' : 'leave'; B.t = 0;
@@ -575,12 +585,13 @@ export class Fauna {
       case 'huff':
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
-        else if (B.defend && dist < 9 && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast('It will not give up its meat. It comes for you!', true); }
-        else if (B.t > 3 + Math.random() * 2) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
+        else if (B.defend && dist < (B.cubs > 0 ? 24 : 9) && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast(B.cubs > 0 ? 'She comes for you, low and fast!' : 'It will not give up its meat. It comes for you!', true); }
+        else if (B.defend && B.cubs > 0 && dist > 40) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go)
+        else if (B.t > 3 + Math.random() * 2 && !(B.defend && B.cubs > 0 && dist < 38)) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
         break;
       case 'bluff':
         want = toP; spd = 8;
-        if (P.noise > 0.8 && dist < 15) { B.state = 'charge'; B.t = 0; } // (run from a bluff and it is not a bluff)
+        if ((P.noise > 0.8 && dist < 15) || (B.defend && dist < (B.lastD ?? dist) - 0.4)) { B.state = 'charge'; B.t = 0; } // (run from a bluff, or come on at one defending, and it is not a bluff)
         else if (dist < 5 || B.t > 2) { B.state = 'leave'; B.t = 0; }
         break;
       case 'charge':
@@ -634,6 +645,57 @@ export class Fauna {
     B.pos.set(x, g.groundY(x, z), z);
     B.yaw = Math.random() * 6.28; B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null;
     B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0; this.game.moment?.("bear");
+    this.cubsOut(G);
+  }
+  // A sow (some of the map's bears: ecology.js cubsOf) has her cubs with her from spring to autumn
+  cubsOut(G) {
+    const g = this.game, B = this.bear, n = g.eco?.cubsOf?.(G) || 0;
+    B.cubs = n; B.cubsTold = false;
+    this.cubs.forEach((C, i) => {
+      if (i >= n) { C.state = 'off'; C.m.visible = false; return; }
+      const a = B.yaw + Math.PI + (i - 0.5) * 0.9, x = B.pos.x + Math.sin(a) * 2.5, z = B.pos.z + Math.cos(a) * 2.5;
+      C.pos.set(x, g.groundY(x, z), z); C.yaw = B.yaw; C.state = 'follow'; C.t = 0; C.up = 0; C.tree = null; C.m.visible = true; C.m.rotation.x = 0;
+    });
+  }
+  // the cubs: at her heels, and when she is alarmed or you come near them, up the nearest tree like squirrels,
+  // where they stay until she has gone on and calls them down
+  updateCubs(dt) {
+    const g = this.game, B = this.bear, P = g.player.pos;
+    for (const C of this.cubs) {
+      if (C.state === 'off') continue;
+      if (B.state === 'off') { C.state = 'off'; C.m.visible = false; continue; }
+      C.t += dt;
+      const dP = Math.hypot(P.x - C.pos.x, P.z - C.pos.z), alarmed = B.state === 'huff' || B.state === 'charge' || B.state === 'bluff' || dP < 30;
+      if (C.state === 'follow' && alarmed) {
+        let best = null, bd = 30; g.colliders.query(C.pos.x, C.pos.z, 30, (c) => { if (c.kind !== 2) return; const d = Math.hypot(c.x - C.pos.x, c.z - C.pos.z); if (d < bd && d > 0.5) { bd = d; best = c; } });
+        if (best) { C.state = 'totree'; C.tree = { x: best.x, z: best.z, r: (best.r || 0.5) * 0.35 + 0.25 }; C.t = 0; g.audio?.bearHuff?.(C.pos, P, 0.4); }
+      }
+      let spd = 0, want = C.yaw;
+      if (C.state === 'follow') {
+        const a = B.yaw + Math.PI + (this.cubs.indexOf(C) - 0.5) * 0.8, tx = B.pos.x + Math.sin(a) * 2.6, tz = B.pos.z + Math.cos(a) * 2.6, d = Math.hypot(tx - C.pos.x, tz - C.pos.z);
+        if (d > 0.6) { want = Math.atan2(tx - C.pos.x, tz - C.pos.z); spd = Math.min(5, d * 1.4); }
+      } else if (C.state === 'totree') {
+        const T = C.tree, d = Math.hypot(T.x - C.pos.x, T.z - C.pos.z);
+        want = Math.atan2(T.x - C.pos.x, T.z - C.pos.z); spd = 6;
+        if (d < T.r + 0.5) { C.state = 'up'; C.t = 0; }
+      } else if (C.state === 'up') {
+        // up the trunk, clinging on its far side from you; down when she has gone on without fuss
+        C.up = Math.min(5 + this.cubs.indexOf(C) * 1.5, C.up + dt * 2.2);
+        if (!alarmed && B.state !== 'leave' && C.t > 20) C.up = Math.max(0, C.up - dt * 3);
+        if (!alarmed && C.up <= 0 && C.t > 20) { C.state = 'follow'; C.m.rotation.x = 0; }
+      }
+      C.yaw = lerpAngle(C.yaw, want, dt * 6); C.speed = lerp(C.speed, spd, dt * 4);
+      if (C.state !== 'up') {
+        C.pos.x += Math.sin(C.yaw) * C.speed * dt; C.pos.z += Math.cos(C.yaw) * C.speed * dt;
+        const r = resolveCircle(g.colliders, C.pos.x, C.pos.z, 0.3, C.pos.y); C.pos.x = r.x; C.pos.z = r.z;
+        C.pos.y = g.groundY(C.pos.x, C.pos.z);
+        this.animBear(C, dt);
+      } else {
+        const T = C.tree, away = Math.atan2(T.x - P.x, T.z - P.z);
+        C.pos.set(T.x + Math.sin(away) * T.r, g.groundY(T.x, T.z) + C.up, T.z + Math.cos(away) * T.r);
+        C.speed = 0; this.animBear(C, dt); C.m.position.copy(C.pos); C.m.rotation.x = -1.35; C.m.rotation.y = away + Math.PI; // (head up the trunk)
+      }
+    }
   }
   // woken by one with its head in your satchel
   bearAtCamp(G) {
@@ -1002,7 +1064,7 @@ export class Fauna {
     this.updateTrout(dt);
     this.updateTurkeys(dt);
     this.updateDeer(dt);
-    this.updateBear(dt);
+    this.updateBear(dt); this.updateCubs(dt);
     this.updateCritters(dt);
     this.updateCoyotes(dt);
     this.updateCoon(dt);
