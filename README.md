@@ -205,6 +205,23 @@ Some things can only be done when the calendar, the weather and the land all say
   - Sticks dry in a few minutes by a fire, slowly under a roof. A **woodpile** (six sticks; up to four piles) under a lean-to, a roof or a rock house stays dry and dries out; one in the open takes the weather.
   - **Fatwood**: the stumps of old pines on the dry ridges, about seventy to a world, split with the hatchet for two pieces each, once. One in the satchel is burnt to light a fire whenever the wood or the weather is wet, and it cancels both. It also feeds the torch.
 
+### Other people in the hills
+
+You are not the only one out here, only nearly (`src/game/folk.js`; `tools/folktest.mjs` runs all of it to its ends). A few people make their living off this country by the season, each camped where his work is, placed from the world's seed:
+- **The sang digger:** late summer and fall, in a rich damp cove near water.
+- **The man at the still:** spring to fall, up a dark hollow on a cold branch. He runs only on still nights (in wind the smoke lies down and tells on him), and nobody is there by day.
+- **The hunter:** fall and early winter, camped on a gap.
+- **The trapper:** winter, on low ground by the slow water.
+
+Each is in the country only in his season and not every day. He keeps hours: a fire at dawn and from dusk until he turns in, out at his work through the day, in camp all day when it rains. **The first you know of any of them is a smoke on a far ridge that is not yours, or a light at night** (their fires are drawn among the far smokes and lights with your own; a still's is thin). A camp's fire is put on your map once you have been to it.
+
+- **Trade.** E at the man by his fire: he says who he is, then offers the swaps he would make for what is in your satchel, one at a time (E again takes it; let it lapse and he thinks of another). Each reckons by his own needs: what the country gives you (honey, syrup, hides, fish, morels, fruit) for what a store gives him (matches, salve, snares, kerosene, whiskey, a blanket). His outfit is what he came in with for the season, and it runs out.
+- **News.** What he tells you is always so, because it is read off the simulation: the weather a day ahead (the front that is coming), where the deer are using and why, where the pack is running, a fire in the woods and which way, the nearest bee tree, which way the railroad lies, whether the trout are rising. If he has seen the smoke of your wet wood he says that too.
+- **A still is come up on with your light showing.** Walk in on one in the dark and there is a kicked-apart fire and nobody, for days.
+- **A camp gone through** while its owner is out gives you one of each thing lying to hand. He knows who did it (who else is there?), will not deal with you again that season, and may be gone by the next day.
+- **Fire in the woods moves anybody:** a camp with fire inside 160 m is left.
+- **The hunter hunts.** On about half his days a deer comes out of the nearest herd, and the gut pile he leaves a little way from camp draws what a carcass draws (`ecology.js`). He will tell you where it is, so you can go round.
+
 ## What the backcountry throws at you
 
 Events are drawn at random, weighted by season, weather and where you are standing.

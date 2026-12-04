@@ -17,6 +17,7 @@ import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
 import { Forage } from './game/forage.js';
 import { Work } from './game/work.js';
+import { Folk } from './game/folk.js';
 import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
@@ -129,6 +130,7 @@ class Game {
     this.tracks = new Tracks(this.scene);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
+    this.folk = new Folk(this);     // other people in the hills: seasonal camps, barter, news (game/folk.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
     this.birds = new Birds(this);   // birds and small life as signs (game/birds.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
@@ -187,6 +189,7 @@ class Game {
     this.far.init();
     this.beacons.init();
     this.work.init();
+    this.folk.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -572,7 +575,7 @@ class Game {
   }
 
   labelFor(o) {
-    const wl = this.work.label(o); if (wl != null) return wl;
+    const wl = this.work.label(o) ?? this.folk.label(o); if (wl != null) return wl;
     switch (o.kind) {
       case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
@@ -587,7 +590,7 @@ class Game {
   }
 
   interact(o) {
-    if (this.work.interact(o)) return;
+    if (this.folk.interact(o) || this.work.interact(o)) return;
     if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
     switch (o.kind) {
@@ -865,7 +868,7 @@ class Game {
         env.update(dt, this.player);
         for (const f of this.fires) updateFire(f, dt);
         this.fire.update(dt);
-        this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt);
+        this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
@@ -964,6 +967,7 @@ class Game {
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
+    d.folk = this.folk.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -992,6 +996,7 @@ class Game {
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
+    this.folk.fromJSON(d.folk);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1175,11 +1180,12 @@ class Game {
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
     this.fire.update(dt);
+    this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
       const w = waterAt(f.x, f.z);
       if (f.burn > 0 && w && w.level > f.y + 0.1) { f.burn = 0; if (Math.hypot(f.x - P.pos.x, f.z - P.pos.z) < 40) this.toast('Floodwater swamps your fire.'); }
-      if (f.burn > 0 && f !== this.titleFire && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
+      if (f.burn > 0 && f !== this.titleFire && !f.folk && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
         if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
       }
     }

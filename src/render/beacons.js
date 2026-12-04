@@ -109,7 +109,7 @@ export class Beacons {
       out.push({ x: d.x - 2.8, y: y + 3.0, z: d.z + 1.2, smoke: 0, light: 1, flame: 0 }); // the lamp by its door
       out.push({ x: d.x + 1.5, y: y + 2.2, z: d.z - 1.0, smoke: 0, light: 0.5, flame: 0 }); // the operator's window
     }
-    for (const f of g.fires) if (f.burn > 0 && f !== g.titleFire) out.push({ x: f.x, y: f.y + 0.5, z: f.z, smoke: (45 + Math.min(1, f.burn / 60) * 30) * (1 + (f.smoky || 0) * 0.7), light: 0.55 + Math.min(1, f.burn / 60) * 0.45, flame: 1 });
+    for (const f of g.fires) if (f.burn > 0 && f !== g.titleFire) out.push({ x: f.x, y: f.y + 0.5, z: f.z, smoke: (45 + Math.min(1, f.burn / 60) * 30) * (1 + (f.smoky || 0) * 0.7) * (f.thin || 1), light: 0.55 + Math.min(1, f.burn / 60) * 0.45, flame: 1 });
     return out;
   }
 
