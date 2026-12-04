@@ -52,7 +52,7 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
 
   You may start with one. If not, they turn up at homesteads and shacks.
 - **Field glasses (4):** click to raise them to your eyes (about 5× zoom; you shuffle while they're up). Looking out (Q) through them takes in country about 1.7× further away. The fire towerman always left his.
-- **Bare hands (5):** quiet, free. Click to throw a stone you are carrying (see *Living off the land*).
+- **Bare hands (5):** quiet, free, and empty unless you carry a stone, which then sits in your hand where you can see it. Click to throw a stone you are carrying (see *Living off the land*).
 - **Pole & line (6, if you carry cordage):** cast into the water in front of you and wait 25–60 minutes. Trout hold where the river makes cool, deep water:
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.

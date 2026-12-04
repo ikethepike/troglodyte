@@ -101,6 +101,9 @@ export class Hotbar {
     const R = [prep(new THREE.CylinderGeometry(0.012, 0.025, 1.9, 5), WOOD, M(0, 0.85, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) }), prep(new THREE.CylinderGeometry(0.003, 0.003, 1.2, 3), [0.8, 0.78, 0.7], M(0, 1.2, 0.15, 0.35, 0, 0))];
     this.pole = new THREE.Mesh(merge(R, false), mat());
     this.pole.scale.setScalar(0.4); this.pole.visible = false; cam.add(this.pole);
+    // a carried stone, in your bare hand, ready to throw
+    this.stoneHand = new THREE.Mesh(merge(gripHand(0.046), false), mat()); this.stoneHand.scale.setScalar(0.36); this.stoneHand.visible = false; cam.add(this.stoneHand);
+    this.stone = new THREE.Mesh(merge([prep(new THREE.IcosahedronGeometry(0.062, 1), [0.4, 0.38, 0.35], M(0, 0.005, 0, 0.3, 0.2, 0, 1, 1.25, 0.95), 0.12)]), mat()); this.stoneHand.add(this.stone);
     // the view through the glasses: two overlapping circles
     const ov = this.overlay = document.createElement('canvas');
     Object.assign(ov.style, { position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', opacity: 0, zIndex: 4 });
@@ -291,6 +294,14 @@ export class Hotbar {
     }
     this.pole.visible = this.held === 'line' && !g.hideVM;
     if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
+    // bare hands show only when there is a stone in them (and through the throw of the last one)
+    const hasStone = this.held === 'hands' && g.inv.has('stone');
+    this.stoneHand.visible = this.held === 'hands' && !g.hideVM && (hasStone || P.thrustT > 0) && !P.swimming;
+    if (this.stoneHand.visible) {
+      this.stone.visible = hasStone && th < 0.5; // (it leaves the hand at the top of the throw; the next one comes up after)
+      this.stoneHand.position.set(0.23 + bx * 0.4 - th * 0.05, -0.2 + by * 0.3 - sw + th * 0.13, -0.4 - th * 0.22);
+      this.stoneHand.rotation.set(-0.15 - th * 1.25, 0.2, 0.25 - th * 0.2);
+    }
     if (this._t === undefined || (this._t -= dt) < 0) { this._t = 0.3; this.refresh(); }
   }
 

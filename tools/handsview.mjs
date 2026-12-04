@@ -7,8 +7,8 @@ await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.en
 await page.waitForTimeout(9000);
 await page.evaluate(() => { game.newGame(); game.ui.hide(); document.getElementById('hud')?.style.setProperty('display', 'none'); });
 await page.waitForTimeout(5000);
-await page.evaluate(() => { const g = game, P = g.player; g.godMode = true; g.env.nextWeather = 1e9; g.eventT = 1e9; g.env.holdYear = true; g.env.time = 0.45; Object.assign(g.env.weather, { rain: 0, cloud: 0.2, fog: 0 }); for (const k of ['hatchet', 'glasses', 'line', 'lantern', 'torch']) g.inv.add(k, 1); P.pitch = -0.12; });
-for (const [name, held, lit, lan] of process.env.STUDIO ? [] : [['torch', 'torch', true, false], ['torch_out', 'torch', false, false], ['hatchet', 'hatchet', false, false], ['hatchet_torch', 'hatchet', true, false], ['pole', 'line', false, false], ['glasses', 'glasses', false, false], ['lantern', 'lantern', false, true], ['hatchet_lantern', 'hatchet', false, true]]) {
+await page.evaluate(() => { const g = game, P = g.player; g.godMode = true; g.env.nextWeather = 1e9; g.eventT = 1e9; g.env.holdYear = true; g.env.time = 0.45; Object.assign(g.env.weather, { rain: 0, cloud: 0.2, fog: 0 }); for (const k of ['hatchet', 'glasses', 'line', 'lantern', 'torch', 'stone']) g.inv.add(k, 1); P.pitch = -0.12; });
+for (const [name, held, lit, lan] of process.env.STUDIO ? [] : [['torch', 'torch', true, false], ['torch_out', 'torch', false, false], ['hatchet', 'hatchet', false, false], ['hatchet_torch', 'hatchet', true, false], ['pole', 'line', false, false], ['glasses', 'glasses', false, false], ['lantern', 'lantern', false, true], ['hatchet_lantern', 'hatchet', false, true], ['stone', 'hands', false, false]]) {
   await page.evaluate(([held, lit, lan]) => { const g = game, P = g.player; g.hotbar.held = held; P.torchLit = lit; P.lanternLit = lan; P.hasLantern = true; }, [held, lit, lan]);
   await page.waitForTimeout(Number(process.env.WAIT || 3500));
   console.log(name, await page.evaluate(() => game.hotbar.held));
