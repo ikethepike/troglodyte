@@ -144,6 +144,12 @@ export const NOTES = {
   alarm: 'When the jays and squirrels start scolding, something is walking under them, and the side it comes from is where. When the whole woods go quiet at once, it is close.',
   carrion: 'Vultures turning low over one place, day after day, mean something is dead under them. Crows on the ground mean there is still meat on it.',
   scent: 'Meat, fish, blood and cooking carry a long way downwind, and everything with a nose comes to see. Hang food in a tree, away from your bed, and keep a fire.',
+  flush: 'Small birds going up out of the trees on a far slope, all at once: something is walking under them. Watch the place. The way they go is the way it is going.',
+  swallows: 'Swallows hunt where the flies are. High up on a settled day; skimming the grass and the water when the air turns damp and rain is coming. Over a pool at evening they are on the same hatch the trout are.',
+  heron: 'A heron stands where the water is slow, shallow and full of small fish: good water to wade, to trap and to fish. It will not let you near. Where it flies to is more of the same.',
+  thermal: 'A hawk turning without a wingbeat is riding warm air up off a slope the sun is on: the dry, warm side of the hill. No hawks up by noon means heavy air, and weather on the way.',
+  geese: 'Geese go over high in a line when the year turns: south ahead of the cold, north behind it. They keep to the big river\'s valley. Their heading is a compass, by night as well: you hear them.',
+  butterflies: 'Butterflies work a meadow that is in flower with the sun on it and no wind. Where they are, so are the bees, and what is in bloom is worth knowing.',
 };
 
 // How far each thing carries on the wind, 0..1 (ecology.js: scent). An item that sets its own `smell` keeps it.

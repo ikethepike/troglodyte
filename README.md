@@ -608,6 +608,21 @@ The animals are not scattered around you at random. The whole map carries a popu
 
 **What you leave about is found.** Meat on a drying rack with no fire under it, fish in a trap: while you are off somewhere, or asleep, a bear pulls the rack's hanging down, a raccoon works along it strip by strip in the night, and a trap is a larder to whatever fishes the creek. You come back to the sign of who it was. A fire kept burning by the rack keeps them off it. The oaks' mast goes by the turning year: each autumn is its own.
 
+### Birds and small life (`src/game/birds.js`)
+
+Nothing in the air is scenery. Each of these is there because of something else in the world, and tells you so if you watch it (a field note comes the first time you see each):
+
+- **A flush.** Small birds going up out of the trees on a far slope were put up by what walks under them: a herd on the move, a bear, the pack (the groups of `ecology.js`, wherever they are travelling within about half a kilometre, by day). They go the way it is going. A herd standing to feed puts up nothing. Walk fast through the woods yourself and they go up ahead of you, and the woods round you go quiet with them (`eco.hush`).
+- **Swallows** hunt where the flies are: well up on a settled day (about 20 m), skimming the grass and the water when the front is coming (`env.syn.phase` prefront or later, or rain) and the damp has brought the flies down. Over a rising pool at evening they are on the same hatch as the trout (`render/hatch.js`). After sunset **bats** take the same air. Neither in the cold.
+- **A heron** stands in water that is slow, shallow and has fish in it: ankle to knee deep, current under 0.6 m/s. It goes up with a croak at about 58 m (30 m if you are crouched) and rows off along the water away from you. None on winter water.
+- **Hawks** circle without a wingbeat on the warm air off the slope the sun is most squarely on (`env.sunAt`, the slope's facing, open ground first), from mid-morning to late afternoon, higher as the lift builds. Ahead of a front, under a lid of cloud, in wind or early in the day there are none: no hawks at noon is a forecast.
+- **Geese** go over in a V of thirteen in the weeks the year turns: south from mid-autumn to the start of winter, north from the end of winter into spring, following the big river's valley. Their heading is a compass and the line of the river; at night you only hear them.
+- **Butterflies** work open ground that is in flower (`G.uBloom`) with the sun on it, in warm still dry air.
+
+One instanced mesh draws every bird (44 instances, one draw; the wingbeat is in the vertex shader, with a rate, depth and dihedral for each kind), the standing heron is a second small mesh and the butterflies one set of points. A bird far off is drawn no smaller than the speck the eye would still catch against the sky. All three are in the scene from the start, so nothing compiles when the first one flies. Their calls (`audio.js`, the block at the end: `flutter`, `croak`, `keer`, `honk`, `twitter`) are placed where the bird is. Only the day of the next skein is saved.
+
+`tools/birdtest.mjs` sets the season, the hour, the weather and the front by hand and counts what is up: each sign on in its conditions and off out of them, and no new shader program at the end. `tools/shots/birds.mjs` photographs them (`SHOTS=tools/shots/birds.mjs node tools/gallery.mjs`).
+
 ### Wildfire (`src/game/wildfire.js`)
 
 A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on the 8 m grid.

@@ -27,6 +27,7 @@ import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
 import { Ecology } from './game/ecology.js';
+import { Birds } from './game/birds.js';
 import { Aftermath } from './world/aftermath.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
@@ -127,6 +128,7 @@ class Game {
     this.tracks = new Tracks(this.scene);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
+    this.birds = new Birds(this);   // birds and small life as signs (game/birds.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
     this.sim = (days, step) => this.debug.sim(days, step);
     this.input = new Input();
@@ -946,6 +948,7 @@ class Game {
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
+    d.birds = this.birds.toJSON();
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -971,6 +974,7 @@ class Game {
     this.aftermath.fromJSON(d.after);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
+    this.birds.fromJSON(d.birds);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1145,6 +1149,7 @@ class Game {
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
     this.eco.update(dt);
+    this.birds.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
     for (const D of this.doors || []) {
