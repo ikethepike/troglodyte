@@ -673,6 +673,8 @@ class Game {
       case 'pickup': {
         if (this.forage.take(o)) break;
         const give = { sticks: ['sticks', 2], stone: ['stone', 1], mushroom: ['mushroom', 2], berry: ['berries', 3], sang: ['salve', 1] }[o.item];
+        // chert: the nodules weather out of the limestone, and wash down every creek out of limestone country
+        if (o.item === 'stone') { const lime = WG.rockAt(o.x, o.z, height(o.x, o.z)) === WG.ROCK.LIMESTONE, wet = !!waterAt(o.x, o.z) || nearestWaterDist(o.x, o.z) < 4; const h = Math.abs(Math.sin(o.x * 12.9898 + o.z * 78.233) * 43758.5453) % 1; if (h < (lime ? 0.3 : wet ? 0.08 : 0.02)) { this.inv.add('chert', 1); this.picked.add(o.id); this.chunks.hidePickup(o); this.audio.pickup(); this.toast('+1 Chert. Glassy and sharp where it broke: flint.'); this.learn('chert'); break; } }
         if (o.item === 'berry' && (this.season === 'winter' || this.season === 'spring')) { give[0] = 'nuts'; give[1] = 1; }
         this.inv.add(give[0], give[1]);
         this.picked.add(o.id);
@@ -797,21 +799,16 @@ class Game {
     const r = RECIPES.find((x) => x.id === id);
     if (!r || !this.canCraft(r)) return;
     const P = this.player, st = P.stats;
-    if (id === 'campfire') {
+    if (id === 'campfire' || id === 'bowdrill') {
       const fx = P.pos.x - Math.sin(P.yaw) * 1.8, fz = P.pos.z - Math.cos(P.yaw) * 1.8;
       const w = waterAt(fx, fz);
       if (w && w.level > height(fx, fz) - 0.1) { this.toast('Not in the water.'); return; }
-      if (!this.inv.has('matches') && !P.torchLit) { this.toast('You have nothing to light it with.'); return; }
+      const how = id === 'bowdrill' ? 'drill' : this.ignition();
+      if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') && this.inv.count('sticks') >= 6 ? ' You could try a bow drill (TAB), if the wood is dry.' : this.inv.has('chert') && !this.inv.has('charcloth') ? ' The chert wants char cloth to catch its spark: a rag baked in a can at a fire.' : '')); return; }
       const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
       const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1) + this.env.weather.wind * 0.25;
       const wetWood = this.work.wetLight(wetness); // (wet sticks; fatwood answers it)
-      if (!P.torchLit) this.inv.remove('matches');
-      if (Math.random() < (wetness + wetWood) * 0.6) {
-        this.inv.remove('tinder');
-        this.toast('The match flares and dies in the wet. (-1 match, -1 tinder)');
-        this.audio.hiss();
-        return;
-      }
+      if (!this.strike(how, wetness, wetWood)) { if (how !== 'drill') this.inv.remove('tinder'); return; } // (a drill that made no coal leaves you the wood)
       // (a cold ring of your own where you would have built it is built in again, not built beside)
       const old = this.fires.find((q) => !q.folk && q !== this.titleFire && q.burn <= 0 && Math.hypot(q.x - fx, q.z - fz) < 2.5);
       const f = old || makeCampfire(this, fx, height(fx, fz), fz);
@@ -820,6 +817,7 @@ class Game {
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
       this.audio.ignite();
     }
+    if (id === 'charcloth') { this.inv.add('charcloth', 3); this.toast('Out of the can, black and brittle: three pieces of char cloth. A spark will catch on it.'); this.learn('charcloth'); }
     if (id === 'leanto') this.buildLeanTo(P.pos.x - Math.sin(P.yaw) * 2, P.pos.z - Math.cos(P.yaw) * 2, P.yaw);
     for (const [k, n] of Object.entries(r.needs)) if (!(r.keep || []).includes(k)) this.inv.remove(k, n);
     this.audio.craft();
@@ -937,6 +935,47 @@ class Game {
   quickEat() { for (const k of ['cooked', 'cookedfish', 'canned', 'ashcake', 'friedmorel', 'roasted', 'smokedfish', 'jerky', 'crawboil', 'bakedroot', 'pawpaw', 'nuts', 'apple', 'blackberries', 'berries', 'cattail', 'ramps', 'teaberry', 'mushroom']) if (this.inv.has(k)) return this.useItem(k); this.toast('Nothing to eat.'); }
   quickDrink() { if (this.inv.has('water')) return this.useItem('water'); this.toast('No clean water. Drink from a creek (E), or boil some.'); }
 
+  // How you would light a fire with what you have: a lit torch, a match, or chert struck on steel into char cloth
+  ignition() {
+    const P = this.player;
+    if (P.torchLit) return 'torch';
+    if (this.inv.has('matches')) return 'match';
+    if (this.inv.has('chert') && this.inv.has('charcloth') && (this.inv.has('firesteel') || this.inv.has('hatchet'))) return 'flint';
+    return null;
+  }
+  // One try at it. A match flares and may die in the wet; a spark has to land on char cloth and be blown into
+  // flame in the tinder, which the wet makes harder still, and the back of a hatchet throws a poorer spark
+  // than a fire steel. True if it took.
+  strike(how, wetness = 0, wetWood = 0) {
+    if (how === 'torch') return true;
+    if (how === 'drill') return this.bowDrill();
+    if (how === 'match') {
+      this.inv.remove('matches');
+      if (Math.random() < (wetness + wetWood) * 0.6) { this.toast('The match flares and dies in the wet. (-1 match, -1 tinder)'); this.audio.hiss(); return false; }
+      return true;
+    }
+    this.inv.remove('charcloth');
+    const steel = this.inv.has('firesteel'), fail = 0.12 + (steel ? 0 : 0.18) + (wetness * 1.3 + Math.max(0, wetWood)) * 0.75;
+    this.audio.chop?.(); this.later(0.25, () => this.audio.chop?.());
+    if (Math.random() < fail) { this.toast(steel ? 'Sparks, and sparks, and the char cloth will not take in the damp. (-1 char cloth)' : 'The hatchet\'s back throws a poor spark. Nothing takes. (-1 char cloth)'); return false; }
+    this.toast('A spark lands on the char cloth and spreads, a red ring. You fold it into the tinder and blow it into flame.'); this.learn('flint');
+    return true;
+  }
+  // The bow drill: kneeling on a hearth board, sawing the bow until the dust smokes and a coal forms. Long, hard
+  // work, and only dry wood (cut, broken off standing dead, or out of a dry pile) will give a coal at all.
+  bowDrill() {
+    const P = this.player, st = P.stats;
+    const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
+    const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1);
+    const wood = this.work.wet || 0, cold = this.env.tempAt(P.pos.y) < 0 ? 0.1 : 0;
+    if (st.energy < 18) { this.toast('You have not the strength left for it.'); return false; }
+    const p = Math.max(0, 0.8 - wood * 1.6 - wetness * 1.2 - cold - (st.energy < 35 ? 0.2 : 0));
+    st.energy -= 15; st.stamina = 0; this.env.time += 10 / 1440;
+    if (this.inv.has('cordage') && Math.random() < 0.15) { this.inv.remove('cordage'); this.later(1.5, () => this.toast('The cord frays through on the last strokes.')); }
+    if (Math.random() >= p) { this.toast(wood > 0.25 ? 'Ten minutes sawing and the wet spindle only polishes the board. Dry wood, or nothing.' : 'Smoke, and black dust, but the dust will not hold a coal. Your arms are shaking.'); return false; }
+    this.toast('The dust smokes on its own. A coal. You tip it into the tinder and breathe on it until it flames.'); this.learn('bowdrill');
+    return true;
+  }
   toggleTorch() {
     const P = this.player;
     if (P.useLantern && this.inv.has('lantern')) { P.useLantern = false; this.toast('Lantern out.'); return; }
@@ -944,7 +983,13 @@ class Game {
     if (P.swimming) return;
     if (P.stats.fuel <= 0) { this.toast('No pitch on the torch. Pine pitch + a stick (TAB).'); return; }
     if (this.nearFire(3)) { P.torchLit = true; this.audio.ignite(); return; }
-    if (!this.inv.has('matches')) { this.toast('No matches. Light it from a fire.'); return; }
+    const how = this.ignition();
+    if (how === 'flint') { // (a spark into char cloth, blown up in a little tinder, and the torch put to it)
+      if (!this.inv.has('tinder')) { this.toast('No matches. Chert and char cloth would do it, with a little tinder to blow into flame.'); return; }
+      const wet = this.env.indoor ? 0 : this.env.weather.rain;
+      if (this.strike('flint', wet, 0)) { P.torchLit = true; this.inv.remove('tinder'); this.audio.ignite(); } return;
+    }
+    if (!this.inv.has('matches')) { this.toast('No matches. Light it from a fire' + (this.inv.has('chert') ? ', or strike the chert into char cloth.' : '.')); return; }
     if (this.env.weather.rain > 0.6 && !this.env.indoor && Math.random() < 0.35) { this.inv.remove('matches'); this.toast('The match sputters out.'); return; }
     this.inv.remove('matches'); P.torchLit = true; this.audio.ignite();
     this.toast(`You strike a match. (${this.inv.count('matches')} left)`);
