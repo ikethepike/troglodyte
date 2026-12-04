@@ -38,6 +38,21 @@ const did = await page.evaluate((cause) => {
     window.__tree = { foot, dx, dz, H, th: 0, w: 0, done: false };
     return { top };
   }
+  if (cause === 'realtree') {
+    // the storm's own blowdown, on the nearest big tree standing beside the house, falling across it
+    let best = null;
+    for (const ch of game.chunks.chunks.values()) {
+      if (ch.state !== 'ready' || !ch.data?.inst) continue;
+      for (const [t, it] of Object.entries(ch.data.inst)) {
+        if (!/^(hemlock|whitepine|pitchpine|spruce|poplar|oak|maple|beech|birch|sycamore|snag|chestnut)(_o)?$/.test(t) || !it.m) continue;
+        for (let i = 0; i < it.m.length / 16; i++) { const o = i * 16; if (it.m[o + 15] === 0) continue; const x = it.m[o + 12], z = it.m[o + 14], d = Math.hypot(x - c.x, z - c.z), sc = Math.hypot(it.m[o], it.m[o + 2]); if (d < 4 || d > 9 * sc + 2 || sc < 0.7) continue; const sco = sc - d * 0.06; if (!best || sco > best.s) best = { s: sco, c: ch, t, i, x, z, y: it.m[o + 13], d }; }
+      }
+    }
+    if (!best) return { tree: 'none near' };
+    const L = Math.hypot(c.x - best.x, c.z - best.z);
+    game.aftermath.blowDown(best, [(c.x - best.x) / L, (c.z - best.z) / L]);
+    return { tree: best.t, d: +best.d.toFixed(1) };
+  }
   if (cause === 'hit') { const out = game.structures.hit({ p: THREE.V(c.x, top - 0.5, c.z), dir: THREE.V(0, -1, 0), energy: 60000, radius: 2.2, cause: 'struck' }); return { broke: out.length }; }
   if (cause === 'piers') { let n = 0; for (const m of S.members) if (m.anchor && m.mat === 'stone') { S.fall(m, 'scour'); n++; } const f = S.settle('scour'); return { piers: n, fell: f.length }; }
   return {};

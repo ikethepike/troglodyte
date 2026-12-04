@@ -1042,6 +1042,13 @@ export function clearing(x, z) {
   }
   return 0;
 }
+// inside a building's footprint (not merely on its levelled pad)
+export function inFootprint(x, z) {
+  if (!footHash) return false;
+  const a = footHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
+  if (a) for (const f of a) { const dx = x - f[0], dz = z - f[1], lx = dx * f[4] + dz * f[5], lz = -dx * f[5] + dz * f[4]; if (Math.abs(lx) < f[2] && Math.abs(lz) < f[3]) return true; }
+  return false;
+}
 // Building footprints (rooms, walls, solid structures), sent once the buildings are laid out
 // (landmarks.js, on the main thread): nothing grows or lies inside one, even where a building
 // stands past the edge of its levelled pad. [x, z, hx, hz, cos, sin], with a margin.

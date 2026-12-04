@@ -71,6 +71,7 @@ export class Aftermath {
     const g = this.game, P = g.player.pos, cam = g.camera, wv = g.windVec, wl = Math.hypot(wv.x, wv.z) || 1;
     const fwd = new THREE.Vector3(); cam.getWorldDirection(fwd);
     let best = pick, bs = pick ? 1 : -1;
+    const wfx = wv.x / wl, wfz = wv.z / wl;
     if (!pick) for (const c of g.chunks.chunks.values()) {
       if (c.state !== 'ready' || !c.data?.inst) continue;
       for (const t of TREES) {
@@ -81,7 +82,9 @@ export class Aftermath {
           if (d < 22 || d > 90) continue;
           const seen = (dx * fwd.x + dz * fwd.z) / d, sc = Math.hypot(it.m[o], it.m[o + 2]);
           // (a dead stem or a big tree catches it; one you are looking toward, so you see it go)
-          const s = (DEAD.has(t) ? 3 : sc > 1.1 ? 1.2 : 0.4) * (0.6 + Math.max(0, seen)) * Math.random();
+          let s = (DEAD.has(t) ? 3 : sc > 1.1 ? 1.2 : 0.4) * (0.6 + Math.max(0, seen)) * Math.random();
+          // (a tree over a house: the old ones were left standing too near, and a storm finds them)
+          const L = 9 * sc; let over = false; g.structures?.near(x + wfx * L / 2, z + wfz * L / 2, L / 2, () => { over = true; }); if (over) s *= 4;
           if (s > bs) { bs = s; best = { c, t, i, x, z, y: it.m[o + 13] }; }
         }
       }
@@ -102,12 +105,32 @@ export class Aftermath {
   fall(A, dt) {
     // slow to start, then fast: a toppling stem; a small rebound when the crown hits
     A.t += dt;
-    const T = 2.4 + (A.ev.th - 1.5) * 0.6;
+    const T = 2.4 + (A.ev.th - 1.5) * 0.6, th0 = A.th;
     if (A.t < T) A.th = 0.04 + (A.ev.th - 0.04) * (A.t / T) ** 2.2;
+    if (A.t < T && this.strike(A, th0, A.th, dt)) { A.t = T; } // (it came down on a building that held it)
     else { const k = A.t - T; A.th = A.ev.th - Math.exp(-k * 6) * Math.sin(k * 14) * 0.05; if (!A.hit) { A.hit = true; this.game.audio?.thud?.(); } if (k > 1.2) { A.th = A.ev.th; A.done = true; } }
     this.pose(A.L, A.ev, A.th);
   }
 
+  // A falling trunk against the buildings it comes down on (game/structures.js): what it passes through this
+  // step takes the blow, the nearer the crown the harder; what is too strong for it stops it, and the tree
+  // lies on it, leaning, from then on.
+  strike(A, th0, th1, dt) {
+    const g = this.game, ev = A.ev, sc = Math.hypot(A.L.orig[0], A.L.orig[2]), H = 9 * sc, y0 = groundAt(ev.x, ev.z);
+    if (!g.structures) return false;
+    let near = false; g.structures.near(ev.x + ev.fx * H / 2, ev.z + ev.fz * H / 2, H / 2 + 2, () => { near = true; }); if (!near) return false;
+    const w = (th1 - th0) / Math.max(1e-3, dt), mass = 900 * sc * sc * sc;
+    const at = (th, f) => new THREE.Vector3(ev.x + ev.fx * Math.sin(th) * H * f, y0 + Math.cos(th) * H * f, ev.z + ev.fz * Math.sin(th) * H * f);
+    let stopped = false;
+    for (const f of [0.35, 0.55, 0.75, 0.95]) {
+      const v = w * H * f, E = 0.5 * mass * v * v * 0.3;
+      const out = g.structures.sweep({ a: at(th1, f - 0.2), b: at(th1, f), radius: 0.28 * sc + 0.1, energy: E, dir: new THREE.Vector3(ev.fx, -1, ev.fz), cause: 'tree' });
+      if (out.length && !A.struck) { A.struck = true; g.tell?.('a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); }
+      if (out.stopped) stopped = true;
+    }
+    if (stopped) { ev.th = th1; A.th = th1; return true; }
+    return false;
+  }
   // the tree's model, standing in for its instance (which is hidden), turned over about its foot
   place(c, ev, th) {
     const g = this.game, it = c.data.inst[ev.t], o = ev.i * 16, key = `${ev.cx},${ev.cz},${ev.t},${ev.i}`;
