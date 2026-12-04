@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { G } from './materials.js';
 import { W, HALF, forestDensity } from '../world/worldgen.js';
+import { sweepRows } from './sunsweep.js';
 
 // The sun on the land. Three things stand between a place and the light:
 //   - the range itself: at dawn the hollows lie in the shadow of the ridge to the east while the west walls
@@ -27,7 +28,7 @@ export class SunField {
     this.tex.needsUpdate = true;
     G.tSunMap.value = this.tex;
     G.uWorldK.value = 1 / (2 * HALF);
-    this.row = 0; this.dir = new THREE.Vector3(0, 1, 0); this.last = new THREE.Vector3(0, 1, 0); this.ready = false;
+    this.dir = new THREE.Vector3(0, 1, 0); this.last = new THREE.Vector3(0, 1, 0); this.sent = new THREE.Vector3(0, 1, 0); this.ready = false;
   }
   // the canopy over every cell (it doesn't change: g), once the world is known
   init() {
@@ -39,47 +40,46 @@ export class SunField {
       const k = j * N + i, j0 = Math.max(0, j - 1), j1 = Math.min(N - 1, j + 1), sz = (H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL);
       ins[k] = Math.min(1, Math.max(0, 0.55 - sz * 0.45)); d[k * 4 + 3] = Math.round(ins[k] * 255); // (the sun stands to the south, +z: ground falling that way faces it)
     }
-    this.ready = true; this.row = 0; this.sweep(N);
+    // the first map now, here (the world is being made); after that a worker keeps it (render/sunWorker.js)
+    this.ready = true; this.sweep(this.dir, 0);
+    try {
+      this.worker = new Worker(new URL('./sunWorker.js', import.meta.url), { type: 'module' });
+      this.worker.onmessage = (e) => this.take(e.data);
+      this.worker.postMessage({ type: 'init', H: H.slice(), N, CELL, hi: W.hi, ins: ins.slice() });
+    } catch (e) { this.worker = null; }
   }
-  // rows [row, row + n): for each cell, a ray toward the light over the height grid. What is kept is how
-  // far the ray clears the highest ground under it, as an angle: a cell just past the edge of a ridge's
-  // shadow is in its penumbra, so the shadow's edge is soft and doesn't crawl in steps as the sun moves
-  sweep(n) {
-    const H = W.H, d = this.data, L = this.dir, hi = W.hi, ins = this.ins, ek = this.ek || 0;
-    const hl = Math.hypot(L.x, L.z);
-    if (L.y <= 0.004) { for (let k = this.row * N; k < Math.min(N, this.row + n) * N; k++) d[k * 4] = 0; this.row = (this.row + n) % N; this.tex.needsUpdate = true; return; }
-    const ux = hl > 1e-4 ? L.x / hl : 0, uz = hl > 1e-4 ? L.z / hl : 0, rise = hl > 1e-4 ? L.y / hl * CELL : 1e6; // (per cell of travel)
-    const end = Math.min(N, this.row + n);
-    for (let j = this.row; j < end; j++) for (let i = 0; i < N; i++) {
-      const k = j * N + i, h0 = H[k] + 1.2;
-      let m = 1, t = 1.3;
-      if (hl > 0.02) for (let s = 0; s < 64; s++) {
-        const x = i + ux * t, z = j + uz * t, y = h0 + rise * t;
-        if (y > hi || x < 0 || z < 0 || x > N - 1 || z > N - 1) break;
-        const xi = x | 0, zi = z | 0, fx = x - xi, fz = z - zi, o = zi * N + xi, x1 = xi < N - 1 ? 1 : 0, z1 = zi < N - 1 ? N : 0;
-        const g = (H[o] * (1 - fx) + H[o + x1] * fx) * (1 - fz) + (H[o + z1] * (1 - fx) + H[o + z1 + x1] * fx) * fz;
-        const c = (y - g) / (t * CELL); // clearance over the ground, as a slope
-        if (c < m) { m = c; if (m < -0.03) break; }
-        t += 1 + t * 0.09;
-      }
-      d[k * 4] = m >= 0.045 ? 255 : m <= -0.03 ? 0 : Math.round((m + 0.03) / 0.075 * 255);
-      if (ek > 0) { const v = ins[k] += (d[k * 4] / 255 - ins[k]) * ek; d[k * 4 + 3] = Math.round(v * 255); }
-    }
-    this.row = end % N;
+  // a whole pass on this thread: the light L, and each cell's daily sun moved ek of the way toward it
+  sweep(L, ek) {
+    const R = new Uint8Array(N * N), A = ek > 0 ? new Uint8Array(N * N) : null;
+    sweepRows(W.H, N, CELL, W.hi, L, 0, N, R, this.ins, A, ek);
+    this.take({ R, A, I: null, L });
+  }
+  // a pass done (here or in the worker): into the map's red (and alpha) channels; the map goes up once
+  take({ R, A, I, L }) {
+    const d = this.data;
+    if (A) for (let k = 0, o = 0; k < R.length; k++, o += 4) { d[o] = R[k]; d[o + 3] = A[k]; }
+    else for (let k = 0, o = 0; k < R.length; k++, o += 4) d[o] = R[k];
+    if (I) this.ins = I;
+    this.last.set(L.x, L.y, L.z);
     this.tex.needsUpdate = true;
   }
-  // each frame: a few rows toward the light as it stands now (the whole map every second or so); at once
-  // when the light has jumped (a new day slept through, a tool setting the clock)
+  // each frame: the light as it stands now, to the worker (which runs a pass whenever the light has moved
+  // about a second's worth of the day: the whole map); at once when the light has jumped (a new day slept
+  // through, the moon taking over at dusk, a tool setting the clock)
   // dayDt: how much of a day has gone by since the last call, while the sun (not the moon) is the light:
   // each pass over the map then moves every cell's daily sun toward what it has just now
   update(lightDir, budgetMs = 1.2, dayDt = 0) {
     if (!this.ready) return;
     this.dayAcc = (this.dayAcc || 0) + dayDt;
-
-    this.dir.copy(lightDir);
-    if (this.last.angleTo(lightDir) > 0.05) { this.row = 0; this.sweep(N); this.last.copy(lightDir); return; }
-    const t0 = performance.now();
-    do { const r0 = this.row; this.sweep(8); if (this.row < r0 || this.row === 0) { this.last.copy(lightDir); this.ek = Math.min(1, this.dayAcc / 0.3); this.dayAcc = 0; } } while (performance.now() - t0 < budgetMs);
+    const jump = this.sent.angleTo(lightDir) > 0.05;
+    if (!this.worker) { // (no worker: the march here, a whole pass when the light has moved)
+      if (jump || this.last.angleTo(lightDir) > 0.004) { this.dir.copy(lightDir); this.sweep(this.dir, Math.min(1, this.dayAcc / 0.3)); this.dayAcc = 0; this.sent.copy(lightDir); }
+      return;
+    }
+    if (!jump && this.sent.angleTo(lightDir) < 0.0008 && this.dayAcc < 0.002) return;
+    this.sent.copy(lightDir);
+    this.worker.postMessage({ type: 'light', x: lightDir.x, y: lightDir.y, z: lightDir.z, day: this.dayAcc, now: jump });
+    this.dayAcc = 0;
   }
   // direct light reaching the ground at a place, 0..1: past the ridges and the clouds
   // the share of a clear day's sun a place gets, 0..1 (its aspect and the ridges round it; no clouds, no trees)

@@ -232,6 +232,12 @@ vec4 mvPosition = vec4(transformed, 1.0);
 vWPos = (modelMatrix * mvPosition).xyz;
 mvPosition = modelViewMatrix * mvPosition;
 gl_Position = projectionMatrix * mvPosition;
+#ifdef USE_INSTANCING
+  // an instance whose every fragment would be thrown away (inked out, or out past its distance: POP_GONE,
+  // the fragment shader's own test for "all of it") is put beyond the far plane, so its triangles are never
+  // drawn at all. vPop is the same at each of its vertices.
+  if (POP_GONE) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+#endif
 `;
 
 // The fall of the leaf, and bare woods till spring: the broadleaf clusters (the atlas's top row) go leaf by
@@ -281,7 +287,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uHideR = G.uHideR;
     sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop == 0.0 || vPop <= -1.0)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying float vPop;\n')
@@ -544,7 +550,7 @@ function depthMat(sway, map = null, bare = 0) {
     for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop >= 0.0 && vPop < 0.5)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };

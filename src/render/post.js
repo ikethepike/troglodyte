@@ -197,6 +197,18 @@ uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
 varying vec2 vUv;
+// value noise looked up, not hashed: the lattice of the same hash h21 is drawn once into tNoise (InkPost: by
+// this same code on this same GPU), so one filtered lookup at the smoothstepped fraction gives what vn gives
+// from four hashes. The hatching alone asks for some dozens a pixel.
+uniform sampler2D tNoise;
+float vnt(vec2 p){
+#ifdef VN_HASH
+  return vn(p);
+#else
+  vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r;
+#endif
+}
 
 // seven steps from black to paper, evenly spaced in value: shadows run cool (plum-umber), the light
 // warm (burnt orange to cream) - the two blocks of a print, so form reads by hue as well as by value
@@ -220,12 +232,12 @@ vec3 ramp(float t){
 float hatchS(vec2 p, float ang, float sp, float th, float seed){
   float c = cos(ang), s = sin(ang);
   vec2 r = vec2(c*p.x - s*p.y, s*p.x + c*p.y);
-  float y = r.y / sp + (vn(r * 0.018 + seed * 13.0) - 0.5) * 0.9;
+  float y = r.y / sp + (vnt(r * 0.018 + seed * 13.0) - 0.5) * 0.9;
   float id = floor(y);
   float f = abs(fract(y) - 0.5) * sp;
-  float thick = th * (0.55 + 0.9 * vn(vec2(r.x * 0.045, id * 3.1) + seed));
+  float thick = th * (0.55 + 0.9 * vnt(vec2(r.x * 0.045, id * 3.1) + seed));
   float line = 1.0 - smoothstep(thick * 0.5, thick * 0.5 + 0.9, f);
-  return line * smoothstep(0.26, 0.4, vn(vec2(r.x / (sp * 6.0), id * 1.37 + seed * 5.0)));
+  return line * smoothstep(0.26, 0.4, vnt(vec2(r.x / (sp * 6.0), id * 1.37 + seed * 5.0)));
 }
 
 // one set of parallel strokes on a plane: q is the point in the plane (metres), qx/qy how it changes
@@ -235,14 +247,14 @@ float strokes(vec2 q, vec2 qx, vec2 qy, float ang, float S, float th, float seed
   vec2 dir = vec2(cos(ang), sin(ang)), al = vec2(-dir.y, dir.x);
   float y = dot(q, dir) / S, a = dot(q, al) / S;
   float fw = (abs(dot(qx, dir)) + abs(dot(qy, dir))) / S;
-  y += (vn(vec2(a * 0.11, y * 0.11) + seed * 7.0) - 0.5) * 0.55;
+  y += (vnt(vec2(a * 0.11, y * 0.11) + seed * 7.0) - 0.5) * 0.55;
   float id = floor(y);
   float f = abs(fract(y) - 0.5);
-  float hw = th * (0.6 + 0.8 * vn(vec2(a * 0.3, id * 3.1 + seed)));
+  float hw = th * (0.6 + 0.8 * vnt(vec2(a * 0.3, id * 3.1 + seed)));
   float aa = max(fw, 1e-3);
   float line = 1.0 - smoothstep(hw - aa * 0.5, hw + aa * 0.5, f);
   float melt = smoothstep(0.3, 0.6, fw);
-  float brk = smoothstep(0.26, 0.4, vn(vec2(a * 0.17, id * 1.37 + seed * 5.0)));
+  float brk = smoothstep(0.26, 0.4, vnt(vec2(a * 0.17, id * 1.37 + seed * 5.0)));
   return mix(line * brk, hw * 1.6, melt);
 }
 
@@ -313,7 +325,7 @@ void main(){
   float mEdge = clamp(mOut - mk, 0.0, 1.0);
 
   // outlines boil (re-drawn 8 times a second); the tone and the hatching hold still
-  vec2 wob = vec2(vn(fc * 0.03 + bt * 7.13), vn(fc * 0.03 + bt * 3.71 + 17.0)) - 0.5;
+  vec2 wob = vec2(vnt(fc * 0.03 + bt * 7.13), vnt(fc * 0.03 + bt * 3.71 + 17.0)) - 0.5;
   vec2 uvE = uv + wob * uBoilAmp * px * uScale;
   float dE0 = linD(uvE);
   vec2 o = px * uScale * 1.15;
@@ -330,7 +342,7 @@ void main(){
   float edge = smoothstep(0.05, 0.12, dEdge);
   edge = max(edge, smoothstep(0.012, 0.035, crease) * 0.75);
   edge = max(edge, smoothstep(0.35, 0.8, lumEdge) * 0.65);
-  float brk = mix(smoothstep(0.12, 0.32, vn(fc * 0.07 + bt * 1.7)), 1.0, mk);
+  float brk = mix(smoothstep(0.12, 0.32, vnt(fc * 0.07 + bt * 1.7)), 1.0, mk);
   // aerial perspective in the line as in the tone: the near ridge is drawn hard, each one behind it
   // lighter, and the last range against the sky is hardly more than a change of tone
   edge *= 1.0 - 0.8 * smoothstep(350.0, 2600.0, min(min(dE0, dl), min(min(dr, du), dd)));
@@ -423,11 +435,13 @@ void main(){
   // spent and failing: the edges of the world darken and throb
   c *= 1.0 - uDread * 0.32 * (1.0 - vig) * (0.75 + 0.25 * sin(uTime * 5.5));
   // cold: the colour drains from the edges and rime grows in from the corners
-  float frost = smoothstep(0.5, 1.0, (1.0 - vig) * 1.15 + (vn(fc * 0.012) - 0.5) * 0.25) * smoothstep(0.25, 1.0, uCold);
-  float needles = max(hatchS(fc, 0.55, 4.5, 0.8, 7.0), hatchS(fc, -0.65, 5.0, 0.8, 8.0)) * smoothstep(0.45, 0.7, vn(fc * 0.05 + 2.0));
-  float lf = dot(c, LW);
-  c = mix(c, vec3(lf * 0.93, lf * 0.97, lf * 1.05), min(1.0, frost * 1.2));
-  c = mix(c, vec3(0.80, 0.85, 0.90) * (0.45 + 0.55 * max(lf * 1.4, 0.3)), frost * frost * (0.15 + needles * 0.45));
+  if (uCold > 0.25) { // (none at all till then: smoothstep(0.25, 1.0, uCold) below is 0)
+    float frost = smoothstep(0.5, 1.0, (1.0 - vig) * 1.15 + (vnt(fc * 0.012) - 0.5) * 0.25) * smoothstep(0.25, 1.0, uCold);
+    float needles = max(hatchS(fc, 0.55, 4.5, 0.8, 7.0), hatchS(fc, -0.65, 5.0, 0.8, 8.0)) * smoothstep(0.45, 0.7, vnt(fc * 0.05 + 2.0));
+    float lf = dot(c, LW);
+    c = mix(c, vec3(lf * 0.93, lf * 0.97, lf * 1.05), min(1.0, frost * 1.2));
+    c = mix(c, vec3(0.80, 0.85, 0.90) * (0.45 + 0.55 * max(lf * 1.4, 0.3)), frost * frost * (0.15 + needles * 0.45));
+  }
   c = mix(c, vec3(1.0, 0.96, 0.86), uFlash * 0.22);
   c = mix(c, vec3(0.6, 0.85, 1.0) * c.r, uLantern * 0.35);
   c *= 1.0 - uFade;
@@ -453,6 +467,9 @@ export class InkPost {
     this.adaptRT = [tgt(1, 1), tgt(1, 1)];
     this.adaptI = 0;
     this.maskRT = tgt(1, 1, THREE.UnsignedByteType, THREE.LinearFilter, true);
+    // the hash lattice for the ink's value noise (FRAG vnt): 289 a side, the hash's own period, so it wraps
+    this.noiseRT = tgt(289, 289, THREE.HalfFloatType, THREE.LinearFilter);
+    this.noiseRT.texture.wrapS = this.noiseRT.texture.wrapT = THREE.RepeatWrapping;
     this.uniforms = {
       tColor: { value: this.rt.texture },
       tDepth: { value: dt },
@@ -476,6 +493,7 @@ export class InkPost {
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
       uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
+      tNoise: { value: this.noiseRT.texture },
     };
     const U = this.uniforms;
     const full = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
@@ -493,6 +511,10 @@ export class InkPost {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    { // (drawn once, by the same hash the shaders use: COMMON h21 at each lattice point)
+      const gen = full(COMMON + 'void main(){ gl_FragColor = vec4(h21(floor(gl_FragCoord.xy)), 0.0, 0.0, 1.0); }', {});
+      const rt = renderer.getRenderTarget(); this.pass(gen, this.noiseRT); renderer.setRenderTarget(rt); gen.dispose();
+    }
     this.snap = true;            // next frame: adapt at once (a new game, a teleport)
     this.lastCam = new THREE.Vector3(1e9, 0, 0);
     this._p = new THREE.Vector3();
