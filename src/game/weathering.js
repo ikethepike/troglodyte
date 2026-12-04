@@ -12,6 +12,7 @@ export class Weathering {
   constructor(game) { this.game = game; this.t = 10; this.pending = []; }
   update(dt) {
     const g = this.game, env = g.env;
+    if (this.dawnQ?.length) this.rot(1); // (the dawn's rot, a building at a time: dawn())
     for (const P of this.pending) if ((P.t -= dt) <= 0) { P.fn(); P.done = true; }
     this.pending = this.pending.filter((P) => !P.done);
     if ((this.t -= dt) > 0) return;
@@ -67,9 +68,14 @@ export class Weathering {
       this.warn(S, 1.2, () => { for (const m of posts) { m.cond = 0; S.fall(m, 'rot'); } S.settle('rot'); this.game.audio?.crash?.(); }, 'Something in the old porch cracks.');
     });
   }
-  // each dawn: a day's rot on what the weather reaches (the years' rates, a day's worth, a little hurried)
-  dawn() {
-    for (const S of this.game.structures.list) {
+  // each dawn: a day's rot on what the weather reaches (the years' rates, a day's worth, a little hurried).
+  // Every building in the range is a lot of members: they are gone through over the next frames, a
+  // millisecond's worth a frame (update), not all in the frame the sun comes up
+  dawn() { this.dawnQ = this.game.structures.list.filter((S) => S.age && S.prepared); }
+  rot(ms = Infinity) {
+    const Q = this.dawnQ, t0 = performance.now();
+    while (Q.length && performance.now() - t0 < ms) {
+      const S = Q.pop();
       if (!S.age || !S.prepared) continue;
       let any = false;
       for (const m of S.members) {

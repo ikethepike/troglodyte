@@ -111,9 +111,10 @@ export class Structures {
   }
   update(dt) {
     for (const S of this.list) if (S.pend?.length) S.flush(); // (anything let go outside a settle)
-    // the buildings that have changed are drawn again (a few a frame)
-    let budget = 3;
-    for (const S of this.list) if (S.dirty && budget-- > 0) S.remesh();
+    // the buildings that have changed are drawn again: as many as fit in a millisecond and a half a frame
+    // (always one), so a dawn's rot or a gale over a whole camp doesn't land in a single frame
+    const t0 = performance.now();
+    for (const S of this.list) if (S.dirty) { S.remesh(); if (performance.now() - t0 > 1.5) break; }
     this.game.debris?.update(dt);
     this.game.debris?.flush();
   }

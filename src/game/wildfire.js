@@ -84,6 +84,7 @@ export class Wildfire {
   constructor(game) {
     this.game = game;
     this.state = new Uint8Array(GRID * GRID);   // 0 fuel, 1 burning, 2 burnt
+    this.ver = 0;                               // (counts every change to state: farland.js looks again only then)
     this.burning = new Map();                   // k -> { t, life, y, x, z }
     this.tick = 0;
     this.MAX = 1100;
@@ -153,7 +154,7 @@ export class Wildfire {
   // The summer after a fire the black ground is green again: grass, fireweed and sprouts up through the
   // ash under the dead standing timber. Deer come to it (ecology counts it as the best of browse), and
   // it will burn again, fast and light. Returns how many cells turned.
-  greenUp() { let n = 0; const st = this.state; for (let k = 0; k < st.length; k++) if (st[k] === 2) { st[k] = 3; n++; } return n; }
+  greenUp() { let n = 0; const st = this.state; for (let k = 0; k < st.length; k++) if (st[k] === 2) { st[k] = 3; n++; } if (n) this.ver++; return n; }
 
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
@@ -173,7 +174,7 @@ export class Wildfire {
     if (!t && !force) return false;
     const M = Wildfire.MODELS[t || 2];
     if (!force && this.moisture(k) > M.Mx * 1.05) return false;
-    this.state[k] = 1; if (this.prog) this.prog[k] = 0; // (what it took to catch is spent: a greened scar has to be lit afresh)
+    this.state[k] = 1; this.ver++; if (this.prog) this.prog[k] = 0; // (what it took to catch is spent: a greened scar has to be lit afresh)
     const cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
     this.burning.set(k, { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: M.load / 2.4, model: t || 2, flame: 1 });
     return true;
@@ -234,7 +235,7 @@ export class Wildfire {
         }
       }
       for (const k of toBurnt) {
-        this.burning.delete(k); this.state[k] = 2;
+        this.burning.delete(k); this.state[k] = 2; this.ver++;
         this.game.chunks.charCell(k);
       }
     }

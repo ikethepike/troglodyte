@@ -107,6 +107,21 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.scene = new THREE.Scene();
+    // The world's matrices, each frame, for only what needs them. The scene itself never moves: left to update
+    // its own matrix it would mark itself changed every frame and so force every object's world matrix to be
+    // worked out again, the thousand that never move among them. And what is hidden (the pooled animals, the
+    // pieces held for later) is passed over, and worked out whole the frame it shows again.
+    this.scene.matrixAutoUpdate = false;
+    this.scene.updateMatrixWorld = function (force) {
+      if (force) return THREE.Object3D.prototype.updateMatrixWorld.call(this, true);
+      const ch = this.children;
+      for (let i = 0; i < ch.length; i++) {
+        const c = ch[i];
+        if (!c.visible) { c.userData.__mwStale = true; continue; }
+        if (c.userData.__mwStale) { c.userData.__mwStale = false; c.updateMatrixWorld(true); }
+        else if (c.matrixWorldAutoUpdate) c.updateMatrixWorld(false);
+      }
+    };
     this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 9000);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
@@ -170,7 +185,7 @@ class Game {
     this.input = new Input();
     this.lightPool = [];
     // a fixed pool (light count changes would recompile every shader); every light costs every pixel
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); this.scene.add(l); this.lightPool.push(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); l.layers.enable(MASK_LAYER); this.scene.add(l); this.lightPool.push(l); } // (post.js: every light on the mask layer too)
 
     this.state = 'loading';
     this.bound = HALF - 12;
@@ -1366,6 +1381,7 @@ class Game {
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
+    this.fire.ver++;
     this.nav.fromJSON(d.seen);
     this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
     this.structures.fromJSON(d.structs); // (the buildings as they were left: what fell, what burned, what the flood took)

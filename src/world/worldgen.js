@@ -64,7 +64,7 @@ function roadQuery(x, z) {
 let lo = 0, hi = 1;
 
 export function initWorld(data) {
-  W = data;
+  W = data; forgetGround();
   GEO = makeGeology(W.seed); // functions: kept out of W, which is copied to the workers
   // the strata as the height grid weathered them, cell by cell (terrainGen weatherStrata): sample()
   // takes this coarse version out and puts the same weathering back at its own point, so a sandstone
@@ -845,12 +845,12 @@ export function height(x, z) { return sample(x, z, null); }
 // main.js, chunkWorker 'slides'). Each is { ...a site from W.slideSites, age, p }.
 // waiting hollows whose heads have begun to crack (game/slides.js warns of them)
 let cracks = [];
-export function setCracks(list) { cracks = (list || []).map((S) => prepSlide({ ...S, p: 0, age: 0 })); }
+export function setCracks(list) { cracks = (list || []).map((S) => prepSlide({ ...S, p: 0, age: 0 })); forgetGround(); }
 export function crackList() { return cracks; }
-export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); }
+export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); forgetGround(); }
 export function liveSlides() { return live; }
 // set how far a slide going right now has got (the main thread animates it; the workers only ever see 1)
-export function setSlideProgress(i, p) { if (live[i]) live[i].p = p; }
+export function setSlideProgress(i, p) { if (live[i] && live[i].p !== p) { live[i].p = p; forgetGround(); } }
 export function slidesAll() { return slideList; }
 // (the chunk workers lay a chunk's plants out as they stood before the slides that went while you were here,
 // so nothing outside a slide moves or changes its name when the chunk is built again, then let the ground go)
@@ -884,11 +884,22 @@ export function surgeAt(ri, along) {
 // (i+1,j)-(i,j+1) diagonal, exactly as the chunk meshes are built. What you stand on, and what things
 // are set on, so feet and trunks meet the drawn ground (height() has detail finer than the lattice).
 const LST = CHUNK / SEG;
+// The lattice's heights, kept as they are asked for: height() is the whole terrain model (the rivers, the
+// slides, the pads) and the same few corners are asked for again and again, every frame (your feet, the birds,
+// the animals). Forgotten whenever what shapes the ground changes (forgetGround: a slide, a crack, the pads).
+let LH = new Map();
+function latticeH(i, j) {
+  const k = (i + 4096) * 8192 + (j + 4096);
+  let h = LH.get(k);
+  if (h === undefined) { h = height(i * LST, j * LST); if (LH.size >= 65536) LH.clear(); LH.set(k, h); }
+  return h;
+}
+function forgetGround() { if (LH.size) LH = new Map(); }
 export function groundAt(x, z) {
   const gx = x / LST, gz = z / LST, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
-  const h10 = height((i + 1) * LST, j * LST), h01 = height(i * LST, (j + 1) * LST);
-  if (fx + fz < 1) { const h00 = height(i * LST, j * LST); return h00 + (h10 - h00) * fx + (h01 - h00) * fz; }
-  const h11 = height((i + 1) * LST, (j + 1) * LST);
+  const h10 = latticeH(i + 1, j), h01 = latticeH(i, j + 1);
+  if (fx + fz < 1) { const h00 = latticeH(i, j); return h00 + (h10 - h00) * fx + (h01 - h00) * fz; }
+  const h11 = latticeH(i + 1, j + 1);
   return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
 }
 // debugging: the nearest river reach, copied out
@@ -1065,7 +1076,7 @@ export function inFootprint(x, z) {
 // stands past the edge of its levelled pad. [x, z, hx, hz, cos, sin], with a margin.
 let footHash = null;
 export function setFootprints(list) {
-  footHash = new Map();
+  footHash = new Map(); forgetGround();
   for (const f of list) {
     const r = Math.hypot(f[2], f[3]);
     for (let cx = Math.floor((f[0] - r) / SH); cx <= Math.floor((f[0] + r) / SH); cx++)
@@ -1113,7 +1124,7 @@ export function fieldAt(x, z) {
   return _field;
 }
 const _field = { f: 0, age: 0, P: null, d: 0 };
-export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; }
+export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; forgetGround(); }
 
 export function rockAt(x, z, h) { return GEO.layerAt(x, z, h); }
 // the opening of a cave: ground-mesh triangles here are left out so the passage can be seen into

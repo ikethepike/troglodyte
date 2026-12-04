@@ -230,8 +230,9 @@ export class FarLand {
     // the fire's scar and its burning edge (the fire's own 8 m grid)
     this.fireT -= dt;
     const F = g.fire;
-    if (F && this.fireT <= 0) {
+    if (F && this.fireT <= 0 && F.ver !== this.fireVer) { // (only when something has caught, burnt out or greened)
       this.fireT = 0.7;
+      this.fireVer = F.ver;
       const st = F.state, land = this.land; let ch = false;
       for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : st[k] === 3 ? 40 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
       if (ch) this.landTex.needsUpdate = true;

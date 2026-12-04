@@ -186,6 +186,9 @@ void main(){
 }
 `;
 
+const maskKind = (o) => (o.isSkinnedMesh ? 4 : 0) + (o.isInstancedMesh ? 2 : 0) + (o.instanceColor ? 1 : 0);
+const maskSort = (a, b) => (maskKind(a.object) - maskKind(b.object)) || (a.z - b.z) || (a.id - b.id);
+
 const FRAG = COMMON + /* glsl */`
 uniform sampler2D tAdapt, tMask;
 uniform vec2 uRes;
@@ -611,7 +614,13 @@ export class InkPost {
     scene.overrideMaterial = this.maskMat; camera.layers.set(MASK_LAYER); scene.background = null; scene.fog = null;
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.maskRT);
+    const mwa = scene.matrixWorldAutoUpdate; scene.matrixWorldAutoUpdate = false; // (worked out for the scene just now: nothing has moved since)
+    // (the one mask material is drawn on plain, instanced and skinned things, each its own program: drawn kind
+    // by kind, not in the scene's own order, three works out which program only at each change of kind)
+    r.setOpaqueSort(maskSort);
     r.render(scene, camera);
+    r.setOpaqueSort(null);
+    scene.matrixWorldAutoUpdate = mwa;
     scene.overrideMaterial = ov; camera.layers.mask = lm; scene.background = bg; scene.fog = fog;
     r.setClearColor(this._cc, ca);
 

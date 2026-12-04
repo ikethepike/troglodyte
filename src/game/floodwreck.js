@@ -99,7 +99,7 @@ export class FloodWreck {
     for (const D of [...(g.doors || [])]) if (D.S === S) g.debris.dropDoor(D);
     // the stone left standing: its own structure would be cleaner, but it is enough to leave it drawn
     const stay = S.members.filter((m) => m.stays);
-    if (stay.length) { const T = new THREE.Mesh(S.mergedOf(stay), S.mat); T.matrix.copy(S.M); T.matrixAutoUpdate = false; T.castShadow = T.receiveShadow = true; g.scene.add(T); S.stayMesh = T; }
+    if (stay.length) { const T = new THREE.Mesh(S.mergedOf(stay), S.mat); T.matrix.copy(S.M); T.matrixAutoUpdate = false; T.matrixWorldNeedsUpdate = true; T.castShadow = T.receiveShadow = true; g.scene.add(T); S.stayMesh = T; }
     S.remesh();
     const M = S.M.clone(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); M.decompose(pos, q, sc);
     this.rafts.push({ S, pos, q, vel: new THREE.Vector3(), spin: (Math.random() - 0.5) * 0.25, t: 0, draft: 0.4 });

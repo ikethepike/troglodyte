@@ -6,11 +6,12 @@
 //   PORT=5331 SEED=9009 node tools/perfwalk.mjs            per-system attribution
 //   PROF=1 PORT=5331 node tools/perfwalk.mjs                 a V8 sampling profile instead: self time by function
 //   LEGS=ghosttown,forest SECS=12 SCALE=1 W=1512 H=900 DPR=2 JSON=out.json
+//   VSYNC=1: at the display's own rate (60 Hz headless), counting the frames that missed it: the stutter you see
 import { launch } from './_launch.mjs';
 import fs from 'fs';
 const E = process.env, SEED = E.SEED || 9009, PROF = !!E.PROF, SECS = +(E.SECS || 12);
 const LEGS = (E.LEGS || 'ghosttown,homestead,town,forest').split(',');
-const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit']);
+const browser = await launch(E.VSYNC ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']);
 const page = await browser.newPage({ viewport: { width: +(E.W || 1512), height: +(E.H || 900) }, deviceScaleFactor: +(E.DPR || 2) });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
@@ -44,11 +45,12 @@ await page.evaluate(([scale, prof]) => {
     if (T.rec) {
       T.frames.push([d, t0 - last, game.post.gpuMs, game.post.stats?.calls || 0, game.post.stats?.tris || 0]);
       for (const k in T.cur) T.sys[k] = (T.sys[k] || 0) + T.cur[k];
-      if (d > 33) T.spikes.push([+d.toFixed(1), `prog+${RI.programs.length - p0} geo+${RI.memory.geometries - g0} tex+${RI.memory.textures - x0} kids+${game.scene.children.length - k0} | ` + Object.entries(T.cur).filter(([, v]) => v > 2).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => k + ' ' + v.toFixed(1)).join(', ')]);
+      if (d > (window.__spikeMs || 33)) T.spikes.push([+d.toFixed(1), `prog+${RI.programs.length - p0} geo+${RI.memory.geometries - g0} tex+${RI.memory.textures - x0} kids+${game.scene.children.length - k0} | ` + Object.entries(T.cur).filter(([, v]) => v > 2).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => k + ' ' + v.toFixed(1)).join(', ')]);
     }
     last = t0;
   };
 }, [+(E.SCALE || 1), PROF]);
+if (E.SPIKE) await page.evaluate((v) => { window.__spikeMs = v; }, +E.SPIKE);
 
 let cdp = null;
 if (PROF) { cdp = await page.context().newCDPSession(page); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); }
@@ -81,9 +83,12 @@ for (const leg of LEGS) {
     const q = (a, p) => +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(1);
     const avg = (i) => T.frames.reduce((s, f) => s + f[i], 0) / n;
     const sys = Object.entries(T.sys).map(([k, v]) => [k, +(v / n).toFixed(3)]).sort((a, b) => b[1] - a[1]).slice(0, 18);
-    return { n, work: { p50: q(work, 0.5), p95: q(work, 0.95), p99: q(work, 0.99), max: q(work, 1) }, gap: { p50: q(gaps, 0.5), p95: q(gaps, 0.95), p99: q(gaps, 0.99), max: q(gaps, 1) }, over33: work.filter((w) => w > 33).length, over50: work.filter((w) => w > 50).length, gpu: +avg(2).toFixed(2), calls: Math.round(avg(3)), tris: +(avg(4) / 1e6).toFixed(2), walked: +game.distanceWalked.toFixed(0), sys, spikes: T.spikes.slice(0, 10) };
+    const gl = T.frames.map((f) => f[1]);
+    const missed = gl.filter((g) => g > 25).length, missed2 = gl.filter((g) => g > 42).length;
+    return { missed, missed2, n, work: { p50: q(work, 0.5), p95: q(work, 0.95), p99: q(work, 0.99), max: q(work, 1) }, gap: { p50: q(gaps, 0.5), p95: q(gaps, 0.95), p99: q(gaps, 0.99), max: q(gaps, 1) }, over33: work.filter((w) => w > 33).length, over50: work.filter((w) => w > 50).length, gpu: +avg(2).toFixed(2), calls: Math.round(avg(3)), tris: +(avg(4) / 1e6).toFixed(2), walked: +game.distanceWalked.toFixed(0), sys, spikes: T.spikes.slice(0, +(window.__spikeN || 10)) };
   });
   results.push([leg, r]);
+  if (E.VSYNC) console.log(`\n== ${leg}  vsync: ${r.n} frames, missed one vsync ${r.missed} (${(100 * r.missed / r.n).toFixed(1)}%), missed two+ ${r.missed2}`);
   console.log(`\n== ${leg}  frames ${r.n}  cpu p50 ${r.work.p50} p95 ${r.work.p95} p99 ${r.work.p99} max ${r.work.max}  | interval p50 ${r.gap.p50} p95 ${r.gap.p95} p99 ${r.gap.p99} max ${r.gap.max}  | >33 ${r.over33} >50 ${r.over50}  | gpu ${r.gpu} ms  draws ${r.calls}  tris ${r.tris}M`);
   if (!PROF) { for (const [k, v] of r.sys) console.log('   ', k.padEnd(28), v.toFixed(3)); for (const s of r.spikes) console.log('    spike', s[0], 'ms:', s[1]); }
 }
