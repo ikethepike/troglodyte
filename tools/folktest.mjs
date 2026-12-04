@@ -22,7 +22,7 @@ const setup = () => page.evaluate(() => {
   window.wx = (rain, wind = 0.1, cloud = rain > 0 ? 1 : 0) => { for (const o of [env.weather, env.target]) if (o) Object.assign(o, { rain, wind, cloud, storm: 0, fog: 0 }); env.precipSnow = false; };
   // the year (0 spring .. 4) and the hour; then a day he is at home on
   window.when = (year, hr) => { const y = ((year % 4) + 4) % 4, n = ['spring', 'summer', 'autumn', 'winter'][Math.floor(y)]; g.season = n; env.setSeason(n, y % 1); env.time = hr / 24; };
-  window.homeDay = (c, yes = true) => { for (let d = env.day + 1; d < env.day + 400; d++) if (f.homeDay(c, d) === yes) { env.day = d; c.day = d; return d; } };
+  window.homeDay = (c, yes = true) => { for (let d = env.day + 1; d < env.day + 400; d++) if (f.homeDay(c, d - (env.time < 0.5 ? 1 : 0)) === yes) { env.day = d; c.day = d; return d; } };
   window.camp = (k) => f.camps.find((c) => c.kind === k);
   window.mid = (c) => (c.K.from + c.K.to) / 2;
   window.fresh = (c) => { c.gone = 0; c.sour = c.robbed = c.hailed = false; c.pull = 0; c.offer = null; c.talked = -1; c.stock = c.K.gives.map((a) => a[2]); };
@@ -64,7 +64,7 @@ report(await page.evaluate(() => {
   when(mid(c), 12); f.tick(1);
   R.push(['noon: out at his work, the fire let go, the camp standing empty', c.state === 'out' && c.fire.burn <= 20 && !c.sit.visible && !c.stand.visible && c.parts[0].visible && c.sioOn && !c.ioOn]);
   wx(0.7); f.tick(1); R.push(['a wet day keeps him in camp with the fire up', c.state === 'in' && c.fire.burn >= 150 && c.stand.visible]); wx(0);
-  when(mid(c), 1); f.tick(1); R.push(['the small hours: asleep, the fire banked', c.state === 'asleep' && c.fire.burn <= 20 && c.ioOn && /asleep/.test(f.label(c.io))]);
+  when(mid(c), 1); g.env.day++; c.day = g.env.day; f.tick(1); R.push(['the small hours: asleep, the fire banked', c.state === 'asleep' && c.fire.burn <= 20 && c.ioOn && /asleep/.test(f.label(c.io))]);
   when(mid(c), 18); homeDay(c, false); f.tick(1); R.push(['a day he is off somewhere: nobody, no fire', c.state === 'away' && c.fire.burn <= 20 && c.parts[0].visible]);
   when(c.K.to + 0.3, 18); homeDay(c); f.tick(1); c.fire.burn = 0;
   R.push(['out of season: no camp, no smoke', c.state === 'away' && !c.parts[0].visible && !c.ioOn && !c.sioOn && !g.beacons.sources().some((s) => Math.hypot(s.x - c.x, s.z - c.z) < 1)]);
@@ -144,6 +144,69 @@ report(await page.evaluate(() => {
     R.push(['a day he hunts: a deer fewer in the nearest herd, and what he left lying out toward them', G.n === g0 - 1 && c.by === 'hunter' && c.meat === 1 && Math.hypot(c.x - h.x, c.z - h.z) < 260, `${Math.hypot(c.x - h.x, c.z - h.z).toFixed(0)} m from camp, herd ${g0} -> ${G.n}, after ${k + 1} days`]); break; } } }
   R.push(['(he did hunt)', !!h.kill]);
   R.push(['and he will tell you to go round it', (() => { g.env.day = h.kill[2]; for (let i = 0; i < 12; i++) if (/dressed one out/.test(f.news(h))) return true; return false; })()]);
+  // sang buys the most
+  fresh(d); when(mid(d), 18); homeDay(d); P.spawn(d.x + 2, d.z, 0); f.tick(1); empty(); d.talked = g.env.day; inv.add('ginseng', 1);
+  const L = f.offers(d); R.push(['the digger pays more for sang than for anything else you could carry', d.K.wants.ginseng === Math.max(...Object.values(d.K.wants)) && L.length >= 4 && L.every((o) => o.take[0] === 'ginseng'), L.map((o) => `${o.give[1]} ${o.give[0]}`).join(', ')]);
+  inv.remove('ginseng', 9); inv.add('ginseng', 2); R.push(['two roots and he will part with his blanket', f.offers(d).some((o) => o.give[0] === 'blanket' && o.take[1] === 2)]);
+  empty();
+  // what stands in a camp stops you, while the camp stands
+  const hit = (c) => { let n = 0; g.colliders.query(c.parts[1].position.x, c.parts[1].position.z, 0.5, (o) => { if (c.cols.includes(o)) n++; }); return n; };
+  R.push(['the kit is solid while the camp stands', hit(d) >= 1 && d.colOn]);
+  f.leave(d, 2, ''); R.push(['and not when it is struck', hit(d) === 0 && !d.colOn]); fresh(d); f.tick(1);
+  // a figure you come up to turns to look at you
+  when(mid(h), 18); homeDay(h); fresh(h); wx(0); P.spawn(h.sit.position.x + 3, h.sit.position.z - 3, 0); f.tick(1);
+  const r0 = h.sit.userData.home[1]; for (let i = 0; i < 120; i++) f.alive(1 / 30);
+  const want = Math.atan2(P.pos.x - h.sit.position.x, P.pos.z - h.sit.position.z), off = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  R.push(['the man by the fire turns toward you (as far as a sitting man can)', h.sit.visible && off(h.sit.rotation.y - r0) > 0.05 && off(h.sit.rotation.y - r0) <= 0.76 && off(want - h.sit.rotation.y) < off(want - r0), `turned ${off(h.sit.rotation.y - r0).toFixed(2)} rad`]);
+  P.spawn(h.x + 300, h.z, 0); for (let i = 0; i < 200; i++) f.alive(1 / 30); R.push(['and back to his fire when you have gone', off(h.sit.rotation.y - r0) < 0.02]);
+  // the visitor
+  {
+    const hz = (x, z) => { const w = WG.waterAt(x, z); return !w || w.level < WG.height(x, z); };
+    let fx = h.x + 500, fz = h.z; for (let a = 0; a < 6.3 && !hz(fx, fz); a += 0.4) { fx = h.x + Math.cos(a) * 500; fz = h.z + Math.sin(a) * 500; }
+    const mine = { x: fx, y: WG.height(fx, fz), z: fz, burn: 400, smoky: 0 }; g.fires.push(mine);
+    const evening = (smoky, tries = 400) => { let n = 0; for (let k = 0; k < tries; k++) { homeDay(h); h.vday = -1; f.vnext = 0; f.visit = null; h.visiting = false; mine.smoky = smoky; h.state = f.stateOf(h); if (f.visitRoll(h)) { n++; f.visit = null; h.visiting = false; } } return n; };
+    when(mid(h), 18.5); fresh(h); wx(0); P.spawn(fx + 2, fz, 0); f.tick(0);
+    const plain = evening(0), smoky = evening(0.8);
+    R.push(['an evening fire a walk from his camp: he comes over now and then, oftener to a smoky one', plain > 20 && plain < 110 && smoky > plain * 1.8, `${plain} of 400 evenings; ${smoky} with wet wood on`]);
+    when(mid(h), 12); R.push(['never by day', evening(0.8, 60) === 0]); when(mid(h), 18.5);
+    wx(0.8); R.push(['nor in rain', evening(0.8, 60) === 0]); wx(0);
+    P.spawn(fx + 300, fz, 0); R.push(['nor to a fire you are not at', evening(0.8, 60) === 0]); P.spawn(fx + 2, fz, 0);
+    g.fire.burning.set(-5, { x: fx + 900, z: fz, y: 0, t: 0, life: 1e9, f: 0, model: 2, flame: 0 }); R.push(['nor with fire in the woods', evening(0.8, 60) === 0]); g.fire.burning.delete(-5);
+    // one visit, walked through
+    let ok = false; for (let k = 0; k < 400 && !ok; k++) { homeDay(h); h.vday = -1; f.vnext = 0; h.state = f.stateOf(h); ok = f.visitRoll(h); }
+    const V = f.visit; R.push(['(he sets out: seen 110 m off, his own fire left banked)', ok && !!V && h.stand.visible && !h.sit.visible && Math.abs(Math.hypot(V.x - fx, V.z - fz) - 110) < 1 && !h.ioOn]);
+    toasts.length = 0; let secs = 0; while (f.visit && f.visit.phase === 'in' && secs < 200) { f.visiting(0.25); secs += 0.25; }
+    const gy = Math.abs(h.sit.position.y - WG.height(h.sit.position.x, h.sit.position.z));
+    R.push(['he walks in on the ground and sits down across your fire', !!f.visit && V.phase === 'sit' && h.sit.visible && !h.stand.visible && Math.hypot(h.sit.position.x - fx, h.sit.position.z - fz) < 2.6 && gy < 0.1 && toasts.some((t) => /Hello the fire/.test(t)), `${secs.toFixed(0)} s at a walk`]);
+    empty(); inv.add('coffee', 1); f.interact(V.io); const of = h.offer; f.interact(V.io);
+    R.push(['and trades there as he would at home', !!of && inv.count('coffee') === 0 && inv.count(of.give[0]) === of.give[1], of && `${of.give[1]} ${of.give[0]} for the coffee`]);
+    for (let t = 0; t < 151 && f.visit?.phase === 'sit'; t += 0.5) f.visiting(0.5);
+    R.push(['after a while he gets up', f.visit?.phase === 'out' && !V.ioOn && h.stand.visible]);
+    secs = 0; while (f.visit && secs < 200) { f.visiting(0.25); secs += 0.25; }
+    R.push(['and goes home: back by his own fire, and not out again for some days', !f.visit && !h.visiting && h.sit.position.distanceTo(h.sit.userData.home[0]) < 1e-6 && f.vnext > now() + 2.9 && (f.tick(1), h.state === 'in' && h.sit.visible && h.ioOn)]);
+    g.fires.splice(g.fires.indexOf(mine), 1); empty(); f.vnext = 0;
+  }
+  // a night is one night: midnight changes nobody's mind
+  {
+    wx(0, 0.1); when(1.5, 22); homeDay(s); fresh(s); P.torchLit = true; P.spawn(s.x + 30, s.z, 0); f.tick(1); const was = s.hailed && s.state === 'in';
+    let held = 0; for (let k = 0; k < 40; k++) { g.env.time = 22 / 24; homeDay(s); fresh(s); s.hailed = true; s.nd = f.nightDay(); f.tick(1); g.env.day++; g.env.time = 1 / 24; P.torchLit = false; f.tick(1); if (s.state === 'in' && s.hailed && s.gone <= now()) held++; }
+    R.push(['let in at a still at ten, you are not a stranger at one in the morning (40 nights)', was && held === 40, `${held} of 40`]);
+    P.torchLit = false; let slept = 0; for (let k = 0; k < 40; k++) { when(mid(h), 23); homeDay(h); fresh(h); f.tick(1); const a = h.state; g.env.day++; g.env.time = 2 / 24; f.tick(1); if (a === 'asleep' && h.state === 'asleep') slept++; }
+    R.push(['and a man asleep at eleven is asleep at two', slept === 40, `${slept} of 40`]);
+    // his fire ring: yours to use while he is out, and not there when the camp is not
+    const near = (c) => { let n = 0; g.interactables.query(c.x, c.z, 1, (o) => { if (o === c.fire.interact) n++; }); return n; };
+    when(mid(h), 18); homeDay(h); fresh(h); P.spawn(h.x + 300, h.z, 0); f.tick(1); const litB = h.fire.burn;
+    g.env.time = 12 / 24; f.tick(1); const banked = h.fire.burn; h.fire.burn = 300; f.tick(1); f.tick(1);
+    R.push(['his fire is banked once when he goes out; what you put on it after is left alone', litB >= 150 && banked === 20 && h.fire.burn === 300 && near(h) === 1, `${litB} -> ${banked}, then yours: ${h.fire.burn}`]);
+    f.leave(h, 2, ''); R.push(['a struck camp has no fire ring to light', near(h) === 0 && !h.fire.mesh.visible && h.fire.burn === 0]);
+    fresh(h); when(mid(h), 18); f.tick(1); R.push(['and it is back with the camp', near(h) === 1 && h.fire.mesh.visible && h.fire.burn >= 150]);
+    // heard before he is seen
+    const a0 = g.audio.camp; let heard = []; g.audio.camp = (c, p, w) => heard.push(w);
+    P.spawn(h.x + 90, h.z, 0); h.snd = 0; f.tick(1); const n1 = heard.length; h.snd = 0; P.spawn(h.x + 400, h.z, 0); f.tick(1); const n2 = heard.length;
+    wx(0, 0.1); when(1.5, 22); homeDay(s); fresh(s); s.hailed = true; s.nd = f.nightDay(); P.spawn(s.x + 90, s.z, 0); s.snd = 0; f.tick(1); g.audio.camp = a0;
+    R.push(['a man in camp is heard from the woods round it; not from far off, and a still is run quiet', n1 === 1 && n2 === 1 && heard.length === 1 && s.state === 'in', `heard: ${['an axe', 'a cough', 'whistling'][heard[0]]}`]);
+    s.hailed = true;
+  }
   // leave something of each kind in the save
   fresh(d); d.robbed = true; d.met = true; d.stock[0] = 1; s.gone = now() + 3; h.oi = 5;
   f.tick(1); g.save(true);

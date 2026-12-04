@@ -182,6 +182,7 @@ class Game {
       const foot = this.indoors.map((f) => [f.x, f.z, f.hx + 0.8, f.hz + 0.8, f.ca, f.sa]);
       for (const a of this.colliders.map.values()) for (const c of a) if (c.box && c.hx > 0.4 && c.hz > 0.15) foot.push([c.x, c.z, c.hx + 0.6, c.hz + 0.6, c.ca, c.sa]);
       // (and how long each homeplace has stood empty: its old fields grow back by it)
+      for (const p of this.folk.place()) foot.push([p.x, p.z, 4.8, 4.8, 1, 0]); // (and the trodden ground of a camp: game/folk.js)
       const ages = W.sites.map((s) => s.age ?? 0.6);
       WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
     }

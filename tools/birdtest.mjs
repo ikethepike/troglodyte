@@ -76,6 +76,7 @@ const fl = await page.evaluate(() => {
   out.moving = run(1.2, 400); out.last = B.lastFlush; out.gx = Gp.x; out.gz = Gp.z; out.d = Math.hypot(Gp.x - P.x, Gp.z - P.z); out.flying = bstep(1).flying;
   bstep(12); out.down = B.report().flying;
   out.still = run(0, 400);
+  out.shift = (() => { const f0 = B.flushes; B.seen.clear(); let x = p[0]; for (let i = 0; i < 400; i++) { if (i % 60 === 0) x += 8; Gp.x = x; Gp.z = p[1]; B.flushT = 0; B.decide(); } return B.flushes - f0; })(); // (one jump a minute: feeding, not going anywhere)
   cond('summer', 0.5, 0.02); out.night = run(1.2, 400);
   cond('summer', 0.5, 0.45);
   // and you, walking fast through the woods
@@ -87,8 +88,25 @@ const fl = await page.evaluate(() => {
 check('small birds go up over a travelling herd', fl.moving === 1 && fl.last?.by === 'deer' && fl.flying === 10, `${fl.flying} birds, ${Math.round(fl.d)} m off, ${Math.round(Math.hypot(fl.last.x - fl.gx, fl.last.z - fl.gz))} m ahead of the herd`);
 check('  and are down again in the trees', fl.down === 0, `flying after 13 s: ${fl.down}`);
 check('none over a herd standing still', fl.still === 0, `${fl.still}`);
+check('nor over one that only shifts its ground as it feeds', fl.shift === 0, `${fl.shift}`);
 check('none at night', fl.night === 0, `${fl.night}`);
 check('they go up ahead of you walking fast, and the woods hush', fl.you === 1 && fl.youBy === 'you' && fl.hush > 0.3, `hush ${fl.hush}`);
+
+// ---- the bunch flies as one thing, and can be seen for what it is from far off
+const bunch = await page.evaluate(() => {
+  const B = game.birds, P = game.player.pos, C = game.camera.position, out = {};
+  const one = (d) => {
+    B.fl[0].on = B.fl[1].on = false; C.set(P.x, WG.height(P.x, P.z) + 1.7, P.z); B.flush(P.x + d, P.z, 0, 1, 'test');
+    for (let t = 0; t < 3.5; t += 0.05) { C.set(P.x, WG.height(P.x, P.z) + 1.7, P.z); B.update(0.05); }
+    const bs = B.b.slice(0, 10); let wide = 0, cos = 1, low = 1e9;
+    for (const a of bs) { low = Math.min(low, a.p.y - WG.height(a.p.x, a.p.z)); for (const b of bs) { wide = Math.max(wide, a.p.distanceTo(b.p)); const la = Math.hypot(a.v.x, a.v.z), lb = Math.hypot(b.v.x, b.v.z); cos = Math.min(cos, (a.v.x * b.v.x + a.v.z * b.v.z) / (la * lb || 1)); } }
+    return { wide: +wide.toFixed(1), cos: +cos.toFixed(2), low: +low.toFixed(1), px: +(B.aR.array[0]).toFixed(1) };
+  };
+  out.near = one(30); out.far = one(220); B.fl[0].on = B.fl[1].on = false; for (let i = 0; i < 20; i++) B.off(i);
+  return out;
+});
+check('a flushed bunch holds together and turns together', bunch.near.cos > 0.5 && bunch.far.cos > 0.5 && bunch.near.wide < 30, `near: ${bunch.near.wide} m across, headings within ${Math.round(Math.acos(bunch.near.cos) * 57.3)}°`);
+check('  drawn looser from far off, and clear of the tops', bunch.far.wide > bunch.near.wide * 2 && bunch.far.low > 30, `far: ${bunch.far.wide} m across, lowest ${bunch.far.low} m up; a small bird stops shrinking at ${bunch.near.px} m`);
 
 if (process.env.PROGS) console.log('   programs:', await page.evaluate(() => game.renderer.info.programs.length));
 // ---- the heron

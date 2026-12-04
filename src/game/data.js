@@ -1,6 +1,7 @@
 // Items, recipes and clothing for surviving the backcountry.
 export const ITEMS = {
   // --- the year's work (game/work.js)
+  ginseng: { name: 'Ginseng Root', glyph: 'ψ', desc: 'Sang. Dried, it goes down the railroad and across the sea, and it is the nearest thing to money that grows here. Anybody out here will trade for it.', use: 'eat', smell: 0.05 },
   honey: { name: 'Wild Honey', glyph: '⬡', desc: 'Dark comb honey out of a bee tree. It keeps for ever, and everything with a nose wants it.', use: 'eat', smell: 0.8 },
   sap: { name: 'Maple Sap', glyph: '◔', desc: 'Thin, cold and faintly sweet. Drink it as it is, or boil four down to a cup of syrup.', use: 'drink', smell: 0.05 },
   syrup: { name: 'Maple Syrup', glyph: '◕', desc: 'A winter\'s sugar. A great deal of wood went into this.', use: 'eat', smell: 0.5 },
@@ -175,6 +176,7 @@ export const NOTES = {
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',
   still: 'A still is run on quiet nights, up a dark hollow. Come up on one with your light showing, like an honest man, or do not come up on it at all.',
+  sang: 'Ginseng: one stem, three or four prongs of five leaflets from the one point, and from late summer a knot of red berries in the middle. Sarsaparilla beside it has no such berries and each leaf comes up from the ground by itself. Dig sang only with the berries red, and put them back in the hole: dug green, the patch is gone for good. It wants a north cove, black dirt and hardwood shade.',
   folkrob: 'There are few enough people out here that everybody knows who took what. A camp you go through is a camp that is done with you.',
 };
 

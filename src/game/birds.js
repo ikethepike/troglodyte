@@ -13,7 +13,10 @@
 //     big river's valley: their line is a compass and a map;
 //   - butterflies work a meadow that is in flower with the sun on it.
 // One instanced mesh draws every bird (the wings beat in the vertex shader); a bird far off is drawn a
-// little over its size, as a speck the eye would still catch moving against the sky.
+// little over its size, as a speck the eye would still catch moving. What the eye catches is contrast and
+// motion, so: a bird seen up against the sky is a dark shape; one seen level or from above, against the
+// hill behind it, shows the pale of its underwing at every beat, a flicker of light going over dark woods;
+// and a flushed bunch flies as one thing, wheeling together, not as so many dots each going its own way.
 import * as THREE from 'three';
 import { G } from '../render/materials.js';
 import { W, forestDensity, openAt, fieldAt, groundAt, waterAt, nearestWaterDist } from '../world/worldgen.js';
@@ -23,10 +26,11 @@ const NF = 2, FN = 10;                    // flushes at once, birds in each
 const SW = 8, HK = 2, GS = 13;            // swallows (bats after dark), hawks, geese in the skein
 const I_FL = 0, I_SW = NF * FN, I_HK = I_SW + SW, I_GS = I_HK + HK, I_HR = I_GS + GS, NB = I_HR + 1;
 const BF = 28;                            // butterflies
-// per kind: wingspan (m), wingbeats (rad/s), depth of the beat, wings held up in a V, colour
+// per kind: wingspan (m), wingbeats (rad/s), depth of the beat, wings held up in a V, colour, and how many
+// wingspans off it stops getting smaller to the eye
 const KIND = {
-  song: [0.26, 46, 0.9, 0.0, 0x4a4238], swallow: [0.33, 26, 0.75, 0.05, 0x1c2230], bat: [0.3, 38, 1.0, 0.0, 0x191614],
-  hawk: [1.25, 2.4, 0.06, 0.16, 0x5a4634], goose: [1.55, 9.5, 0.5, 0.0, 0x3d3a36], heron: [1.85, 5.2, 0.6, 0.0, 0x808c98],
+  song: [0.26, 46, 0.9, 0.0, 0x4a4238, 21], swallow: [0.33, 26, 0.75, 0.05, 0x1c2230, 36], bat: [0.3, 38, 1.0, 0.0, 0x191614, 40],
+  hawk: [1.25, 2.4, 0.06, 0.16, 0x4a3828, 24], goose: [1.55, 9.5, 0.5, 0.0, 0x3d3a36, 40], heron: [1.85, 5.2, 0.6, 0.0, 0x808c98, 45],
 };
 const hyp = Math.hypot, TAU = Math.PI * 2;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _s = new THREE.Vector3(), _c = new THREE.Color(), _t = new THREE.Vector3();
@@ -58,8 +62,8 @@ export class Birds {
     this.aR = new THREE.InstancedBufferAttribute(new Float32Array(NB).fill(100), 1); geo.setAttribute('aR', this.aR);
     const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uT = G.uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; attribute vec4 aK; attribute float aR;')
+      sh.uniforms.uT = G.uTime; sh.uniforms.uAmbB = G.uAmb;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; attribute vec4 aK; attribute float aR; varying float vPale;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           { float ax = abs(position.x), wing = step(0.075, ax);
             // (aK: beats, depth, wings held up, this bird's own phase; a soarer's depth is next to nothing)
@@ -67,9 +71,16 @@ export class Birds {
             transformed.y += wing * ((arm * min(ax, 0.26) + hand * max(ax - 0.26, 0.0) * 1.5) * aK.y + ax * aK.z);
             // a speck: past aR metres it is drawn no smaller than the eye would still pick out against the sky
             vec4 io = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-            transformed *= max(1.0, distance(io.xyz, cameraPosition) / aR); }`);
+            float far = max(1.0, distance(io.xyz, cameraPosition) / aR);
+            transformed *= far; transformed.y *= mix(1.0, 1.35, clamp((far - 1.0) * 0.4, 0.0, 1.0)); // (and the beat of it drawn deeper: at a distance a bird is its wingbeat)
+            // against the sky, dark; against the land (seen level or from above), the underwing flashing pale
+            // on the downstroke. A soarer does not beat, so it does not flash
+            vec3 vd = normalize(io.xyz - cameraPosition);
+            vPale = (1.0 - smoothstep(0.02, 0.13, vd.y)) * (0.25 + 0.75 * max(arm, 0.0)) * min(1.0, aK.y * 2.0); }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPale; uniform float uAmbB;')
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.83, 0.74) * (0.2 + 0.8 * uAmbB), vPale);');
     };
-    mat.customProgramCacheKey = () => 'signbird3';
+    mat.customProgramCacheKey = () => 'signbird6';
     this.mesh = new THREE.InstancedMesh(geo, mat, NB);
     this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.b = [];
@@ -162,12 +173,14 @@ export class Birds {
         const d = hyp(Gp.x - P.x, Gp.z - P.z);
         if (d > 520) { if (this.seen.has(Gp)) this.seen.delete(Gp); continue; }
         const was = this.seen.get(Gp);
-        if (!was) { this.seen.set(Gp, { x: Gp.x, z: Gp.z }); continue; }
-        const mx = Gp.x - was.x, mz = Gp.z - was.z, mv = hyp(mx, mz);
-        was.x = Gp.x; was.z = Gp.z;
+        if (!was) { this.seen.set(Gp, { x: Gp.x, z: Gp.z, n: 0, mv: 0, mx: 0, mz: 0 }); continue; }
+        // how far it has come in the last half minute (unseen, a herd moves in a jump every ten seconds or
+        // so: one jump is a herd shifting its feet, three in a row is a herd going somewhere)
+        if (++was.n >= 30) { was.mx = Gp.x - was.x; was.mz = Gp.z - was.z; was.mv = hyp(was.mx, was.mz) / was.n; was.x = Gp.x; was.z = Gp.z; was.n = 0; }
+        const mx = was.mx, mz = was.mz, mv = was.mv;
         // (a herd drifting as it feeds puts up nothing; one on the move does, and a bear or the pack sooner)
-        if (mv > 0.45 && d > 45 && this.flushT <= 0 && forestDensity(Gp.x, Gp.z) > 0.25 && Math.random() < (Gp.k === 'deer' ? 0.1 : 0.22) * (season === 'winter' ? 0.5 : 1)) {
-          this.flush(Gp.x + mx / mv * 14, Gp.z + mz / mv * 14, mx / mv, mz / mv, Gp.k);
+        if (mv > 0.5 && d > 45 && this.flushT <= 0 && forestDensity(Gp.x, Gp.z) > 0.25 && Math.random() < (Gp.k === 'deer' ? 0.1 : 0.22) * (season === 'winter' ? 0.5 : 1)) {
+          const ml = hyp(mx, mz); this.flush(Gp.x + mx / ml * 14, Gp.z + mz / ml * 14, mx / ml, mz / ml, Gp.k);
         }
       }
     }
@@ -270,6 +283,7 @@ export class Birds {
   flush(x, z, dx, dz, by) {
     const g = this.game, P = g.player.pos, F = this.fl.find((f) => !f.on); if (!F) return false;
     F.on = true; F.t = 0; F.x = x; F.z = z; F.y = groundAt(x, z) + 19 + Math.random() * 6; F.dx = dx; F.dz = dz; F.by = by;
+    F.cx = x; F.cz = z; F.h0 = Math.atan2(dx, dz); F.turn = (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.7); // (the bunch's own place and heading: it wheels one way, and back)
     const i0 = I_FL + this.fl.indexOf(F) * FN;
     for (let i = 0; i < FN; i++) { const b = this.b[i0 + i]; b.p.set(x + (Math.random() - 0.5) * 9, F.y - 8 - Math.random() * 6, z + (Math.random() - 0.5) * 9); b.v.set(dx, 1, dz); this.put(i0 + i, 'song'); b.r1 = Math.random(); b.r2 = Math.random(); }
     this.flushT = 14 + Math.random() * 20; this.flushes++; this.lastFlush = { x, z, by };
@@ -304,7 +318,7 @@ export class Birds {
   put(i, kind) {
     const b = this.b[i], K = KIND[kind], a = this.aK.array;
     b.kind = kind; b.on = 1; a[i * 4] = K[1] * (0.9 + Math.random() * 0.2); a[i * 4 + 1] = K[2]; a[i * 4 + 2] = K[3]; a[i * 4 + 3] = Math.random() * 40;
-    this.aR.array[i] = K[0] * 45; this.aR.needsUpdate = true;
+    this.aR.array[i] = K[0] * K[5]; this.aR.needsUpdate = true;
     this.aK.needsUpdate = true; this.mesh.setColorAt(i, _c.setHex(K[4]).multiplyScalar(0.8 + Math.random() * 0.4)); this.mesh.instanceColor.needsUpdate = true;
   }
   off(i) { const b = this.b[i]; if (!b.on) return; b.on = 0; b.kind = null; this.mesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); }
@@ -335,11 +349,17 @@ export class Birds {
     for (let f = 0; f < NF; f++) {
       const F = this.fl[f]; if (!F.on) continue;
       F.t += dt;
-      const i0 = I_FL + f * FN, life = 9;
+      const i0 = I_FL + f * FN, life = 10;
+      // the bunch: one place and one heading for all of them, swinging round and back as it goes, each bird
+      // holding its own station in it (and a little late off the branch)
+      const hd = F.h0 + F.turn * Math.sin(Math.min(F.t, 8) * 0.55) * 1.1, hx = Math.sin(hd), hz = Math.cos(hd);
+      F.cx += hx * 10.5 * dt; F.cz += hz * 10.5 * dt;
+      const cy = F.y + 21 * (1 - Math.exp(-F.t * 1.1)) + Math.sin(F.t * 1.7) * 1.5 - Math.max(0, F.t - 6.5) * 9; // (well clear of the tops, where they can be seen)
+      // (seen from far off the bunch is drawn looser, as each bird is drawn larger: so it is still so many birds)
+      const wide = clamp(hyp(F.cx - cam.x, F.cz - cam.z) / 55, 1, 4);
       for (let i = 0; i < FN; i++) {
-        const b = this.b[i0 + i], go = Math.max(0, F.t - b.r1 * 0.9), fwd = 9 * go, lat = (b.r2 - 0.5) * (6 + go * 5);
-        const ty = F.y + 9 * (1 - Math.exp(-go * 1.3)) + Math.sin(go * 3 + i) * 1.2 - Math.max(0, go - 5.5) * 4.5;
-        this.fly(i0 + i, F.x + F.dx * fwd - F.dz * lat, ty, F.z + F.dz * fwd + F.dx * lat, 5, dt, cam, go > 0 ? 1 : 0);
+        const b = this.b[i0 + i], go = F.t - b.r1 * 0.5, lat = (b.r2 - 0.5) * 15 * wide, back = (b.r1 * 15 - 5) * wide, up = ((i * 0.37) % 1 - 0.5) * 6 * Math.sqrt(wide) + Math.sin(F.t * 2.6 + i * 1.9) * 0.5;
+        this.fly(i0 + i, F.cx - hx * back - hz * lat, cy + up, F.cz - hz * back + hx * lat, 6, dt, cam, go > 0 ? 1 : 0);
       }
       if (F.t > life) { F.on = false; for (let i = 0; i < FN; i++) this.off(i0 + i); }
     }

@@ -673,4 +673,17 @@ export class Audio {
     for (let i = 0; i < n; i++) { const f = rnd(3600, 5600); this.tone(f, f * rnd(0.8, 1.25), 0.045, 'sine', 0.03, o, 0.005, i * 0.07 + Math.random() * 0.02); }
   }
   // ---- end birds ----
+  // ---- people and bees (game/folk.js, game/work.js) ----
+  // a bee let go from the hand: a thin buzz that circles twice and thins away
+  bee() {
+    if (!this.ready) return; const o = this.out(0.5, 0, 0.08);
+    for (let i = 0; i < 14; i++) { const f = 215 + Math.sin(i * 1.3) * 20; this.tone(f, f + rnd(-12, 12), 0.17, 'sawtooth', 0.014 * (1 - i / 15), o, 0.03, i * 0.15); }
+  }
+  // somebody at his camp, heard before he is seen: an axe on dry wood (0), a cough (1), a few notes whistled (2)
+  camp(pos, from, what = 0) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.5 * g + 0.02, p, 0.5, d);
+    if (what === 0) { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) { const at = i * rnd(0.7, 0.95); this.burst(0.05, 1200, 2, 0.3, 'bandpass', o, null, at, 0.0008); this.burst(0.14, 380, 4, 0.26, 'bandpass', o, null, at + 0.004, 0.002); } }
+    else if (what === 1) for (let i = 0; i < 2; i++) this.voice({ f0: rnd(120, 140), f1: 90, dur: 0.16, formants: [[700, 3, 1], [1300, 4, 0.5]], gain: 0.16, dest: o, at: i * 0.3, jitter: 0.3, breath: 1.4, attack: 0.01 });
+    else { let f = rnd(900, 1100); const n = 4 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) { const f1 = f * [1.12, 0.89, 1.26, 0.94, 1.06][i % 5]; this.tone(f, f1, 0.26, 'sine', 0.03, o, 0.03, i * 0.3); f = f1; } }
+  }
 }
