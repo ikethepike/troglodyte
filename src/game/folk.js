@@ -336,8 +336,17 @@ export class Folk {
       postfront: '"Clearing off cold behind it. Frost in the hollows tonight if the wind lays."', fair: sy.t / sy.dur < 0.55 ? '"It will hold fair a day or two yet."' : '"Fair, but it has been fair long enough. Watch the high cloud."' }[sy.phase]);
     if ((env.dryness || 0) > 0.7) L.push('"The woods are dry as powder. Mind your fire, and I will mind mine."');
     const D = eco?.nearest?.('deer', c.x, c.z, 1800);
-    if (D) L.push(`"Deer are using ${dir(D.x - c.x, D.z - c.z)} of here, ${far(hyp(D.x, D.z, c.x, c.z))}${eco.S?.snow > 0.55 ? ', yarded up in the hemlock' : eco.S?.acorn * eco.S?.mast > 0.5 ? ', on the acorns' : ''}."`);
-    if (eco?.pack && eco.pack.n > 0) L.push(`"The pack is running the country ${dir(eco.pack.x - c.x, eco.pack.z - c.z)} of here. Hang your meat."`);
+    const S = eco?.S || {}, autumn = S.season === 'autumn';
+    if (D) L.push(`"Deer are using ${dir(D.x - c.x, D.z - c.z)} of here, ${far(hyp(D.x, D.z, c.x, c.z))}${S.snow > 0.55 ? ', yarded up in the hemlock' : autumn && S.mast >= 1 ? ', on the acorns' : ''}.${(S.season === 'winter' || S.season === 'spring') && D.fat < 0.35 ? ' Poor as snakes. You can count their ribs, and some will not see the green come.' : ''}"`);
+    // how the year is going for the animals: he lives off them, and he knows (ecology.js, population.js)
+    const K = eco?.pack, rab = eco?.small?.('rabbit', c.x, c.z, 4) ?? 0.8;
+    if (K && K.n > 0) L.push(K.fat < 0.3 ? `"The coyotes are hungry. They have been coming right up to the place of a night, ${dir(K.x - c.x, K.z - c.z)} side. Keep a fire, and do not let them get behind you."`
+      : K.fat > 0.75 ? `"The pack ${dir(K.x - c.x, K.z - c.z)} of here is fat on rabbits. They will not trouble you much, but hang your meat."` : `"The pack is running the country ${dir(K.x - c.x, K.z - c.z)} of here. Hang your meat."`);
+    else L.push('"There has not been a coyote sing round here since the last bad winter."');
+    if (rab > 1.3) L.push('"Rabbits are thick as fleas this year. Set a snare on any brushy edge and you will eat."');
+    else if (rab < 0.3) L.push('"Rabbits have gone scarce. Something has been eating them faster than they can breed."');
+    if ((autumn || S.season === 'spring') && S.mastLast < 0.3) L.push(autumn ? '"The oaks never bore this year. Not an acorn. The bears will be hungry and bold going into the winter: hang your food high."' : '"The bears came out of the dens lean, after no acorns last fall. Hang your food high."');
+    else if (autumn && S.mast >= 1) L.push('"A heavy mast this year. Everything in the woods is under the oaks, and fat."');
     if (g.fire?.burning?.size) { let b = null, bd = 1e9; for (const q of g.fire.burning.values()) { const d = hyp(q.x, q.z, c.x, c.z); if (d < bd) { bd = d; b = q; } } L.push(`"There is fire in the woods ${dir(b.x - c.x, b.z - c.z)} of here, ${far(bd)}. I have been watching the smoke."`); }
     const bt = (g.work?.trees || []).filter((t) => !t.dead && t.honey > 1).sort((a, b) => hyp(a.x, a.z, c.x, c.z) - hyp(b.x, b.z, c.x, c.z))[0];
     if (bt && c.kind !== 'still') L.push(`"There is a bee tree ${dir(bt.x - c.x, bt.z - c.z)} of here, ${far(hyp(bt.x, bt.z, c.x, c.z))}, in the big timber. I never had the nerve for it."`);

@@ -98,7 +98,8 @@ await run('carcass', () => {
   const F = game.fauna.flocks;
   out.push(`vultures ${Math.hypot(F[0].c.x - c.x, F[0].c.z - c.z).toFixed(0)} m from it (${(F[0].c.y - c.y).toFixed(0)} m up); crows ${Math.hypot(F[3].c.x - c.x, F[3].c.z - c.z).toFixed(0)} m from it, ${F[3].landed ? 'on the ground' : 'in the air'}; drawn as: ${c.vis ? (game.fauna.dead.some((v) => v.c === c) ? 'a body' : 'bones') : 'nothing'}`);
   // the pack finds it at night
-  const K = eco.pack; K.fed = 0; K.x = c.x + 500; K.z = c.z; K.live = false; game.env.time = 0.95;
+  for (const q of [...eco.carcasses]) if (q !== c) eco.drop(q);   // (only this one to come to)
+  const K = eco.pack; K.fed = 0; K.n = Math.max(K.n, 3); K.fat = 0.5; K.x = c.x + 500; K.z = c.z; K.live = false; game.env.time = 0.95;   // (a live pack: the twenty days above may have starved it)
   const m0 = c.meat; for (let i = 0; i < 300; i++) { game.time += 4; const t = game.env.time; eco.update(4); game.env.time = t; }
   out.push(`night: the pack, started 500 m off, is ${Math.hypot(K.x - c.x, K.z - c.z).toFixed(0)} m from it after ${(300 * 4 / 60).toFixed(0)} min; meat ${m0.toFixed(1)} -> ${c.meat.toFixed(1)}`);
   // butchering it
@@ -117,8 +118,8 @@ await run('camp', () => {
     for (let n = 0; n < 300; n++) {
       game.inv.m.clear(); if (eco.bag) eco.takeBag(); game.inv.m.clear();
       game.inv.add('meat', 3); game.inv.add('jerky', 2);
-      game.env.time = 0.9; eco.pack.x = P.x + 300; eco.pack.z = P.z; eco.pack.live = false;
-      const B = eco.groups.find((G) => G.k === 'bear'); B.x = P.x - 300; B.z = P.z + 100; B.live = false; B.cool = 0;
+      game.env.time = 0.9; eco.pack.x = P.x + 300; eco.pack.z = P.z; eco.pack.live = false; eco.pack.n = Math.max(eco.pack.n, 3);
+      const B = eco.groups.find((G) => G.k === 'bear' && G.n > 0) || Object.assign(eco.groups.find((G) => G.k === 'bear'), { n: 1 }); B.x = P.x - 300; B.z = P.z + 100; B.live = false; B.cool = 0;
       setup(); eco.smell(1);
       const real = eco.update; eco.update = () => {};           // (hold the map still: only the dice)
       let woke = null; for (let s = 0; s < 400 && !woke; s += 4) woke = eco.sleepTick(4);

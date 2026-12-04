@@ -247,7 +247,10 @@ export class Fauna {
     if (!G && force) { G = eco.nearest('deer', P.x, P.z, 1e9, true); const s = G && eco.pick('deer', P.x, P.z, 60, 110); if (s) { G.x = s.x; G.z = s.z; } }
     if (!G) return false;
     const midday = hr > 9.5 && hr < 16.5;
-    const n = Math.min(this.deer.length, G.n);
+    // the bodies, as the herd is: its grown deer, and as many fawns as it has raised this year (ecology.js)
+    const fawnSlots = this.deer.filter((D) => D.m.userData.kind === 'fawn'), grown = this.deer.filter((D) => D.m.userData.kind !== 'fawn');
+    const nf = Math.min(fawnSlots.length, G.young || 0), slots = [...grown.slice(0, Math.max(1, G.n - (G.young || 0))), ...fawnSlots.slice(0, nf)];
+    const n = Math.min(slots.length, G.n);
     let bx = 0, bz = 0, bs = -1e9, mode = '';
     for (let tries = 0; tries < 24; tries++) {
       const a = Math.random() * 6.28, d = Math.random() * 70;
@@ -265,13 +268,13 @@ export class Fauna {
     const x = bx, z = bz;
     let k = 0;
     const goalA = Math.random() * 6.28;
-    for (const D of this.deer) {
+    for (const D of slots) {
       if (k >= n) break;
       const off = mode === 'travel' ? k * 3.5 : 0;
       D.pos.set(x + (mode === 'travel' ? -Math.sin(goalA) * off : (Math.random() - 0.5) * 12), 0, z + (mode === 'travel' ? -Math.cos(goalA) * off : (Math.random() - 0.5) * 12));
       D.pos.y = g.groundY(D.pos.x, D.pos.z);
       D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
-      D.leader = k === 0 ? null : this.deer[this.deer.indexOf(D) - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
+      D.leader = k === 0 ? null : slots[k - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
       if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
@@ -309,8 +312,9 @@ export class Fauna {
       D.t += dt; D.decide -= dt;
       this.herdX = D.pos.x; this.herdZ = D.pos.z; this.herdN++;
       // what else it runs from: coyotes (seen further when they come at a run), a fire front, rising water
-      const K = this.nearCoyote(D.pos);
+      const K = this.nearCoyote(D.pos), Bb = this.bear;
       if (K && this._kd < (K.speed > 4 ? 60 : 26) && D.state !== 'flee') { D.state = 'flee'; D.t = 0; D.from = K; D.up = false; g.audio?.snort(D.pos, P.pos); }
+      else if (Bb.state !== 'off' && Bb.state !== 'den' && D.state !== 'flee' && Math.hypot(Bb.pos.x - D.pos.x, Bb.pos.z - D.pos.z) < (D.m.userData.kind === 'fawn' || (this.herd?.young || 0) > 0 ? 55 : 32)) { D.state = 'flee'; D.t = 0; D.from = Bb; D.up = false; g.audio?.snort(D.pos, P.pos); } // (a doe with a fawn at heel gives a bear a wide berth)
       if (g.fire.active && g.fire.nearest < 300 && (D.hc = (D.hc || 0) - dt) < 0) { D.hc = 0.5; if (g.fire.heatAt(D.pos.x, D.pos.z) > 0.5 && Math.random() < 0.3) { this.killDeer(D, 'fire'); continue; } }
       if (rising && D.state !== 'flee' && nearestWaterDist(D.pos.x, D.pos.z) < 16) { D.state = 'flee'; D.t = 0; D.from = null; D.up = true; }
       // they hear a running person a long way off; a quiet one gets close — and they smell you
@@ -728,10 +732,13 @@ export class Fauna {
     if (g.env.dayFactor < 0.15) { for (const c of this.critters) if (alive(c)) { c.state = 'off'; c.m.visible = false; } return; }
     // with a fire coming, the small things come through ahead of it, and do not stop for you
     const fc = g.fire.nearest < 240 ? g.fire.nearestCell : null;
+    // how thick they are about you (ecology.js: a rabbit year, the ground a pack has hunted out, the squirrels
+    // after a good mast), looked up every few seconds
+    if ((this.smallT = (this.smallT || 0) - dt) <= 0) { this.smallT = 3; const e = g.eco; this.thick = { rabbit: clamp((e.small?.('rabbit', P.x, P.z) ?? 0.8) / 0.8, 0.06, 2.5), squirrel: clamp((e.small?.('squirrel', P.x, P.z) ?? 1) / 1, 0.06, 2.5) }; }
     for (const c of this.critters) {
       if (c.state === 'dead') continue;
       if (c.state === 'off') {
-        if (Math.random() < dt * (fc ? 0.35 : 0.05)) {
+        if (Math.random() < dt * (fc ? 0.35 : 0.05 * (this.thick?.[c.kind] ?? 1))) {
           const a = fc ? Math.atan2(fc.z - P.z, fc.x - P.x) + (Math.random() - 0.5) * 1.4 : Math.random() * 6.28, d = 12 + Math.random() * 25;
           const x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
           if (g.waterAt(x, z)) continue;
@@ -743,6 +750,15 @@ export class Fauna {
       }
       c.t += dt;
       const dx = c.pos.x - P.x, dz = c.pos.z - P.z, d = Math.hypot(dx, dz);
+      // a coyote close, or one coming for it: away, jinking, and it does not stop while it is chased
+      const K = c.chased && c.chased.state !== 'off' ? c.chased : this.nearCoyote(c.pos), kd = K ? Math.hypot(K.pos.x - c.pos.x, K.pos.z - c.pos.z) : 1e9;
+      if (K && (c.chased || kd < 14) && c.state !== 'climb') {
+        if (c.state !== 'run') { c.state = 'run'; c.t = 0; g.audio?.chitter(c.kind); }
+        const a = Math.atan2(c.pos.x - K.pos.x, c.pos.z - K.pos.z) + Math.sin(c.t * 5 + c.seed) * 0.9, sp = c.kind === 'rabbit' ? 7.5 : 6;
+        c.vx = Math.sin(a) * sp; c.vz = Math.cos(a) * sp; if (c.chased) c.t = Math.min(c.t, 1.5);
+        // (into the laurel or a brush pile, where a coyote cannot follow at speed: it is gone)
+        if (c.chased && kd > 2 && Math.random() < dt * 0.35 * clamp((forestDensity(c.pos.x, c.pos.z) - 0.35) * 2.5, 0, 1)) { c.gone = 'brush'; c.chased.prey = null; c.chased.preyT = 8; c.chased = null; c.state = 'off'; c.m.visible = false; continue; }
+      }
       if (c.state === 'idle') {
         c.yaw += Math.sin(c.t * 1.3 + c.seed) * dt * 0.5;
         if (d < (g.player.noise > 0.8 ? 12 : 7)) {
@@ -772,7 +788,7 @@ export class Fauna {
       c.speed = c.state === 'climb' ? (c.climb < 7 ? 3.5 : 0) : Math.hypot(c.vx, c.vz) * (c.state === 'idle' ? 0 : 1);
       c.pos.y = g.groundY(c.pos.x, c.pos.z);
       this.animCritter(c, dt);
-      if (d > 70) { c.state = 'off'; c.m.visible = false; }
+      if (d > (c.chased ? 120 : 70)) { c.state = 'off'; c.m.visible = false; }
     }
   }
   animCritter(c, dt) {
@@ -912,8 +928,9 @@ export class Fauna {
         const a = Math.random() * 6.28, d = Math.random() * 60, x = G.x + Math.cos(a) * d, z = G.z + Math.sin(a) * d;
         const dens = forestDensity(x, z);
         if (Math.hypot(x - P.pos.x, z - P.pos.z) < 45 || dens < 0.25 || dens > 0.85 || g.waterAt(x, z) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue;
-        let n = Math.min(7, G.n);
-        this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0; });
+        // (hens and toms as the flock has them, poults as many as the hens have raised: ecology.js)
+        let n = Math.min(7, G.n), np = G.young || 0, na = Math.max(1, G.n - np);
+        this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; if (T.kind === 'poult' && this.game.season === 'summer') { if (np <= 0) return; np--; } else { if (na <= 0) return; na--; } n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0; });
         this.flockG = G; G.live = true; this.game.moment?.("turkeys");
         break;
       }
@@ -1122,14 +1139,14 @@ export class Fauna {
     for (const C of this.coyotes) {
       if (i++ >= G.n) break;
       C.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); C.pos.y = g.groundY(C.pos.x, C.pos.z);
-      C.yaw = Math.random() * 6.28; C.state = 'on'; C.t = Math.random() * 5; C.speed = 0; C.m.visible = true; C.dart = 0; C.act = 0; C.howlT = 0;
+      C.yaw = Math.random() * 6.28; C.state = 'on'; C.t = Math.random() * 5; C.speed = 0; C.m.visible = true; C.dart = 0; C.act = 0; C.howlT = 0; C.prey = null; C.eatT = 0; C.preyT = 2;
     }
     K.g = G; G.live = true; K.mode = 'roam'; K.t = 0; K.tgt = null; K.think = 0; K.huntCool = 4; K.push = 0; K.scared = false; K.x = x; K.z = z;
     return true;
   }
   packOff() {
     const K = this.pack;
-    for (const C of this.coyotes) { C.state = 'off'; C.m.visible = false; }
+    for (const C of this.coyotes) { C.state = 'off'; C.m.visible = false; if (C.prey) { C.prey.chased = null; C.prey = null; } }
     if (K.g) { K.g.x = K.x; K.g.z = K.z; K.g.live = false; K.g.cool = this.game.absTime() + (K.scared ? 0.12 : 0.02); }
     K.g = null; K.mode = 'off'; K.t = 3; K.tgt = null;
   }
@@ -1162,8 +1179,8 @@ export class Fauna {
       K.t = 3;
       const G = eco.pack;
       if (!G || G.n <= 0 || G.live || G.cool > g.absTime()) return;
-      // the map's pack, when it is close: after dark, or by day only if it is on a carcass
-      if (Math.hypot(G.x - P.pos.x, G.z - P.pos.z) < 190 && (night || eco.carrion(G.x, G.z, 60))) this.spawnPack(G);
+      // the map's pack, when it is close: after dark, or by day only if it is on a carcass, or starving
+      if (Math.hypot(G.x - P.pos.x, G.z - P.pos.z) < 190 && (night || eco.carrion(G.x, G.z, 60) || (G.fat ?? 1) < 0.2)) this.spawnPack(G);
       return;
     }
     const G = K.g, L = this.coyotes[0], snow = (g.env.snowCover || 0) > 0.5;
@@ -1171,6 +1188,9 @@ export class Fauna {
     K.x = L.pos.x; K.z = L.pos.z; G.x = K.x; G.z = K.z;
     const pd = Math.hypot(L.pos.x - P.pos.x, L.pos.z - P.pos.z);
     const lit = P.lightLevel > 0, fireNear = g.nearFire(12), bold = !lit && !fireNear;
+    // how hungry the pack is (ecology.js: a rabbit year feeds it, a crash and a hard winter starve it), and how
+    // much nearer than a fed pack it comes for that
+    const hungry = clamp(1 - (G.fat ?? 0.5), 0, 1);
     if ((K.think -= dt) <= 0) {
       K.think = 1; K.huntCool -= 1;
       if (K.mode === 'flee') { if (K.t > 14 || pd > 190) { this.packOff(); return; } }
@@ -1179,16 +1199,16 @@ export class Fauna {
         const bearOn = C && B.state !== 'off' && Math.hypot(B.pos.x - C.x, B.pos.z - C.z) < 25;      // (the bear eats first)
         const tooNear = C && Math.hypot(P.pos.x - C.x, P.pos.z - C.z) < (bold ? 20 : 34);             // (and so, for now, do you)
         const prey = !C && K.huntCool <= 0 && g.absTime() > (G.fed || 0) ? this.pickPrey(L.pos) : null;
-        const weak = P.stats.health < 45 || (P.bleeding || 0) > 0.05 || eco.scent > 0.45;
+        const weak = P.stats.health < 45 + hungry * 30 || (P.bleeding || 0) > 0.05 || eco.scent > 0.45 - hungry * 0.25;
         const was = K.mode;
         if (prey) { K.mode = 'hunt'; K.t = 0; K.tgt = prey; }
         else if (C && !bearOn && !tooNear) { K.mode = 'feed'; K.tgt = C; }
         else if ((weak || tooNear) && pd < 170 && (night || tooNear)) K.mode = 'shadow';
-        else if (!night) { K.mode = 'flee'; K.scared = false; K.t = 0; }                                // daylight: they slip away to lie up
+        else if (!night && hungry < 0.8) { K.mode = 'flee'; K.scared = false; K.t = 0; }                // daylight: they slip away to lie up (unless starving)
         else { K.mode = 'roam'; eco.packPlan(G, 0); }
-        if (K.mode === 'shadow' && was !== 'shadow') { K.a0 = Math.atan2(L.pos.x - P.pos.x, L.pos.z - P.pos.z); if (!this.shadowSaid && pd < 60) { this.shadowSaid = true; g.toast(lit ? 'Eyes at the edge of your light, low, more than one pair. Coyotes, keeping pace.' : 'Something is moving with you in the dark, just out of sight. More than one.'); } }
+        if (K.mode === 'shadow' && was !== 'shadow') { K.a0 = Math.atan2(L.pos.x - P.pos.x, L.pos.z - P.pos.z); if (!this.shadowSaid && pd < 60) { this.shadowSaid = true; g.toast(hungry > 0.65 ? (lit ? 'Coyotes at the edge of your light, and thin: you can see the hips on them. Hungry ones come closer.' : 'Something is moving with you in the dark, close, and not shy of you. More than one.') : lit ? 'Eyes at the edge of your light, low, more than one pair. Coyotes, keeping pace.' : 'Something is moving with you in the dark, just out of sight. More than one.'); if (hungry > 0.65) g.learn?.('cycle'); } }
         // a person nearly done, with no fire and no light: one of them will come in and try you
-        if (K.mode === 'shadow' && P.stats.health < 30 && bold && (K.dartT -= 1) <= 0) { K.dartT = 12 + Math.random() * 14; const C2 = this.nearCoyote(P.pos); if (C2) { C2.dart = 1; C2.dT = 0; } }
+        if (K.mode === 'shadow' && P.stats.health < 30 + hungry * 35 && bold && (K.dartT -= 1) <= 0) { K.dartT = 12 + Math.random() * 14; const C2 = this.nearCoyote(P.pos); if (C2) { C2.dart = 1; C2.dT = 0; } }
       }
       // run at them and they give ground
       if (P.noise > 0.8 && pd < 16 && K.mode === 'shadow') K.push = 22;
@@ -1203,7 +1223,25 @@ export class Fauna {
       let want = C.yaw, spd = 0, face = null;
       C.act = 0;
       if (K.mode === 'roam') {
-        if (C === L) {
+        // a rabbit out near the line of march: one of them breaks off and runs it down (sooner, the hungrier)
+        if (C !== L && !C.prey && !(C.eatT > 0) && (C.preyT = (C.preyT || 0) - dt) <= 0) {
+          C.preyT = 1;
+          if (hungry > 0.15) { const r = this.critters.find((q) => q.kind === 'rabbit' && !q.chased && (q.state === 'idle' || q.state === 'hop' || q.state === 'run') && Math.hypot(q.pos.x - C.pos.x, q.pos.z - C.pos.z) < 20 + hungry * 14); if (r) { C.prey = r; C.pT = 0; r.chased = C; } }
+        }
+        if (C.eatT > 0) { C.eatT -= dt; C.act = 1; }                                                    // (head down over it, crunching)
+        else if (C.prey) {
+          const r = C.prey, rd = Math.hypot(r.pos.x - C.pos.x, r.pos.z - C.pos.z); C.pT += dt;
+          // (leading it a little, and in the last strides straight at it, turning as it turns)
+          const lead = Math.min(0.5, rd / 14);
+          want = Math.atan2(r.pos.x + r.vx * lead - C.pos.x, r.pos.z + r.vz * lead - C.pos.z); spd = rd < 3 ? 9 : 14; C.close = rd < 8;
+          if (r.state === 'off' || r.state === 'dead' || C.pT > 9 || rd > 45) { r.chased = null; C.prey = null; C.preyT = 8; }   // (into the brush, or outrun)
+          else if (rd < 1.4 && Math.random() < dt * 4) {
+            r.chased = null; r.state = 'off'; r.m.visible = false; C.prey = null; C.eatT = 5 + Math.random() * 3;
+            eco.took?.('rabbit', r.pos.x, r.pos.z); G.ate = (G.ate || 0) + 1;
+            g.audio?.chitter?.('rabbit'); g.audio?.yelp?.(C.pos, P.pos);
+            if (pd < 90 && !this.mouseSaid) { this.mouseSaid = true; g.toast('One of the coyotes peels off at a dead run, jinks once, twice, and comes up with a rabbit. The others do not even stop.'); g.learn?.('cycle', { x: C.pos.x, y: C.pos.y + 0.5, z: C.pos.z }); }
+          }
+        } else if (C === L) {
           // the leader makes for wherever the pack is bound tonight; the rest trail it in a loose file
           const gx = G.tx ?? G.hx, gz = G.tz ?? G.hz, d = Math.hypot(gx - C.pos.x, gz - C.pos.z);
           if (d > 14) { want = Math.atan2(gx - C.pos.x, gz - C.pos.z); spd = 3.3; } else spd = Math.sin(C.t * 0.5) > 0.3 ? 1.2 : 0;
@@ -1237,9 +1275,10 @@ export class Fauna {
       } else { want = Math.atan2(dx, dz) + side * 0.25; spd = K.scared ? 11.5 : 4; }
       const fa = C.dart ? null : this.fireAway(C.pos);
       if (fa !== null) { want = fa; spd = Math.max(spd, 6); face = null; }
-      if (spd > 0.3) { C.decide = (C.decide || 0) - dt; if (C.decide <= 0) { C.decide = 0.25; C.sy = steer(g, C, want, spd, { trail: K.mode === 'roam', wade: 0.6 }); } want = C.sy ?? want; }
+      const close = C.prey && C.close; C.close = false;
+      if (spd > 0.3 && !close) { C.decide = (C.decide || 0) - dt; if (C.decide <= 0) { C.decide = 0.25; C.sy = steer(g, C, want, spd, { trail: K.mode === 'roam', wade: 0.6 }); } want = C.sy ?? want; }
       else if (face) want = Math.atan2(face.x - C.pos.x, face.z - C.pos.z);
-      C.yaw = lerpAngle(C.yaw, want, dt * (spd > 6 ? 5 : 3.5));
+      C.yaw = lerpAngle(C.yaw, want, dt * (close ? 12 : spd > 6 ? 5 : 3.5));
       C.speed = lerp(C.speed, spd, dt * 3);
       const r = resolveCircle(g.colliders, C.pos.x + Math.sin(C.yaw) * C.speed * dt, C.pos.z + Math.cos(C.yaw) * C.speed * dt, 0.35, C.pos.y);
       C.pos.x = r.x; C.pos.z = r.z; C.pos.y = g.groundY(C.pos.x, C.pos.z);
@@ -1446,7 +1485,7 @@ export class Fauna {
     out.killed = false;
     for (const c of this.critters) if (hit(c, 0.09, 0.3)) {
       out.kind = c.kind; out.killed = sp > 5 && Math.random() < 0.7;
-      if (out.killed) this.layDead(c, g.eco.addCarcass(c.kind, c.pos.x, c.pos.z, 'stone'));
+      if (out.killed) { this.layDead(c, g.eco.addCarcass(c.kind, c.pos.x, c.pos.z, 'stone')); g.eco.took?.(c.kind, c.pos.x, c.pos.z); }
       else { const a = Math.atan2(c.pos.x - P.pos.x, c.pos.z - P.pos.z) + (Math.random() - 0.5); c.state = 'run'; c.t = 0; c.vx = Math.sin(a) * 6.5; c.vz = Math.cos(a) * 6.5; g.audio?.chitter(c.kind); }
       return out;
     }
