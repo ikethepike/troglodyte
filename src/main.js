@@ -667,6 +667,15 @@ class Game {
 
   fadeTo(fn, dur = 0.6) { this.fadeDir = 1; this.fadeDur = dur; this.fadeFn = fn; }
   absTime() { return this.env.day + this.env.time; }
+  // a snare standing in the world (new, or out of a save: s carries what is known of it)
+  setSnare(s) {
+    const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : 0x8a7a60 }));
+    g.position.set(s.x, height(s.x, s.z) + 0.15, s.z); this.scene.add(g);
+    s.mesh = g; s.habitat = 1 - forestDensity(s.x, s.z) * 0.4;
+    this.snares.push(s);
+    this.interactables.insert({ x: s.x, y: g.position.y, z: s.z, r: 1, kind: 'snare', snare: s });
+    return s;
+  }
 
   drinkOrSnow() {
     const st = this.player.stats;
@@ -774,12 +783,7 @@ class Game {
       case 'bandage': if (P.sprain) { P.sprain = 0; this.toast('You bind the ankle tight.'); } else this.toast('You bind the wound.'); P.bleeding = 0; this.inv.remove(k); return;
       case 'salve': st.health = Math.min(100, st.health + 15); P.bleeding = Math.max(0, P.bleeding - 0.4); this.inv.remove(k); this.toast('Bitter-smelling, but it helps.'); return;
       case 'snare': {
-        const x = P.pos.x, z = P.pos.z;
-        const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: 0x8a7a60 }));
-        g.position.set(x, height(x, z) + 0.15, z); this.scene.add(g);
-        const s = { x, z, setAt: this.absTime(), caught: false, mesh: g, habitat: 1 - forestDensity(x, z) * 0.4 };
-        this.snares.push(s);
-        this.interactables.insert({ x, y: g.position.y, z, r: 1, kind: 'snare', snare: s });
+        this.setSnare({ x: P.pos.x, z: P.pos.z, setAt: this.absTime(), caught: false });
         this.inv.remove(k);
         this.toast('Snare set. Come back in a few hours.');
         return;
@@ -956,6 +960,7 @@ class Game {
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
     d.work = this.work.toJSON();
+    d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     store.set(SAVE_KEY, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -982,6 +987,7 @@ class Game {
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
     this.work.fromJSON(d.work);
+    for (const o of d.snares || []) this.setSnare(o);
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
