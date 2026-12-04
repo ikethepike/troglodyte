@@ -429,6 +429,13 @@ export function makeWaterMaterial() {
         if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
         float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
+        // The patterns ride the current, each at the speed of the water under it. Scrolled by time x speed
+        // outright, two neighbouring threads of current drift apart without limit and every pattern is
+        // drawn out into bands along the lines of equal speed; so each is carried a few metres, then let go
+        // and taken up again upstream, two copies half a turn apart, cross-faded (a flow map's two phases).
+        float fph = fract(uTime / 6.0), fw = abs(1.0 - 2.0 * fph);
+        vec2 fo = sp * 6.0 * (vec2(fph, fract(fph + 0.5)) - 0.5);
+        #define FLOWN(p, k) ((mix(vn((p) - vec2(fo.x * (k), 0.0)), vn((p) - vec2(fo.y * (k), 0.0) + 3.7), fw) - 0.5) * 1.2 + 0.5)
         bool running = vFlow2.x >= 0.1;
         // depth tells in the tone: over the shallows you see the gravel and sand of the bed, warm and
         // light; the deep runs and pools go dark
@@ -440,26 +447,26 @@ export function makeWaterMaterial() {
         // mine water: iron-orange over a bed coated with it, murkier where it's deeper
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.23, 0.07) * (0.8 + 0.35 * vn(vec2(am0 * 0.3, xm0 * 0.6))), clamp(vStain, 0.0, 1.0) * (0.45 + shallow * 0.4));
         // the current: lines drawn out along the flow, moving at its pace; faint over the shallows
-        float st = vn(vec2(am0 * 0.07 - uTime * sp * 0.75, xm0 * 0.55));
-        float st2 = vn(vec2(am0 * 0.24 - uTime * sp, xm0 * 1.4 + 3.0));
+        float st = FLOWN(vec2(am0 * 0.07, xm0 * 0.55), 0.75);
+        float st2 = FLOWN(vec2(am0 * 0.24, xm0 * 1.4 + 3.0), 1.0);
         float streak = smoothstep(0.6, 0.78, st) * 0.65 + smoothstep(0.68, 0.84, st2) * 0.35;
         if (running) diffuseColor.rgb += vec3(0.3, 0.26, 0.2) * streak * (0.25 + 0.6 * (1.0 - shallow)) * (0.6 + flood) * clamp(sp * 0.6, 0.3, 1.2);
         // still water too reads as water, not as the damp ground of a dry channel: the wind's catspaws, light
         // lines across it that drift and break (fewer where a current already draws its own)
-        float cat = smoothstep(0.64, 0.8, vn(vec2(am0 * 0.45 + xm0 * 0.2 + uTime * 0.12, xm0 * 1.9 - am0 * 0.15))) * smoothstep(0.35, 0.6, vn(vec2(am0 * 0.06 - uTime * 0.05, xm0 * 0.08 + 4.0)));
-        diffuseColor.rgb += vec3(0.26, 0.23, 0.18) * cat * (1.0 - edge) * (running ? 0.45 : 0.8);
+        float cat = smoothstep(0.66, 0.8, vn(vec2(am0 * 1.1 + xm0 * 0.5 + uTime * 0.12, xm0 * 5.5 - am0 * 0.4))) * smoothstep(0.35, 0.6, vn(vec2(am0 * 0.06 - uTime * 0.05, xm0 * 0.08 + 4.0)));
+        diffuseColor.rgb += vec3(0.26, 0.23, 0.18) * cat * (1.0 - edge) * (running ? 0.22 : 0.4);
         // white water: chevrons breaking over the rocks of a rapid, flecks over a riffle, a broken line of
         // foam along the shore
-        float rap = smoothstep(0.08, 0.32, vFlow2.y); // (a shoal at 5% is white water)
+        float rap = smoothstep(0.08, 0.32, vFlow2.y) * smoothstep(0.3, 0.6, vFlow2.x); // (a shoal at 5% is white water, where the water is moving: a step in a slack pool's bed is not)
         // in metres: along the stream, and across it from the centre line
         float am = vFlow.x / 0.3, xm = vAcross.x, inCh = 1.0 - smoothstep(0.7, 1.05, abs(xm) / max(vAcross.y, 0.3));
         // a rapid: crests of standing waves every few metres, chevrons pointing downstream, streaks
         // drawn out along the current between them, dark troughs; thinner toward the banks
         float crest = smoothstep(0.45, 0.95, sin(am * 1.6 + abs(xm) * 0.5 + vn(vec2(am * 0.22, xm * 0.35)) * 4.5 + vn(vec2(am * 0.9, xm * 1.3)) * 1.2)) * smoothstep(0.28, 0.62, vn(vec2(am * 0.33 + 7.0, xm * 0.5)));
-        float strk = smoothstep(0.55, 0.8, vn(vec2(am * 0.12 - uTime * sp * 0.6, xm * 1.1)));
+        float strk = smoothstep(0.58, 0.8, FLOWN(vec2(am * 0.12, xm * 2.4), 0.6)) * smoothstep(0.3, 0.75, FLOWN(vec2(am * 1.5, xm * 5.0), 1.4)); // (lines of broken foam, not ribbons)
         float white = rap * clamp(crest * (0.55 + 0.45 * vn(vec2(am * 0.9 - uTime * 1.5, xm * 0.8))) + strk * 0.45, 0.0, 1.0) * (0.35 + 0.65 * inCh);
-        if (running) white += shallow * smoothstep(0.72, 0.9, vn(vec2(am0 * 0.95 - uTime * sp * 1.6, xm0 * 1.3))) * 0.7 * smoothstep(0.55, 1.0, vFlow2.x);
-        white += (1.0 - smoothstep(0.0, 0.1, dep)) * smoothstep(0.35, 0.65, vn(vec2(am0 * 0.4 - uTime * 0.2, xm0 * 2.2))) * 0.55;
+        if (running) white += shallow * smoothstep(0.72, 0.9, FLOWN(vec2(am0 * 0.95, xm0 * 1.3), 1.6)) * 0.7 * smoothstep(0.55, 1.0, vFlow2.x);
+        white += (1.0 - smoothstep(0.0, 0.035, dep)) * smoothstep(0.45, 0.7, vn(vec2(am0 * 1.3 - uTime * 0.2, xm0 * 4.0))) * 0.4; // (only at the very lip: a shelving bank is not a metre of foam)
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.79), clamp(white, 0.0, 1.0));
         // and the sky on it, at a low angle
         #ifndef FLAT_SHADED
@@ -472,7 +479,7 @@ export function makeWaterMaterial() {
         // what a low look at water sends back is the far bank: under trees, the dark of the woods standing
         // on their heads in it, its edge broken by the ripples; the open sky from the middle of a wide river
         float graze = 1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal)));
-        float bank = smoothstep(0.84, 0.965, graze + (vn(vec2(am0 * 0.6 - uTime * sp * 0.3, xm0 * 2.3)) - 0.5) * 0.07) * clamp(vSun.y * 1.4, 0.0, 1.0);
+        float bank = smoothstep(0.84, 0.965, graze + (FLOWN(vec2(am0 * 0.6, xm0 * 2.3), 0.3) - 0.5) * 0.07) * clamp(vSun.y * 1.4, 0.0, 1.0);
         vec3 woods = vec3(0.16, 0.2, 0.1) * dot(uSkyCol, vec3(0.4));
         totalEmissiveRadiance += mix(uSkyCol, woods, bank * 0.85) * refl * 0.9 * (0.85 + 0.3 * streak);
         #endif
@@ -489,9 +496,12 @@ export function makeWaterMaterial() {
         }`);
     // the surface is never flat: small ripples carried on the current break the sun on it into glitter
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-      { float wsp = vFlow2.x * 0.8 + 0.15; vec2 wp = vec2(vFlow.x / 0.3 - uTime * wsp, vAcross.x) * vec2(2.1, 3.3);
+      { float wsp = 0.3; vec2 wp = vec2(vFlow.x / 0.3 - uTime * wsp, vAcross.x) * vec2(2.1, 3.3);
         float w0 = vn(wp) + vn(wp * 2.7 + 3.0) * 0.5;
         vec3 wg = vec3(vn(wp + vec2(0.3, 0.0)) + vn(wp * 2.7 + vec2(3.81, 3.0)) * 0.5 - w0, 0.0, vn(wp + vec2(0.0, 0.3)) + vn(wp * 2.7 + vec2(3.0, 3.81)) * 0.5 - w0);
+        // (and a finer chop on top, a hand's width across: it is what breaks the sun's road into glitter)
+        { vec2 fp = wp * vec2(1.3, 2.4) + vec2(-uTime * 0.9, uTime * 0.5); float f0 = vn(fp);
+          wg += vec3(vn(fp + vec2(0.35, 0.0)) - f0, 0.0, vn(fp + vec2(0.0, 0.35)) - f0) * 2.2; }
         // cat's paws: on slack water a gust shows as a dark roughened patch running downwind (the same
         // gusts the trees bend to), and between them the pool lies smooth
         vec2 gp = vWPos.xz * 0.03 - uWindOff * 0.3;
@@ -503,7 +513,7 @@ export function makeWaterMaterial() {
     sh.fragmentShader = 'uniform vec2 uWind, uWindOff;\n' + sh.fragmentShader;
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water15';
+  m.customProgramCacheKey = () => 'water22';
   return m;
 }
 
