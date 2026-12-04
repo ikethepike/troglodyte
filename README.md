@@ -795,6 +795,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `damview.mjs`: views of mills and beaver ponds
 - `evalpage.mjs`: load a world and evaluate any expression
 - `errs.mjs`: loads a world and prints console, page and worker errors (a module worker that fails to load is otherwise silent)
+- `jsprof.mjs`: where the frame's JavaScript goes: every system's update timed over a short stretch of play (CPU side only)
 - `rockfit.mjs`: rays from 12 m out at body height toward each rock: the gap between where they meet the drawn rock and its collider (invisible walls, or pushing into rock); `TREES=1` checks trunks
 - `houses.mjs`: building floors against the drawn ground
 - `lookat.mjs`: a photograph of any place from any bearing, distance and height
