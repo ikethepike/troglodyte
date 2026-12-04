@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import { prep, merge, M, jitter } from './geometries.js';
+import { prep, merge, M, jitter, SOLID_UV } from './geometries.js';
+import { mergeGeometries as mergeG } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals } from './worldgen.js';
 import { G, MATS } from '../render/materials.js';
 import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
 import { mulberry32, lerp, smoothstep } from '../util/noise.js';
 import { Structure } from './structure/structure.js';
+import * as DW from './structure/dwellings.js';
+import { stovepipe, furnish as furnishS } from './structure/kit.js';
 
 
 const WOOD = [0.42, 0.31, 0.21], WOOD_D = [0.28, 0.2, 0.14], WOOD_L = [0.56, 0.44, 0.31];
@@ -137,23 +140,39 @@ class Build {
     this.game = game; this.x = x; this.y = y; this.z = z; this.yaw = yaw;
     this.age = AGE && !NOAGE ? { ...AGE, seed: (AGE.seed + Math.floor(x * 31 + z * 17)) >>> 0 } : null;
     this.parts = []; this.partsDS = [];
+    this.meta = null; // (what each part is as a member, kept on it: set with as(), or several parts made one with member())
     this.c = Math.cos(yaw); this.s = Math.sin(yaw);
     this.rnd = mulberry32(Math.floor(x * 13 + z * 7));
   }
+  groundY(x, z) { return groundAt(x, z); }
   w(lx, lz) { return [this.x + lx * this.c + lz * this.s, this.z - lx * this.s + lz * this.c]; }
+  push(g) { this.parts.push(g); if (this.meta) g.userData.meta = this.meta; return this; }
   box(w, h, d, x, y, z, col, rx = 0, ry = 0, rz = 0, vary = 0.12) {
-    this.parts.push(prep(new THREE.BoxGeometry(w, h, d), col, M(x, y, z, rx, ry, rz), vary)); return this;
+    return this.push(prep(new THREE.BoxGeometry(w, h, d), col, M(x, y, z, rx, ry, rz), vary));
   }
   cyl(rt, rb, h, x, y, z, col, rx = 0, ry = 0, rz = 0, seg = 7) {
-    this.parts.push(prep(new THREE.CylinderGeometry(rt, rb, h, seg), col, M(x, y, z, rx, ry, rz))); return this;
+    return this.push(prep(new THREE.CylinderGeometry(rt, rb, h, seg), col, M(x, y, z, rx, ry, rz)));
   }
-  geom(g, col, m, vary = 0.1) { this.parts.push(prep(g, col, m, vary)); return this; }
+  geom(g, col, m, vary = 0.1) { return this.push(prep(g, col, m, vary)); }
+  // a geometry already coloured (position, normal, colour; uv given here)
+  raw(g) { if (!g.attributes.uv) { const n = g.attributes.position.count, uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { uv[i * 2] = SOLID_UV[0]; uv[i * 2 + 1] = SOLID_UV[1]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); } if (!g.attributes.normal) g.computeVertexNormals(); return this.push(g); }
+  // what the next parts are, as members: { mat, kind, layer, ... } (null: guessed from the colour, as before)
+  as(meta) { this.meta = meta; return this; }
+  // the parts made inside fn as one member (a course of shakes, a course of stones, a sash)
+  member(meta, fn) {
+    const prev = this.meta, n0 = this.parts.length; this.meta = meta; fn();
+    const ps = this.parts.splice(n0); this.meta = prev;
+    if (!ps.length) return this;
+    const g = ps.length === 1 ? ps[0] : mergeG(ps);
+    g.userData.meta = meta; this.parts.push(g); return this;
+  }
   // a stone pier from the drawn ground under it (sunk a little) up to `top`: on a slope the downhill
   // piers stand tall and the house never hangs in the air
   pier(w, top, lx, lz, col = STONE) {
     const [wx, wz] = this.w(lx, lz), g = Math.min(0, groundAt(wx, wz) - this.y) - 0.3, h = top - g;
     (this.piers ||= new Set()).add(this.parts.length);
-    return this.box(w, h, w, lx, g + h / 2, lz, col, 0, this.rnd() * 0.3);
+    this.box(w, h, w, lx, g + h / 2, lz, col, 0, this.rnd() * 0.3);
+    this.parts[this.parts.length - 1].userData.pier = true; return this;
   }
   // Wherever the drawn ground falls away under the building (more than a hand below its lowest
   // timber), stone piers are set under the corners and along the sides, so no building hangs in the air.
@@ -200,7 +219,7 @@ class Build {
     this.game.indoors.push(box);
   }
   // a hinged door: lx,lz is the hinge on the doorway line, the leaf extends along +x (local)
-  door(lx, ly, lz, w = 0.95, h = 1.95, col = WOOD_D, open = null) {
+  door(lx, ly, lz, w = 0.95, h = 1.95, col = WOOD_D, open = null, rot = 0) {
     const game = this.game;
     const [hx, hz] = this.w(lx, lz);
     const g = new THREE.BoxGeometry(w, h, 0.07); g.translate(w / 2, h / 2, 0);
@@ -209,12 +228,12 @@ class Build {
     for (const by of [0.35, h - 0.35]) { const bg = new THREE.BoxGeometry(w * 0.9, 0.12, 0.05); bg.translate(w / 2, by, 0.06); parts.push(prep(bg, col.map((v) => v * 0.8), null, 0.1)); }
     const mesh = new THREE.Mesh(merge(parts), MATS.build);
     mesh.position.set(hx, this.y + ly, hz);
-    const D = { mesh, yaw: this.yaw, open: open ?? this.rnd() < 0.55, angle: 0, w, swing: -1.35 };
+    const D = { mesh, yaw: this.yaw + rot, open: open ?? this.rnd() < 0.55, angle: 0, w, swing: -1.35 };
     D.angle = D.open ? D.swing * (0.6 + this.rnd() * 0.4) : 0;
     mesh.rotation.y = this.yaw + D.angle;
     game.scene.add(mesh);
-    const [cx, cz] = this.w(lx + w / 2, lz);
-    D.collider = boxCollider(cx, cz, w / 2, 0.08, -this.yaw, this.y - 1, this.y + ly + h);
+    const [cx, cz] = this.w(lx + Math.cos(rot) * w / 2, lz - Math.sin(rot) * w / 2);
+    D.collider = boxCollider(cx, cz, w / 2, 0.08, -(this.yaw + rot), this.y - 1, this.y + ly + h);
     if (!D.open) game.colliders.insert(D.collider);
     D.interact = { x: cx, y: this.y + ly + 1.1, z: cz, r: 1.3, kind: 'door', door: D };
     game.interactables.insert(D.interact);
@@ -233,7 +252,7 @@ class Build {
   // one able to break, fall, burn or rot out on its own, and the building's walls, floors and rooms with it.
   finish(mat = MATS.build, tilt = null) {
     if (this.autoPiers) this.underpin();
-    if (this.age && mat === MATS.build) {
+    if (this.age && mat === MATS.build && !this.parts.some((g) => g.userData.meta)) {
       this.parts = weatherParts(this.parts, { ground: 0, ...this.age }, this.piers);
       // and the oldest have settled out of true
       if (!tilt && this.age.lean && this.age.decay > 0.55) { const r = mulberry32(this.age.seed + 5), a = (this.age.decay - 0.55) * 0.16; tilt = [(r() - 0.5) * a, (r() - 0.5) * a]; }
@@ -251,7 +270,7 @@ class Build {
       }
     }
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
-    this.parts.forEach((g, i) => S.add(g, { anchor: !!this.piers?.has(i) }));
+    for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor }); }
     for (const D of this.doors || []) D.S = S;
     return S.finish(mat);
   }
@@ -449,11 +468,11 @@ function facingDownhill(x, z) {
   return Math.abs(gx) + Math.abs(gz) < 0.3 ? null : Math.atan2(-gx, -gz);
 }
 // a small building set on its own patch of ground (piers make up the slope)
-function place(game, L, lx, lz, fn) {
+function place(game, L, lx, lz, fn, auto = true) {
   const c = Math.cos(L.yaw), s = Math.sin(L.yaw);
   const x = L.x + lx * c + lz * s, z = L.z - lx * s + lz * c;
   const b = new Build(game, x, groundAt(x, z), z, L.yaw);
-  b.autoPiers = true;
+  b.autoPiers = auto;
   fn(b);
   b.finish();
   return b;
@@ -572,23 +591,28 @@ function buildHomestead(game, L) {
   const rnd = mulberry32(Math.floor(L.x * 17 + L.z * 29) >>> 0);
   L.yaw = facingDownhill(L.x, L.z) ?? L.yaw;
   const kind = rnd() < 0.3 ? 'cabin' : rnd() < 0.45 ? 'dogtrot' : rnd() < 0.55 ? 'ihouse' : 'burned';
-  let lootPos = [1.5, 1.8, -2.2], sleepPos = [-1.9, 1.0, -1.7], indoorShelter = kind !== 'burned';
-  if (kind === 'cabin') { const b = new Build(game, L.x, L.h, L.z, L.yaw); b.autoPiers = true; logCabin(b, { logC: [0.38, 0.33, 0.28], roofC: [0.25, 0.24, 0.23] }); b.finish(); }
-  else if (kind === 'dogtrot') { const b = new Build(game, L.x, L.h, L.z, L.yaw); b.autoPiers = true; dogtrot(b, rnd); b.finish(); lootPos = [-3.6, 1.4, -1.6]; sleepPos = [3.6, 1.0, -1.4]; }
-  else if (kind === 'ihouse') { frameHouse(game, L.x, L.h, L.z, L.yaw, rnd, L.id, { w: 4.2, d: 2.6, h: 5.0, solid: true, endChimneys: true, paint: rnd() < 0.5 ? WHITE2 : GREY, lootA: L.loot, lootB: null }); lootPos = null; indoorShelter = false; }
-  else { const b = new Build(game, L.x, L.h, L.z, L.yaw); chimneyRuin(b, rnd); b.finish(); lootPos = null; indoorShelter = false; }
+  let lootPos = null, sleepPos = null, indoorShelter = kind !== 'burned', H = null;
+  const b = new Build(game, L.x, L.h, L.z, L.yaw), decay = AGE?.decay ?? 0.5;
+  if (kind === 'cabin' || kind === 'burned') H = DW.logHouse(b, { decay });
+  else if (kind === 'dogtrot') H = DW.dogtrotHouse(b, { decay });
+  else H = DW.frameHouse(b, { hw: 4.2, hd: 2.6, H: 5.4, rooms: 'hall', chimney: 'ends', siding: 'clap', paint: rnd() < 0.6 ? DW.PAINT.white : DW.PAINT.cream, roofing: 'tin', porch: true, porchD: 2.2, stoneFound: true, decay });
+  if (kind === 'burned') b.burned = true; // (world/structure/age.js: burned out, years ago; the chimney stands)
+  b.finish();
+  lootPos = H.loot; sleepPos = H.sleep;
   const b0 = new Build(game, L.x, L.h, L.z, L.yaw);
-  if (lootPos) b0.interact(lootPos[0], lootPos[1], lootPos[2], 'loot', { id: L.id + '-shelf', loot: L.loot, label: 'Search the house' });
-  if (kind === 'cabin') b0.interact(-2.45, 0.9, -0.8, 'hearth', { id: L.id + '-hearth', pos: b0.worldPos(-2.45, 0.62, -0.8) }); // (the fieldstone chimney's hearth, inside the gable wall)
-  if (kind === 'burned') b0.interact(-3.2, 0.6, 0.2, 'loot', { id: L.id + '-hearth', loot: L.loot, label: 'Dig through the ashes by the hearth' });
+  if (kind === 'burned') b0.interact(H.hearth ? H.hearth.x : -3.2, 0.6, H.hearth ? H.hearth.z : 0.2, 'loot', { id: L.id + '-hearth', loot: L.loot, label: 'Dig through the ashes by the hearth' });
+  else {
+    b0.interact(lootPos[0], lootPos[1], lootPos[2], 'loot', { id: L.id + '-shelf', loot: L.loot, label: 'Search the house' });
+    if (H.hearth) b0.interact(H.hearth.x, H.hearth.y + 0.4, H.hearth.z, 'hearth', { id: L.id + '-hearth', pos: b0.worldPos(H.hearth.x, H.hearth.y, H.hearth.z) }); // (the firebox of the stone chimney, open to the room)
+  }
   if (indoorShelter) { b0.interact(sleepPos[0], sleepPos[1], sleepPos[2], 'sleep', { label: 'Sleep in the old house', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: 3.2, level: 2 }); }
   // the yard: work buildings behind and beside the house (local -z is uphill, behind)
   const side = rnd() < 0.5 ? -1 : 1;
-  place(game, L, side * 13, -9, (b) => logBarn(b, rnd));
-  if (rnd() < 0.8) place(game, L, -side * 7, -6.5, (b) => smokehouse(b));
-  if (rnd() < 0.6) place(game, L, side * 6, -12, (b) => cornCrib(b));
-  if (rnd() < 0.7) place(game, L, -side * 9, -13, (b) => outhouse(b, rnd));
-  if (rnd() < 0.5) place(game, L, side * 9, 2, (b) => coop(b));
+  place(game, L, side * 13, -9, (b) => DW.logBarn(b), false);
+  if (rnd() < 0.8) place(game, L, -side * 7, -6.5, (b) => DW.logCrib(b, { hw: 1.3, hd: 1.2, H: 2.0, floor: false, onGround: true, fy: 0.15 }), false);
+  if (rnd() < 0.6) place(game, L, side * 6, -12, (b) => DW.cornCrib(b), false);
+  if (rnd() < 0.7) place(game, L, -side * 9, -13, (b) => DW.boardShed(b, { moon: true }), false);
+  if (rnd() < 0.5) place(game, L, side * 9, 2, (b) => DW.boardShed(b, { hw: 1.0, hd: 0.8, H: 1.4 }), false);
   // the springhouse, down toward the water if it is close
   let best = null;
   for (let a = 0; a < 16; a++) for (const r of [10, 16, 22]) {
@@ -596,8 +620,8 @@ function buildHomestead(game, L) {
     if (d > 3 && d < 12 && (!best || d < best.d)) best = { x, z, d };
   }
   if (best) {
-    const sb = new Build(game, best.x, groundAt(best.x, best.z), best.z, L.yaw); sb.autoPiers = true;
-    springhouse(sb); sb.finish();
+    const sb = new Build(game, best.x, groundAt(best.x, best.z), best.z, L.yaw);
+    DW.springhouse(sb); sb.finish();
     sb.interact(0, 0.4, 0.6, 'spring', { label: 'Drink at the springhouse', r: 1.5 });
   }
   // worm fence round the garden in front of the house
@@ -812,78 +836,26 @@ function townLoot(rnd, n) {
 }
 
 function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
-  const b = new Build(game, x, y, z, yaw); b.autoPiers = true;
-  const W2 = opt.w || 2.6 + rnd() * 0.7, D2 = opt.d || 2.3 + rnd() * 0.6, H = opt.h || 2.6;
-  let paint = opt.paint || [[0.62, 0.58, 0.5], [0.55, 0.42, 0.33], [0.48, 0.46, 0.42], [0.66, 0.6, 0.48]][Math.floor(rnd() * 4)];
-  if (opt.tarpaper) paint = [0.16, 0.15, 0.14];
-  const collapsed = opt.collapsed ?? (!opt.solid && rnd() < 0.25);
-  const FY = 0.45;
-  for (const [px, pz] of [[-W2, -D2], [W2, -D2], [-W2, D2], [W2, D2], [0, 0]]) b.pier(0.3, 0.45, px * 0.9, pz * 0.9);
-  b.box(W2 * 2, 0.1, D2 * 2, 0, FY, 0, WOOD);
-  const boards = Math.round(H / 0.3);
-  for (let i = 0; i < boards; i++) {
-    const yy = FY + 0.15 + i * 0.3;
-    const c = paint.map((v) => v * (0.85 + rnd() * 0.2));
-    b.box(W2 * 2 + 0.1, 0.3, 0.06, 0, yy, -D2, c, -0.04);
-    if (!(collapsed && i > boards * 0.5)) { b.box(0.06, 0.3, D2 * 2, -W2, yy, 0, c, 0, 0, 0.04); }
-    b.box(0.06, 0.3, D2 * 2, W2, yy, 0, c, 0, 0, -0.04);
-    if (yy < FY + 2.1) { b.box(W2 - 0.5, 0.3, 0.06, -W2 / 2 - 0.25, yy, D2, c, -0.04); b.box(W2 - 0.5, 0.3, 0.06, W2 / 2 + 0.25, yy, D2, c, -0.04); }
-    else b.box(W2 * 2 + 0.1, 0.3, 0.06, 0, yy, D2, c, -0.04);
-  }
-  for (const sx of [-1, 1]) b.box(0.08, 0.8, 0.9, sx * (W2 + 0.03), FY + 1.5, -0.3, [0.04, 0.035, 0.03]);
-  b.box(1.0, 0.8, 0.08, -W2 * 0.55, FY + 1.5, -D2 - 0.03, [0.04, 0.035, 0.03]);
-  if (H > 4) for (const wx of [-W2 * 0.6, 0, W2 * 0.6]) b.box(0.8, 0.9, 0.08, wx, FY + 3.9, D2 + 0.03, [0.04, 0.035, 0.03]); // upper storey
-  if (opt.tarpaper) for (let i = -W2; i <= W2; i += 0.9) b.box(0.07, H, 0.04, i, FY + H / 2, D2 + 0.05, [0.3, 0.27, 0.22]); // lath strips
-  // roof
-  const RY = FY + H + 0.1;
-  if (!collapsed) {
-    // (M's x-rotation lowers a plane's +z edge for a positive angle: the −z half needs a negative one
-    // to rise to the ridge)
-    b.box(W2 * 2 + 0.6, 0.08, D2 + 0.6, 0, RY + D2 * 0.28, -D2 / 2, ROOF, -0.55, 0, 0, 0.25);
-    b.box(W2 * 2 + 0.6, 0.08, D2 + 0.6, 0, RY + D2 * 0.28, D2 / 2, ROOF, 0.55, 0, 0, 0.25);
-    // the gable ends: the ridge runs the length of the house, so the triangles close its two short ends
-    for (const sx of [-1, 1]) {
-      const sh = new THREE.Shape(); sh.moveTo(-D2, 0); sh.lineTo(D2, 0); sh.lineTo(0, D2 * 0.52); sh.closePath();
-      const gg = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false }); gg.rotateY(Math.PI / 2);
-      b.geom(gg, paint.map((v) => v * 0.92), M(sx * W2 - 0.03, RY - 0.02, 0), 0.08);
-    }
-  } else {
-    b.box(W2 * 2 + 0.6, 0.08, D2 + 0.6, -0.3, RY - 0.6, -D2 / 2, ROOF, 0.9, 0.1, 0.25, 0.3);
-    for (let i = 0; i < 6; i++) b.box(0.15, 0.1, 2 + rnd() * 2, (rnd() - 0.5) * W2 * 1.5, FY + 0.2, (rnd() - 0.5) * D2, WOOD_D, 0, rnd() * 3, 0);
-  }
-  if (opt.endChimneys) for (const sx of [-1, 1]) {
-    // fieldstone chimneys on both gable ends, outside the wall, as on the old I-houses
-    for (let i = 0; i < Math.ceil((H + 2.4) / 0.4); i++) b.box(1.0 - (i > (H + 0.6) / 0.4 ? 0.3 : 0), 0.4, 0.8 - (i > (H + 0.6) / 0.4 ? 0.2 : 0), sx * (W2 + 0.45), 0.2 + i * 0.4, 0, STONE.map((v) => v * (0.85 + rnd() * 0.3)), 0, (rnd() - 0.5) * 0.08);
-  } else if (!opt.small) b.box(0.6, H + 1.6, 0.6, W2 - 0.6, (H + 1.6) / 2, -D2 + 0.6, [0.45, 0.25, 0.18]);
-  else b.cyl(0.07, 0.07, 1.4, W2 - 0.5, FY + H + 0.9, -D2 * 0.4, IRON, 0, 0, 0.06, 6); // stovepipe
-  if (opt.porch !== false && rnd() < 0.7) {
-    b.box(W2 * 2, 0.1, 1.6, 0, FY, D2 + 0.8, WOOD_L);
-    for (const sx of [-1, 1]) b.cyl(0.06, 0.07, 2.2, sx * (W2 - 0.2), FY + 1.1, D2 + 1.5, WOOD_D, 0, 0, 0, 5);
-    b.box(W2 * 2 + 0.3, 0.07, 1.9, 0, FY + 2.3, D2 + 0.9, ROOF, 0.2); // (the porch roof drops away from the wall)
-    b.floor(0, D2 + 0.8, W2, 0.8, FY + 0.05);
-  }
-  // interior bits
-  b.box(1.2, 1.6, 0.4, -W2 + 0.9, FY + 0.8, -D2 + 0.3, WOOD_D);
-  if (!collapsed || rnd() < 0.5) b.door(-0.5, FY + 0.05, D2, 1.0, 2.0, opt.tarpaper ? [0.2, 0.17, 0.14] : WOOD_D);
-  b.box(0.9, 0.5, 0.5, W2 - 0.7, FY + 0.25, 0.4, [0.3, 0.22, 0.15]);
-  if (rnd() < 0.5) b.box(1.8, 0.4, 0.9, -W2 + 1.1, FY + 0.2, 0.8, [0.42, 0.38, 0.32]);
-  if (opt.facade) b.box(W2 * 2 + 0.4, 2.0, 0.1, 0, FY + H + 1.6, D2 + 0.08, [0.6, 0.55, 0.45]);
-  if (opt.extra) opt.extra(b, W2, D2, FY, H);
-  b.finish(MATS.build, opt.tilt || null);
-  // colliders: walls with a doorway
-  b.collideBox(0, -D2, W2 + 0.1, 0.12);
-  if (!collapsed) b.collideBox(-W2, 0, 0.12, D2 + 0.1);
-  b.collideBox(W2, 0, 0.12, D2 + 0.1);
-  b.collideBox(-W2 / 2 - 0.25, D2, W2 / 2 - 0.25, 0.12);
-  b.collideBox(W2 / 2 + 0.25, D2, W2 / 2 - 0.25, 0.12);
-  if (!opt.small) b.collideBox(W2 - 0.6, -D2 + 0.6, 0.3, 0.3);
-  b.floor(0, 0, W2, D2, FY + 0.05);
-  if (!collapsed) b.indoor(0, 0, W2 - 0.1, D2 - 0.1);
-  b.interact(-W2 + 0.9, FY + 1.2, -D2 + 0.6, 'loot', { id: id + '-a', loot: opt.lootA, label: 'Search the cupboard' });
-  if (opt.lootB !== null) b.interact(W2 - 0.7, FY + 0.5, 0.4, 'loot', { id: id + '-b', loot: opt.lootB, label: 'Open the trunk' });
-  if (!collapsed) {
-    b.interact(-W2 + 1.1, FY + 0.5, 0.8, 'sleep', { label: 'Sleep here', shelter: 2 });
-    game.shelters.push({ x, z, r: Math.min(W2, D2), level: 2 });
+  const b = new Build(game, x, y, z, yaw);
+  const small = !!opt.small, store = !!opt.facade, church = !!opt.church;
+  const plan = {
+    hw: opt.w || 2.6 + rnd() * 0.7, hd: opt.d || 2.3 + rnd() * 0.6, H: opt.h || 2.6,
+    siding: opt.tarpaper ? 'tar' : opt.siding ?? (small ? 'batten' : rnd() < 0.55 ? 'clap' : 'batten'),
+    paint: opt.paint ?? (small ? null : DW.PAINT[['white', 'cream', 'grey', 'ochre'][Math.floor(rnd() * 4)]]),
+    roofing: opt.roofing ?? (opt.tarpaper ? 'tar' : small ? (rnd() < 0.5 ? 'tin' : 'shake') : rnd() < 0.6 ? 'tin' : 'shake'),
+    chimney: opt.endChimneys ? 'ends' : small ? 'pipe' : church ? null : 'flue',
+    porch: opt.porch ?? rnd() < 0.7, rooms: church || store ? 'one' : small ? 'one' : opt.h > 4 ? 'hall' : 'two',
+    shed: small && (opt.tarpaper || rnd() < 0.6), store, facade: store, church, steeple: church, paper: small && rnd() < 0.5,
+    decay: AGE?.decay ?? 0.5, small,
+  };
+  const H = DW.frameHouse(b, plan);
+  b.finish();
+  if (opt.collapsed) b.S.collapsed = true; // (world/structure/age.js: the roof in, a wall down)
+  b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: id + '-a', loot: opt.lootA, label: store ? 'Search behind the counter' : 'Search the cupboard' });
+  if (opt.lootB !== null) b.interact(H.trunk[0], H.trunk[1], H.trunk[2], 'loot', { id: id + '-b', loot: opt.lootB, label: 'Open the trunk' });
+  if (!church && !store) {
+    b.interact(H.sleep[0], H.sleep[1], H.sleep[2], 'sleep', { label: 'Sleep here', shelter: 2 });
+    game.shelters.push({ x, z, r: Math.min(plan.hw, plan.hd), level: 2 });
   }
   return b;
 }
@@ -923,10 +895,9 @@ function buildGhostTown(game, L) {
   }
   // company store with a false front, at the head of the street
   if (!wetFootprint(L.x + sx * 46, L.z + sz * 46, 5, 6, Math.atan2(-sx, -sz))) frameHouse(game, L.x + sx * 46, L.h, L.z + sz * 46, Math.atan2(-sx, -sz), rnd, `${L.id}-store`,
-    { w: 4.2, d: 5, h: 3.2, solid: true, facade: true, lootA: townLoot(rnd, 3), lootB: townLoot(rnd, 2) });
+    { w: 4.2, d: 5, h: 3.2, solid: true, facade: true, porch: true, paint: DW.PAINT.ochre, lootA: townLoot(rnd, 3), lootB: townLoot(rnd, 2) });
   // the church at the foot of the street, steeple leaning
-  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 4.2, solid: true, porch: false, paint: WHITE2, lootA: { matches: 2, cloth: 1 }, lootB: null,
-    extra: (b, W2, D2, FY, H) => { for (let i = 0; i < 6; i++) b.box(1.6, 0.7, 1.6, 0, FY + H + 0.9 + i * 0.7, D2 - 0.9, WHITE2, 0, 0, 0.012 * i); b.geom(new THREE.ConeGeometry(1.2, 2.8, 4), ROOF, M(0.05, FY + H + 6.4, D2 - 0.9, 0, Math.PI / 4, 0.08)); } });
+  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 3.6, solid: true, porch: false, church: true, paint: DW.PAINT.white, siding: 'clap', roofing: 'shake', lootA: { matches: 2, cloth: 1 }, lootB: null });
   // telephone poles and a rusted-out flivver
   const deco = new Build(game, L.x, L.h, L.z, 0);
   for (let i = -4; i <= 4; i++) {
@@ -960,13 +931,12 @@ function buildShack(game, L) {
   const tilt = variant === 'collapsed' || rnd() < 0.4 ? [(rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.09] : null;
   if (variant === 'logcabin') {
     const b = new Build(game, L.x, L.h, L.z, L.yaw);
-    logPen(b, 0, 3.6, 3.4, 2.1, [0.4, 0.33, 0.26], 1);
-    gableRoof(b, 3.6, 4.4, 2.95, [0.28, 0.26, 0.24], rnd);
-    b.cyl(0.07, 0.07, 1.4, 1.2, 3.6, -0.8, IRON, 0, 0, 0.06, 6);
-    b.finish(MATS.build, tilt);
-    b.interact(-1.0, 1.4, -1.2, 'loot', { id: L.id + '-a', loot: L.loot, label: 'Search the cabin' });
-    b.interact(1.0, 1.0, -0.8, 'sleep', { label: 'Sleep here', shelter: 2 });
-    b.indoor(0, 0, 1.6, 1.5);
+    const H = DW.logHouse(b, { hw: 1.8, hd: 1.7, H: 2.0, chimney: 0, porch: rnd() < 0.3, hewn: rnd() < 0.4, decay: AGE?.decay ?? 0.6 });
+    stovepipe(b, 0.9, -0.6, H.top - 0.15, H.R.yR + 0.9);
+    furnishS(b, 'stove', 0.9 + 0.25, H.FY, -0.6 + 0.15, Math.PI, { pipeTo: H.top - 0.15 });
+    b.finish();
+    b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: L.id + '-a', loot: L.loot, label: 'Search the cabin' });
+    b.interact(H.sleep[0], H.sleep[1], H.sleep[2], 'sleep', { label: 'Sleep here', shelter: 2 });
     game.shelters.push({ x: L.x, z: L.z, r: 1.6, level: 2 });
   } else {
     frameHouse(game, L.x, L.h, L.z, L.yaw, rnd, L.id, { w: 1.7 + rnd() * 0.4, d: 1.5 + rnd() * 0.3, h: 2.2, porch: rnd() < 0.4, lootA: L.loot, lootB: rnd() < 0.4 ? { sticks: 3, tinder: 1 } : null, tilt, small: true, tarpaper: variant === 'tarpaper', collapsed: variant === 'collapsed' });
