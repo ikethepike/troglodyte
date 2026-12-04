@@ -452,7 +452,7 @@ class Game {
     this.titleFire.burn = 60;
     this.startPlaying();
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
-    { const st = this.startSite || site('start'), t = site('town'); this.later(5, () => this.toast('The railroad follows the big river, somewhere ' + dirWord(t.x - st.x, t.z - st.z) + '. You will have to find it: get up high and look out (Q).')); }
+    this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
     { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
@@ -523,12 +523,24 @@ class Game {
     const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
     return names[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
   }
+  // Can the flag stop be made out from this far off, now? By day by the smoke of its stove (straight up and
+  // tallest at the cooking hours, sheared off flat in a strong wind), by night by its lamp; neither through
+  // rain, fog or haze beyond what the air lets through (beacons.js draws the same smoke and the same lamp)
+  townShows(d) {
+    const env = this.env, W_ = env.weather, hr = env.time * 24;
+    const fd = 0.0004 + W_.rain * 0.006 + W_.storm * 0.004 + W_.fog * 0.02 + (env.precipSnow ? W_.rain * 0.022 : 0);
+    const air = 2.6 / fd, day = env.dayFactor;
+    const cooking = (hr > 5.5 && hr < 9.5) || (hr > 16.5 && hr < 20) ? 1 : 0.55;
+    const smoke = day * cooking * (1 - Math.min(0.6, Math.max(0, W_.wind - 0.5)));
+    const lamp = (1 - Math.min(1, day / 0.35)) * 0.9;
+    return d < Math.min(4200, air * Math.max(smoke, lamp));
+  }
   knowsWayOut() { const t = site('town'); return !!t && this.discovered.has(t.id); }
   objectiveText() {
     if (this.won) return '<b>made it out</b>The railroad. You can rest now.';
     if (!this.knowsWayOut()) {
       const st = this.startSite || site('start'), t = site('town');
-      return `<b>the way out</b>The railroad, somewhere ${dirWord(t.x - st.x, t.z - st.z)}<br><i>get up high and look out (Q) · creeks run down to it</i>`;
+      return `<b>the way out</b>The railroad, along the big river<br><i>get up high and look out (Q) · creeks run down to the river</i>`;
     }
     return `<b>the way out</b>Railroad at Tolliver's Gap<br><i>${(this.distToExtraction() / 1000).toFixed(1)} km ${this.bearingWord()}</i>`;
   }
@@ -573,6 +585,23 @@ class Game {
     G2.cells += this.nav.gaze(P.pos.x, P.pos.z, P.pos.y + (P.eyeH ?? P.height) + (P.liftY || 0), P.yaw, 0.11, reach, 30, 25);
     this.namesInView(G2, P.pos.y + (P.eyeH ?? P.height), true);
   }
+  // ---- where you think you are. The map does not know where you stand: it knows where you were last sure of
+  // (a place you have found, a look-out, where you woke) and how you have walked since, and walking by dead
+  // reckoning drifts: a small heading bias and a stride that is never quite what you think, so the circle you
+  // are somewhere inside grows about twelve metres for every hundred walked.
+  fixHere() {
+    const P = this.player.pos, R = this.reck ||= {};
+    Object.assign(R, { ex: P.x, ez: P.z, lx: P.x, lz: P.z, since: 0, bias: (Math.random() - 0.5) * 0.2, scale: 1 + (Math.random() - 0.5) * 0.12 });
+  }
+  reckon(dt) {
+    const P = this.player.pos, R = this.reck; if (!R) return this.fixHere();
+    const dx = P.x - R.lx, dz = P.z - R.lz, d = Math.hypot(dx, dz); R.lx = P.x; R.lz = P.z;
+    if (d > 8) return this.fixHere(); // (set down somewhere: a load, a ladder)
+    const c = Math.cos(R.bias), s = Math.sin(R.bias);
+    R.ex += (dx * c - dz * s) * R.scale; R.ez += (dx * s + dz * c) * R.scale; R.since += d;
+    if ((R.chk = (R.chk || 0) - dt) <= 0) { R.chk = 1; for (const q of W.sites) if (this.discovered.has(q.id) && Math.hypot(q.x - P.x, q.z - P.z) < 50) { this.fixHere(); break; } } // (back at a place you know)
+  }
+  reckonR() { return Math.min(700, 12 + (this.reck?.since || 0) * 0.12); }
   endLook() {
     const L = this.look; if (!L || L.phase === 'down') return;
     L.phase = 'down'; L.t = 0;
@@ -597,6 +626,7 @@ class Game {
     const sw = L.tree ? e * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
     P.liftY = L.lift * e; P.swayX = Math.sin(L.sway) * sw; P.swayZ = Math.cos(L.sway * 0.83) * sw * 0.6;
     if (L.phase !== 'top') return;
+    if (!L.fixed && L.t > 1.5 && L.cells > 20) { L.fixed = true; this.fixHere(); } // (from up here you can place yourself among what you know)
     // a step, a jump or the light going out brings you down
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].some((k) => this.input.pressed(k))) return this.endLook();
     // the gaze: through the glasses a narrow cone far out, else what the eye takes in
@@ -1170,6 +1200,7 @@ class Game {
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
     d.boat = this.boat.toJSON();
+    d.reck = this.reck; d.marks = this.marks || [];
     store.set(key, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -1206,6 +1237,7 @@ class Game {
     this.snakes.fromJSON(d.snakes);
     this.folk.fromJSON(d.folk);
     this.boat.fromJSON(d.boat);
+    if (d.reck) { this.reck = d.reck; this.reck.lx = P.pos.x; this.reck.lz = P.pos.z; } this.marks = d.marks || [];
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1381,6 +1413,7 @@ class Game {
     if (moved < 5) this.distanceWalked += moved;
     const lt = this.trail[this.trail.length - 1];
     if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([P.pos.x, P.pos.z]); if (this.trail.length > 2000) this.trail.shift(); }
+    this.reckon(dt);
     this.chunks.update(P.pos.x, P.pos.z);
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
@@ -1561,7 +1594,7 @@ class Game {
     for (const s of W.sites) {
       if (this.discovered.has(s.id)) continue;
       if (Math.hypot(s.x - P.x, s.z - P.z) < (s.kind === 'ghosttown' ? 110 : s.kind === 'lookout' ? 120 : s.kind === 'falls' ? 70 : s.kind === 'ford' ? 45 : 60)) {
-        this.discovered.add(s.id);
+        this.discovered.add(s.id); this.fixHere();
         if (s.kind !== 'start') this.toast(SITE_NAME[s.kind], true);
         const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout' }[s.kind]; if (lesson) this.learn(lesson, { x: s.x, z: s.z });
         if (s.note) this.later(2.5, () => this.toast(s.note));
