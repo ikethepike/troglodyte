@@ -28,6 +28,7 @@ const O = { in: 0, bare: 0, zone: 0, age: 0, ovS: 0, ovD: 0, notch: 0, damTop: -
 // (h: the ground there, for a dam's ridge, which only covers what stands below its top; the change is the same)
 const at = (S, x, z, h = 0) => { O.in = 0; O.bare = 0; O.zone = 0; O.age = 0; O.ovS = 0; O.ovD = 0; O.notch = 0; O.damTop = -1e9; O.damW = 0; return slideShape(S, x, z, h, noiseC, O) - h; };
 
+const S0x = (me, k) => W.slideSites[k].x, S0z = (me, k) => W.slideSites[k].z;
 export class Slides {
   constructor(game) {
     this.game = game;
@@ -171,6 +172,7 @@ export class Slides {
     const g = this.game, env = g.env, P = g.player.pos;
     this.gone.push({ k, day: +((env.day || 0) + (env.time || 0)).toFixed(3) });
     g.moment?.('slide');
+    { const d = Math.hypot(S0x(this, k) - P.x, S0z(this, k) - P.z); if (d < 900) g.tell?.('a hillside came down ' + (d < 300 ? 'close by' : 'across the hollow') + ', with a roar.', 'slide'); }
     const L = this.records();
     g.chunks.slides(L); // (the workers: as it will lie)
     setSlides(L);
@@ -307,6 +309,7 @@ export class Slides {
       E.carry = { on: true, ux: S.ux, uz: S.uz, vx: 0, vz: 0, s: 0, ride: Math.max(3, (S.Ls + S.Ld * 0.55 - u) * 0.6), delay: clamp(u / (S.Ls + S.Ld), 0, 1) * 0.3 };
       g.player.startSlide?.({ carry: E.carry, cause: 'slide' });
       g.toast?.('The ground goes out from under you and carries you down with it.', true);
+      g.tell?.('the hillside let go under you and carried you down.', 'slide');
     }
     if (E.carry?.on) {
       const C = E.carry, k = clamp((pe - C.delay) / (1 - C.delay), 0, 1), s = C.ride * smoothstep(0, 1, k), v = (s - C.s) / Math.max(dt, 1e-3);

@@ -70,6 +70,15 @@ export const ITEMS = {
   bearbag: { name: 'Bear Bag', glyph: '☊', desc: 'A sack on a long line. Face a tree and hang your food out of reach (E, or from here), well away from where you sleep.', use: 'hang' },
 };
 
+// a line for the telling, the first time the country teaches a thing (main.js tell)
+export const TELL = {
+  ford: 'you found a ford over the big river.', climb: 'you found a big conifer you could climb.', rattler: 'a rattlesnake buzzed at you from its stone.', copperhead: 'a copperhead slid off ahead of your light.',
+  carrion: 'vultures turning low showed you something dead.', alarm: 'jays scolding told you something was walking under them.', scent: 'a bear came on the wind toward what you carried.',
+  slide: 'you came on the raw scar of a landslide.', slidesign: 'cracks across a soaked hollow told you it was about to go.', flint: 'you learned to strike a spark from chert.',
+  heron: 'a heron went up off the shallows.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.',
+  ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.', hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
+};
+
 export const RECIPES = [
   // --- the year's work (game/work.js)
   { id: 'spile', name: 'Spile', needs: { sticks: 1, hatchet: 1 }, keep: ['hatchet'], desc: 'A spout for tapping a maple. The sap runs in the bare woods when a freezing night is followed by a thaw.' },

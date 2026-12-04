@@ -37,7 +37,7 @@ import { Slides } from './game/slides.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
 import { UI, SITE_NAME } from './game/ui.js';
-import { ITEMS, RECIPES, NOTES } from './game/data.js';
+import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
 import * as WG from './world/worldgen.js';
@@ -456,6 +456,7 @@ class Game {
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
     { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
+    this.story = []; this.tell(`you woke by a dead fire, ${this.season === 'winter' ? 'in the snow' : 'in the ' + this.season}, deep in the mountains.`, 'begin');
     this.save(true);
   }
 
@@ -561,6 +562,7 @@ class Game {
       if (P.stats.energy < 10 || P.sprain > 0) { this.toast(P.sprain > 0 ? 'Not on that ankle.' : 'You haven\'t the strength to climb.'); return; }
       P.stats.energy -= 6; P.stats.stamina = Math.max(0, P.stats.stamina - 40);
       this.toast(`You climb the ${CLIMB_NAME[tree.t] || 'pine'}, branch over branch, until the trunk sways under you.`);
+      this.tell(`you climbed a big ${CLIMB_NAME[tree.t] || 'pine'} to look out over the country.`, 'lookout');
     }
     const lift = tree ? Math.max(4, Math.min(34, tree.h - 2.5) - (P.eyeH ?? P.height)) : 0; // (up to where the crown thins: over the cove forest's 25 m, if the tree is a big one)
     this.look = { t: 0, phase: 'up', tree, lift, up: 0, named: new Set(), cells: 0, said: 0, sway: 0 };
@@ -645,7 +647,7 @@ class Game {
     const hits = this.nav.sightings(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? 0.13 : 0.55, glass ? 1.7 : 1, L.named);
     for (const h of hits) {
       if (h.line) this.toast(h.line, h.s?.kind === 'town');
-      if (h.s?.kind === 'town') this.later(4, () => this.toast('Now you know where you are going.'));
+      if (h.s?.kind === 'town') { this.later(4, () => this.toast('Now you know where you are going.')); this.tell('you saw the depot\'s ' + (this.env.dayFactor > 0.3 ? 'smoke' : 'lamp') + ' from ' + (this.look?.tree ? 'the top of a ' + (CLIMB_NAME[this.look.tree.t] || 'pine') : 'high ground') + ', a long way off.', 'sight'); }
     }
     if (hits.length) { L.said = 1.8; this.moment('sight'); } // (one at a time: the eye settles on each)
   }
@@ -792,6 +794,7 @@ class Game {
         f.hearth = true; f.burn = 300; f.smoky = 0; o.fire = f;
         this.work.lit(f); this.audio.ignite(); this.learn('hearth', o.pos);
         this.toast('The old chimney draws. Firelight on the log walls, and the room is warm in a quarter of an hour.');
+        this.tell('you lit the hearth in an old cabin and dried out in front of it.', 'hearth');
         break;
       }
       case 'snare': {
@@ -871,6 +874,7 @@ class Game {
       if (old) { old.burn = 210; old.smoky = 0; } else this.fires.push(f);
       this.work.lit(f);
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
+      this.tell(how === 'drill' ? 'you made fire with a bow drill.' : how === 'flint' ? 'you struck a fire from chert and steel.' : this.env.weather.rain > 0.3 ? 'you got a fire going in the rain.' : 'you made a fire.', 'fire');
       this.audio.ignite();
     }
     if (id === 'charcloth') { this.inv.add('charcloth', 3); this.toast('Out of the can, black and brittle: three pieces of char cloth. A spark will catch on it.'); this.learn('charcloth'); }
@@ -957,6 +961,7 @@ class Game {
   learn(id, at) {
     if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
     this.notes.add(id); this.moment?.('note');
+    if (TELL[id]) this.tell(TELL[id], 'note');
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     const looked = at && this.glanceAt(at);
     this.later(looked ? 0.7 : 2.5, () => this.toast('Field notes: ' + NOTES[id]));
@@ -1119,6 +1124,43 @@ class Game {
   // lies across your way, or lets go a soaked hollow in sight. Never when you are hurt, cold or done in; and the
   // world's own signs always come first (the sky before a front, the scolding before a bear).
   moment(kind) { this.dir ||= { quiet: 0, t: 0, log: [] }; this.dir.quiet = 0; }
+  // ---- the telling: what happened on the walk, in the order it did, a line each, where it happened
+  tell(text, kind = 'note') {
+    if (this.state !== 'playing' || this.fly) return;
+    const P = this.player.pos, S = this.story ||= [];
+    if (S.length && S[S.length - 1].text === text) return;
+    S.push({ text, kind, day: this.env.day, hr: +(this.env.time * 24).toFixed(1), x: Math.round(P.x), z: Math.round(P.z) });
+    if (S.length > 120) S.splice(1, 1); // (keep where you began)
+  }
+  // Over the big river: which bank of it you are on, a second at a time; when it changes, how you came over
+  watchCrossing(dt) {
+    if ((this.crossT = (this.crossT || 0) - dt) > 0) return; this.crossT = 1;
+    const P = this.player.pos;
+    if (!this.trunkRi) { let b = null; for (const g of W.segs) if (!b || (g.wa || 0) > (b.wa || 0)) b = g; this.trunkRi = b ? b.ri : -1; }
+    let best = null, bd = 120;
+    for (const g of W.segs) { if (g.ri !== this.trunkRi) continue; const d = Math.hypot((g.ax + g.bx) / 2 - P.x, (g.az + g.bz) / 2 - P.z); if (d < bd) { bd = d; best = g; } }
+    if (!best) return;
+    const side = Math.sign((best.bx - best.ax) * (P.z - best.az) - (best.bz - best.az) * (P.x - best.ax));
+    if (this.bank && side && side !== this.bank) {
+      const B = this.player;
+      const how = this.boat?.aboard ? 'you poled the old johnboat over the big river.' : B.swimming ? 'you swam the big river.' : this.surfaceInfo(P.x, P.z, P.y).onFloor ? 'you crossed the big river on a bridge.' : 'you waded the big river at a ford.';
+      if (!this.crossedOnce) { this.crossedOnce = true; this.tell(how, 'cross'); }
+    }
+    if (side) this.bank = side;
+  }
+  whenWords(e) {
+    const h = e.hr, part = h < 5 ? 'in the night' : h < 9 ? 'at dawn' : h < 12 ? 'in the morning' : h < 17 ? 'in the afternoon' : h < 20.5 ? 'toward evening' : 'in the dark';
+    return `Day ${e.day}, ${part}`;
+  }
+  // the walk told back: where you began, the half dozen things that mattered most, and how it ended
+  telling(end) {
+    const S = this.story || [], rank = { cross: 5, slide: 5, flood: 5, bear: 5, sight: 4, hurt: 4, hearth: 3, fire: 3, lookout: 2, note: 1 };
+    const first = S[0], rest = S.slice(1);
+    const keep = rest.map((e, i) => ({ e, i, r: (rank[e.kind] || 1) + i / 1000 })).sort((a, b) => b.r - a.r).slice(0, 6).sort((a, b) => a.i - b.i).map((q) => q.e);
+    const lines = [first, ...keep].filter(Boolean).map((e) => `${this.whenWords(e)}: ${e.text}`);
+    if (end) lines.push(end);
+    return lines;
+  }
   direct(dt) {
     const D = this.dir ||= { quiet: 0, t: 0, log: [] }, P = this.player, st = P.stats, env = this.env;
     D.quiet += dt;
@@ -1154,6 +1196,7 @@ class Game {
     if (rise > 0.08 && F.fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
       D.floodT = this.time; this.audio.roar(); this.moment('flood');
       this.toast('A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
+      this.tell('the creek came down the hollow in a brown flood.', 'flood');
     }
   }
   fireEvent(ev) {
@@ -1226,7 +1269,7 @@ class Game {
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
     d.boat = this.boat.toJSON();
-    d.reck = this.reck; d.marks = this.marks || [];
+    d.reck = this.reck; d.marks = this.marks || []; d.story = this.story || [];
     store.set(key, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -1263,6 +1306,7 @@ class Game {
     this.snakes.fromJSON(d.snakes);
     this.folk.fromJSON(d.folk);
     this.boat.fromJSON(d.boat);
+    this.story = d.story || [];
     if (d.reck) { this.reck = d.reck; this.reck.lx = P.pos.x; this.reck.lz = P.pos.z; } this.marks = d.marks || [];
     this.titleFire.burn = 0;
     this.chunks.reset();
@@ -1438,8 +1482,9 @@ class Game {
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
     if (moved < 5) this.distanceWalked += moved;
     const lt = this.trail[this.trail.length - 1];
-    if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([P.pos.x, P.pos.z]); if (this.trail.length > 2000) this.trail.shift(); }
+    if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([Math.round(P.pos.x), Math.round(P.pos.z), (this.env.dayFactor < 0.2 ? 1 : 0) + (this.env.weather.rain > 0.3 ? 2 : 0)]); if (this.trail.length > 2000) this.trail.shift(); } // (x, z, and 1 dark, 2 rain)
     this.reckon(dt);
+    this.watchCrossing(dt);
     this.chunks.update(P.pos.x, P.pos.z);
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
