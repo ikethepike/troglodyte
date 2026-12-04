@@ -729,6 +729,8 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
   - World generation and chunk streaming run in Web Workers.
   - Adaptive resolution is driven by a hardware GPU timer query.
 
+The line has aerial perspective as the tone has: the near ridge is drawn hard, each range behind it lighter, and the last one against the sky is hardly more than a change of tone.
+
 ### Sound (`src/game/audio.js`)
 
 Everything is synthesised in WebAudio; there are no samples.

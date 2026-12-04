@@ -301,6 +301,9 @@ void main(){
   edge = max(edge, smoothstep(0.012, 0.035, crease) * 0.75);
   edge = max(edge, smoothstep(0.35, 0.8, lumEdge) * 0.65);
   float brk = mix(smoothstep(0.12, 0.32, vn(fc * 0.07 + bt * 1.7)), 1.0, mk);
+  // aerial perspective in the line as in the tone: the near ridge is drawn hard, each one behind it
+  // lighter, and the last range against the sky is hardly more than a change of tone
+  edge *= 1.0 - 0.8 * smoothstep(350.0, 2600.0, min(min(dE0, dl), min(min(dr, du), dd)));
   edge *= brk * (1.0 - mist * 0.9) * (1.0 - smA * 0.9);
   edge = max(edge, mEdge * (1.0 - mist * 0.7));
 
