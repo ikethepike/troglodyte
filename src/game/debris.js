@@ -243,7 +243,9 @@ export class Debris {
     let W = this.wrecks.get(key);
     if (!W) { W = { pieces: [], mesh: null, o: p.pos.clone(), mat: p.mat }; this.wrecks.set(key, W); }
     p.mesh.updateMatrix();
-    W.pieces.push({ g: p.g, m: p.mesh.matrix.clone(), mi: p.m ? p.m.i : -1, burn: p.burn });
+    // (under what is left of its roof: no snow on it)
+    let cov = 0; if (p.S?.coveredAt) { const lp = p.S.toLocal(p.pos.clone()); cov = p.S.coveredAt(lp, lp.y + Math.max(...p.h)) ? 1 : 0; }
+    W.pieces.push({ g: p.g, m: p.mesh.matrix.clone(), mi: p.m ? p.m.i : -1, burn: p.burn, cov });
     g.scene.remove(p.mesh);
     if (p.m) p.m.rest = { p: p.pos.toArray().map((v) => +v.toFixed(3)), q: p.q.toArray().map((v) => +v.toFixed(4)) };
     W.dirty = true;
@@ -261,7 +263,7 @@ export class Debris {
   flush() {
     for (const W of this.wrecks.values()) {
       if (!W.dirty) continue; W.dirty = false;
-      const parts = W.pieces.map((k) => { const g = k.g.clone(); g.applyMatrix4(k.m); g.translate(-W.o.x, -W.o.y, -W.o.z); return g; });
+      const parts = W.pieces.map((k) => { const g = k.g.clone(); g.applyMatrix4(k.m); g.translate(-W.o.x, -W.o.y, -W.o.z); g.deleteAttribute('aCover'); g.setAttribute('aCover', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k.cov || 0), 1)); return g; });
       const geo = merge(parts);
       if (!W.mesh) { W.mesh = new THREE.Mesh(geo, W.mat); W.mesh.position.copy(W.o); W.mesh.castShadow = W.mesh.receiveShadow = true; W.mesh.userData.wreck = true; this.game.scene.add(W.mesh); }
       else { W.mesh.geometry.dispose(); W.mesh.geometry = geo; }

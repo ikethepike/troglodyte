@@ -41,7 +41,7 @@ const HELPERS = () => {
 
 // the houses by what they are (in the page)
 const PICK = () => {
-  window.__houses = () => game.structures.list.filter((S) => S.age && (S.prepare(), S.rooms.length));
+  window.__houses = () => game.structures.list.filter((S) => S.age && !S.burned && (S.prepare(), S.rooms.some((R) => R.on && R.cover > 0.9)));
   window.__withStone = (S) => S.members.some((m) => m.kind === 'chimney' && m.mat === 'stone');
 };
 
@@ -123,10 +123,10 @@ for (const [group, seed] of groups) {
   if (!shots.length) continue;
   const ctx = await browser.newContext({ viewport: { width: W, height: H + PAD }, recordVideo: { dir: `${OUT}/raw`, size: { width: W, height: H + PAD } } });
   const page = await ctx.newPage();
+  const t0 = Date.now(); // (the recording starts with the page: cut times are measured from here)
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${seed}&season=autumn`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 150000 });
-  const t0 = Date.now();
   await page.evaluate(HELPERS); await page.evaluate(PICK);
   await page.evaluate(([W, H, PAD]) => { game.camera.aspect = W / H; game.camera.setViewOffset(W, H, 0, 0, W, H + PAD); const c = document.getElementById('filmcap'); if (c) c.style.setProperty('bottom', 46 + PAD + 'px', 'important'); }, [W, H, PAD]);
   const gsegs = [];

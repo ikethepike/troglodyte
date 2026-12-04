@@ -16,6 +16,7 @@ import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners,
 // walk in are the same building however much of it is left.
 
 export const STANDING = 0, FALLEN = 1, GONE = 2;
+const COVERS = { roofing: 1, deck: 1, ceiling: 1, floor: 1, ridgecap: 1, facade: 0 };
 // what each material weighs (kg/m³, of the member's box: a board or a log fills most of its box) and how it burns
 export const MATS = {
   log: { rho: 520, fuel: 1, char: 0.7 }, hewn: { rho: 560, fuel: 1, char: 0.7 }, board: { rho: 450, fuel: 1, char: 0.9 },
@@ -89,7 +90,24 @@ export class Structure {
   mergedOf(list) {
     const parts = list.map((m) => m.geo);
     if (!parts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); return g; }
-    return merge(parts);
+    const g = merge(parts);
+    // under the roof: no snow, rain or frost on these faces (render/materials.js patchSnow)
+    const cov = new Float32Array(g.attributes.position.count); let o = 0;
+    for (const m of list) { const n = m.geo.attributes.position.count, c = this.covered(m) ? 1 : 0; if (c) cov.fill(1, o, o + n); o += n; }
+    g.setAttribute('aCover', new THREE.BufferAttribute(cov, 1));
+    return g;
+  }
+  // is there roof over a point (structure space) above height top?
+  coveredAt(lp, top) {
+    for (const i of this.restCell2(lp.x, lp.z)) { const r = this.members[i]; if (r.state !== STANDING || !COVERS[r.kind]) continue; if (obbAabb(r.obb).y0 > top - 0.05 && obbContainsXZ(r.obb, lp.x, lp.z, 0.05)) return true; }
+    return false;
+  }
+  // is there roof (or a ceiling, a loft floor) over a member, still standing?
+  covered(m) {
+    if (m.layer === 'outer' || m.kind === 'roofing' || m.kind === 'ridgecap' || !this.restCells && !this.age) return false;
+    const c = m.obb.c, top = obbAabb(m.obb).y1;
+    for (const i of this.restCell2(c.x, c.z)) { const r = this.members[i]; if (r === m || r.state !== STANDING || !COVERS[r.kind]) continue; if (obbAabb(r.obb).y0 > top - 0.05 && obbContainsXZ(r.obb, c.x, c.z, 0.05)) return true; }
+    return false;
   }
   remesh() {
     if (!this.mesh) return;
