@@ -96,7 +96,7 @@ class Game {
     let saved = {}; try { saved = JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { saved = {}; }
     this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && !matchMedia('(pointer: fine)').matches);
     // (a phone: light settings to start with)
-    this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1 }, saved);
+    this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1, folk: false }, saved);
 
     initMaterials(makeLeafAtlas());
     this.flora = buildFlora();
@@ -365,7 +365,8 @@ class Game {
     this.post.uniforms.uHatch.value = this.settings.hatch * 2;
   }
   setSetting(k, v) {
-    this.settings[k] = k === 'quality' ? v : parseFloat(v);
+    this.settings[k] = k === 'quality' ? v : k === 'folk' ? v === 'on' : parseFloat(v);
+    if (k === 'folk' && this.folk && this.worldReady !== false) this.folk.init(); // (the camps come and go with the setting, there and then)
     store.set(SET_KEY, JSON.stringify(this.settings));
     this.applyQuality();
   }

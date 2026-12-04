@@ -197,6 +197,7 @@ export class UI {
       <div class="row">Contrast <input type="range" min="0" max="1" step="0.05" value="${s.contrast ?? 0.5}" data-set="contrast"></div>
       <div class="row">Hatching <input type="range" min="0" max="1" step="0.05" value="${s.hatch ?? 0.5}" data-set="hatch"></div>
       <div class="row">Lightning flash <input type="range" min="0" max="1" step="0.05" value="${s.flash ?? 1}" data-set="flash"></div>
+      <div class="row">Other people in the hills <select data-set="folk">${['off', 'on'].map((q) => `<option ${(q === 'on') === !!s.folk ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
       <h4>How to survive</h4><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
       <div class="close"><button data-act="resume">Resume</button><button data-act="save">Save</button><button data-act="title">Quit to Title</button></div>`);
     $('panelInner').querySelectorAll('[data-set]').forEach((el) => el.addEventListener('input', () => this.game.setSetting(el.dataset.set, el.value)));

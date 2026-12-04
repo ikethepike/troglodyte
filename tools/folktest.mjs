@@ -13,7 +13,8 @@ let fails = 0;
 const ok = (name, cond, note = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${note !== '' ? '   [' + note + ']' : ''}`); };
 const report = (R) => { for (const [n, c, note] of R) ok(n, c, note ?? ''); };
 const boot = async (seed) => {
-  await page.goto(url(seed));
+  await page.addInitScript(() => { try { const k = 'backcountry-settings-v2', s = JSON.parse(localStorage.getItem(k) || '{}'); s.folk = true; localStorage.setItem(k, JSON.stringify(s)); } catch {} });
+await page.goto(url(seed));
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 600000 });
 };
 const setup = () => page.evaluate(() => {

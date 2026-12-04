@@ -217,6 +217,8 @@ Some things can only be done when the calendar, the weather and the land all say
 
 ### Other people in the hills
 
+**This is a setting, and it is off unless you turn it on** (Settings: *Other people in the hills*). Off, there are no camps, no barter and no visitor: the hills are yours alone, which is the game as it is meant. Turning it on or off takes effect at once.
+
 You are not the only one out here, only nearly (`src/game/folk.js`; `tools/folktest.mjs` runs all of it to its ends). A few people make their living off this country by the season, each camped where his work is, placed from the world's seed:
 - **The sang digger:** late summer and fall, in a rich damp cove near water.
 - **The man at the still:** spring to fall, up a dark hollow on a cold branch. He runs only on still nights (in wind the smoke lies down and tells on him), and nobody is there by day.

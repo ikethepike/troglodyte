@@ -60,6 +60,7 @@ export class Folk {
   // ------------------------------------------------------------------ where each would camp, from the seed
   // (pure: the same ground for the same world; tools call it on several seeds)
   place(seed = this.game.seed) {
+    if (!this.game.settings?.folk) return []; // (a setting, off unless asked for: the hills are empty of people)
     const rnd = mulberry32(((seed | 0) * 29 + 7717) | 0), out = [];
     const dry = (x, z) => { const w = waterAt(x, z); return !w || w.level < height(x, z) - 0.05; };
     const rough = (x, z) => Math.abs(height(x + 4, z) - height(x - 4, z)) + Math.abs(height(x, z + 4) - height(x, z - 4));
