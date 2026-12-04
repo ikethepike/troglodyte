@@ -13,8 +13,8 @@ await page.waitForTimeout(1500);
 let bad = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
 const seen = () => page.evaluate(() => { let n = 0; for (const v of game.nav.seen) n += v; return n; });
 // the nearest tree you could climb
-const T = await page.evaluate(() => { const P = game.player.pos; let best = null, bd = 1e9; game.colliders.query(P.x, P.z, 300, (c) => { if (c.kind === 2 && c.climb) { const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = c; } } }); return best && { x: best.x, z: best.z, h: best.h, t: best.t, r: best.r }; });
-ok(!!T, 'a climbable tree within 300 m of where you wake' + (T ? ` (${T.t}, ${T.h.toFixed(0)} m)` : ''));
+const T = await page.evaluate(() => { const P = game.player.pos; let best = null, bd = 1e9; game.colliders.query(P.x, P.z, 600, (c) => { if (c.kind === 2 && c.climb && game.nav.topsWoods(c)) { const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = c; } } }); return best && { x: best.x, z: best.z, h: best.h, t: best.t, r: best.r }; });
+ok(!!T, 'a climbable tree topping the woods within 600 m of where you wake' + (T ? ` (${T.t}, ${T.h.toFixed(0)} m)` : ''));
 if (!T) { await browser.close(); process.exit(1); }
 await page.evaluate((T) => { const P = game.player; P.spawn(T.x + 1.2, T.z, 0); }, T);
 await page.waitForTimeout(600);
@@ -24,7 +24,7 @@ ok(await page.evaluate(() => game.notes.has('climb')), 'and the field note is wr
 // face north and climb
 await page.evaluate(() => { window.__before = game.nav.seen.slice(); game.player.yaw = 0; game.player.pitch = 0.02; game.lookOut(); });
 await page.waitForTimeout(3200);
-const up = await page.evaluate(() => ({ cam: game.camera.position.y - game.player.pos.y, phase: game.look?.phase }));
+const up = await page.evaluate(() => ({ cam: game.camera.position.y - game.player.pos.y, phase: game.look?.phase, cells: game.look?.cells, fog: game.env.weather.fog, rain: game.env.weather.rain, day: game.env.dayFactor, yaw: game.player.yaw, pitch: game.player.pitch, glance: !!game.glance, pos: [game.player.pos.x | 0, game.player.pos.z | 0] }));
 ok(up.phase === 'top' && up.cam > 8, `up the trunk: eye ${up.cam.toFixed(1)} m over the ground (${up.phase})`);
 // held still: what goes on the map lies north
 await page.waitForTimeout(400);
@@ -44,7 +44,7 @@ ok(s1 - s0 > sector.inCone, `turned about: ${(((s1 - s0) * 64) / 1e6).toFixed(2)
 // the glasses, held steady on the far country
 await page.evaluate(() => { game.hotbar.select('glasses'); });
 await page.waitForTimeout(300);
-await page.evaluate(() => { game.hotbar.raised = true; game.player.yaw = -0.785; game.player.pitch = 0.0; }); // (north-east: into the country)
+await page.evaluate(() => { game.hotbar.raised = true; game.player.yaw = Math.atan2(game.player.pos.x, game.player.pos.z); game.player.pitch = 0.0; }); // (toward the middle of the map: into the country)
 const g0 = await seen(); await page.waitForTimeout(3500); const g1 = await seen();
 const far = await page.evaluate((g0) => { const P = game.player.pos; let m = 0; const s = game.nav.seen; for (let k = 0; k < s.length; k++) if (s[k]) { const i = k % 512, j = (k / 512) | 0, d = Math.hypot(-2048 + (i + 0.5) * 8 - P.x, -2048 + (j + 0.5) * 8 - P.z); m = Math.max(m, d); } return m; });
 ok(g1 - g0 > 100, `through the glasses held steady: ${(((g1 - g0) * 64) / 1e6).toFixed(2)} km² more, out to ${(far / 1000).toFixed(1)} km`);

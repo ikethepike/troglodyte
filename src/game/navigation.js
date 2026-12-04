@@ -138,10 +138,12 @@ export class Navigator {
   }
 
   // a tall conifer to climb, right next to you?
+  // (only one whose crown tops the woods round it: a pine climbed into the canopy shows you leaves)
+  topsWoods(c) { return c.h - 2.5 > (this.canopy?.[cellIndex(c.x, c.z)] || 0) + 1.5; }
   climbableTree(P) {
     let best = null, bd = 1.9;
     this.game.colliders.query(P.x, P.z, 2, (c) => {
-      if (c.kind !== 2 || !c.climb) return;
+      if (c.kind !== 2 || !c.climb || !this.topsWoods(c)) return;
       const d = Math.hypot(c.x - P.x, c.z - P.z);
       if (d < bd) { bd = d; best = c; }
     });
@@ -252,7 +254,7 @@ export class Navigator {
   // the nearest tree you could climb, within r (for a word when you look out from where nothing shows)
   nearestClimb(P, r = 40) {
     let best = null, bd = r;
-    this.game.colliders.query(P.x, P.z, r, (c) => { if (c.kind !== 2 || !c.climb) return; const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = c; } });
+    this.game.colliders.query(P.x, P.z, r, (c) => { if (c.kind !== 2 || !c.climb || !this.topsWoods(c)) return; const d = Math.hypot(c.x - P.x, c.z - P.z); if (d < bd) { bd = d; best = c; } });
     return best ? { c: best, d: bd } : null;
   }
 
