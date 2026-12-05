@@ -4,7 +4,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' | ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('console: ' + m.text().slice(0, 200)); });
-await page.goto(`http://localhost:5199/?seed=${process.env.SEED || 31337}&season=${process.env.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 31337}&season=${process.env.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.dryness = 1; });
 for (let i = 0; i < 14; i++) {

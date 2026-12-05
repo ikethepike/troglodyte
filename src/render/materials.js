@@ -81,7 +81,7 @@ const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(
 		directLight.color *= vSun.x;
 		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
 		directionalLightShadow = directionalLightShadows[ i ];
-		directLight.color *= mix( hFar, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity * HSHADE, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0, hFade );
+		directLight.color *= hFade > 0.0 ? mix( hFar, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity * HSHADE, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0, hFade ) : hFar; // (past the map's reach, and at night, no taps: they would be weighed at 0)
 		#else
 		directLight.color *= hFar;
 		#endif`);

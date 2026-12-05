@@ -451,7 +451,7 @@ export class ChunkManager {
     const mesh = new THREE.InstancedMesh(geom, mat, n);
     mesh.instanceMatrix = new THREE.InstancedBufferAttribute(arr, 16);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    mesh.boundingSphere = fitSphere(geom, arr, 0.5);
+    mesh.boundingSphere = fitSphere(geom, arr); // (padded for the sway and for parting round your legs)
     mesh.matrixAutoUpdate = false;
     mesh.userData.type = type;
     mesh.receiveShadow = true;
