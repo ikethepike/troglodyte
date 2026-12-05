@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, waterAt, surgeOn, groundAt, nearestWaterDist } from '../world/worldgen.js';
+import { W, surgeOn, groundAt, nearestWaterDist, waterNear } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb } from '../world/structure/obb.js';
 
@@ -47,7 +47,7 @@ export class FloodWreck {
   water(x, z) {
     const C = this.cache; let key;
     if (C) { key = Math.round(x) * 65536 + Math.round(z); if (C.has(key)) return C.get(key); }
-    const w = waterAt(x, z); const l = w && (Math.hypot(w.fx, w.fz) || 1), o = w ? { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l } : null;
+    const w = waterNear(x, z); const l = w && (Math.hypot(w.fx, w.fz) || 1), o = w ? { level: w.level, v: w.vel ?? w.speed ?? 0, dx: w.fx / l, dz: w.fz / l } : null;
     if (C) C.set(key, o);
     return o;
   }
@@ -99,7 +99,7 @@ export class FloodWreck {
     for (const D of [...(g.doors || [])]) if (D.S === S) g.debris.dropDoor(D);
     // the stone left standing: its own structure would be cleaner, but it is enough to leave it drawn
     const stay = S.members.filter((m) => m.stays);
-    if (stay.length) { const T = new THREE.Mesh(S.mergedOf(stay), S.mat); T.matrix.copy(S.M); T.matrixAutoUpdate = false; T.castShadow = T.receiveShadow = true; g.scene.add(T); S.stayMesh = T; }
+    if (stay.length) { const T = new THREE.Mesh(S.mergedOf(stay), S.mat); T.matrix.copy(S.M); T.matrixAutoUpdate = false; T.matrixWorldNeedsUpdate = true; T.castShadow = T.receiveShadow = true; g.scene.add(T); S.stayMesh = T; }
     S.remesh();
     const M = S.M.clone(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); M.decompose(pos, q, sc);
     this.rafts.push({ S, pos, q, vel: new THREE.Vector3(), spin: (Math.random() - 0.5) * 0.25, t: 0, draft: 0.4 });

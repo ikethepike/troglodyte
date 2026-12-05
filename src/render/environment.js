@@ -3,6 +3,7 @@ import { G, CLOUD_GLSL } from './materials.js';
 import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
 import { W } from '../world/worldgen.js';
+import { MASK_LAYER } from './post.js';
 
 export const DAY_SECONDS = 1200; // a full day/night cycle
 const S_DRY = (env) => env.S.dry;
@@ -194,6 +195,9 @@ export class Environment {
     this.dryness = 0.6;
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x443322, 1);
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
+    // (on the mask layer too: the ink's mask pass sees the same lights as the scene, or three takes the lights
+    // as changed twice a frame and works out every lit material's program again: post.js)
+    this.hemi.layers.enable(MASK_LAYER); this.sun.layers.enable(MASK_LAYER);
     scene.add(this.hemi, this.sun, this.sun.target);
     scene.fog = new THREE.FogExp2(0x000000, 0.02);
 

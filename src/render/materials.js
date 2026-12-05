@@ -81,7 +81,7 @@ const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(
 		directLight.color *= vSun.x;
 		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
 		directionalLightShadow = directionalLightShadows[ i ];
-		directLight.color *= mix( hFar, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity * HSHADE, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0, hFade );
+		directLight.color *= hFade > 0.0 ? mix( hFar, ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity * HSHADE, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0, hFade ) : hFar; // (past the map's reach, and at night, no taps: they would be weighed at 0)
 		#else
 		directLight.color *= hFar;
 		#endif`);
@@ -112,25 +112,31 @@ const SNOW_PARS = /* glsl */`
 uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
 varying vec3 vWPos;
 `;
+// (each part only when it is there at all: a summer's day doesn't pay for the snow's noise on every leaf;
+// with its amount at 0 each mix below leaves the colour exactly as it was)
 const SNOW_FRAG = /* glsl */`
 {
   vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-  float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
-  float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
-  float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
-  // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
-  // north-facing coves hold it longest (world +z is south)
-  s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
-  // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
-  // open sunny ground and lies on in the hollows the winter sun never reaches)
-  s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
-  s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
-  diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+  if (uSnow > 0.0) {
+    float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
+    float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
+    float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
+    // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
+    // north-facing coves hold it longest (world +z is south)
+    s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
+    // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
+    // open sunny ground and lies on in the hollows the winter sun never reaches)
+    s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
+    s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
+    diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+  } else diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
   // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
   // (it goes first where the morning sun reaches, and lies on in the ridge's shadow and the north coves)
-  float fr = SKYK * uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
+  if (uFrost > 0.0) {
+    float fr = SKYK * uFrost * smoothstep(0.2, 0.8, wn.y) * (0.55 + 0.45 * vn(vWPos.xz * 3.7)) * (1.0 - 0.9 * vSun.x * uSunUp);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.87, 0.86), clamp(fr * 0.75, 0.0, 0.75));
+  }
   // freezing rain: a clear glassy rind on every twig and stone, catching the light
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7 * SKYK);
 }
@@ -232,6 +238,12 @@ vec4 mvPosition = vec4(transformed, 1.0);
 vWPos = (modelMatrix * mvPosition).xyz;
 mvPosition = modelViewMatrix * mvPosition;
 gl_Position = projectionMatrix * mvPosition;
+#ifdef USE_INSTANCING
+  // an instance whose every fragment would be thrown away (inked out, or out past its distance: POP_GONE,
+  // the fragment shader's own test for "all of it") is put beyond the far plane, so its triangles are never
+  // drawn at all. vPop is the same at each of its vertices.
+  if (POP_GONE) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+#endif
 `;
 
 // The fall of the leaf, and bare woods till spring: the broadleaf clusters (the atlas's top row) go leaf by
@@ -281,7 +293,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uHideR = G.uHideR;
     sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop == 0.0 || vPop <= -1.0)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying float vPop;\n')
@@ -391,9 +403,10 @@ export function makeTerrainMaterial() {
         }`)
       // the ground's own roughness, for the low sun to rake across
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
+        { float bk = 1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)); // (none past 90 m: nothing to work out there)
+          if (bk > 0.0) { vec2 bp = vWPos.xz * 1.9; float b0 = vn(bp) + vn(bp * 3.1 + 4.0) * 0.4;
           vec3 bg = vec3(vn(bp + vec2(0.25, 0.0)) + vn(bp * 3.1 + vec2(4.775, 4.0)) * 0.4 - b0, 0.0, vn(bp + vec2(0.0, 0.25)) + vn(bp * 3.1 + vec2(4.0, 4.775)) * 0.4 - b0);
-          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * (1.0 - smoothstep(30.0, 90.0, distance(vWPos, uEye)))); }`);
+          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
   m.customProgramCacheKey = () => 'terrain7';
@@ -544,7 +557,7 @@ function depthMat(sway, map = null, bare = 0) {
     for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop >= 0.0 && vPop < 0.5)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };

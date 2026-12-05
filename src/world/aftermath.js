@@ -53,6 +53,7 @@ export class Aftermath {
     }
     for (const A of this.anim) this.fall(A, dt);
     this.anim = this.anim.filter((A) => !A.done);
+    if (this.driftQ?.length) { const c = this.driftQ.pop(); if (c.state === 'ready' && g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) === c) { c.floodsDone = null; this.applyChunk(c); } }
     // ---- floods: the stage at its crest; once it has fallen back by half, the flood has left its mark
     const F = W.flood, stage = (F.fast || 0) + (F.slow || 0) * 0.8;
     if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0 };
@@ -60,7 +61,9 @@ export class Aftermath {
       this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, day: env.day });
       if (this.floods.length > 3) this.floods.shift(); // (later floods wash the older drift away)
       this.peak = null;
-      for (const c of g.chunks.chunks.values()) if (c.state === 'ready') { c.floodsDone = null; this.applyChunk(c); }
+      // (the drift laid chunk by chunk over the next frames, the nearest first: each is a good deal of searching
+      // out from the banks for where the crest reached, too much for all the loaded ground in one frame)
+      const P = g.player.pos; this.driftQ = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready').sort((a, b) => Math.hypot((b.cx + 0.5) * CHUNK - P.x, (b.cz + 0.5) * CHUNK - P.z) - Math.hypot((a.cx + 0.5) * CHUNK - P.x, (a.cz + 0.5) * CHUNK - P.z));
       if (nearestWaterDist(g.player.pos.x, g.player.pos.z) < 80) g.toast?.('The water is going down. Drift hangs in the brush along the high-water line.');
     }
     // ---- keep the fallen trees drawn where their chunks are loaded

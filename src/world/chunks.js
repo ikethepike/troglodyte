@@ -19,6 +19,35 @@ export const PICKUP_TYPES = Object.fromEntries(PICKUPS.map((p) => [p, 'pickup'])
 const NEAR_IN = 100, NEAR_OUT = 118, MID_IN = 245, MID_OUT = 265;
 const FAR_GROUPS = ['farCon', 'farSpire', 'farPine', 'farBroad', 'farTall', 'farSnag', 'farBare'];
 
+// The sphere round what an instanced mesh's instances really cover, so it is culled (from the eye and from the
+// sun's shadow map) by where its plants stand and not by the whole block's span. Only the affine part of each
+// matrix counts: the bottom row carries the instance's stamps (materials.js iSpawn, iRand, iMode), and a
+// hidden instance (all zero) none. Padded for the sway. Instances are only ever hidden or recoloured in place,
+// never moved out, so the sphere made with the mesh holds.
+export function fitSphere(geo, m, pad = 1.5, out = new THREE.Sphere()) {
+  if (!geo.boundingSphere) geo.computeBoundingSphere();
+  const gs = geo.boundingSphere, gx = gs.center.x, gy = gs.center.y, gz = gs.center.z, gr = gs.radius;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, n = 0;
+  const C = _fit.length >= m.length / 4 ? _fit : (_fit = new Float32Array(m.length / 4));
+  for (let o = 0; o < m.length; o += 16) {
+    if (m[o + 15] === 0) continue;
+    const cx = m[o] * gx + m[o + 4] * gy + m[o + 8] * gz + m[o + 12], cy = m[o + 1] * gx + m[o + 5] * gy + m[o + 9] * gz + m[o + 13], cz = m[o + 2] * gx + m[o + 6] * gy + m[o + 10] * gz + m[o + 14];
+    const sx = m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2], sy = m[o + 4] * m[o + 4] + m[o + 5] * m[o + 5] + m[o + 6] * m[o + 6], sz = m[o + 8] * m[o + 8] + m[o + 9] * m[o + 9] + m[o + 10] * m[o + 10];
+    const r = gr * Math.sqrt(Math.max(sx, sy, sz));
+    C[n * 4] = cx; C[n * 4 + 1] = cy; C[n * 4 + 2] = cz; C[n * 4 + 3] = r; n++;
+    if (cx - r < x0) x0 = cx - r; if (cx + r > x1) x1 = cx + r;
+    if (cy - r < y0) y0 = cy - r; if (cy + r > y1) y1 = cy + r;
+    if (cz - r < z0) z0 = cz - r; if (cz + r > z1) z1 = cz + r;
+  }
+  if (!n) { out.center.set(0, -1e5, 0); out.radius = 0; return out; } // (nothing left to draw)
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
+  let R = 0;
+  for (let i = 0; i < n; i++) { const d = Math.hypot(C[i * 4] - mx, C[i * 4 + 1] - my, C[i * 4 + 2] - mz) + C[i * 4 + 3]; if (d > R) R = d; }
+  out.center.set(mx, my, mz); out.radius = R + pad;
+  return out;
+}
+let _fit = new Float32Array(4096);
+
 export class ChunkManager {
   constructor(game) {
     this.game = game;
@@ -27,6 +56,7 @@ export class ChunkManager {
     this.chunks = new Map();
     this.pending = 0;
     this.radius = 3;
+    this.lod = { nearIn: NEAR_IN, nearOut: NEAR_OUT, midIn: MID_IN, midOut: MID_OUT };
     this.detailRadius = 115;
     this.enabled = true;
     this.workers = [];
@@ -105,6 +135,7 @@ export class ChunkManager {
       m.instanceMatrix.array.set(new THREE.Matrix4().makeTranslation(at.x, at.y - 30, at.z).elements);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
       m.frustumCulled = false;
+      if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; } // (and drawn into the shadow map as the blocks are: buildBlock)
       g.add(m);
     };
     for (const set of [F.near, F.lod1, F.bare0, F.bare1]) for (const t in set) one(set[t], PICKUP_TYPES[t] ? MATS.pickup : MATS[MAT_OF[t]] || MATS.static);
@@ -143,7 +174,7 @@ export class ChunkManager {
       if (d > (R + 1.4) * CHUNK) { this.unload(k, c); continue; }
       if (c.state !== 'ready') continue;
       const wasNear = c.tier === 'near', wasMid = c.tier === 'mid' || wasNear;
-      const tier = d < (wasNear ? NEAR_OUT : NEAR_IN) ? 'near' : d < (wasMid ? MID_OUT : MID_IN) ? 'mid' : 'far';
+      const L = this.lod, tier = d < (wasNear ? L.nearOut : L.nearIn) ? 'near' : d < (wasMid ? L.midOut : L.midIn) ? 'mid' : 'far';
       if (tier !== c.tier && tierBudget > 0) { tierBudget--; this.setTier(c, tier); }
       if (d < this.detailRadius && !c.detail) this.buildDetail(c);
       else if (d > this.detailRadius + 40 && c.detail) this.dropDetail(c);
@@ -177,8 +208,6 @@ export class ChunkManager {
     for (const c of b.chunks) if (this.chunks.get(this.key(c.cx, c.cz)) !== c) b.chunks.delete(c);
     const live = [...b.chunks].filter((c) => c.tier);
     if (!live.length) { if (!b.chunks.size) this.blocks.delete(b.k); return; }
-    let ys = 0; for (const c of live) ys += c.sphere.center.y;
-    const sphere = new THREE.Sphere(new THREE.Vector3((b.bx + 0.5) * CHUNK * 2, ys / live.length, (b.bz + 0.5) * CHUNK * 2), CHUNK * 1.42 + 40);
     const F = this.flora, winter = this.game.season === 'winter';
     const concat = (list, t) => {
       let n = 0; for (const c of list) { const it = c.data.inst[t]; if (it) n += it.m.length; }
@@ -194,7 +223,7 @@ export class ChunkManager {
       const mesh = new THREE.InstancedMesh(geo, mat, arr.m.length / 16);
       mesh.instanceMatrix = new THREE.InstancedBufferAttribute(arr.m, 16);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(arr.c, 3);
-      mesh.boundingSphere = sphere;
+      mesh.boundingSphere = fitSphere(geo, arr.m);
       mesh.matrixAutoUpdate = false;
       mesh.userData.type = t;
       // trees, shrubs and rocks cast their shadows (light.js); everything takes them
@@ -422,7 +451,7 @@ export class ChunkManager {
     const mesh = new THREE.InstancedMesh(geom, mat, n);
     mesh.instanceMatrix = new THREE.InstancedBufferAttribute(arr, 16);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    mesh.boundingSphere = c.sphere;
+    mesh.boundingSphere = fitSphere(geom, arr); // (padded for the sway and for parting round your legs)
     mesh.matrixAutoUpdate = false;
     mesh.userData.type = type;
     mesh.receiveShadow = true;

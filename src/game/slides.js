@@ -310,7 +310,7 @@ export class Slides {
       this.finishMove(R, smoothstep(0.1, 0.7, pe));
     }
     for (const B of E.wrecks) this.wreck(B, S, smoothstep(0.25, 0.85, pe));
-    if ((E.rg = (E.rg || 0) - dt) <= 0) { E.rg = 0.5; g.collapse?.regroundAll?.(); } // (the ground under what is coming down moves with it)
+    if ((E.rg = (E.rg || 0) - dt) <= 0) { E.rg = 0.5; g.collapse?.regroundAll?.(E.fin); } // (the ground under what is coming down moves with it)
     // the trees: over, and down with the ground
     const now = G.uTime.value;
     for (const T of E.trees) {

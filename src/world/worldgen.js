@@ -64,7 +64,7 @@ function roadQuery(x, z) {
 let lo = 0, hi = 1;
 
 export function initWorld(data) {
-  W = data;
+  W = data; forgetGround();
   GEO = makeGeology(W.seed); // functions: kept out of W, which is copied to the workers
   // the strata as the height grid weathered them, cell by cell (terrainGen weatherStrata): sample()
   // takes this coarse version out and puts the same weathering back at its own point, so a sandstone
@@ -845,12 +845,12 @@ export function height(x, z) { return sample(x, z, null); }
 // main.js, chunkWorker 'slides'). Each is { ...a site from W.slideSites, age, p }.
 // waiting hollows whose heads have begun to crack (game/slides.js warns of them)
 let cracks = [];
-export function setCracks(list) { cracks = (list || []).map((S) => prepSlide({ ...S, p: 0, age: 0 })); }
+export function setCracks(list) { cracks = (list || []).map((S) => prepSlide({ ...S, p: 0, age: 0 })); forgetGround(); }
 export function crackList() { return cracks; }
-export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); }
+export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); forgetGround(); }
 export function liveSlides() { return live; }
 // set how far a slide going right now has got (the main thread animates it; the workers only ever see 1)
-export function setSlideProgress(i, p) { if (live[i]) live[i].p = p; }
+export function setSlideProgress(i, p) { if (live[i] && live[i].p !== p) { live[i].p = p; forgetGround(live[i]); } }
 export function slidesAll() { return slideList; }
 // (the chunk workers lay a chunk's plants out as they stood before the slides that went while you were here,
 // so nothing outside a slide moves or changes its name when the chunk is built again, then let the ground go)
@@ -884,11 +884,31 @@ export function surgeAt(ri, along) {
 // (i+1,j)-(i,j+1) diagonal, exactly as the chunk meshes are built. What you stand on, and what things
 // are set on, so feet and trunks meet the drawn ground (height() has detail finer than the lattice).
 const LST = CHUNK / SEG;
+// The lattice's heights, kept as they are asked for: height() is the whole terrain model (the rivers, the
+// slides, the pads) and the same few corners are asked for again and again, every frame (your feet, the birds,
+// the animals). Kept a chunk's square at a time (48 lattice steps, 80 m), so what changes the ground can be
+// forgotten where it changes it: forgetGround(box) (a slide going: only the ground under it), or all of it.
+const LH = new Map(); // (chunk square -> its heights, NaN where not yet asked for)
+function latticeH(i, j) {
+  const ti = Math.floor(i / 48), tj = Math.floor(j / 48), tk = (ti + 512) * 1024 + (tj + 512);
+  let t = LH.get(tk);
+  if (t === undefined) { if (LH.size >= 400) LH.clear(); LH.set(tk, (t = new Float64Array(2304).fill(NaN))); }
+  const o = (j - tj * 48) * 48 + (i - ti * 48);
+  let h = t[o];
+  if (h !== h) h = t[o] = height(i * LST, j * LST);
+  return h;
+}
+// (box: { x0, x1, z0, z1 }: the heights under it, and the water near enough to it that its banks may cross it)
+function forgetGround(box = null) {
+  if (!box) { LH.clear(); WN.clear(); wnN = 0; return; }
+  const sq = (M, m) => { for (let i = Math.floor((box.x0 - m) / 80); i <= Math.floor((box.x1 + m) / 80); i++) for (let j = Math.floor((box.z0 - m) / 80); j <= Math.floor((box.z1 + m) / 80); j++) { const k = (i + 512) * 1024 + (j + 512), t = M.get(k); if (t && M === WN) wnN -= t.size; M.delete(k); } };
+  sq(LH, 2); sq(WN, 128);
+}
 export function groundAt(x, z) {
   const gx = x / LST, gz = z / LST, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
-  const h10 = height((i + 1) * LST, j * LST), h01 = height(i * LST, (j + 1) * LST);
-  if (fx + fz < 1) { const h00 = height(i * LST, j * LST); return h00 + (h10 - h00) * fx + (h01 - h00) * fz; }
-  const h11 = height((i + 1) * LST, (j + 1) * LST);
+  const h10 = latticeH(i + 1, j), h01 = latticeH(i, j + 1);
+  if (fx + fz < 1) { const h00 = latticeH(i, j); return h00 + (h10 - h00) * fx + (h01 - h00) * fz; }
+  const h11 = latticeH(i + 1, j + 1);
   return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
 }
 // debugging: the nearest river reach, copied out
@@ -927,11 +947,14 @@ export function bankCrest(x, z, cx, cz, w, lvl = 1e9) {
 // ground in between, within its reach. A reach never spreads over ground that belongs to a lower
 // one (the next meander loop down, a lower stream): there the lower water is what you'd find.
 // The drawn water (water.js) applies the same rule vertex by vertex.
+// spillCands: the reaches whose water could come out to (x, z) at all, as they are whatever the flood (each
+// one's crest of bank between, worked out the first time it is wanted); spillFrom: with the flood on them, the
+// highest whose water gets over its bank to here.
 const SPILL = [];
-function spillAt(x, z, h, F, nLvl, nRi, nI) {
+function spillCands(x, z, nLvl) {
   const a = segHash && segHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
   if (!a) return null;
-  SPILL.length = 0;
+  const out = [];
   for (const s of a) {
     if (s.cut && (x - s.cut[0]) * s.cut[2] + (z - s.cut[1]) * s.cut[3] > 0 || s.cut0 && (x - s.cut0[0]) * s.cut0[2] + (z - s.cut0[1]) * s.cut0[3] > 0) continue; // past a lip, or behind a start
     const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1, L = Math.sqrt(L2);
@@ -939,14 +962,42 @@ function spillAt(x, z, h, F, nLvl, nRi, nI) {
     const w = lerp(s.wa, s.wb, t), cx = s.ax + vx * t, cz = s.az + vz * t, dc = Math.hypot(x - cx, z - cz);
     if (dc >= lerp(s.ra, s.rb, t)) continue;
     // (under a fall the water is the pool's: the falling sheet itself isn't water you stand in)
-    const lvl = s.fall ? s.lb : lerp(s.la, s.lb, t), stage = lvl + (s.fall ? riseK(s.kfb, s.ksb, s.kdb, F) : riseK(lerp(s.kfa, s.kfb, t), lerp(s.ksa, s.ksb, t), lerp(s.kda, s.kdb, t), F)) + (surge ? surgeAt(s.ri, s.along + t * L) : 0);
-    if (h >= stage - 0.03) continue;
+    const lvl = s.fall ? s.lb : lerp(s.la, s.lb, t);
     if (nLvl < lvl - 0.4) continue; // the ground here belongs to lower water
-    SPILL.push({ stage, lvl, cx, cz, w, s, L, t });
+    out.push({ s, t, L, w, cx, cz, lvl, kf: s.fall ? s.kfb : lerp(s.kfa, s.kfb, t), ks: s.fall ? s.ksb : lerp(s.ksa, s.ksb, t), kd: s.fall ? s.kdb : lerp(s.kda, s.kdb, t), along: s.along + t * L, crest: undefined });
+  }
+  return out;
+}
+function spillFrom(o, F) {
+  if (!o.spill) return null;
+  SPILL.length = 0;
+  for (const q of o.spill) {
+    const stage = q.lvl + riseK(q.kf, q.ks, q.kd, F) + (surge ? surgeAt(q.s.ri, q.along) : 0);
+    if (o.h >= stage - 0.03) continue;
+    SPILL.push({ stage, lvl: q.lvl, cx: q.cx, cz: q.cz, w: q.w, s: q.s, L: q.L, t: q.t, q });
   }
   SPILL.sort((p, q) => q.stage - p.stage);
-  for (const c of SPILL) if (bankCrest(x, z, c.cx, c.cz, c.w, c.lvl) < c.stage) return c;
+  for (const c of SPILL) { if (c.q.crest === undefined) c.q.crest = bankCrest(o.x, o.z, c.cx, c.cz, c.w, c.lvl); if (c.q.crest < c.stage) return c; }
   return null;
+}
+// The water as the things floating in it feel it (game/collapse.js, debris.js, floodwreck.js): what waterAt
+// gives, on a half-metre lattice, the part of it that doesn't change with the flood (the lake or quarry, the
+// nearest reach, the ground, the banks between) kept for each point once worked out, and the flood as it stands
+// now put on it each time. Hundreds of pieces of a wreck ask every step, mostly of the same few places. Kept
+// until the ground changes (forgetGround: a slide, a crack). What you stand in and drink from (the player,
+// waterAt itself) is never taken from here.
+const WN = new Map(); let wnN = 0; // (chunk square -> its points; as forgetGround keeps them)
+export function waterNear(x, z) {
+  const qx = Math.round(x * 2), qz = Math.round(z * 2), k = (qx + 16384) * 32768 + (qz + 16384), tk = (Math.floor(qx / 160) + 512) * 1024 + (Math.floor(qz / 160) + 512);
+  let t = WN.get(tk);
+  if (t === undefined) { if (wnN >= 60000) { WN.clear(); wnN = 0; } WN.set(tk, (t = new Map())); }
+  let o = t.get(k);
+  if (o === undefined) { o = waterStatic(qx / 2, qz / 2); t.set(k, o); wnN++; }
+  if (ponds.length) {
+    const P = pondAt(o.x, o.z);
+    if (P) { if (o.hp === undefined) o.hp = height(o.x, o.z); if (o.hp < P.level) { const w = waterFrom(o, W.flood); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; } }
+  }
+  return waterFrom(o, W.flood);
 }
 // (a slide dam's pond, or the creek running into it if that stands higher: in a flood the creek comes in over
 // the pond's own level, and it is the creek's water that is drawn there)
@@ -957,32 +1008,45 @@ export function waterAt(x, z) {
   }
   return waterAtOwn(x, z);
 }
-function waterAtOwn(x, z) {
+function waterAtOwn(x, z) { return waterFrom(waterStatic(x, z), W.flood); }
+// What the water at a point is that the flood doesn't change: a quarry pond or a lake it is under, or the
+// nearest reach (copied out: height() reuses the query), the ground, and the reaches that could spill to it.
+function waterStatic(x, z) {
+  const o = { x, z, qp: quarryPond(x, z), lake: -1, found: false };
+  if (o.qp) return o;
   const lid = W.lakeId[cellIndex(x, z)];
-  const F = W.flood;
-  const qp = quarryPond(x, z);
-  const ice = W.ice || 0;
-  if (qp) return { level: qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
-  if (lid >= 0 && height(x, z) < W.lakes[lid].level) return { level: W.lakes[lid].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
+  if (lid >= 0 && height(x, z) < W.lakes[lid].level) { o.lake = lid; return o; }
   const r = riverQuery(x, z);
   // (far out over a flooded bottomland the nearest-reach hash may find nothing: then only a spill can)
-  const found = r.d < 1e8;
-  // copy out: height() below reuses the query
+  const found = o.found = r.d < 1e8;
   const fallSeg = found && W.rivers[r.ri]?.[r.i]?.fall, fallB = fallSeg ? W.rivers[r.ri][r.i + 1] : null;
-  const d = r.d, w = r.w, lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl, resp = r.resp, slope = r.slope, steepV = r.steepV, fx = r.fx, fz = r.fz, ord = r.ord, pool = r.pool, ri = r.ri, ii = r.i;
-  const rise = (fallB ? riseK(fallB.kf, fallB.ks, fallB.kd, F) : riseK(r.kf, r.ks, r.kd, F)) + (surge && found ? surgeAt(ri, W.rivers[ri]?.[ii]?.along ?? 0) : 0), stage = lvl + rise;
-  const sp = 0.5 + slope * 25 + Math.max(0, rise) * 1.4;
-  const rIce = ice * iceOf(steepV, resp, rise);
-  if (d < 1.5) {
-    const hg = height(x, z);
-    if (pool && hg > stage) return null; // the pond's shore
-    if (SLO.ovD > 0.3 && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
-    return { level: stage, fx, fz, speed: sp, w, ord, ice: rIce, ri, i: ii, vel: pool ? 0.05 : currentVel(stage - hg, steepV, rise) };
+  o.d = r.d; o.w = r.w; o.lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl; o.resp = r.resp; o.slope = r.slope; o.steepV = r.steepV; o.fx = r.fx; o.fz = r.fz; o.ord = r.ord; o.pool = r.pool; o.ri = r.ri; o.ii = r.i;
+  o.kf = fallB ? fallB.kf : r.kf; o.ks = fallB ? fallB.ks : r.ks; o.kd = fallB ? fallB.kd : r.kd;
+  o.along = found ? (W.rivers[r.ri]?.[r.i]?.along ?? 0) : 0;
+  if (o.d < 1.5) { o.hg = height(x, z); o.ovD = SLO.ovD; return o; } // (SLO: what sample() just found of a slide's toe here)
+  o.h = height(x, z);
+  o.spill = spillCands(x, z, o.lvl);
+  return o;
+}
+// the water at a point (waterStatic's) with the flood F on it
+function waterFrom(o, F) {
+  const ice = W.ice || 0;
+  if (o.qp) return { level: o.qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
+  if (o.lake >= 0) return { level: W.lakes[o.lake].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
+  const found = o.found, lvl = o.lvl, ri = o.ri, ii = o.ii;
+  const rise = riseK(o.kf, o.ks, o.kd, F) + (surge && found ? surgeAt(ri, o.along) : 0), stage = lvl + rise;
+  const sp = 0.5 + o.slope * 25 + Math.max(0, rise) * 1.4;
+  const rIce = ice * iceOf(o.steepV, o.resp, rise);
+  if (o.d < 1.5) {
+    const hg = o.hg;
+    if (o.pool && hg > stage) return null; // the pond's shore
+    if (o.ovD > 0.3 && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
+    return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : currentVel(stage - hg, o.steepV, rise) };
   }
-  const h = height(x, z);
-  const c = spillAt(x, z, h, F, lvl, ri, ii);
+  const h = o.h;
+  const c = spillFrom(o, F);
   if (!c) return null;
-  const S = c.s, own = found && S.ri === ri && Math.abs(S.i - ii) <= 6, out = !found || c.stage - lvl > 0.12 || !own || d > 6;
+  const S = c.s, own = found && S.ri === ri && Math.abs(S.i - ii) <= 6, out = !found || c.stage - lvl > 0.12 || !own || o.d > 6;
   // (the ice is the reach's own: the drawn sheet out here is that reach's, frozen or open with it)
   const cRise = c.stage - c.lvl, cSlope = lerp(S.sa, S.sb, c.t);
   return { level: c.stage, fx: (S.bx - S.ax) / c.L * 0.3, fz: (S.bz - S.az) / c.L * 0.3, speed: out ? 0.3 : sp, w: c.w, ord: S.ord, ice: ice * iceOf(cSlope, S.resp, cRise), flood: !found || c.stage - lvl > 0.12, ri: S.ri, i: S.i, vel: S.pool ? 0.05 : currentVel(c.stage - h, cSlope, cRise) * (out ? 0.3 : 1) };
@@ -1065,7 +1129,7 @@ export function inFootprint(x, z) {
 // stands past the edge of its levelled pad. [x, z, hx, hz, cos, sin], with a margin.
 let footHash = null;
 export function setFootprints(list) {
-  footHash = new Map();
+  footHash = new Map(); forgetGround();
   for (const f of list) {
     const r = Math.hypot(f[2], f[3]);
     for (let cx = Math.floor((f[0] - r) / SH); cx <= Math.floor((f[0] + r) / SH); cx++)
@@ -1113,7 +1177,7 @@ export function fieldAt(x, z) {
   return _field;
 }
 const _field = { f: 0, age: 0, P: null, d: 0 };
-export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; }
+export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; forgetGround(); }
 
 export function rockAt(x, z, h) { return GEO.layerAt(x, z, h); }
 // the opening of a cave: ground-mesh triangles here are left out so the passage can be seen into

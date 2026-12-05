@@ -135,6 +135,7 @@ export class Player {
     vm.rotation.set(-0.32, 0.15, 0.38);
 
     this.torchLight = new THREE.PointLight(0xff9a4a, 20, 34, 1.3);
+    this.torchLight.layers.enable(MASK_LAYER); // (post.js: every light is on the mask layer too)
     this.game.scene.add(this.torchLight);
   }
 

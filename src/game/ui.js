@@ -23,6 +23,12 @@ export class UI {
     }
     this.status = document.createElement('div'); this.status.className = 'status'; bw.appendChild(this.status);
     this.compass = $('compass').getContext('2d');
+    document.fonts?.ready?.then(() => { this._compassKey = null; }); // (its letters in their own face once it has come)
+    // the places' marks are symbols the type has none of: the first time each is drawn the browser looks
+    // through the system's fonts for one that has it, a hitch the moment a new kind of place comes on the
+    // compass. Drawn once here, where nobody sees it, at the sizes the compass and the map use.
+    { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'), all = Object.values(GLYPH).join('') + '•';
+      for (const f of ['15px serif', '22px serif', '30px serif']) { c.font = f; for (const ch of all) c.fillText(ch, 8, 40); } }
     this.seed = 1; this.wobT = 0;
     this.mapImg = null;
     this.mode = null;
@@ -98,9 +104,18 @@ export class UI {
   drawCompass() {
     const c = this.compass, g = this.game, P = g.player;
     const Wd = 560;
-    c.clearRect(0, 0, Wd, 44);
     const head = -P.yaw, ppr = Wd / Math.PI;
     const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+    // (drawn again only when something on it has moved by half a pixel: the heading, a place's bearing, the way out)
+    let key = Math.round(wrap(head) * ppr * 2) + ':' + g.discovered.size;
+    for (const s of W ? W.sites : []) {
+      if (!g.discovered.has(s.id) || s.kind === 'start' || s.kind === 'town') continue;
+      key += ',' + Math.round(wrap(Math.atan2(s.x - P.pos.x, -(s.z - P.pos.z)) - head) * ppr * 2) + (Math.hypot(s.x - P.pos.x, s.z - P.pos.z) > 1200 ? 'f' : '') + (Math.hypot(s.x - P.pos.x, s.z - P.pos.z) > 3500 ? 'F' : '');
+    }
+    { const t = g.knowsWayOut() ? g.extraction : null; if (t) key += ';' + Math.round(wrap(Math.atan2(t.x - P.pos.x, -(t.z - P.pos.z)) - head) * ppr * 2); }
+    if (key === this._compassKey) return;
+    this._compassKey = key;
+    c.clearRect(0, 0, Wd, 44);
     c.strokeStyle = 'rgba(243,154,44,0.7)'; c.lineWidth = 1.5;
     c.beginPath(); c.moveTo(20, 30); c.lineTo(Wd - 20, 30); c.stroke();
     c.font = '18px "IM Fell English SC", serif'; c.textAlign = 'center';

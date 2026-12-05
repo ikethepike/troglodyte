@@ -107,6 +107,21 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.scene = new THREE.Scene();
+    // The world's matrices, each frame, for only what needs them. The scene itself never moves: left to update
+    // its own matrix it would mark itself changed every frame and so force every object's world matrix to be
+    // worked out again, the thousand that never move among them. And what is hidden (the pooled animals, the
+    // pieces held for later) is passed over, and worked out whole the frame it shows again.
+    this.scene.matrixAutoUpdate = false;
+    this.scene.updateMatrixWorld = function (force) {
+      if (force) return THREE.Object3D.prototype.updateMatrixWorld.call(this, true);
+      const ch = this.children;
+      for (let i = 0; i < ch.length; i++) {
+        const c = ch[i];
+        if (!c.visible) { c.userData.__mwStale = true; continue; }
+        if (c.userData.__mwStale) { c.userData.__mwStale = false; c.updateMatrixWorld(true); }
+        else if (c.matrixWorldAutoUpdate) c.updateMatrixWorld(false);
+      }
+    };
     this.camera = new THREE.PerspectiveCamera(74, innerWidth / innerHeight, 0.1, 9000);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
@@ -170,7 +185,7 @@ class Game {
     this.input = new Input();
     this.lightPool = [];
     // a fixed pool (light count changes would recompile every shader); every light costs every pixel
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); this.scene.add(l); this.lightPool.push(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); l.layers.enable(MASK_LAYER); this.scene.add(l); this.lightPool.push(l); } // (post.js: every light on the mask layer too)
 
     this.state = 'loading';
     this.bound = HALF - 12;
@@ -219,6 +234,7 @@ class Game {
       WG.setFootprints(foot); WG.setSiteAges(ages); this.chunks.footprints(foot, ages);
     }
     this.env.sunField.init();
+    this.fire.buildFuels(); // (now, while the world is being made: the first time anything burns is no time to work out the whole range's fuels)
     this.far.init();
     this.beacons.init();
     this.work.init();
@@ -384,6 +400,8 @@ class Game {
     if (q === 'low') { this.chunks.radius = 2; this.chunks.detailRadius = 80; this.post.dpr = 1; this.maxScale = 0.75; G.uPopDist.value = 32; }
     else if (q === 'high') { this.chunks.radius = 4; this.chunks.detailRadius = 130; this.post.dpr = Math.min(dpr, 2); this.maxScale = 1; G.uPopDist.value = 50; }
     else { this.chunks.radius = 3; this.chunks.detailRadius = 112; this.post.dpr = Math.min(dpr, 1.5); this.maxScale = 1; G.uPopDist.value = 42; }
+    // (the full trees out to 100 m; on low, to 70 m: the rest the lighter model, which from that far is the same tree)
+    Object.assign(this.chunks.lod, q === 'low' ? { nearIn: 70, nearOut: 85 } : { nearIn: 100, nearOut: 118 });
     // wildfire smoke volume: a fraction of the scene's resolution and march steps (tools/smokeprof.mjs)
     const sm = this.post.smoke; if (sm) { [sm.res, sm.steps] = q === 'low' ? [0.25, 24] : q === 'high' ? [0.5, 48] : [0.35, 36]; }
     // the trees' own shadows near you (light.js): none on low; a bigger, sharper map drawn more often on high
@@ -1366,6 +1384,7 @@ class Game {
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
+    this.fire.ver++;
     this.nav.fromJSON(d.seen);
     this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
     this.structures.fromJSON(d.structs); // (the buildings as they were left: what fell, what burned, what the flood took)
@@ -1464,7 +1483,7 @@ class Game {
     const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
     box.setAttribute('color', new THREE.BufferAttribute(new Float32Array(box.attributes.position.count * 3).fill(1), 3));
     for (const m of [new THREE.MeshLambertMaterial({ color: 0x3a3a24, flatShading: true }), new THREE.MeshLambertMaterial({ color: 0x8a7a60 }), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })]) {
-      const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; g.add(mesh);
+      const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; mesh.castShadow = true; g.add(mesh);
     }
     this.scene.add(g);
     // every object visible and un-culled for one frame, so every program is linked *and used*
@@ -1477,7 +1496,14 @@ class Game {
     const unmarked = [];
     this.scene.traverse((o) => { if (o.isMesh && !o.layers.isEnabled(MASK_LAYER)) { unmarked.push(o); o.layers.enable(MASK_LAYER); } });
     r.setRenderTarget(this.post.rt);
-    try { r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera); } catch (e) { console.warn('warm-up', e); }
+    // (the shadow map drawn too, so what casts into it - the leaf cards, the buildings - has its depth programs
+    // now, not the first time one comes within its reach; and the wildfire's smoke volume, which is drawn only
+    // while something burns)
+    if (r.shadowMap.enabled) r.shadowMap.needsUpdate = true;
+    try {
+      r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera);
+      const sm = this.post.smoke; if (sm && !sm.active) { sm.active = true; sm.render(r, this.post.cam, 0); sm.active = false; }
+    } catch (e) { console.warn('warm-up', e); }
     r.setRenderTarget(null);
     for (const o of unmarked) o.layers.disable(MASK_LAYER);
     for (const o of hidden) o.visible = false;

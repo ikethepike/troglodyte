@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundAt, waterAt } from '../world/worldgen.js';
+import { groundAt, waterNear } from '../world/worldgen.js';
 import { boxCollider } from '../util/spatial.js';
 import { merge } from '../world/geometries.js';
 import { MATS as SMATS, STANDING } from '../world/structure/structure.js';
@@ -155,7 +155,7 @@ export class Debris {
     const g = this.game;
     p.vel.y -= G * dt;
     // in water: wood floats (half under) and goes with the current; the rest sinks and is shoved along the bottom
-    const w = waterAt(p.pos.x, p.pos.z), ext = p.h[0] * Math.abs(p.u[0].y) + p.h[1] * Math.abs(p.u[1].y) + p.h[2] * Math.abs(p.u[2].y);
+    const w = waterNear(p.pos.x, p.pos.z), ext = p.h[0] * Math.abs(p.u[0].y) + p.h[1] * Math.abs(p.u[1].y) + p.h[2] * Math.abs(p.u[2].y);
     p.wet = false;
     if (w && w.level > p.pos.y - ext) {
       p.wet = true;

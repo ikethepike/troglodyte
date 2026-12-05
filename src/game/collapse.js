@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { waterAt, height, CHUNK, SEG } from '../world/worldgen.js';
+import { height, CHUNK, SEG, waterNear } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbTouch, obbAabb } from '../world/structure/obb.js';
 
@@ -56,8 +56,16 @@ export class Collapse {
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) h[i * (n + 1) + j] = height((i0 + i) * L, (j0 + j) * L) - cy;
     return { cx, cz, R, R0, g: { n, R, cx, cy, cz, h } };
   }
-  // the ground moved under it (a slide): the height fields again
-  regroundAll() { for (const E of this.events) { E.patches = E.patches.map((P) => this.patch(P.cx, P.cz, P.R0)); this.post({ t: 'ground', id: E.id, grounds: E.patches.map((P) => P.g) }); } }
+  // the ground moved under it (a slide): the height fields again, of the patches the slide reaches (box: its
+  // x0, x1, z0, z1; without one, all of them)
+  regroundAll(box = null) {
+    const near = (P) => !box || !(P.cx + P.R < box.x0 - 10 || P.cx - P.R > box.x1 + 10 || P.cz + P.R < box.z0 - 10 || P.cz - P.R > box.z1 + 10);
+    for (const E of this.events) {
+      if (!E.patches.some(near)) continue;
+      E.patches = E.patches.map((P) => near(P) ? this.patch(P.cx, P.cz, P.R0) : P);
+      this.post({ t: 'ground', id: E.id, grounds: E.patches.map((P) => P.g) });
+    }
+  }
   // the box of a member in the world
   pose(S, m) {
     if (this._pc && this._pc.has(m)) return this._pc.get(m);
@@ -184,7 +192,7 @@ export class Collapse {
       const forces = [];
       E.keys.forEach((K, bk) => {
         if (!K) return;
-        const w = waterAt(K.p.x, K.p.z); if (!w || w.level < K.p.y - K.ext) return;
+        const w = waterNear(K.p.x, K.p.z); if (!w || w.level < K.p.y - K.ext) return;
         const sub = Math.min(1, Math.max(0, (w.level - (K.p.y - K.ext)) / (2 * K.ext + 1e-3))); if (sub <= 0) return;
         const rho = SMATS[K.m.mat]?.rho ?? 500, l = Math.hypot(w.fx, w.fz) || 1, sp = (w.vel ?? w.speed ?? 0), k = K.mass * 1.2 * sub;
         forces.push([bk, [(w.fx / l * sp - K.v.x) * k, 9.81 * K.mass * sub * Math.min(2.2, 1000 / rho) - K.v.y * k * 0.5, (w.fz / l * sp - K.v.z) * k]]);
