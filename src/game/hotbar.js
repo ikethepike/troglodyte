@@ -248,6 +248,8 @@ export class Hotbar {
     p *= 1 - Math.min(0.7, (g.runoff.at(r.ri, r.i).fast + (W.flood.slow || 0)) * 0.6);   // muddy flood water: they can't see the bait
     p *= env.weather.storm > 0.5 ? 0.5 : env.weather.rain > 0.2 ? 1.25 : 1;       // a light rain washes in food
     p *= 1 - (g.fishedOut?.(spot.x, spot.z) || 0);
+    // how many there are to catch: a creek killed out by ash or a hot summer has none, whatever the hour (creek.js)
+    const thick = g.creek.thick(spot.x, spot.z); p *= Math.min(1.1, thick * 1.25);
     this.fishing = true;
     g.toast(why || 'You bait the hook with a grub from a rotten log and settle in to wait.');
     g.fadeTo(() => {
@@ -258,11 +260,11 @@ export class Hotbar {
       g.markFished?.(spot.x, spot.z);
       if (Math.random() < p) {
         const n = Math.random() < 0.25 ? 2 : 1;
-        g.inv.add('fish', n);
+        g.inv.add('fish', n); g.creek.take(spot.x, spot.z, n);
         if (pool) g.learn?.('pool');
         if (rising > 0.12) g.learn?.('hatch');
         g.toast(n > 1 ? `Two brook trout in ${mins | 0} minutes, speckled red and blue.` : `A brook trout after ${mins | 0} minutes: small, cold, beautiful.`);
-      } else { if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
+      } else { if (thick < 0.15) { g.learn?.('creeklife'); g.toast(`${mins | 0} minutes and not a touch. No shadow moves in the pool, nothing turns over a leaf. There are no fish in this water.`); return; } if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
     }, 1.2);
   }
 

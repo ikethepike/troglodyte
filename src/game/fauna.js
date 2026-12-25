@@ -71,6 +71,7 @@ function makeBirdMesh(n) {
 }
 const mergeGeoms = (parts) => { const out = new THREE.BufferGeometry(); const P = [], C = []; for (const g of parts) { P.push(...g.attributes.position.array); C.push(...g.attributes.color.array); } out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return out; };
 
+const DEAD = new THREE.Euler();
 // brook trout: dark olive back marbled pale, red-orange belly, the lower fins edged white
 function troutGeometry() {
   const OL = [0.2, 0.22, 0.13], PALE = [0.55, 0.52, 0.36], BELLY = [0.72, 0.36, 0.16];
@@ -1030,7 +1031,13 @@ export class Fauna {
           if (stainAt(x, z) > 0.12) continue; // (nothing lives in mine water)
           const depth = w.level - g.groundY(x, z);
           if (depth < 0.25) continue;
-          const n = 2 + Math.floor(Math.random() * 3);
+          const q = g.creek.reachAt(x, z), th = g.creek.thick(x, z);
+          if (q && q.dead > 0.5) { // (a kill: belly up in the slack, till the coons have them)
+            for (let i = 0; i < Math.min(5, q.dead); i++) this.fish.push({ x: x + (Math.random() - 0.5) * 3, z: z + (Math.random() - 0.5) * 3, y: w.level + 0.01, yaw: Math.random() * 6.28, ph: 0, vx: 0, vz: 0, dart: 0, dead: true });
+            break;
+          }
+          if (Math.random() > th * 1.5) continue;
+          const n = 1 + Math.round(Math.random() * 3 * Math.min(1, th));
           for (let i = 0; i < n; i++) this.fish.push({ x: x + (Math.random() - 0.5) * 1.2, z: z + (Math.random() - 0.5) * 1.2, y: w.level - Math.min(depth * 0.6, 0.35), yaw: Math.atan2(-(w.fx || 0), -(w.fz || 1)), ph: Math.random() * 6, vx: 0, vz: 0, dart: 0, gone: false });
           break;
         }
@@ -1040,6 +1047,7 @@ export class Fauna {
     for (const f of this.fish) {
       if (f.gone) continue;
       const d = Math.hypot(f.x - P.x, f.z - P.z);
+      if (f.dead) { this.m4.makeRotationFromEuler(DEAD.set(0, f.yaw, 2.9)).setPosition(f.x, f.y, f.z); this.trout.setMatrixAt(n++, this.m4); if (n >= 10) break; continue; }
       if (!f.dart && d < (g.player.noise > 0.3 ? 6 : 3.5)) { f.dart = 0.01; const a = Math.atan2(f.x - P.x, f.z - P.z) + (Math.random() - 0.5); f.vx = Math.sin(a) * 4; f.vz = Math.cos(a) * 4; f.yaw = a; }
       if (f.dart) { f.dart += dt; f.x += f.vx * dt; f.z += f.vz * dt; if (f.dart > 0.6) { f.gone = true; continue; } }
       f.ph += dt * 6;

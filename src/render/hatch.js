@@ -143,7 +143,7 @@ export class Hatch {
       const w = waterAt(x, z); if (!w || w.quarry || w.flood || w.ice > 1) continue;
       const depth = w.level - height(x, z); if (depth < 0.3) continue;
       if (stainAt(x, z) > 0.2) continue;
-      const r = riverAt(x, z);
+      const r = riverAt(x, z); if (Math.random() > g.creek.thick(x, z) * 1.6) continue; // (none there, none rise)
       // the same water the pole finds them in: under the cut bank on the outside of a bend first
       const k = w.lake || r.pool ? 0.6 : r.curv * r.side < -0.15 ? 1 : depth > 0.6 ? 0.45 : 0.2;
       if (Math.random() > k) continue;

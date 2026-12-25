@@ -43,6 +43,7 @@ import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
+import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
 import { Wildfire } from './game/wildfire.js';
 import { Blowdown } from './game/blowdown.js';
@@ -169,6 +170,7 @@ class Game {
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
+    this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
     this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
     this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
     this.far = new FarLand(this);
@@ -244,6 +246,7 @@ class Game {
     this.runoff.init(recv);
     this.far.init();
     this.env.snow.init(this.env);
+    this.creek.init();
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -1200,7 +1203,7 @@ class Game {
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
         for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); }
-        this.fire.update(dt); this.runoff.update(dt);
+        this.fire.update(dt); this.runoff.update(dt); this.creek.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
@@ -1368,7 +1371,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
@@ -1409,7 +1412,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1626,7 +1629,7 @@ class Game {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
-    this.fire.update(dt); this.runoff.update(dt);
+    this.fire.update(dt); this.runoff.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);

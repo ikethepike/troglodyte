@@ -60,7 +60,7 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.
   - **Conditions:** muddy flood water spoils it. In winter you fish through a hole you chop in the ice.
-  - **Fishing out:** a pool gives up a fish or two, then needs a day.
+  - **Fishing out:** a pool gives up a fish or two, then needs a day. The creek itself holds only so many: see [the trout](#the-trout-srcgamecreekjs).
 
 ### Field notes
 The country teaches you, and you write it down the first time:
@@ -534,6 +534,14 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
+
+### The trout (`src/game/creek.js`)
+Every stream is cut into reaches of about 100 m (and at every fall). Each holds a count of brook trout against what its width, pools and bends would feed: about 7,500 in seed 7.
+- **Cold water.** A shaded headwater stays near the ground's own 11° all summer. The lower creek comes up with the air, and so does one whose shade has burned off. Over about 20° there is less room for trout, and over 22° they die.
+- **What kills a creek:** a hot dry summer, from the bottom up; a flood, in the fry; ash off a burn, in an afternoon (see [bare ground](#bare-ground-and-the-creeks-srcgamerunoffjs)). Nothing lives in mine water. For a day or so after a kill they lie belly up along the margins.
+- **How it comes back:** from the water it joins, a reach at a time, within a year. No fish goes up a fall.
+- **What goes by it:** the pole and the fish traps (which take real fish out), the shapes in the pools, the evening rise, and where a heron stands.
+- `tools/creektest.mjs` runs a year, a hot summer, a burn and the coming back.
 
 ### The snow (`src/render/snowfield.js`)
 Snow is a depth at each place, on a map of 32 m cells over the whole range, and each cell has its own weather.
@@ -1038,6 +1046,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
 - `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)
 - `blowtest.mjs`: a stand laid over by a storm: how many went down, the same fire run into it bare, green and cured, the rabbits it holds, and the save

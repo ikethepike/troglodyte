@@ -72,7 +72,7 @@ export class Debug {
       `  cloud ${f(env.weather.cloud)} rain ${f(env.weather.rain)} storm ${f(env.weather.storm)} fog ${f(env.weather.fog)}`,
       `  snow ${f(env.snowCover)} ice ${f(env.ice, 1)}cm glaze ${f(env.glaze)} frost ${f(env.frost)} moon ${f(env.moonLight)}`,
       `── FIRE  fuel ${FUELN[ft] ?? ft}  moisture ${fire.north ? f(fire.moisture(k)) : '?'}  burning ${fire.burning.size}  nearest ${f(fire.nearest, 0)}m`,
-      `── LIFE  deer ${deer}  bear ${g.fauna.bear.state}  turkeys ${g.fauna.turkeys.filter((t) => t.state !== 'off').length}  trout ${g.fauna.trout.count}`,
+      `── LIFE  deer ${deer}  bear ${g.fauna.bear.state}  turkeys ${g.fauna.turkeys.filter((t) => t.state !== 'off').length}  trout ${g.fauna.trout.count} (creeks ${g.creek.census().trout} of ${g.creek.census().room})`,
       `── YOU  hp ${f(st.health, 0)} warm ${f(st.warmth, 0)} food ${f(st.hunger, 0)} water ${f(st.thirst, 0)} energy ${f(st.energy, 0)}`,
       `  wet ${f(P.wet)} chill ${f(g.chill, 0)} sick ${f(g.sick, 0)} noise ${f(P.noise)}${P.crouch ? ' crouched' : ''}${env.indoor ? ' indoors' : ''}${g.inCave ? ' in cave' : ''}`,
       `  holding ${g.hotbar?.held ?? '-'}  near: ${near}`,

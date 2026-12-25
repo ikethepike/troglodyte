@@ -169,6 +169,8 @@ export const NOTES = {
   current: 'Water deeper than your knees and faster than a walk will take your feet. Cross where it spreads wide and shallow over gravel: at a riffle, at a ford.',
   brook: 'The little fast brooks off the high ground run clean, mostly.',
   pool: 'Trout lie in the deep pool under a cut bank, on the outside of a bend. Fish there, at dusk.',
+  creeklife: 'Trout are not in every creek. Ash off a burn or a hot dry summer kills one out, and it fills again from the water it joins, a reach at a time. Above a fall it fills slowly or not at all. Where a heron stands, there are fish.',
+  fishkill: 'Trout need cold water, and clean. A creek with its shade burned off runs warm by August; ash chokes them in an afternoon. Try the shaded water higher up, or another hollow.',
   nofish: 'Muddy water, warm water, the middle of a summer day: no fish will look at a hook.',
   dam: 'A mill dam or a beaver dam is a dry way across a creek.',
   ford: 'Where a river spreads wide and riffles white over gravel, it is shallow enough to wade.',
