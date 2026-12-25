@@ -29,8 +29,9 @@ export const G = {
   uSkyCol: { value: new THREE.Color(0.4, 0.4, 0.42) }, // the sky's colour, as still water reflects it
   uAmb: { value: 1 },          // the light about, 0 (a cave, a black night) .. ~1 (noon): for unlit shaders
   uTorchP: { value: new THREE.Vector4() }, // the torch: where (xyz) and whether lit (w)
-  uSnow: { value: 0 },        // ground snow cover 0..1
-  uSnowLine: { value: 9999 }, // altitude above which snow lies
+  uSnow: { value: 0 },        // the deepest snow cover anywhere, 0..1 (0: none to draw)
+  tSnow: { value: null },     // where it lies, over the whole range (snowfield.js)
+  uSnowOut: { value: new THREE.Vector2() }, // and beyond the range's edge: (mean cover, the middle height)
   uCrust: { value: 0 },       // snow frozen hard enough to skid on
   uWet: { value: 0 },         // surfaces darkened by rain
   uLeafTint: { value: new THREE.Vector3(1, 1, 1) }, // seasonal colour of foliage
@@ -118,11 +119,16 @@ export function sunPatch(sh, { ground = false, leaf = false } = {}) {
       ${ground ? 'reflectedLight.indirectDiffuse *= 1.0 - vSun.y * uShadowK.z * 0.3;' : ''}`);
 }
 
-// snow settles on up-facing surfaces above the snow line; rain darkens everything
-const SNOW_PARS = /* glsl */`
-uniform float uSnow; uniform float uSnowLine; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
-varying vec3 vWPos;
+// how much snow lies at a place, 0..1 (snowfield.js: 1 there is 40 cm, the map's white 1.6)
+export const SNOW_GLSL = /* glsl */`
+uniform sampler2D tSnow;
+float snowLies(vec3 p) { return uSnow > 0.0 ? min(1.0, texture2D(tSnow, p.xz * 0.000244140625 + 0.5).r * 1.6) : 0.0; }
 `;
+// snow settles on up-facing surfaces where it lies (snowfield.js); rain darkens everything
+const SNOW_PARS = /* glsl */`
+uniform float uSnow; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
+varying vec3 vWPos;
+${SNOW_GLSL}`;
 // (each part only when it is there at all: a summer's day doesn't pay for the snow's noise on every leaf;
 // with its amount at 0 each mix below leaves the colour exactly as it was)
 const SNOW_FRAG = /* glsl */`
@@ -130,14 +136,14 @@ const SNOW_FRAG = /* glsl */`
   vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   if (uSnow > 0.0) {
     float nz = vn(vWPos.xz * 0.9) * 0.6 + vn(vWPos.xz * 0.13) * 0.4;
-    float line = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + nz * 20.0);
-    float s = uSnow * line * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + uSnow * 0.25) * SKYK;
+    float lie = snowLies(vWPos); lie = clamp(lie + (nz - 0.5) * 0.5 * lie * (1.0 - lie) * 2.0, 0.0, 1.0); // (ragged where it thins)
+    float s = lie * smoothstep(0.25 + nz * 0.25, 0.75, wn.y + lie * 0.25) * SKYK;
     // the sun is to the south: as the snow goes, south-facing slopes melt out first and the
     // north-facing coves hold it longest (world +z is south)
-    s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.25 - uSnow) * 1.6, 0.0, 0.95);
+    s *= 1.0 - clamp(wn.z * smoothstep(0.0, 1.0, wn.y * 2.0) * (1.15 - lie) * 1.2, 0.0, 0.95);
     // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
     // open sunny ground and lies on in the hollows the winter sun never reaches)
-    s *= 1.0 - clamp((vSun.z - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9);
+    s *= 1.0 - clamp((vSun.z - 0.42) * (1.05 - lie) * 1.2, 0.0, 0.9);
     s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
     diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
@@ -154,7 +160,7 @@ const SNOW_FRAG = /* glsl */`
 `;
 function addSnowFrag(sh, trail = false, cover = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
-  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
+  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
@@ -492,7 +498,7 @@ export function makeTerrainMaterial() {
         if (uWet > 0.15 && wn.y > 0.975) {
           float pw = min(1.0, uWet * 1.7), pn = vn(vWPos.xz * 0.55) * 0.6 + vn(vWPos.xz * 1.7 + 5.0) * 0.4;
           hPuddle = smoothstep(0.64 - pw * 0.14 - TRAILK * 0.16, 0.7 - pw * 0.14 - TRAILK * 0.16, 1.0 - pn) * smoothstep(0.975, 0.992, wn.y) * smoothstep(0.25, 0.6, pw) * (1.0 - smoothstep(60.0, 110.0, distance(vWPos, uEye)));
-          hPuddle *= 1.0 - clamp(uSnow * 2.0 * smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y), 0.0, 1.0);
+          hPuddle *= 1.0 - min(1.0, snowLies(vWPos) * 2.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35, hPuddle);
         }
         dE = distance(vWPos, uEye);
@@ -510,7 +516,7 @@ export function makeTerrainMaterial() {
         // take your feet), it is dark with water and shines
         hSlick = 0.0;
         if (max(uWet, max(uGlaze, uCrust)) > 0.08 && dE < 90.0) {
-          float slope = sqrt(max(0.0, 1.0 - wn.y * wn.y)) / max(wn.y, 0.2), lies = clamp(uSnow * 2.0 * smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y), 0.0, 1.0);
+          float slope = sqrt(max(0.0, 1.0 - wn.y * wn.y)) / max(wn.y, 0.2), lies = min(1.0, snowLies(vWPos) * 2.0);
           float s = max(max(uWet * 1.4 * max(uAutumn * 0.8, uBare) * vWay.z, uWet * 0.5) * (1.0 - lies), max(uGlaze * 2.2, uCrust * 0.5 * lies));
           s *= slickHow(vWPos.xz) * mix(1.0, 0.2, 1.0 - smoothstep(0.7, 1.1, vWay.y * 4.0));
           hSlick = smoothstep(0.2, 0.75, s) * smoothstep(0.24, 0.38, slope) * (1.0 - face) * (1.0 - smoothstep(55.0, 90.0, dE));
@@ -559,7 +565,7 @@ export function makeWaterMaterial() {
     sh.uniforms.uFlood = G.uFlood;
     sh.uniforms.uFlash = G.uFlash; sh.uniforms.uFlashB = G.uFlashB;
     sh.uniforms.uIce = G.uIce;
-    sh.uniforms.uSnow = G.uSnow;
+    sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow;
     sh.uniforms.uDrought = G.uDrought;
     sh.uniforms.uSurge = G.uSurge; sh.uniforms.uSurgeL = G.uSurgeL;
     sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
@@ -586,7 +592,7 @@ export function makeWaterMaterial() {
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec2 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec2 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + SNOW_GLSL + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         // (past the chunks the far range draws the rivers itself; the sheet out there would only fight it for the depth)
         if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
@@ -657,7 +663,7 @@ export function makeWaterMaterial() {
           vec2 ip = vFlow.xy * vec2(0.5, 3.0);
           float crack = 1.0 - smoothstep(0.0, 0.035, abs(vn(ip * 0.8) - 0.5)) * 0.7 - (1.0 - smoothstep(0.0, 0.02, abs(vn(ip * 2.3 + 4.0) - 0.5))) * 0.3;
           vec3 ice = vec3(0.58, 0.62, 0.64) * (0.85 + 0.15 * vn(ip * 5.0)) * (0.75 + 0.25 * crack);
-          ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(uSnow * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
+          ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(snowLies(vWPos) * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
         }`);
     // the surface is never flat: small ripples carried on the current break the sun on it into glitter

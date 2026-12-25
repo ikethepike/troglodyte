@@ -91,7 +91,7 @@ Snow lying on open ground, and the mud and gravel along the water, take prints:
 - a bear's broad pad and five toes
 - turkey crosses
 
-A deer group you come across in the snow has left its back-trail behind it. New snowfall fills old prints in, and they melt out with the snow. Snow itself melts off the south-facing slopes first and lingers in the north-facing coves.
+A deer group you come across in the snow has left its back-trail behind it. New snowfall fills old prints in, and they melt out with the snow. Snow itself lies by its own map (see [the snow](#the-snow-srcrendersnowfieldjs)): off the south-facing slopes first, deep and late in the north-facing coves.
 
 ### Water is not all the same
 The drink prompt names where the water comes from, and that decides how likely it is to make you sick:
@@ -535,6 +535,16 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
+### The snow (`src/render/snowfield.js`)
+Snow is a depth at each place, on a map of 32 m cells over the whole range, and each cell has its own weather.
+- **It falls** where it is cold enough at that height: a cold rain in the valley is snow on the tops, with a line across the mountain between. Hemlocks hold a third of it up in their crowns.
+- **The wind** scours it off crests that face it and lays it down in the lee.
+- **It goes** by the warmth of the air, by the sun that place gets, and by rain falling on it. South slopes are brown while the north coves still lie deep.
+- **The melt runs off:** a warm rain on a deep pack brings the creeks up several times what the same rain does on bare ground.
+- **What it does** is by the depth where you, or it, stand: how hard the walking is, whether the ground takes a print, crust to slip on, how damp the litter lies for a fire, whether a deer flounders. Deer leave the deep ground for clear slopes, or yard under hemlock.
+- `env.snowAt(x, z)` is the cover at a place (0–1), `env.snowDepth` the depth (1 is 40 cm), and `env.snowCover` the share of the range covered; setting that lays the snow as a winter would leave it. The map is saved.
+- `tools/snowtest.mjs` runs a storm, a gale and a thaw by the clock.
+
 ### Bare ground and the creeks (`src/game/runoff.js`)
 Each stream answers the land above it. The world's own drainage (which 8 m cell drains to which) is kept, and the ground a fire has blackened or a slide has skinned is summed down it, so every point of every stream knows how much of its catchment is bare.
 - **The rain** has two fast stores (`environment.js`): the woods' own, which needs soaked ground before anything runs, and the one off bare ground, which fills in under a minute on dry ground. A stream takes from each by how bare its catchment is. A burned hollow comes down in a shower its neighbour doesn't notice.
@@ -902,7 +912,7 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
 - **Lit as the world is:** the shaders that light themselves (waterfall veils, foam and spray, the cave stream, footprints, falling leaves, campfire smoke) take the light about and the torch (`G.uAmb`, `G.uTorchP`), so nothing glows in a dark cave or at night.
 - **Settings** (pause menu): ink strength, colour (sepia ↔ the world's colours), contrast, hatching, and lightning flash.
 - **Valley mist:** an exponential height fog integrated along each view ray from the depth buffer, so mist pools in the hollows.
-- **Snow and rain:** snow settles on up-facing surfaces above an altitude snow line, and rain darkens surfaces.
+- **Snow and rain:** snow settles on up-facing surfaces where the snow map says it lies, and rain darkens surfaces.
 - **Performance:**
   - Everything that grows or lies on the ground is drawn from one pool (`world/florapool.js`): an instanced mesh for each kind at each level of detail, holding only what can be seen from where you stand. The lists are gone through again when you have moved a step or turned a few degrees, in about a millisecond.
   - Each tree has the detail its own distance asks for: every limb and spray to about 50 m, a model with a fifth of the triangles to about 120 m, and beyond that a picture of itself on two triangles (`render/impostors.js`: each kind drawn once at loading, from two sides, in leaf and bare). All the far trees are one draw call. The shrubs that fill the understory (laurel, rhododendron, blueberry, bramble) have a light model past about 24 m, crossed through the same stipple.
@@ -1028,6 +1038,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
 - `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)
 - `blowtest.mjs`: a stand laid over by a storm: how many went down, the same fire run into it bare, green and cured, the rabbits it holds, and the save
 - `landview.mjs`: photographs landforms at eye height (KIND=cliff: the tallest faces, square on from across the hollow; gorge: from the gorge floor looking upstream; shoal: from the bank) and reports how steep the drawn ground stands

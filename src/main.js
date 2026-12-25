@@ -243,6 +243,7 @@ class Game {
     this.blowdown.old();
     this.runoff.init(recv);
     this.far.init();
+    this.env.snow.init(this.env);
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -745,7 +746,7 @@ class Game {
       const ax = P.pos.x - Math.sin(P.yaw) * 1.8, az = P.pos.z - Math.cos(P.yaw) * 1.8;
       const w = waterAt(ax, az);
       if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
-      else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
+      else if (P.crouch && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
     if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
@@ -1044,7 +1045,7 @@ class Game {
   // does the ground here take a print? snow lying on open ground, or the mud and sand by the water
   printable(x, z, y) {
     if (this.inCave) return false;
-    if ((this.env.snowCover || 0) > 0.25 && y > (this.env.snowLineY ?? 1e9)) return true;
+    if (this.env.snowAt(x, z) > 0.25) return true;
     const info = this._pi || (this._pi = {});
     sample(x, z, info);
     return info.bar > 0.25 || (info.wet > 0.35 && info.riverD > -0.2 && info.riverD < 3);
@@ -1366,7 +1367,7 @@ class Game {
     for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k); else if (this.fire.state[k] === 3) burnt.push(-k - 1); // (negative: greened over)
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
-      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
+      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
@@ -1394,7 +1395,7 @@ class Game {
     d.worn.forEach((k) => this.worn.add(k));
     Object.assign(P.stats, d.stats); // (as you were: a rest that left you weak leaves you weak)
     this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
-    this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
+    if (d.snowMap) this.env.snow.fromJSON(d.snowMap); else this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
@@ -1593,7 +1594,7 @@ class Game {
     this.nature.cam = this.camera; this.nature.temp = this.inCave ? 12 : this.env.tempAt(P.pos.y);
     this.nature.lit = this.player.lightLevel;
     this.nature.update(dt, this.env, this.env.indoor, this.caves, this.player.pos);
-    this.tracks.update(dt, this.env);
+    this.tracks.update(dt, this.env, this.env.snowAt(this.player.pos.x, this.player.pos.z));
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }

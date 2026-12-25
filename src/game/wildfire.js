@@ -170,7 +170,7 @@ export class Wildfire {
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
     const env = this.game.env;
-    const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowCover * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
+    const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowAt(-HALF + ((k % GRID) + 0.5) * CELL, -HALF + (((k / GRID) | 0) + 0.5) * CELL) * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
     // the sun itself: litter the light is on dries through the day, and what lies in a ridge's shadow keeps
     // its damp, so a fire works round a mountain with the sun; with the leaves down nothing shades the
     // floor at all, which is why the fire seasons here are the fall and the early spring
@@ -207,7 +207,7 @@ export class Wildfire {
       const toBurnt = [];
       for (const [k, b] of this.burning) {
         // rain shortens the burn and finally drowns it
-        b.t += step * (1 + rain * 4 + env.snowCover);
+        b.t += step * (1 + rain * 4 + env.snowAt(b.x, b.z));
         if (b.t > b.life) { toBurnt.push(k); continue; }
         if (this.burning.size > 3500) continue;
         const x = k % GRID, y = (k / GRID) | 0;

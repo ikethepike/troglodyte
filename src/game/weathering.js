@@ -19,7 +19,8 @@ export class Weathering {
     this.t = 4 + Math.random() * 4;
     const wind = (env.weather.wind || 0) + (env.weather.storm || 0) * 0.8;
     if (wind > 0.7) this.gale(wind);
-    if ((env.snowCover || 0) > 0.55 && (env.weather.rain || 0) > 0.3 && env.precipSnow) this.snowLoad(env.snowCover);
+    const P = this.game.player.pos, snow = env.snowDepth(P.x, P.z);
+    if (snow > 0.7 && (env.weather.rain || 0) > 0.3 && env.precipSnow) this.snowLoad(Math.min(1, snow));
     if (Math.random() < 0.02) this.porch();
   }
   // the buildings near you (where you would see or hear it)

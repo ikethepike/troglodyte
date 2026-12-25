@@ -100,7 +100,8 @@ export class Ecology extends Web {
   context() {
     const g = this.game, env = g.env, S = this.S, hr = env.time * 24, F = W.flood || {};
     this.calendar(env.year ?? 2.5, env.yearN || 0);
-    S.snow = env.snowCover || 0; S.drought = W.drought || 0;
+    S.snow = env.snowCover || 0; if (env.snow.ver !== this.snv) { this.snv = env.snow.ver; const d = env.snow.d, a = this.snw ||= new Float32Array(EN * EN); for (let j = 0; j < EN; j++) for (let i = 0; i < EN; i++) { const k = j * 4 * EN + i * 2; a[j * EN + i] = Math.min(1.4, (d[k] + d[k + 1] + d[k + 2 * EN] + d[k + 2 * EN + 1]) / 4); } }
+    S.drought = W.drought || 0;
     S.flood = Math.max(F.fast || 0, F.slow || 0, (F.surge || 0) * 4);
     S.hr = hr; S.feed = hr < 9.5 || hr > 16.5 ? 1 : 0; S.night = env.dayFactor < 0.35 ? 1 : 0;
   }

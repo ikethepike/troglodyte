@@ -275,7 +275,7 @@ export class Fauna {
       D.pos.y = g.groundY(D.pos.x, D.pos.z);
       D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
       D.leader = k === 0 ? null : slots[k - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
-      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
+      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
     this.herd = G; G.live = true; this.herdN = 0; g.moment?.("deer");
@@ -304,7 +304,7 @@ export class Fauna {
     const active = hr < 9.5 || hr > 16.5 || Math.random() < 0.6;
     this.herdT -= dt;
     if (!this.deer.some(alive)) { this.release(); if (this.herdT < 0) { this.herdT = 5 + Math.random() * 8; this.spawnHerd(false); } }
-    const snow = clamp(((g.env.snowCover || 0) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
+    const snow = clamp((g.env.snowAt(P.pos.x, P.pos.z) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
     this.herdN = 0;
     for (const D of this.deer) {
       if (D.state === 'off') continue;
@@ -1183,7 +1183,7 @@ export class Fauna {
       if (Math.hypot(G.x - P.pos.x, G.z - P.pos.z) < 190 && (night || eco.carrion(G.x, G.z, 60) || (G.fat ?? 1) < 0.2)) this.spawnPack(G);
       return;
     }
-    const G = K.g, L = this.coyotes[0], snow = (g.env.snowCover || 0) > 0.5;
+    const G = K.g, L = this.coyotes[0], snow = g.env.snowAt(L.pos.x, L.pos.z) > 0.5;
     K.t += dt; K.push = Math.max(0, K.push - dt * 1.5);
     K.x = L.pos.x; K.z = L.pos.z; G.x = K.x; G.z = K.z;
     const pd = Math.hypot(L.pos.x - P.pos.x, L.pos.z - P.pos.z);

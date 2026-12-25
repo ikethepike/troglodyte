@@ -240,7 +240,7 @@ export class Player {
     const slickHere = (down = false) => {
       const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
       const raw = g.slides?.rawAt?.(this.pos.x, this.pos.z) || 0;
-      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = G.uCrust.value > 0 && this.pos.y > (env.snowLineY ?? -1e9) ? 0.5 : 0;
+      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = G.uCrust.value > 0 && env.snowAt(this.pos.x, this.pos.z) > 0.3 ? 0.5 : 0;
       const m = Math.max(leaves, glaze, clay, crust);
       this.slickKind = m === glaze ? 'on the ice' : m === leaves ? 'on the wet leaves' : m === crust ? 'on the crust' : raw > 0.3 ? 'in the raw mud of the slide' : 'in the wet clay';
       if (down) return m; // (once you are down you take the loose of it along with you)
@@ -308,8 +308,8 @@ export class Player {
     const slowF = this.slow || 0;
     speed *= 1 - slowF;
     // deep snow in the open drags at every step; under the trees it lies thinner
-    const snow = g.env.snowCover || 0;
-    if (snow > 0.3 && !surf.onFloor && this.pos.y > (g.env.snowLineY ?? -1e9)) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
+    const snow = g.env.snowDepth(this.pos.x, this.pos.z); // (1 = 40 cm: a drift in a north cove is worse than that)
+    if (snow > 0.3 && !surf.onFloor) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
     if (this.getupT > 0) { this.getupT -= dt; speed *= 0.1; } // (down, and getting up)
     if (this.buried > 0) { this.buried -= dt; speed = 0; if (this.buried <= 0) g.toast('You drag yourself up out of the dirt.'); }
 
@@ -463,7 +463,7 @@ export class Player {
           g.tracks.add(0, this.pos.x + Math.cos(yaw) * 0.12 * s, this.pos.y, this.pos.z - Math.sin(yaw) * 0.12 * s, yaw, s);
         }
       }
-      if (this.stepAcc > (sprint ? 2.2 : 1.7)) { this.stepAcc = 0; const snowy = (g.env.snowCover || 0) > 0.3 && this.pos.y > (g.env.snowLineY ?? 1e9);
+      if (this.stepAcc > (sprint ? 2.2 : 1.7)) { this.stepAcc = 0; const snowy = g.env.snowAt(this.pos.x, this.pos.z) > 0.3;
         g.audio?.step(this.wading > 0.1 || this.swimming || this.inWater ? 'water' : surf.ice ? 'ice' : surf.wood ? 'wood' : surf.cave || surf.rock ? 'rock' : surf.onFloor ? 'wood' : snowy ? 'snow' : 'leaf', sprint); }
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
@@ -580,7 +580,7 @@ export class Player {
     const hb = g.hotbar;
     if (hb) hb.raised = false;
     const lit = this.torchLit && (hb?.held === 'torch' || !hb);
-    if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || (g.env.snowCover || 0) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
+    if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || g.env.snowAt(this.pos.x, this.pos.z) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
     if (g.inv?.count?.('sticks') >= 2 && Math.random() < 0.5) { const n = 1 + (Math.random() < 0.4 ? 1 : 0); g.inv.remove('sticks', n); g.later?.(1.4, () => g.toast(n > 1 ? 'A couple of your sticks go off down the slope.' : 'A stick goes off down the slope.')); }
     // (said the once, with what to do about it; after that the fall speaks for itself)
     if (!carry && g.time - (this.fallTold ?? -1e9) > 300) { this.fallTold = g.time; g.toast(how === 'steep' ? 'Too steep to stand. Crouch to dig your heels in.' : `Your feet go ${how}. Crouch to dig your heels in.`); }

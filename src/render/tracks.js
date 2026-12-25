@@ -77,10 +77,10 @@ export class Tracks {
       this.attr.setY((this.i + N - 1) % N, this.cover - age);
     }
   }
-  update(dt, env) {
+  update(dt, env, snow = env.snowCover) {
     // fresh snow fills old prints: count snowfall
     if (env.precipSnow && env.weather.rain > 0.05) this.cover += env.weather.rain * dt / 120;
-    if (env.snowCover < 0.05) this.cover += dt / 60; // melted out
+    if (snow < 0.05) this.cover += dt / 60; // melted out
     this.u.uCover.value = this.cover;
     if (this.dirty) { this.mesh.instanceMatrix.needsUpdate = true; this.attr.needsUpdate = true; this.dirty = false; }
   }

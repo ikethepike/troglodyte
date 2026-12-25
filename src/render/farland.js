@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, MATS, sunPatch } from './materials.js';
+import { G, MATS, sunPatch, SNOW_GLSL } from './materials.js';
 import { W, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
 
@@ -110,7 +110,7 @@ export class FarLand {
     this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, uSnowLine: G.uSnowLine, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare, uWash: G.uWash });
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare, uWash: G.uWash });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tLand; uniform float uFarR, uHalf; uniform vec3 uEye;
@@ -129,7 +129,7 @@ export class FarLand {
           vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D tLand, tSunMap, uWash; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uSnowLine, uWet, uTime, uBare;
+          uniform sampler2D tLand, tSunMap, uWash; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare; uniform vec2 uSnowOut;${SNOW_GLSL}
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
           uniform sampler2D tNoise;
@@ -173,9 +173,10 @@ export class FarLand {
           vec3 c = mix(mix(floorC, meadow, grass), wood, can);
           c = mix(c, vec3(0.5, 0.46, 0.4) * (0.75 + 0.4 * vn(vWPos.xz * 0.08 + vWPos.y * 0.1)), rock * (1.0 - can * 0.5));
           // snow: on the open ground and the bare woods' floor; the conifers stand dark out of it
-          float sline = smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y + (stand - 0.5) * 40.0);
-          float snow = uSnow * sline * (1.0 - can * mix(mix(0.9, 0.6, uBare), 0.88, coniferK)) * (1.0 - rock * 0.6);
-          snow *= 1.0 - clamp((sm.a - 0.42) * (1.1 - uSnow) * 2.2, 0.0, 0.9) * (1.0 - vOut); // (thin snow goes first where the sun gets)
+          float lie = mix(snowLies(vWPos), clamp(uSnowOut.x * 1.3 + (vWPos.y - uSnowOut.y) * 0.004, 0.0, 1.0) * step(0.02, uSnowOut.x), vOut);
+          lie = clamp(lie + (stand - 0.5) * lie * (1.0 - lie) * 2.0, 0.0, 1.0);
+          float snow = lie * (1.0 - can * mix(mix(0.9, 0.6, uBare), 0.88, coniferK)) * (1.0 - rock * 0.6);
+          snow *= 1.0 - clamp((sm.a - 0.42) * (1.05 - lie) * 1.2, 0.0, 0.9) * (1.0 - vOut); // (thin snow goes first where the sun gets)
           c = mix(c, vec3(0.93, 0.93, 0.9), clamp(snow * 1.25, 0.0, 1.0));
           c *= 1.0 - uWet * 0.2;
           // a burn: black where the fire has been
