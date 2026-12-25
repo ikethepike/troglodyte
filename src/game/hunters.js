@@ -99,7 +99,7 @@ export class Hunters {
       const first = this.yr === undefined; this.yr = yr;
       if (!first || g.env.day > 3) for (const k in K) {
         for (const H of this.list.filter((q) => q.k === k && q.fat > 0.45)) for (let i = 0; i < K[k].kits; i++) if (this.list.filter((q) => q.k === k).length < K[k].cap && Math.random() < 0.5) { const p = this.room(k, H, 1500); if (p) { this.add(k, p.x, p.z, 0.5); E.count('born', k); } }
-        if (!this.list.some((q) => q.k === k)) { const p = this.room(k, null, 0); if (p) this.add(k, p.x, p.z, 0.6); }
+        for (let i = this.list.filter((q) => q.k === k).length; i < Math.ceil(K[k].n / 2); i++) { const p = this.room(k, null, 0); if (p) this.add(k, p.x, p.z, 0.6); } // (and where there are few left, strays from the next range over)
       }
     }
   }

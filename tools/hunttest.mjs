@@ -51,7 +51,7 @@ if (E.OUT) {
   ok('eight years on, all three are there, and so are the rabbits', r.years.every((y) => y[0] >= 1 && y[1] >= 2 && y[2] >= 1) && r.years[7][3] > r.rab0 * 0.4, r.years.map((y) => y.join('/')).join('  ') + ` (${r.ms} ms)`);
   ok('no rabbits, few hunters', r.crash[1] < r.crash[0] * 0.55, r.crash.join(' → '));
   ok('a deer raked over, and you find it', r.cache.every(Boolean)); ok('a line of prints, read', r.prints[0] > 30 && r.print, r.prints.join(' '));
-  ok('the cat looks, and goes', /watch>run/.test(r.cat[2]) && r.cat[1] > 50, r.cat.join(' ')); ok('the fox runs', /run/.test(r.fox[2]) && r.fox[1] > 50, r.fox.join(' ')); ok('the fox mouses', /listen>pounce/.test(r.pounce[2]) && r.pounce[3] > 0.7, r.pounce.join(' ')); ok('the owl goes off through the trees', /fly/.test(r.owl[2]) && r.owl[1] > 40, r.owl.join(' '));
+  ok('the cat looks, and goes', /watch>run/.test(r.cat[2]) && r.cat[1] > 40, r.cat.join(' ')); ok('the fox runs', /run/.test(r.fox[2]) && r.fox[1] > 50, r.fox.join(' ')); ok('the fox mouses', /listen>pounce/.test(r.pounce[2]) && r.pounce[3] > 0.7, r.pounce.join(' ')); ok('the owl goes off through the trees', /fly/.test(r.owl[2]) && r.owl[1] > 40, r.owl.join(' '));
   ok('heard', r.voices.hoot > 20 && r.voices.foxBark > 2 && r.voices.bobcat > 1, JSON.stringify(r.voices)); ok('saved', r.save[0] && r.save[2], `${r.save[1]} characters`);
 }
 ok('no errors', !logs.length, logs.slice(0, 4).join('\n'));

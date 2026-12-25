@@ -178,10 +178,10 @@ export class Beavers {
       C.food = Math.max(0, C.food - days * 0.006 * C.n * (se === 'winter' ? 1.4 : 1) + (se === 'spring' ? days * 0.012 : 0)); if (C.food > 1) C.food = 1;
       let burnt = 0; for (let a = 0; a < 6; a++) if (g.fire.state[cellIndex(C.x + Math.cos(a) * 28, C.z + Math.sin(a) * 28)] === 2) burnt++; if (burnt > 2) C.food = Math.min(C.food, 0.1);
       if (C.food < 0.15 && se !== 'winter' && Math.random() < days * 0.9) {
-        // cut out: up or down the valley to somewhere better
-        const S = this.site(C, 1300) || this.site(null, 0);
-        if (S) { if (D) { D.state = 'left'; D.left = this.now; } C.dam = 0; C.old = -1; C.food = 0.45 + this.wood(S.p.x, S.p.z) * 0.55; C.floods = 0; if (!this.lay(C, S, false)) C.food = 0.1; }
-        else if (Math.random() < 0.05) this.colonies.splice(this.colonies.indexOf(C), 1);
+        // cut out: up or down the valley to somewhere better (and they stay by the old one till they have found ground that will hold a pond)
+        let N = null; for (let t = 0; t < 4 && !N; t++) { const S = this.site(C, 1300) || this.site(null, 0); if (!S) break; const f = 0.45 + this.wood(S.p.x, S.p.z) * 0.55; if ((N = this.lay(C, S, false))) { if (D) { D.state = 'left'; D.left = this.now; } C.food = f; C.floods = 0; } }
+        if (N) continue;
+        if (Math.random() < 0.05) this.colonies.splice(this.colonies.indexOf(C), 1);
       }
     }
     // the kits come in spring, and the grown ones go

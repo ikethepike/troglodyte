@@ -50,7 +50,7 @@ ok('green, it holds a fire back', f.green.cells < f.bare.cells || f.green.flame 
 ok('cured, it burns far harder than the litter', f.cured.flame > f.bare.flame * 1.4 && f.cured.crown > f.bare.crown);
 ok('and is used up', f.cured.spent > 10);
 const r = await page.evaluate(() => {
-  const E = game.eco, B = game.blowdown, P = __P; B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < 64;) E.scars();
+  const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < 64;) E.scars();
   const c = E.ci(P.x, P.z), k1 = E.capR(c); const g = E.gap[c]; E.gap[c] = 0; const k0 = E.capR(c);
   const j = JSON.parse(JSON.stringify(B.toJSON())), s0 = B.down.reduce((a, b) => a + b, 0); B.patches = []; B.down.fill(0); B.fromJSON(j);
   return { g, k0, k1, s0, s1: B.down.reduce((a, b) => a + b, 0) };
