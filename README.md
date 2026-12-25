@@ -569,7 +569,7 @@ Fronts roll through on a cycle of a day or three:
 
 Also:
 - Summer afternoons can boil up a thunderstorm of their own.
-- Wind comes in gusts, which roll across the forest as visible waves. Trees lean, sway and flutter.
+- Wind comes in gusts, which roll across the forest as visible waves. Trees lean, every limb bends and swings from its own joint, and the leaves flutter.
 - Clear, calm nights pool cold air and fog in the hollows, a thermal belt: mid-slope is warmer than the valley floor.
 - Wind is stronger on ridges and summits and dies away in the sheltered coves. That changes your wind chill and how fast a fire runs.
 - Thunderheads with anvils and rain shafts build on the horizon upwind on stormy afternoons and ahead of cold fronts. Watch for them from high ground.
@@ -750,6 +750,7 @@ A creek's mouth keeps its own size, not the size of the river it joins, and cuts
 - **Leaves and bark:** a procedurally drawn atlas holds lobed oak, palmate maple, tulip-tree and ovate leaves, hemlock sprays, pine tufts, spruce bottlebrush and fern fronds, plus furrowed and birch bark. The ink pass turns bark texture into hand-drawn lines.
 - **A tree is one piece of wood.** Trunk and limbs are laid out first as one branching line, each limb leaving its parent along the parent's own grain and swinging out to its own; then the whole is given one continuous tapering skin, flared at the roots (`flora.js` skeleton, tube). Both levels of detail, and the bare winter tree, are skins on the same skeleton. Leaves are sprays set along the ends of the branches and lit by where they are in the crown, not by which way each card faces.
 - **Boulders** are broken along their bedding and joints: a flat top, near-upright sides, the odd corner knocked off.
+- **Limbs bend from where they join.** A limb wanders in a long sweep, bows under its weight and turns up at its end. In the wind it gives hardly at all in its thick butt and more and more toward its tip: the great limbs swing slowly from the trunk, the branches on them quicker from the limb, up and down as well as downwind, and the leaves ride along with the wood they grow on. Each corner of a tree carries its two joints, how far it turns about each and where it is in its swing (`flora.js` hang); the vertex shader does the turning (`materials.js` FLEX), and both levels of detail and the shadows swing together. The far pictures only lean. A tree's pace never changes with the wind, only how far it swings. `tools/flextest.mjs` checks, without a browser, that nothing stretches or comes apart in a gale; `tools/branchview.mjs` photographs single trees in a steady wind.
 - **Branch collision:** every limb thick enough to stop a person is a capsule. Limbs at body height push you aside, limbs below the knee are stepped over, and limbs overhead stop a jump. Foliage within arm's length dissolves rather than filling the screen, and soft plants part around your legs.
 - **Seasons:** foliage is tinted by season. Deciduous trees are bare in winter, but beech keeps its papery leaves. Fireflies come out on summer evenings, some flashing in unison, and leaves fall in the autumn wind.
 
