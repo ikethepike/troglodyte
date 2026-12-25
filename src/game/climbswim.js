@@ -84,7 +84,10 @@ export class ClimbSwim {
   // ------------------------------------------------------------------------------------------ the climb
   // tree: its collider (world/chunks.js), lift: how far your eye goes up. Returns the climb for main.js's look-out to run.
   start(tree, lift) {
-    const g = this.game, P = g.player, m = tree.mat, o = tree.mo, T = g.flora.near[tree.t].userData.trunk;
+    const g = this.game, P = g.player;
+    // (the view was turned to the tree by the note about it: that is over, and you were looking where you were before it)
+    const Gl = g.glance; if (Gl) { g.glance = null; P.yaw = Gl.yaw0; P.pitch = Gl.pitch0; const r = document.getElementById('glanceRing'); if (r) r.style.opacity = 0; }
+    const m = tree.mat, o = tree.mo, T = g.flora.near[tree.t].userData.trunk;
     const X = new THREE.Matrix4().fromArray(m, o), e = X.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; // (the last row carries the plant's own numbers)
     const sy = Math.hypot(e[4], e[5], e[6]), sr = Math.hypot(e[0], e[1], e[2]), y0 = e[13];
     // the bole at a height over its foot: its middle, in the world, and how thick it is
@@ -112,7 +115,7 @@ export class ClimbSwim {
     I.setColorAt(0, new THREE.Color().fromArray(tree.tint || [1, 1, 1], tree.tint ? (o / 16) * 3 : 0));
     I.frustumCulled = false; I.receiveShadow = true; g.scene.add(I);
     this.endClimb();
-    const C = this.climb = { n, S, lift, at, y0, sy, eye0, away, side, holds, mesh: I, m, o, last: 0, face: Math.atan2(away.x, away.z), yaw0: P.yaw, pitch0: P.pitch, turned: false, led: true, up: lift / UP_V, down: lift / DOWN_V };
+    const C = this.climb = { n, S, lift, at, y0, sy, eye0, away, side, holds, mesh: I, m, o, last: 0, eye: P.eyeH ?? P.height, face: Math.atan2(away.x, away.z), yaw0: P.yaw, pitch0: P.pitch, turned: false, led: true, up: lift / UP_V, down: lift / DOWN_V };
     // (at the top you turn to where you were looking; if that was at the bark, you turn your back to it)
     if (Math.abs(wrap(C.yaw0 - C.face)) < 1.1) { C.yaw0 = C.face + Math.PI; C.pitch0 = -0.05; }
     g.hotbar.raised = false;
@@ -142,14 +145,14 @@ export class ClimbSwim {
     const near = smooth(clamp(low / 0.8, 0, 1)) * smooth(clamp(high / 0.9, 0, 1)); // (in at the bark, between stepping up to it and leaning out at the top)
     const c = this._c ||= V(), l = this._l ||= V(), r = C.at(C.eye0 + y, c); lean(C.m, C.o, (C.eye0 + y) / C.sy, l);
     const sway = Math.sin(ph * Math.PI); // (over toward the hand that has you)
-    P.liftY = y;
+    P.liftY = y + (C.eye - (P.eyeH ?? P.height)) * near; // (started crouched, you straighten up on the way)
     P.swayX = (c.x + l.x + C.away.x * (r + BACK) - C.side.x * sway * 0.035 - P.pos.x) * near;
     P.swayZ = (c.z + l.z + C.away.z * (r + BACK) - C.side.z * sway * 0.035 - P.pos.z) * near;
     P.climbRoll = sway * 0.028 * near;
     // your eyes go to the work, up it or down it, and out over the country when you are there
     if (going || L.t < 0.8) {
       const top = high < 1.3 && L.phase !== 'down', yaw = top ? C.yaw0 : C.face, pitch = top ? C.pitch0 : low < 0.8 && L.phase === 'down' ? 0 : L.phase === 'up' ? 0.2 : -0.3;
-      if (C.led) { const e = 1 - Math.exp(-dt * (top ? 5 : 6)); P.yaw += wrap(yaw - P.yaw) * e; P.pitch += (pitch - P.pitch) * e; }
+      if (C.led) { const e = 1 - Math.exp(-dt * (top ? 5 : 6)); const d = wrap(yaw - P.yaw) * e; P.yaw += d; P.yawAcc += d; P.pitch += (pitch - P.pitch) * e; }
     }
     // up in the crown you see past the limbs about you, and the crowns at arm's length (they are under you). Not before:
     // it is the tree you are holding on to
@@ -215,7 +218,7 @@ export class ClimbSwim {
   // after the player has set the camera
   update(dt) {
     const g = this.game, P = g.player, out = g.fly || g.hideVM || P.dead || !!g.debugCam;
-    const swim = P.swimming && !P.dead && !g.fly;
+    const swim = P.swimming && !P.dead && !g.fly && !g.look; // (nor if the water has come up round the tree you are in)
     this.inK = clamp(this.inK + (swim && this.stow > 0.5 ? dt : -dt) * 3.2, 0, 1);
     this.stow = clamp(this.stow + (this.busy && !g.fly ? dt : -dt) * 4, 0, 1);
     if (!swim) this.go = Math.max(0, this.go - dt * 2);

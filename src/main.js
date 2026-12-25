@@ -330,6 +330,7 @@ class Game {
   setFly(on) {
     const P = this.player;
     if (on && !this.fly) {
+      this.dropLook();
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
@@ -563,7 +564,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead';
+    this.state = 'dead'; this.climbswim.hide();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }
@@ -696,8 +697,15 @@ class Game {
     const L = this.look; if (!L || L.phase === 'down') return;
     L.phase = 'down'; L.t = 0;
   }
+  // done with at once, wherever you had got to: set down somewhere else, taken off flying, the tree gone from under you
+  dropLook() {
+    if (!this.look) return;
+    this.climbswim.endClimb(); this.look = null; G.uHideR.value = 0;
+    const P = this.player; P.liftY = P.swayX = P.swayZ = 0;
+  }
   updateLook(dt) {
     const L = this.look, P = this.player, hb = this.hotbar;
+    if (L.tree && !L.tree.r) { this.dropLook(); this.toast('The tree goes from under you.'); return; } // (blown down, or gone with the hillside: aftermath.js, slides.js)
     L.t += dt;
     const CS = L.tree ? this.climbswim : null;
     if (CS) CS.step(L, dt);
@@ -705,7 +713,7 @@ class Game {
     else if (L.phase === 'down') {
       if (!CS) L.up = Math.max(0, 1 - L.t / 0.3);
       if (L.up <= 0) {
-        CS?.endClimb(); this.look = null; P.liftY = 0; G.uHideR.value = 0;
+        this.dropLook();
         if (L.tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) { P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.'); }
         else if (L.cells > 0) this.toast(L.cells * WG.CELL * WG.CELL / 1e6 < 0.005 ? 'Nothing new from up there.' : `You fix the lie of the land in your head (${(L.cells * WG.CELL * WG.CELL / 1e6).toFixed(2)} km² on your map).`);
         return;
@@ -1088,7 +1096,7 @@ class Game {
   glanceAt(at) {
     const P = this.player, p = at.pos || at;
     if (this.settings.glance === false || this.state !== 'playing' || this.glance || this.ui.mode) return false;
-    if (P.swimming || P.slide || P.hurtT > 0.2 || Math.hypot(P.vel.x, P.vel.z) > 4.5 || this.boat?.roughNow || this.fly) return false;
+    if (P.swimming || P.slide || P.hurtT > 0.2 || Math.hypot(P.vel.x, P.vel.z) > 4.5 || this.boat?.roughNow || this.fly || this.climbswim.busy) return false;
     const x = p.x, z = p.z, y = p.y ?? (groundAt(x, z) + 0.6);
     const ex = this.camera.position.x, ey = this.camera.position.y, ez = this.camera.position.z, d = Math.hypot(x - ex, z - ez);
     if (d < 1.4 || d > 2500) return false;

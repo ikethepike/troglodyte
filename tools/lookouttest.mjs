@@ -22,7 +22,7 @@ const prompt = await page.evaluate(() => document.getElementById('prompt').textC
 ok(/Climb the/.test(prompt) && /Q/.test(prompt), `the prompt names it: "${prompt}"`);
 ok(await page.evaluate(() => game.notes.has('climb')), 'and the field note is written');
 // face north and climb
-await page.evaluate(() => { window.__before = game.nav.seen.slice(); game.player.yaw = 0; game.player.pitch = 0.02; game.lookOut(); });
+await page.evaluate(() => { window.__before = game.nav.seen.slice(); game.glance = null; /* (or the climb gives you back the view from before it) */ game.player.yaw = 0; game.player.pitch = 0.02; game.lookOut(); });
 await page.waitForFunction(() => game.look?.phase === 'top', null, { timeout: 120000 }).catch(() => {}); // (hand over hand: some eight seconds of the game's time, more of yours on a slow machine)
 await page.waitForTimeout(400);
 const up = await page.evaluate(() => ({ cam: game.camera.position.y - game.player.pos.y, phase: game.look?.phase, cells: game.look?.cells, fog: game.env.weather.fog, rain: game.env.weather.rain, day: game.env.dayFactor, yaw: game.player.yaw, pitch: game.player.pitch, glance: !!game.glance, pos: [game.player.pos.x | 0, game.player.pos.z | 0] }));

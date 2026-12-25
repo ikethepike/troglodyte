@@ -144,6 +144,7 @@ export class Player {
   get eye() { return this.pos.y + this.height; }
 
   spawn(x, z, yaw = 0) {
+    this.game.dropLook?.();
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
@@ -174,7 +175,7 @@ export class Player {
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
     const low = g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
-    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
+    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
     if (sprint) speed = 6.6;

@@ -76,6 +76,23 @@ if (ONLY.includes('climb')) {
     // a hand on the mouse
     const led = await page.evaluate(() => { game.player.stats.energy = 90; game.lookOut(); step(60); game.player.look(400, 0); const a = game.player.yaw; step(60); const r = Math.abs(game.player.yaw - a); game.endLook(); let i = 0; while (game.look && i++ < 1500) step(1); return r; });
     ok(led < 1e-6, 'the view is yours as soon as you move it');
+    // what can cut a climb short
+    const cut = await page.evaluate(() => {
+      const g = game, P = g.player, out = {}, yaw = 0.4, T = g.nav.climbableTree(P.pos), x = P.pos.x, z = P.pos.z;
+      const clear = () => !g.look && !g.climbswim.climb && !P.liftY && !P.swayX && Math.hypot(g.camera.position.x - P.pos.x, g.camera.position.z - P.pos.z) < 0.1;
+      const up = (n = 150) => { P.stats.energy = 90; g.lookOut(); step(n); return !!g.climbswim.climb; };
+      const finish = () => { g.endLook(); let i = 0; while (g.look && i++ < 1500) step(1); };
+      // the glance the field note gives, still going when you start
+      P.yaw = yaw; g.settings.glance = true; g.glanceAt({ x: T.x + 4, y: P.pos.y + 6, z: T.z }); step(20); const had = !!g.glance; up(60);
+      out.glance = had && !g.glance && Math.abs(Math.sin(P.yaw - g.climbswim.climb.face)) < 0.05 && !g.glanceAt({ x: T.x + 30, y: P.pos.y + 6, z: T.z }); finish(); g.settings.glance = false;
+      // started crouched, C held
+      held(['KeyC']); step(40); up(1); let j = 0, y = g.camera.position.y; step(240, false, () => { j = Math.max(j, Math.abs(g.camera.position.y - y)); y = g.camera.position.y; }); held([]); out.crouch = j < 0.2 && !P.crouch; finish(); step(40);
+      up(); P.spawn(x, z, yaw); step(2); out.spawn = clear();
+      up(); g.setFly(true); step(5); out.fly = !g.climbswim.climb && !g.climbswim.grip.some((m) => m.visible); g.setFly(false); P.spawn(x, z, yaw); step(30);
+      up(); const r = T.r; T.r = 0; step(2); out.felled = clear(); T.r = r;
+      return out;
+    });
+    for (const [k, v] of Object.entries(cut)) ok(v, `cut short or crossed cleanly: ${k}`);
   }
 }
 
@@ -103,6 +120,8 @@ if (ONLY.includes('swim')) {
     ok(b.jump < 0.06 && b.eye > 0.12, `${name}: smoothly (${(b.jump * 100).toFixed(1)} cm a frame at most), your eye never under (${b.eye.toFixed(2)} m), ${b.v.toFixed(1)} m/s over the ground`);
     if (OUT) for (const q of [0.08, 0.3, 0.42, 0.6, 0.86]) { await page.evaluate((q) => { let i = 0; while (Math.abs(game.climbswim.phase - q) > 0.012 && i++ < 300) step(1); }, q); await shot(`${name}_swim_${q}`); }
   }
+  const dead = await page.evaluate(() => { const g = game; held([]); step(60); const was = g.climbswim.open.some((m) => m.visible), od = g.ui.openDeath; g.ui.openDeath = () => {}; g.onDeath('cold'); const now = g.climbswim.open.some((m) => m.visible); g.state = 'playing'; return { was, now }; });
+  ok(dead.was && !dead.now, 'dying in the water leaves no hands behind');
   const out = await page.evaluate(async () => { held([]); const s = WG.W().sites.find((q) => q.kind === 'start'); await put(s.x, s.z, 0); step(60); return { swim: game.player.swimming, stow: game.climbswim.stow, open: game.climbswim.open.some((m) => m.visible), vm: game.player.vm.visible }; });
   ok(!out.swim && out.stow === 0 && !out.open && out.vm, 'ashore, your hands are your own again');
 }
