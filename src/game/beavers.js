@@ -59,7 +59,7 @@ export class Beavers {
     if (this.dams.some((D) => D.state !== 'gone' && Math.hypot(D.x - x, D.z - z) < 130) || (W.dams || []).some((d) => Math.hypot(d.x - x, d.z - z) < 150)) return true;
     if (this.game.slides?.dams.some((D) => { const q = W.rivers[D.ri][D.iDam]; return Math.hypot(q.x - x, q.z - z) < 200; })) return true;
     if (W.sites.some((q) => q.kind !== 'beaver' && q.kind !== 'overlook' && Math.hypot(q.x - x, q.z - z) < 90)) return true;
-    for (const q of [...(W.fords || []), ...(W.crossings || []), ...(W.roadBridges || []), ...(this.game.fires || []), ...(this.game.shelters || [])]) if (Math.hypot(q.x - x, q.z - z) < 40) return true;
+    for (const q of [...(W.caves || []), ...(W.mines || []), ...(W.fords || []), ...(W.crossings || []), ...(W.roadBridges || []), ...(this.game.fires || []), ...(this.game.shelters || [])]) if (Math.hypot(q.x - x, q.z - z) < 40) return true;
     for (const q of W.rail || []) if (Math.hypot(q.x - x, q.z - z) < 90) return true;
     for (const L of W.roads || []) for (let i = 0; i < L.length; i += 3) if (Math.hypot(L[i].x - x, L[i].z - z) < 30) return true;
     return false;

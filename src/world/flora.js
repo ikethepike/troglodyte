@@ -352,14 +352,15 @@ function mossify(g, amt, moss = [0.27, 0.33, 0.13], seed = 3) {
 // A boulder as frost and a long creep downhill leave one: a lump split along a few flat faces, their edges worn round.
 // A ball of points is cut back to each plane in turn (cuts: how many; how deep they go), then lit smoothly over its
 // corners, so the faces read as faces and the edges as edges, not as the triangles it is made of.
-function boulder(seed, detail, col, cuts = 11, deep = 0.72) {
+// (sq: how far off square its joints may stand)
+function boulder(seed, detail, col, cuts = 11, deep = 0.72, sq = 0.55) {
   const rnd = mulberry32(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, planes = [], N = new Float32Array(p.count * 3), c = new Float32Array(p.count * 3), acc = new Map();
   // (a bed's top and its underside, the joints it broke along between them, standing near upright, and a corner or two
   // knocked off: out from its middle, a point of the stone lies on whichever of those planes is met first)
   planes.push([0.1 * (rnd() - 0.5), 1, 0.1 * (rnd() - 0.5), deep + 0.16 * rnd()], [0, -1, 0.08, 0.85]);
   const sides = cuts >> 1;
   for (let i = 0; i < cuts - 2; i++) {
-    const side = i < sides, a = (side ? (i + (rnd() - 0.5) * 0.55) / sides : rnd()) * 6.283, y = side ? (rnd() - 0.42) * 0.5 : 0.45 + rnd() * 0.5, l = Math.hypot(1, y);
+    const side = i < sides, a = (side ? (i + (rnd() - 0.5) * sq) / sides : rnd()) * 6.283, y = side ? (rnd() - 0.42) * 0.5 : 0.45 + rnd() * 0.5, l = Math.hypot(1, y);
     planes.push([Math.cos(a) / l, y / l, Math.sin(a) / l, side ? deep + rnd() * (0.95 - deep) : 0.9 + rnd() * 0.1]);
   }
   for (let i = 0; i < p.count; i++) {
@@ -974,11 +975,29 @@ function rockG(mossy) {
   if (mossy) mossify(g, 1, [0.26, 0.31, 0.13], 5);
   return merge([g], false);
 }
+// two leaves of one bed, broken off together: wide, low, square-edged (shale and limestone part like this)
+function slabrock() {
+  const P = [boulder(61, 2, [0.5, 0.48, 0.44], 9, 0.74).applyMatrix4(M(0, -0.22, 0, 0, 0, 0, 1.12, 0.62, 0.95)), boulder(64, 2, [0.54, 0.52, 0.47], 9, 0.7).applyMatrix4(M(0.12, 0.34, -0.06, 0.05, 0.5, -0.04, 0.88, 0.4, 0.74))].map((g) => mergeVertices(g));
+  const g = merge(P, false); g.userData.parts = P.map((q) => q.attributes.position.count);
+  return g;
+}
+// a corestone: rock with no beds in it rots inward from its joints and what is left in the middle is round; so is
+// what a creek has rolled
+function roundrock() {
+  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const t = 0.97 + 0.07 * Math.sin(x * 2.3 + 1.1) * Math.cos(z * 2.1 - 0.4) + 0.05 * Math.sin(y * 3.1 + x * 1.7) + 0.02 * Math.sin(z * 7.1 + y * 5.3), sq = 1 / Math.pow(x ** 4 + y ** 4 + z ** 4, 0.09); // (a little square yet)
+    p.setXYZ(i, x * t * sq * 0.92, y * t * sq * 0.84, z * t * sq * 0.88);
+  }
+  return merge([prep(g, [0.5, 0.48, 0.44], null, 0.1)]);
+}
 function outcrop() {
   const rnd = mulberry32(131);
   const P = [];
-  // (four slabs of one bed after another, broken back along their joints)
-  for (let i = 0; i < 4; i++) P.push(mergeVertices(boulder(40 + i, 2, [0.52, 0.5, 0.45], 8, 0.72).applyMatrix4(M((rnd() - 0.5) * 1.6, 0.3 + i * 0.35, (rnd() - 0.5) * 1.6, (rnd() - 0.5) * 0.4, rnd() * 3, (rnd() - 0.5) * 0.3, 1.6 + rnd() * 0.6, 0.55, 1.2 + rnd() * 0.4)), 1e-5));
+  // (four beds, one on another, each broken back along the same two sets of joints: square to them, and a little further
+  // back the higher it lies)
+  for (let i = 0; i < 4; i++) P.push(mergeVertices(boulder(40 + i, 2, [0.52, 0.5, 0.45], 8, 0.72, 0.16).applyMatrix4(M((rnd() - 0.5) * 1.3, 0.3 + i * 0.35, (rnd() - 0.5) * 1.3, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.14, (rnd() - 0.5) * 0.05, 2.05 - i * 0.17 + rnd() * 0.35, 0.55, 1.6 - i * 0.14 + rnd() * 0.3)), 1e-5));
   const g = merge(P, false); g.userData.parts = P.map((q) => q.attributes.position.count); // (chunks.js rockColliders takes each slab's own edges)
   mossify(g, 0.55, [0.36, 0.38, 0.22], 7); // lichen and moss on the ledges
   return g;
@@ -1432,7 +1451,7 @@ export function buildFlora() {
     xfern: fernRosette(89, 13, 0.55, 0.9, 0.4, 0.45, 0.34, [0.2, 0.27, 0.13]),
     grass: grassTuft(), goldenrod: goldenrod(), aster: aster(), reeds: reeds(), moss: moss(), mayapple: mayapple(), trillium: trillium(),
     branchfall: branchfall(), log: mossyLog(), stump: stump(), shroom: shroomDecor(), pebbles: pebbles(),
-    rock: rockG(false), mrock: rockG(true), outcrop: outcrop(), windthrow: windthrow(),
+    rock: rockG(false), mrock: rockG(true), slabrock: slabrock(), roundrock: roundrock(), outcrop: outcrop(), windthrow: windthrow(),
     sticks: sticks(), stone: stone(), mushroom: mushroom(), berry: berryShrub(), sang: sangPlant(),
     broomsedge: broomsedge(), sumac: sumac(false), cedar: cedar(), apple: broadleafTree(SPECIES.apple, 211, false),
     fencepost: fencePost(false), fencewire: fencePost(true), oldstump: oldStump(),

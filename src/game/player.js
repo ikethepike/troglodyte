@@ -172,7 +172,8 @@ export class Player {
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
-    this.crouch = (input.key('KeyC') || !!g.boat?.aboard) && !this.swimming; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
+    const low = g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
+    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
     if (sprint) speed = 6.6;
@@ -187,7 +188,7 @@ export class Player {
     // water
     const surf = g.surfaceInfo(this.pos.x, this.pos.z, this.pos.y);
     const ground = surf.ground;
-    const water = surf.ice ? null : g.waterAt(this.pos.x, this.pos.z);
+    const water = surf.ice ? null : g.waterHere(this.pos.x, this.pos.z, this.pos.y);
     // thin ice: it creaks, and under a moving weight it may give way
     if (surf.ice && surf.ice < 4 && this.onGround) {
       const moving = Math.hypot(this.vel.x, this.vel.z) > 0.5;
@@ -343,18 +344,19 @@ export class Player {
     const wantX = nx, wantZ = nz;
 
     // limbs first (they only nudge), then trunks, rocks and walls have the final say
-    const lr = resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
+    const within = g.inUnder; // (inside the hill: the woods on top of it are nothing to you)
+    const lr = within ? { x: nx, z: nz, hits: 0, ceil: false } : resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
     nx = lr.x; nz = lr.z;
     if (lr.ceil && this.vel.y > 0) { this.vel.y = 0; ny = Math.min(ny, this.pos.y); }
     if (lr.hits && Math.hypot(this.vel.x, this.vel.z) > 2.5 && Math.random() < dt * 3) g.audio?.brush?.();
-    const res = resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y, true);
+    const res = resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y, true, !!within);
     nx = res.x; nz = res.z;
     this.slow = this.slide ? 0 : res.slow;
     if (res.slow > 0.25 && Math.hypot(this.vel.x, this.vel.z) > 1.2 && Math.random() < dt * 2.5) g.audio?.brush?.(); // (shouldering through brush)
     // rocks (stumps, fallen trunks), by the shape they are drawn: no move takes you further into one than you are
     // (you slide round it along its flank); against one (stepped off its top and dropped down beside it, set down
     // there), you are eased out of it
-    if (g.rockTops) {
+    if (g.rockTops && !within) {
       const rr = this.radius * 0.95, y = this.pos.y, p0 = rockBlocked(g.rockTops, this.pos.x, this.pos.z, y, rr) + 1e-4;
       if (rockBlocked(g.rockTops, nx, nz, y, rr, _out) > p0) {
         // along its flank: the move less what of it goes in (the way out of where it would put you is the flank's normal)
@@ -370,8 +372,10 @@ export class Player {
       if (pen > 0) { const l = Math.hypot(_out.px, _out.pz); if (l > 1e-6) { const k = Math.min(pen, 2.5 * dt) / l; if (rockBlocked(g.rockTops, nx + _out.px * k, nz + _out.pz * k, y, rr) < pen) { nx += _out.px * k; nz += _out.pz * k; } } }
     }
     nx = clamp(nx, -g.bound, g.bound); nz = clamp(nz, -g.bound, g.bound);
-    if (g.mine && g.mine.active) {
-      const r = g.mine.resolve(nx, nz, this.radius); nx = r.x; nz = r.z;
+    // the walls of a cave or a mine, and its roof over your head (in the water too, if that is where it has you)
+    if (within) {
+      const r = within.cave.resolve(nx, nz, this.radius); nx = r.x; nz = r.z;
+      const top = within.ceil - (this.swimming ? 1.6 : this.crouch ? 1.2 : 1.78); if (ny > top && this.vel.y > 0) { ny = Math.max(this.pos.y, top); this.vel.y = 0; }
     }
     // what you ran into: a slide stopped by a trunk or a rock hurts by how hard it stopped you
     const blocked = Math.hypot(wantX - nx, wantZ - nz) / Math.max(dt, 1e-3);
@@ -471,7 +475,7 @@ export class Player {
     this.eyeH = lerp(this.eyeH ?? this.height, this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
-    if (this.swimming && this.torchLit) { this.torchLit = false; g.toast('Your torch hisses out in the river.'); g.audio?.hiss(); }
+    if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }
     if (this.lanternLit) { st.oil = Math.max(0, st.oil - dt * 0.05); if (st.oil <= 0) { this.useLantern = false; g.toast('The lantern runs dry.'); } }
     if (this.torchLit) {
       const rain = g.env.indoor ? 0 : g.env.weather.rain;
@@ -486,6 +490,7 @@ export class Player {
     const bobX = Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
     let shake = g.shake || 0;
     cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
+    if (g.inUnder && !g.look) cam.position.y = Math.min(cam.position.y, Math.max(this.pos.y + 0.3, g.inUnder.ceil - 0.24)); // (never up into the rock)
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;
     // a slide throws the view about: tipped back and rolling as you go, more the faster
@@ -548,6 +553,7 @@ export class Player {
       this.torchLight.position.copy(this.torchWorld).add(new THREE.Vector3(0, 0.1, 0));
       this.torchLight.color.setRGB(1.0, 0.72, 0.4);
     } else this.torchLight.color.setRGB(1.0, 0.6, 0.29);
+    if (g.inUnder) this.torchLight.position.y = Math.min(this.torchLight.position.y, Math.max(this.pos.y + 0.6, g.inUnder.ceil - 0.42)); // (held down under a low roof, not up through it)
     this.torchLight.intensity = ti;
     this.torchLight.distance = 34;
   }

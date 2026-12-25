@@ -203,6 +203,7 @@ export class ChunkManager {
     g.setAttribute('color', new THREE.BufferAttribute(d.terr.col, 3));
     g.setAttribute('aTrail', new THREE.BufferAttribute(d.terr.trl, 1));
     g.setAttribute('aWay', new THREE.BufferAttribute(d.terr.way, 4, true));
+    g.setAttribute('aGeo', new THREE.BufferAttribute(d.terr.geo, 4));
     if (d.terr.hole) {
       const N = SEG + 1, idx = [];
       for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
@@ -249,7 +250,7 @@ export class ChunkManager {
       cp.x = cp.x0 + (cp.nx - 1) * CAP_CELL / 2; cp.z = cp.z0 + (cp.nz - 1) * CAP_CELL / 2; cp.br = Math.hypot(cp.nx, cp.nz) * CAP_CELL / 2;
       this.game.rockTops.insert(cp); c.caps.push(cp);
     }
-    for (const t of ['rock', 'mrock', 'outcrop']) {
+    for (const t of ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop']) {
       const it = d.inst[t]; if (!it) continue;
       const geo = F.near[t];
       if (!geo._parts) {
