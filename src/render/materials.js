@@ -10,12 +10,15 @@ export const G = {
   uIce: { value: 0 },
   uFarR: { value: 1e6 },       // where the far range has fully taken over from the chunks (farland.js)
   uSunUp: { value: 0 },        // the sun's own strength on what it reaches, 0 at night
+  uImpBare: { value: 0 },      // winter: the far trees' pictures are the bare ones
   uBare: { value: 0 },         // leaf-off: the far woods as grey twigs
   uAutumn: { value: 0 },       // fall colour: species palette across the canopy
   uGlaze: { value: 0 },
   uFrost: { value: 0 },
   uDrought: { value: 0 },      // baseflow failing: small creeks drop in a dry spell        // hoarfrost after a clear, cold night        // freezing-rain glaze on everything out of doors          // ice on still water, 0..1 (≈ thickness / 10 cm) // wind integrated over time (drift of particles)
   uPopDist: { value: 40 },
+  uLod: { value: new THREE.Vector4(48, 8, 120, 18) }, // where a tree's full model gives way to the light one, and that to its picture (distance, width of the crossing; twice): world/florapool.js
+  tNoise: { value: null },     // the hash lattice the shaders' value noise reads (post.js InkPost draws it)
   uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
   uFlood: { value: 0 },
   uSurge: { value: new THREE.Vector4(-9, 0, 0, 0) }, // a slide dam's breach running down one stream: (stream, from, front, height); worldgen surgeAt
@@ -45,22 +48,27 @@ export const G = {
 
 const NOISE_GLSL = /* glsl */`
 float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
-float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
+uniform sampler2D tNoise; // (the same lattice drawn once: one filtered look-up for four hashes; post.js vnt)
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; }
 `;
 
 // The clouds are one field over the whole range, in metres at their own height: the sky draws it, and the
 // ground under a cloud is in its shadow (the same field, looked up along the sun's ray).
 export const CLOUD_GLSL = /* glsl */`
+#ifdef CLOUD_TEX
+uniform sampler2D tNoise;
+float hsN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; }
+#else
 float hsH(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float hsN(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(hsH(i),hsH(i+vec2(1,0)),f.x), mix(hsH(i+vec2(0,1)),hsH(i+vec2(1,1)),f.x), f.y); }
+#endif
 float hCloud(vec2 p){ p *= 0.0006; return hsN(p) * 0.5 + hsN(p * 2.3 + 11.0) * 0.28 + hsN(p * 5.1 + 3.0) * 0.14 + hsN(p * 11.3 + 7.0) * 0.08; }
 float hCover(float n, float c){ return smoothstep(0.66 - c * 0.5, 0.9 - c * 0.42, n); }
 `;
 // How much of the sun (or the moon) reaches a point: the ridges between it and the light (the range's own
 // shadow, light.js SunField), and the clouds. Worked out at the vertices: both are broad.
-const SUN_VERT = CLOUD_GLSL + /* glsl */`
+const SUN_VERT = '#define CLOUD_TEX\n' + CLOUD_GLSL + /* glsl */`
 uniform sampler2D tSunMap; uniform vec3 uSunDirW; uniform vec4 uCloudK; uniform float uCloudAlt, uWorldK;
 varying vec3 vSun; // (the sun reaching here now, the canopy overhead, the sun this place gets in a day)
 vec3 hSunAt(vec3 wp){
@@ -89,7 +97,7 @@ if (!LIGHTS_BEGIN.includes('hFar')) console.error('materials: three\'s direction
 // ground: canopy shade beyond the shadows' reach, and less of the sky under the trees; leaf: foliage takes
 // its own shadows lightly (a leaf card shadowing its neighbour is noise, not form)
 export function sunPatch(sh, { ground = false, leaf = false } = {}) {
-  for (const k of ['tSunMap', 'uSunDirW', 'uCloudK', 'uCloudAlt', 'uWorldK', 'uEye', 'uShadowK']) sh.uniforms[k] = G[k];
+  for (const k of ['tSunMap', 'uSunDirW', 'uCloudK', 'uCloudAlt', 'uWorldK', 'uEye', 'uShadowK', 'tNoise']) sh.uniforms[k] = G[k];
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\n' + SUN_VERT)
     .replace('#include <worldpos_vertex>', `
@@ -143,7 +151,7 @@ const SNOW_FRAG = /* glsl */`
 `;
 function addSnowFrag(sh, trail = false, cover = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
-  sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
+  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
@@ -158,7 +166,8 @@ const HEAD = HEAD_NOISE + /* glsl */`
 uniform vec2 uWindOff;
 uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
 uniform vec3 uEye; // (the eye, not whichever camera is drawing: the shadow pass draws from the sun)
-varying float vIRand; varying float vBloom; varying float vPop;
+uniform vec4 uLod;
+varying float vIRand; varying float vBloom; varying vec2 vBand; // (which of the stipple's dots it is drawn through: from, to)
 varying vec3 vWPos;
 float easeBack(float x){ float c1=1.70158; float c3=c1+1.0; float y=x-1.0; return 1.0 + c3*y*y*y + c1*y*y; }
 `;
@@ -168,7 +177,7 @@ const BEGIN = /* glsl */`
 vec2 windOff = vec2(0.0);
 vIRand = 0.0;
 vBloom = 0.0;
-vPop = 1.0;
+vBand = vec2(0.0, 1.0);
 #ifdef USE_COLOR
   // blossoms are keyed by vertex colour (r≈1, g≈.5); out of season they collapse away
   if (color.r > 0.93 && abs(color.g - 0.5) < 0.06) {
@@ -183,22 +192,33 @@ vPop = 1.0;
   float iMode = instanceMatrix[2][3];
   vec3 iPos = instanceMatrix[3].xyz;
   vIRand = iRand;
-  float pp;
-  if (iMode > 0.5) {
-    float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
-    float dc = distance(iPos, uEye);
-    pp = clamp((R * (0.75 + iRand * 0.5) - dc) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);
-  } else {
+  float pp, dEye = distance(iPos, uEye);
+  #ifdef IMPOSTOR
+    vImpI = floor(iRand); vIRand = iRand = fract(iRand);
+  #endif
+  // coming into view a plant is inked in, stipple by stipple (fragment: vBand), rising the last bit of its height as
+  // it does: no springing up out of the ground. A tree is drawn by the model its distance asks for (florapool.js),
+  // and where two meet by both, each through the dots the other leaves: every pixel shows exactly one of the two.
+  if (iMode < 0.5) {
     pp = clamp((uTime - iSpawn) / 1.1, 0.0, 1.0);
+    float a1 = clamp((uLod.x - dEye) / uLod.y + 0.5, 0.0, 1.0), a2 = clamp((uLod.z - dEye) / uLod.w + 0.5, 0.0, 1.0);
+    if (iMode > 0.25) vBand = vec2(a2, 1.0); else if (iMode > 0.15) vBand = vec2(a1, a2); else if (iMode > 0.05) vBand = vec2(0.0, a1);
+    vBand.y = min(vBand.y, pp);
+  } else if (iMode > 999.0) { // (a rock: let go at a distance of its own)
+    vBand.y = min(clamp((uTime - iSpawn) / 1.1, 0.0, 1.0), clamp((iMode - 1000.0 - dEye) / 14.0, 0.0, 1.0));
+  } else {
+    float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
+    pp = clamp((R * (0.75 + iRand * 0.5) - dEye) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);
+    vBand.y = pp;
+    transformed *= mix(0.82, 1.0, pp * pp * (3.0 - 2.0 * pp));
   }
-  // coming into view a plant is inked in, stipple by stipple (fragment: vPop), rising the last bit of its
-  // height as it does: no springing up out of the ground. Where a block of the forest changes its detail,
-  // the old models are inked out through the complementary stipple as the new ones are inked in (mode 3:
-  // fading out; chunks.js): every pixel shows exactly one of the two, so nothing pops or doubles.
-  vPop = pp;
-  if (iMode > 2.5) vPop = -max(clamp((uTime - iSpawn) / 1.1, 0.0, 1.0), 1e-4);
-  else if (iMode > 0.5) transformed *= mix(0.82, 1.0, pp * pp * (3.0 - 2.0 * pp));
-  float hgt = max(position.y, 0.0);
+  #ifdef IMPOSTOR
+    vec4 impD = uImpDim[int(vImpI)]; float impY = mix(impD.y, impD.z, position.y);
+    #define PY impY
+  #else
+    #define PY position.y
+  #endif
+  float hgt = max(PY, 0.0);
   float wsp = length(uWind);
   // gusts roll across the forest as waves travelling downwind; each plant leans with the wind,
   // bends further in a gust and sways about that; outer branches lag a little
@@ -221,10 +241,17 @@ const PROJECT = /* glsl */`
 vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   mat4 iM = instanceMatrix; iM[0][3] = 0.0; iM[1][3] = 0.0; iM[2][3] = 0.0;
+  #ifdef IMPOSTOR
+    // the picture stands where the trunk does, along the tree's own lean, and turns about it to face the eye
+    vec3 impUp = iM[1].xyz, impE = uEye - iPos; impE.y *= 0.25; impE = normalize(impE); vec3 impS = normalize(cross(impUp, impE));
+    mvPosition.xyz = iPos + impUp * impY + impS * position.x * impD.x * length(iM[0].xyz);
+    vImpN = impS * position.x * 0.9 + impE * 0.55 + normalize(impUp) * (position.y * 0.9 - 0.05); // (round, as a crown is)
+  #else
   mvPosition = iM * mvPosition;
+  #endif
   if (uHideR > 0.0 && length(iPos.xz - uEye.xz) < uHideR) mvPosition.xyz = vec3(1e5); // (film: out of the way)
   mvPosition.xz += windOff;
-  mvPosition.y -= dot(windOff, windOff) * 0.5 / max(1.0, max(position.y, 0.0) * length(iM[1].xyz));
+  mvPosition.y -= dot(windOff, windOff) * 0.5 / max(1.0, max(PY, 0.0) * length(iM[1].xyz));
   if (uPushK > 0.0) {
     // soft plants part around your legs instead of swallowing the camera
     vec2 dp = mvPosition.xz - uPlayer.xz;
@@ -241,7 +268,7 @@ gl_Position = projectionMatrix * mvPosition;
 #ifdef USE_INSTANCING
   // an instance whose every fragment would be thrown away (inked out, or out past its distance: POP_GONE,
   // the fragment shader's own test for "all of it") is put beyond the far plane, so its triangles are never
-  // drawn at all. vPop is the same at each of its vertices.
+  // drawn at all. vBand is the same at each of its vertices.
   if (POP_GONE) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
 #endif
 `;
@@ -260,9 +287,14 @@ const BARE_FRAG = /* glsl */`
   #endif
 `;
 const LEAF_FRAG = /* glsl */`
-  #ifdef USE_COLOR
+  #if defined( USE_COLOR ) || defined( IMPOSTOR )
   if (vBloom > 0.5) diffuseColor.rgb = vBloom > 1.5 ? vec3(0.98, 0.78, 0.86) : vec3(0.97, 0.95, 0.9);
-  else { float leafy = smoothstep(0.05, 0.12, vColor.g - vColor.b * 1.3);
+  else {
+    #ifdef IMPOSTOR
+      float leafy = impLeaf;
+    #else
+      float leafy = smoothstep(0.05, 0.12, vColor.g - vColor.b * 1.3);
+    #endif
     #ifdef USE_MAP
       if (vMapUv.x > 0.74 && vMapUv.y < 0.25) leafy = 0.0; // (bark: a greyish-brown trunk can pass for a leaf's colour, and turned green in spring and scarlet in autumn)
     #endif
@@ -289,15 +321,15 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uTime = G.uTime;
     sh.uniforms.uWind = G.uWind;
     sh.uniforms.uWindOff = G.uWindOff;
-    sh.uniforms.uPopDist = G.uPopDist;
+    sh.uniforms.uPopDist = G.uPopDist; sh.uniforms.uLod = G.uLod;
     sh.uniforms.uHideR = G.uHideR;
     sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop == 0.0 || vPop <= -1.0)\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.x >= vBand.y)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying float vPop;\n')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop < 0.999) { float hnp = fract(sin(dot(floor(gl_FragCoord.xy), vec2(41.37, 289.11))) * 23421.631); if (vPop < 0.0 ? hnp < -vPop : hnp > vPop) discard; } // (inking in, or out)');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying vec2 vBand;\n')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.x > 0.001 || vBand.y < 0.999) { float hnp = fract(sin(dot(floor(gl_FragCoord.xy), vec2(41.37, 289.11))) * 23421.631); if (hnp < vBand.x || hnp >= vBand.y) discard; } // (inking in, or out)');
     if (snow) addSnowFrag(sh);
     else sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\n');
     if (leaf) {
@@ -315,14 +347,44 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
       #include <alphatest_fragment>`)
       // a leaf card's normals say where in the crown it is, not which way the card faces: seen from behind it is lit
       // the same (three turns them round on a back face, and half of every crown went black)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  if (!(vMapUv.x > 0.74 && vMapUv.y < 0.25)) normal *= faceDirection;\n#endif');
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#if defined( DOUBLE_SIDED ) && defined( USE_MAP )\n  if (!(vMapUv.x > 0.74 && vMapUv.y < 0.25)) normal *= faceDirection;\n#endif');
     }
     if (extraFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + extraFrag);
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst3' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst4' + sway + key + push;
   return mat;
+}
+
+// A far tree: its picture (render/impostors.js), lit, tinted, snowed on and stripped of its leaves as the tree itself is.
+export function makeImpostorMaterial(leafed, bare, dims, grid, px) {
+  const m = patchInstanced(new THREE.MeshLambertMaterial({ alphaTest: 0.34, side: THREE.DoubleSide }), 0.00095, null, 'card', true, true);
+  const patch = m.onBeforeCompile;
+  m.onBeforeCompile = (sh) => {
+    patch(sh);
+    const U = { tLeafed: { value: leafed }, tBare: { value: bare }, uImpDim: { value: dims }, uGrid: { value: grid }, uTile: { value: px }, uImpBare: G.uImpBare };
+    Object.assign(sh.uniforms, U);
+    const def = `#define IMPOSTOR\n#define IMP_N ${dims.length}\n`;
+    sh.vertexShader = def + 'uniform vec4 uImpDim[IMP_N]; varying float vImpI; varying vec3 vImpN; varying vec2 vImpUv;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vImpUv = uv;');
+    sh.fragmentShader = def + 'uniform sampler2D tLeafed, tBare; uniform vec2 uGrid, uTile; uniform float uImpBare; varying float vImpI; varying vec3 vImpN; varying vec2 vImpUv; float impLeaf = 0.0;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `{
+        // one of its two sides, or that turned about: four different trees of each kind
+        float side = floor(vIRand * 2.0), flip = step(0.5, fract(vIRand * 2.0)), k = floor(vImpI + 0.5) * 2.0 + side;
+        vec2 u = vec2(flip > 0.5 ? 1.0 - vImpUv.x : vImpUv.x, vImpUv.y), at = (vec2(mod(k, uGrid.x), floor(k / uGrid.x)) + (3.0 + u * (uTile - 6.0)) / uTile) / uGrid;
+        vec2 dx = dFdx(vImpUv * uTile), dy = dFdy(vImpUv * uTile); float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-6));
+        vec4 t = texture2D(tLeafed, at), b = texture2D(tBare, at);
+        vec2 lc = fract((floor(u * vec2(56.0, 96.0)) + floor(vIRand * 64.0)) * vec2(0.1031, 0.1030)); lc += dot(lc, lc.yx + 33.33);
+        float gone = max(uImpBare, uBare > 0.0 ? smoothstep(vIRand * 0.55, vIRand * 0.55 + 0.45, uBare) * (vIRand > 0.85 ? 0.64 : 0.97) : 0.0);
+        if (fract((lc.x + lc.y) * lc.x) < gone) t = b; // (the leaves down: the limbs behind them)
+        vec3 c = t.rgb / max(t.a, 0.02);
+        impLeaf = smoothstep(0.22, 0.38, (c.g - 1.3 * c.b) / max(c.g, 0.01));
+        diffuseColor.rgb *= c; diffuseColor.a = t.a * (1.0 + max(lod, 0.0) * 0.3); // (the smaller copies thin out: held up to the same cover)
+      }`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize((viewMatrix * vec4(vImpN, 0.0)).xyz);');
+  };
+  const key = m.customProgramCacheKey; m.customProgramCacheKey = () => key() + 'imp';
+  return m;
 }
 
 // plain (non-instanced) materials that should also take snow & rain
@@ -337,7 +399,7 @@ export function patchSnow(mat, key) {
     addSnowFrag(sh, false, cover);
     sunPatch(sh);
   };
-  mat.customProgramCacheKey = () => 'snow2' + key;
+  mat.customProgramCacheKey = () => 'snow3' + key;
   return mat;
 }
 
@@ -353,7 +415,7 @@ export function makeTerrainMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; float hPuddle;')
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
-        float leaf = step(0.78, vn(vWPos.xz * 2.7 + 7.0));
+        float leaf = smoothstep(0.62, 0.95, vn(vWPos.xz * 8.3 + 7.0)); // (a paler fleck here and there)
         // a rock face (wherever the ground stands steeper than ~55°: the strata's ledges, a fall's
         // amphitheatre, a gorge wall) shows its structure: bedding planes running level across it,
         // wavering a little, and joints breaking it into blocks
@@ -389,10 +451,10 @@ export function makeTerrainMaterial() {
         if (nearK > 0.0) {
           float fresh = clamp(uAutumn * 1.5 - 0.35, 0.0, 1.0) * (1.0 - uBare * 0.75), lie = vSun.y * (0.3 + 0.6 * max(fresh, uBare));
           for (int L = 0; L < 3; L++) { // (lying over one another)
-            vec2 q = vWPos.xz * (L == 0 ? 5.3 : L == 1 ? 7.1 : 9.7) + float(L) * 13.7, ci = floor(q);
+            vec2 q = vWPos.xz * (L == 0 ? 7.3 : L == 1 ? 9.7 : 12.7) + float(L) * 13.7, ci = floor(q);
             float r = h21(ci), r2 = h21(ci + 17.0), r3 = h21(ci + 5.0), a = r * 6.283;
             vec2 d = fract(q) - 0.5 - (vec2(r2, r3) - 0.5) * 0.4; d = vec2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-            float lf = 1.0 - smoothstep(0.6, 0.95, length(d * vec2(2.0, 3.2)) + (vn(q * 3.3) - 0.5) * 0.55);
+            float lf = 1.0 - smoothstep(0.0, 0.05, abs(d.y + d.x * d.x * (r2 - 0.5)) - 0.15 * (1.0 - d.x * d.x * 6.5) * (0.75 + 0.5 * vn(q * 5.3))); // (pointed at both ends, a little curled, ragged along its sides: 5 to 11 cm)
             vec3 old = vec3(1.0, 0.86, 0.7) * (0.6 + r * 0.8);
             vec3 fl = r < 0.28 ? vec3(1.9, 0.6, 0.36) : r < 0.62 ? vec3(1.6, 1.25, 0.45) : r < 0.85 ? vec3(1.35, 0.85, 0.45) : vec3(1.05, 0.8, 0.5);
             diffuseColor.rgb *= mix(vec3(1.0), mix(old, fl, fresh * step(0.3, r2) * (0.45 + 0.55 * r3)), lf * step(1.0 - lie, r3 * 0.999) * nearK);
@@ -412,14 +474,14 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain7';
+  m.customProgramCacheKey = () => 'terrain8';
   return m;
 }
 
 export function makeWaterMaterial() {
   const m = new THREE.MeshPhongMaterial({ color: 0x1c1712, specular: 0x6a5a48, shininess: 70, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = G.uTime;
+    sh.uniforms.uTime = G.uTime; sh.uniforms.tNoise = G.tNoise;
     sh.uniforms.uFlood = G.uFlood;
     sh.uniforms.uFlash = G.uFlash;
     sh.uniforms.uIce = G.uIce;
@@ -543,7 +605,7 @@ export function makeWaterMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water23';
+  m.customProgramCacheKey = () => 'water24';
   return m;
 }
 
@@ -557,18 +619,18 @@ export const GLINT = /* glsl */`
 function depthMat(sway, map = null, bare = 0) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: map ? 0.5 : 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
+    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n#define POP_GONE (vPop >= 0.0 && vPop < 0.5)\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n' + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPop, vIRand;\nuniform float uBare, uBareK;\n')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vPop >= 0.0 && vPop < 0.5) discard; // (not yet inked in: no shadow yet)')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBand; varying float vIRand;\nuniform float uBare, uBareK;\n')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.y < 0.5) discard; // (not yet inked in: no shadow yet)')
       .replace('#include <alphatest_fragment>', BARE_FRAG + '\n#include <alphatest_fragment>');
   };
-  m.customProgramCacheKey = () => 'depth2' + sway + (map ? 'm' : '') + bare;
+  m.customProgramCacheKey = () => 'depth3' + sway + (map ? 'm' : '') + bare;
   return m;
 }
 export const DEPTH = {};

@@ -151,6 +151,7 @@ class Game {
     this.post = new InkPost(this.renderer);
     this.env = new Environment(this);
     this.chunks = new ChunkManager(this);
+    this.post.before = (camera) => this.chunks.sync(camera); // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
     this.nature = new Nature(this.scene);
     this.player = new Player(this);
@@ -400,8 +401,8 @@ class Game {
     if (q === 'low') { this.chunks.radius = 2; this.chunks.detailRadius = 80; this.post.dpr = 1; this.maxScale = 0.75; G.uPopDist.value = 32; }
     else if (q === 'high') { this.chunks.radius = 4; this.chunks.detailRadius = 130; this.post.dpr = Math.min(dpr, 2); this.maxScale = 1; G.uPopDist.value = 50; }
     else { this.chunks.radius = 3; this.chunks.detailRadius = 112; this.post.dpr = Math.min(dpr, 1.5); this.maxScale = 1; G.uPopDist.value = 42; }
-    // (the full trees out to 100 m; on low, to 70 m: the rest the lighter model, which from that far is the same tree)
-    Object.assign(this.chunks.lod, q === 'low' ? { nearIn: 70, nearOut: 85 } : { nearIn: 100, nearOut: 118 });
+    // (every limb and spray to 48 m, the light model on to 120 m, a picture of the tree beyond: world/florapool.js)
+    Object.assign(this.chunks.pool.lod, q === 'low' ? { near: 32, mid: 85 } : q === 'high' ? { near: 60, mid: 150 } : { near: 48, mid: 120 }); this.chunks.pool.touch();
     // wildfire smoke volume: a fraction of the scene's resolution and march steps (tools/smokeprof.mjs)
     const sm = this.post.smoke; if (sm) { [sm.res, sm.steps] = q === 'low' ? [0.25, 24] : q === 'high' ? [0.5, 48] : [0.35, 36]; }
     // the trees' own shadows near you (light.js): none on low; a bigger, sharper map drawn more often on high

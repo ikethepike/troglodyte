@@ -103,14 +103,9 @@ export class FarLand {
       let nx = -(hAt[b * T + a1] - hAt[b * T + a0]) / dx, nzz = -(hAt[b1 * T + a] - hAt[b0 * T + a]) / dz, ny = 1;
       const l = Math.hypot(nx, ny, nzz), o = (b * T + a) * 3; nrm[o] = nx / l; nrm[o + 1] = ny / l; nrm[o + 2] = nzz / l;
     }
-    const idx = new Uint32Array((T - 1) * (T - 1) * 6);
-    let q = 0;
-    for (let b = 0; b < T - 1; b++) for (let a = 0; a < T - 1; a++) { const v = b * T + a; idx[q++] = v; idx[q++] = v + T; idx[q++] = v + 1; idx[q++] = v + 1; idx[q++] = v + T; idx[q++] = v + T + 1; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (lo + hi) / 2, 0), 2e4);
 
     this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -137,8 +132,8 @@ export class FarLand {
           uniform sampler2D tLand, tSunMap, uWash; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uSnowLine, uWet, uTime, uBare;
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
-          float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
-            return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }`)
+          uniform sampler2D tNoise;
+          float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; } // (materials.js)`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec4 sm = texture2D(tSunMap, vLUv), ld = texture2D(tLand, vLUv);
           float can = mix(sm.g, 0.9, vOut), ever = mix(sm.b, 0.25 + 0.4 * vn(vWPos.xz * 0.004), vOut);
@@ -199,9 +194,20 @@ export class FarLand {
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland4';
-    this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.matrixAutoUpdate = false; this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; // (after the near ground: mostly hidden behind it)
+    mat.customProgramCacheKey = () => 'farland5';
+    // (in square pieces that share the one set of points, so that only the country in front of you is drawn)
+    this.mesh = new THREE.Group(); this.mesh.matrixAutoUpdate = false;
+    const P = 40;
+    for (let b0 = 0; b0 < T - 1; b0 += P) for (let a0 = 0; a0 < T - 1; a0 += P) {
+      const b1 = Math.min(T - 1, b0 + P), a1 = Math.min(T - 1, a0 + P), ix = new Uint32Array((b1 - b0) * (a1 - a0) * 6), box = new THREE.Box3(), v3 = new THREE.Vector3(); let w = 0;
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) box.expandByPoint(v3.fromArray(pos, (b * T + a) * 3));
+      box.min.y -= 60; box.max.y += 12; // (dropped under the chunks, lifted to the canopy's top: the vertex shader's)
+      for (let b = b0; b < b1; b++) for (let a = a0; a < a1; a++) { const v = b * T + a; ix[w++] = v; ix[w++] = v + T; ix[w++] = v + 1; ix[w++] = v + 1; ix[w++] = v + T; ix[w++] = v + T + 1; }
+      const pg = new THREE.BufferGeometry(); pg.setAttribute('position', g.attributes.position); pg.setAttribute('normal', g.attributes.normal); pg.setIndex(new THREE.BufferAttribute(ix, 1));
+      pg.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(pg, mat); m.matrixAutoUpdate = false; m.renderOrder = 5; // (after the near ground: mostly hidden behind it)
+      this.mesh.add(m);
+    }
     this.game.scene.add(this.mesh);
   }
 
@@ -220,6 +226,8 @@ export class FarLand {
       this.cullT = 0.7;
       if (!this.built || (this.builtN !== g.scene.children.length)) { this.builtN = g.scene.children.length; this.built = g.scene.children.filter((o) => o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)); }
       const E = g.camera.position;
+      // (nor the streams' own sheets, past where the far range draws the rivers itself: materials.js water discards them there)
+      for (const o of g.water || []) { const s = o.geometry.boundingSphere; o.visible = Math.hypot(s.center.x - E.x, s.center.z - E.z) - s.radius < G.uFarR.value + 65; }
       for (const o of this.built) {
         const bs = o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
         const e = o.matrixWorld.elements, c = bs.center, x = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12], z = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14];

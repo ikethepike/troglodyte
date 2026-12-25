@@ -20,7 +20,7 @@ console.log(JSON.stringify(k));
 if (E.CLEAN) await page.evaluate(() => { game.post.uniforms.uInk.value = 0.05; game.post.uniforms.uColorMix.value = 0.9; });
 await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 30000 }).catch(() => {});
 await page.waitForTimeout(2500);
-if (E.NOTREES === '1') await page.evaluate(() => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); for (const k of Object.keys(F.far || {})) tg.add(F.far[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry)) o.visible = false; }); });
+if (E.NOTREES === '1') await page.evaluate(() => { game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch(); });
 await page.waitForTimeout(200);
 await page.screenshot({ path: `${E.OUT}/cam_${E.NAME || 'x'}.png` });
 if (E.AB === 'water') {

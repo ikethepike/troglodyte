@@ -30,7 +30,7 @@ const info = await page.evaluate(async (N) => {
   game.player.spawn(cx + 30, cz + 30, 0);
   game.debugCam = { x: cx, y: cy, z: cz, yaw: Math.atan2(cx - c.x, cz - c.z), pitch: Math.atan2(c.y + 1 - cy, 13) };
   // (the other yard trees out of the way of the camera: only the one that falls is drawn)
-  const F2 = game.chunks.flora, tg = new Set(Object.keys(F2.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|sapling|cedar|sumac/.test(k)).map((k) => F2.near[k])); for (const k of Object.keys(F2.lod1 || {})) tg.add(F2.lod1[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry) && o.count > 1) o.visible = false; });
+  game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch();
   return { id: S.id, tree: best.T.t, d: +best.d.toFixed(1), members: S.members.length };
 }, +(E.N || 0));
 console.log(JSON.stringify(info));

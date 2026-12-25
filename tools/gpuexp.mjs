@@ -22,7 +22,7 @@ await page.evaluate(([site, scale]) => {
     water: (o) => o.material?.type === 'MeshPhongMaterial' && o.geometry?.attributes.aFlow,
     buildings: (o) => o.geometry?.attributes.aCover && !o.isInstancedMesh,
     terrain: (o) => o.geometry?.attributes.aTrail,
-    farland: (o) => o === game.far.mesh,
+    farland: (o) => o.parent === game.far.mesh,
     trees: (o) => o.isInstancedMesh && o.castShadow && !/rock|outcrop/.test(o.userData.type || '') && !UNDER.has(o.userData.type),
     shrubs: (o) => o.isInstancedMesh && UNDER.has(o.userData.type),
     groundcover: (o) => o.isInstancedMesh && !o.castShadow && !UNDER.has(o.userData.type),
@@ -46,8 +46,8 @@ await page.evaluate(([site, scale]) => {
     'ink:warm': [() => { P.uniforms.uCold.value = 0.9; }, () => {}],
     // solid things first (terrain, buildings, rocks), so the leaves behind them are never shaded
     order: [() => { game.scene.traverse((o) => { if (!o.isMesh) return; const m = o.material; if (o.geometry?.attributes.aTrail) o.renderOrder = -2; else if (m && !m.alphaTest && !m.transparent && o.renderOrder === 0 && !(m.uniforms)) o.renderOrder = -1; }); }, () => { game.scene.traverse((o) => { if (o.renderOrder === -1 || o.renderOrder === -2) o.renderOrder = 0; }); }],
-    near70: [() => { Object.assign(game.chunks.lod, { nearIn: 70, nearOut: 85 }); }, () => { Object.assign(game.chunks.lod, { nearIn: 100, nearOut: 118 }); }],
-    near55: [() => { Object.assign(game.chunks.lod, { nearIn: 55, nearOut: 70 }); }, () => { Object.assign(game.chunks.lod, { nearIn: 100, nearOut: 118 }); }],
+    near34: [() => { Object.assign(game.chunks.pool.lod, { near: 34 }); game.chunks.pool.touch(); }, () => { Object.assign(game.chunks.pool.lod, { near: 48 }); game.chunks.pool.touch(); }],
+    near28: [() => { Object.assign(game.chunks.pool.lod, { near: 28 }); game.chunks.pool.touch(); }, () => { Object.assign(game.chunks.pool.lod, { near: 48 }); game.chunks.pool.touch(); }],
     nosmoke: [() => { P.__sr = P.smoke.render; P.smoke.render = () => {}; }, () => { P.smoke.render = P.__sr; }],
     half: [() => P.setScale(scale * 0.5), () => P.setScale(scale)],
   };

@@ -36,7 +36,7 @@ const HELPERS = () => {
   window.__orbit = (c, a, d, h, ly = 1.5) => { const x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d; return __k(x, Math.max(__g(x, z) + 1.6, c.y + h), z, c.x, c.y + ly, c.z); };
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.4;
   game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
-  window.__hideTrees = (on) => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel|sapling|cedar|sumac/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry) && o.count > 1) o.visible = !on; }); }; // (a tree coming down is drawn on its own, count 1: it stays)
+  window.__hideTrees = (on) => { game.chunks.pool.without = on ? /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/ : null; game.chunks.pool.touch(); };
 };
 
 // the houses by what they are (in the page)

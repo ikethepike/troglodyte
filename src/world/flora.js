@@ -1,9 +1,8 @@
 // Procedurally grown plant geometry: species with real silhouettes, each grown in two forms
 // (forest-grown: a tall clear bole that self-pruned in the shade; open-grown: short trunk, low
-// spreading limbs) and two LODs, plus low-poly far-forest proxies and the understory / ground layers.
+// spreading limbs) and two levels of detail (beyond them a tree is a picture: render/impostors.js), and the understory / ground layers.
 // Every limb thick enough to stop a person is also recorded as a capsule for branch collision.
 import * as THREE from 'three';
-import { FAR_OF } from './floraDefs.js';
 import { prep, merge, M, jitter, log, stump, shroomDecor, sticks, stone, mushroom, sangPlant } from './geometries.js';
 import { mulberry32 } from '../util/noise.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -311,13 +310,18 @@ function spray(s, ang, len, wid, droop, roll, col, reg) {
 
 // an arching strip textured with a fern frond (or anything long and flat), folded a little along its rib, darker
 // down in the heart of the plant
-function frond(bx, by, bz, a, len, reach, rise, tip, w, col, reg, vary = 0.18) {
-  const S = 4, pos = [], nor = [], uv = [], clr = [], ca = Math.cos(a), sa = Math.sin(a), fold = w * 0.16;
+function frond(bx, by, bz, a, len, reach, rise, tip, w, col, reg, vary = 0.18, S = 4) {
+  const pos = [], nor = [], uv = [], clr = [], ca = Math.cos(a), sa = Math.sin(a), fold = w * 0.16;
   const h1 = Math.abs(Math.sin(a * 12.9898 + len * 78.233) * 43758.5453) % 1, v0 = 1 + (h1 - 0.5) * 2 * vary;
   const pt = (t, q) => { const h = reach * len * t; return [bx + ca * h - sa * w / 2 * q, by + rise * len * Math.sin(t * Math.PI * 0.55) - tip * len * t * t - Math.abs(q) * fold, bz + sa * h + ca * w / 2 * q]; };
   const put = (t, q) => { const p = pt(t, q), l = Math.hypot(0.3, 1, 0.35 * q), k = v0 * (0.58 + 0.42 * Math.min(1, t * 2.2)); pos.push(...p); nor.push((ca * 0.3 - sa * 0.35 * q) / l, 1 / l, (sa * 0.3 + ca * 0.35 * q) / l); uv.push(reg[0] + t * (reg[2] - reg[0]), reg[1] + (q + 1) / 2 * (reg[3] - reg[1])); clr.push(col[0] * k, col[1] * k, col[2] * k); };
   for (let i = 0; i < S; i++) for (const q of [-1, 0]) { const t0 = i / S, t1 = (i + 1) / S; put(t0, q); put(t0, q + 1); put(t1, q); put(t0, q + 1); put(t1, q + 1); put(t1, q); }
   return raw(pos, nor, uv, clr);
+}
+
+// the same in little: one bend, for the leaves along a stem and the sprays of a flower head
+function sprig(bx, by, bz, a, len, reach, rise, tip, w, col, reg, vary = 0.18) {
+  return frond(bx, by, bz, a, len, reach, rise, tip, w, col, reg, vary, 2);
 }
 
 // recolour what looks up (moss on rocks and logs), corner by corner, so it creeps over an edge and thins out in patches
@@ -659,45 +663,6 @@ function snagTree(seed, lod) {
   const g = merge(P, false); g.userData.trunk = trunkOf(T); return g;
 }
 
-// --------------------------------------------------------------- far proxies (unit height & radius)
-function farProxies() {
-  const LEAF = [0.36, 0.33, 0.18], NEED = [0.2, 0.23, 0.14], BARK = [0.32, 0.26, 0.2];
-  const out = {};
-  // (every trunk runs down below 0, into the slope: the instance stands at the ground at its centre)
-  out.farCon = merge([
-    prep(new THREE.CylinderGeometry(0.02, 0.04, 0.36, 4), BARK, M(0, 0.07, 0)),
-    prep(new THREE.ConeGeometry(1, 0.9, 6), NEED, M(0, 0.6, 0)),
-  ]);
-  out.farSpire = merge([
-    prep(new THREE.CylinderGeometry(0.02, 0.04, 0.36, 4), BARK, M(0, 0.07, 0)),
-    prep(new THREE.ConeGeometry(0.85, 0.95, 6), [0.15, 0.18, 0.12], M(0, 0.55, 0)),
-  ]);
-  out.farPine = merge([
-    prep(new THREE.CylinderGeometry(0.015, 0.03, 1.06, 4), BARK, M(0, 0.42, 0)),
-    prep(new THREE.IcosahedronGeometry(0.55, 0), NEED, M(0.2, 0.55, 0, 0, 0, 0, 1, 0.35, 1)),
-    prep(new THREE.IcosahedronGeometry(0.45, 0), NEED, M(-0.2, 0.75, 0.1, 0, 0, 0, 1, 0.35, 1)),
-    prep(new THREE.IcosahedronGeometry(0.3, 0), NEED, M(0, 0.95, 0, 0, 0, 0, 1, 0.5, 1)),
-  ]);
-  out.farBroad = merge([
-    prep(new THREE.CylinderGeometry(0.03, 0.05, 0.56, 4), BARK, M(0, 0.22, 0)),
-    prep(jitter(new THREE.IcosahedronGeometry(0.75, 0), 0.25, 3), LEAF, M(0, 0.7, 0, 0, 0, 0, 1.1, 0.55, 1.1)),
-    prep(jitter(new THREE.IcosahedronGeometry(0.45, 0), 0.2, 4), LEAF, M(0.3, 0.88, -0.2, 0, 0, 0, 1, 0.6, 1)),
-  ]);
-  out.farTall = merge([
-    prep(new THREE.CylinderGeometry(0.02, 0.04, 0.81, 4), BARK, M(0, 0.345, 0)),
-    prep(jitter(new THREE.IcosahedronGeometry(0.6, 0), 0.2, 5), LEAF, M(0, 0.78, 0, 0, 0, 0, 1, 0.45, 1)),
-  ]);
-  out.farSnag = merge([prep(new THREE.CylinderGeometry(0.03, 0.06, 1.06, 4), [0.55, 0.5, 0.44], M(0, 0.47, 0))]);
-  // a bare hardwood at a distance: not a pole but a grey-brown haze of twigs round its limbs
-  const TWIG = [0.3, 0.26, 0.22];
-  out.farTwig = merge([
-    prep(new THREE.CylinderGeometry(0.025, 0.05, 0.62, 4), BARK, M(0, 0.25, 0)),
-    prep(jitter(new THREE.IcosahedronGeometry(0.7, 0), 0.28, 8), TWIG, M(0, 0.68, 0, 0, 0, 0, 1.05, 0.6, 1.05)),
-    prep(jitter(new THREE.IcosahedronGeometry(0.4, 0), 0.2, 9), TWIG, M(-0.25, 0.9, 0.15, 0, 0, 0, 1, 0.55, 1)),
-  ]);
-  return out;
-}
-
 // --------------------------------------------------------------- understory
 function rhodo() {
   const rnd = mulberry32(61);
@@ -863,14 +828,15 @@ function trillium() {
   }
   return merge(P, false);
 }
+// goldenrod: wands leafed all the way up, each ending in a plume of small arching sprays that all lean the one way
 function goldenrod() {
-  const rnd = mulberry32(91);
-  const P = [];
+  const rnd = mulberry32(91), P = [], STEM = [0.4, 0.42, 0.2], LEAF = [0.3, 0.37, 0.15], GOLD = [0.88, 0.68, 0.16];
   for (let i = 0; i < 6; i++) {
-    const x = (rnd() - 0.5) * 0.5, z = (rnd() - 0.5) * 0.5, h = 0.8 + rnd() * 0.5;
-    P.push(limb(new THREE.Vector3(x, 0, z), new THREE.Vector3(x + (rnd() - 0.5) * 0.15, h, z), 0.015, 0.01, 3, [0.4, 0.42, 0.2]));
-    const pl = new THREE.ConeGeometry(0.09, 0.32, 5); pl.translate(0, 0.16, 0);
-    P.push(prep(pl, [0.95, 0.78, 0.28], M(x, h - 0.05, z, (rnd() - 0.5) * 0.6, 0, (rnd() - 0.5) * 0.6), 0.15));
+    const x = (rnd() - 0.5) * 0.5, z = (rnd() - 0.5) * 0.5, h = 0.75 + rnd() * 0.45, a = rnd() * 6.28, L = 0.1 + rnd() * 0.12, ca = Math.cos(a), sa = Math.sin(a);
+    const on = (t) => new THREE.Vector3(x + ca * L * t * t, h * t, z + sa * L * t * t);
+    P.push(tube([on(0), on(0.55), on(1)], [0.011, 0.009, 0.005], 3, STEM));
+    for (let k = 0; k < 7; k++) { const q = on(0.18 + k * 0.09); P.push(sprig(q.x, q.y, q.z, k * 2.39996 + rnd(), 0.2 - k * 0.012, 0.9, 0.35, 0.45, 0.05, LEAF, REG.grass)); }
+    for (let k = 0; k < 6; k++) { const q = on(0.78 + k * 0.045), l = 0.24 - k * 0.026; P.push(sprig(q.x, q.y, q.z, a + (k % 2 ? 1 : -1) * (1.25 - k * 0.2) + (rnd() - 0.5) * 0.3, l, 0.85, 0.75, 0.75, 0.095, GOLD, REG.spruce, 0.1)); }
   }
   return merge(P, false);
 }
@@ -997,18 +963,17 @@ function broomsedge() {
 // the upright dark-red fruit cones standing on into winter
 function sumac(bare) {
   const rnd = mulberry32(103);
-  const P = [], STEM = [0.42, 0.35, 0.27], LEAF = [0.4, 0.4, 0.17], FRUIT = [0.5, 0.13, 0.09];
+  const P = [], STEM = [0.42, 0.35, 0.27], LEAF = [0.36, 0.38, 0.15], FRUIT = [0.46, 0.11, 0.08];
   for (let i = 0; i < 6; i++) {
-    const a = rnd() * 6.28, r = 0.2 + rnd() * 1.1, H = 1.4 + rnd() * 1.6;
-    const base = new THREE.Vector3(Math.cos(a) * r, -0.1, Math.sin(a) * r);
-    const mid = base.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.4, H * 0.6, (rnd() - 0.5) * 0.4));
-    P.push(limb(base, mid, 0.05, 0.04, 4, STEM));
+    const a = i * 1.05 + rnd() * 0.6, r = 0.2 + rnd() * 0.9, H = 1.3 + rnd() * 1.4, base = new THREE.Vector3(Math.cos(a) * r, -0.1, Math.sin(a) * r);
+    const mid = base.clone().add(new THREE.Vector3((rnd() - 0.4) * 0.5 * Math.cos(a), H * 0.6, (rnd() - 0.4) * 0.5 * Math.sin(a))), bow = base.clone().lerp(mid, 0.5); bow.x += (rnd() - 0.5) * 0.16; bow.z += (rnd() - 0.5) * 0.16;
+    P.push(tube([base, bow, mid], [0.045, 0.036, 0.03], 5, STEM));
     for (let k = 0; k < 3; k++) {
-      const d = tilt(UP, 0.7 + rnd() * 0.4, k * 2.1 + rnd());
-      const tip = mid.clone().addScaledVector(d, H * 0.4 + rnd() * 0.3);
-      P.push(limb(mid, tip, 0.035, 0.018, 3, STEM));
-      if (!bare) for (let f = 0; f < 3; f++) P.push(spray(tip, k * 2.1 + f * 2.1 + rnd(), 0.75, 0.32, 0.25, 0.2, LEAF, REG.fern));
-      if (k === 0 || rnd() < 0.4) P.push(prep(new THREE.ConeGeometry(0.06, 0.2, 5), FRUIT, M(tip.x, tip.y + 0.1, tip.z), 0.1));
+      // (an antler's fork: out, then up; the long leaves stand in a wheel round the end of it and hang at their tips)
+      const d = tilt(UP, 0.6 + rnd() * 0.35, k * 2.1 + rnd()), L = H * 0.32 + rnd() * 0.3, el = mid.clone().addScaledVector(d, L * 0.55), tip = el.clone().add(new THREE.Vector3(d.x * L * 0.25, L * 0.5, d.z * L * 0.25));
+      P.push(tube([mid.clone().addScaledVector(d, -0.03), el, tip], [0.028, 0.02, 0.013], 4, STEM));
+      if (!bare) for (let f = 0; f < 6; f++) { const q = el.clone().lerp(tip, 0.35 + f * 0.13); P.push(frond(q.x, q.y, q.z, f * 2.39996 + k, 0.62 + rnd() * 0.22, 0.95, 0.42, 0.62, 0.26, LEAF, REG.fern, 0.16, 3)); }
+      if (k === 0 || rnd() < 0.4) P.push(tube([tip, tip.clone().add(new THREE.Vector3(0.005, 0.05, 0)), tip.clone().add(new THREE.Vector3(0.012, 0.13, 0.004)), tip.clone().add(new THREE.Vector3(0.02, 0.21, 0.008))], [0.014, 0.045, 0.036, 0.004], 6, FRUIT)); // (the fruit: a tight red spindle)
     }
   }
   return merge(P, false);
@@ -1369,16 +1334,10 @@ export function buildFlora() {
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (const k in lod1) if (lod0[k]) fit(lod1[k], lod0[k]);
   for (const k in bare1) if (bare0[k]) fit(bare1[k], bare0[k]);
-  const far = farProxies();
-  far.farBare = far.farTwig;
-  // species dimensions for far proxies (each species' height and crown, over its stand-in's own, so the
-  // stand-in matches the tree it replaces); how far each tree's limbs reach (for collision queries)
+  // how tall each species stands (up its trunk: climbing), and how far its limbs reach (for collision queries)
   const dims = {}, reach = {};
   for (const k in lod0) {
-    const e = ext(lod0[k]), fg = far[FAR_OF[k]], fe = fg ? ext(fg) : { y1: 1, rC: 1 };
-    let r = e.rC * 0.92 / fe.rC; // (a little in: the full crown's outermost leaf cards are sparse)
-    if (FAR_OF[k] === 'farSnag') { const p = lod0[k].attributes.position.array; let tr = 0; for (let i = 0; i < p.length; i += 3) if (p[i + 1] < 1 && Math.hypot(p[i], p[i + 2]) < 1.5) tr = Math.max(tr, Math.hypot(p[i], p[i + 2])); r = tr / 0.06; } // (a dead stem: as thick as its trunk)
-    dims[k] = { h: e.y1 / fe.y1, r };
+    const e = ext(lod0[k]); dims[k] = { h: e.y1 * 0.95, r: e.rC }; // (the very leader bends under you)
     const L = limbs[k];
     let R = 0;
     for (let i = 0; i < L.length; i += 7) R = Math.max(R, Math.hypot(L[i], L[i + 2]) + L[i + 6], Math.hypot(L[i + 3], L[i + 5]) + L[i + 6]);
@@ -1406,6 +1365,6 @@ export function buildFlora() {
   // every corner shared by the faces that meet there: a tube's skin and a leaf card take a third to a quarter of the
   // vertices they were laid out with, and the card works out each corner once
   const weld = (set) => { for (const k in set) { const g = set[k]; if (g.index) { g.computeBoundingBox(); continue; } const w = mergeVertices(g, 1e-5); w.userData = g.userData; w.computeBoundingBox(); w.computeBoundingSphere(); set[k] = w; } };
-  weld(near); weld(lod1); weld(far); weld(bare0); weld(bare1);
-  return { near, lod1, far, dims, bare0, bare1, limbs, reach };
+  weld(near); weld(lod1); weld(bare0); weld(bare1);
+  return { near, lod1, dims, bare0, bare1, limbs, reach };
 }

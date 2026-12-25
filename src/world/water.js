@@ -148,9 +148,9 @@ export function buildWater(scene) {
     g.setAttribute('aStain', new THREE.Float32BufferAttribute(t.stain, 1));
     g.setAttribute('aSrc', new THREE.Float32BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
     g.userData.src = new Float32Array(t.src); // (not uploaded: debug.js reads it)
-    const nrm = new Float32Array(t.n * 3);
-    for (let i = 0; i < t.n; i++) nrm[i * 3 + 1] = 1;
-    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    const nrm = new Int8Array(t.n * 4); // (level: a byte a side says it)
+    for (let i = 0; i < t.n; i++) nrm[i * 4 + 1] = 127;
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 4, true));
     g.setIndex(t.n > 65000 ? new THREE.Uint32BufferAttribute(t.idx, 1) : new THREE.Uint16BufferAttribute(t.idx, 1));
     g.computeBoundingSphere();
     g.boundingSphere.radius += 4;

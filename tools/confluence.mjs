@@ -26,7 +26,7 @@ for (const [k, c] of list.entries()) {
   await page.evaluate((c) => { game.player.spawn(c.x + 30, c.z + 30, 0); game.debugCam = { x: c.x, y: c.lvlR + 75, z: c.z + 0.01, yaw: 0, pitch: -Math.PI / 2 + 0.001 }; }, c);
   await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(2500);
-  await page.evaluate(() => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); for (const k of Object.keys(F.far || {})) tg.add(F.far[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry)) o.visible = false; }); game.ui.hide(); });
+  await page.evaluate(() => { game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch(); game.ui.hide(); });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${E.OUT}/conf_${SEED}_${k}.png` });
 }

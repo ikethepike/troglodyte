@@ -293,7 +293,6 @@ export class Slides {
     for (const col of [...c.colliders]) if (hit(col.rx ?? col.x, col.rz ?? col.z)) { g.colliders.remove(col); c.colliders.splice(c.colliders.indexOf(col), 1); }
     for (const col of c.limbCols || []) if (col.r && hit(col.x, col.z)) { g.colliders.remove(col); col.r = 0; }
     for (const o of [...(c.interact || [])]) if (hit(o.x, o.z)) { if (o.kind === 'pickup') g.chunks.hidePickup(o); else g.interactables.remove(o); c.interact.splice(c.interact.indexOf(o), 1); }
-    for (const mesh of c.detail || []) mesh.instanceMatrix.needsUpdate = true;
     g.chunks.dirty(c);
   }
 

@@ -20,7 +20,7 @@ for (let i = 0; i < n.length; i++) {
   }, i);
   await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(1500);
-  if (E.NOTREES) await page.evaluate(() => { const F = game.chunks.flora, tg = new Set(Object.keys(F.near).filter((k) => /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|rhodo|laurel/.test(k)).map((k) => F.near[k])); for (const k of Object.keys(F.lod1 || {})) tg.add(F.lod1[k]); for (const k of Object.keys(F.far || {})) tg.add(F.far[k]); game.scene.traverse((o) => { if (o.isInstancedMesh && tg.has(o.geometry)) o.visible = false; }); });
+  if (E.NOTREES) await page.evaluate(() => { game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch(); });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${E.OUT}/rs_${SEED}_${i}.png` });
 }

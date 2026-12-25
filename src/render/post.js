@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VolSmoke } from './volsmoke.js';
+import { G } from './materials.js';
 
 // The look: scratchboard / woodcut ink. Burnt-orange light, plum-umber shadow, cross-hatching laid on
 // the surfaces themselves, boiling hand-drawn outlines (re-drawn ~8 times a second), dark ink edges.
@@ -480,6 +481,7 @@ export class InkPost {
     this.maskRT = tgt(1, 1, THREE.UnsignedByteType, THREE.LinearFilter, true);
     // the hash lattice for the ink's value noise (FRAG vnt): 289 a side, the hash's own period, so it wraps
     this.noiseRT = tgt(289, 289, THREE.HalfFloatType, THREE.LinearFilter);
+    G.tNoise.value = this.noiseRT.texture; // (and the world's own shaders: materials.js vn)
     this.noiseRT.texture.wrapS = this.noiseRT.texture.wrapT = THREE.RepeatWrapping;
     this.uniforms = {
       tColor: { value: this.rt.texture },
@@ -592,6 +594,7 @@ export class InkPost {
     U.uFar.value = camera.far;
     U.uFogD.value = scene.fog?.density || 0;
     camera.updateMatrixWorld();
+    this.before?.(camera);
     U.uMoonK.value = this.moonK || 0;
     { // where the sun stands on the screen (shafts): only in front of you, fading out as it leaves the picture
       const sd = this.sunDir, k = this.shaft || 0, v = this._sv || (this._sv = new THREE.Vector3());

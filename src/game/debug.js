@@ -77,7 +77,7 @@ export class Debug {
       `  wet ${f(P.wet)} chill ${f(g.chill, 0)} sick ${f(g.sick, 0)} noise ${f(P.noise)}${P.crouch ? ' crouched' : ''}${env.indoor ? ' indoors' : ''}${g.inCave ? ' in cave' : ''}`,
       `  holding ${g.hotbar?.held ?? '-'}  near: ${near}`,
       `── RENDER  ${f(1000 / g.frameEma, 0)}fps  gpu ${f(g.post.gpuMs, 1)}ms  draws ${ps.calls}  tris ${f((ps.tris || 0) / 1e6)}M`,
-      `  programs ${g.renderer.info.programs.length}  geometries ${g.renderer.info.memory.geometries}  chunks ${g.chunks.chunks.size}  blocks ${g.chunks.blocks.size}`,
+      `  programs ${g.renderer.info.programs.length}  geometries ${g.renderer.info.memory.geometries}  chunks ${g.chunks.chunks.size}  plants ${g.chunks.pool.stats.n} in ${g.chunks.pool.lists.size} lists (${g.chunks.pool.stats.ms.toFixed(1)} ms)`,
     ].join('\n');
   }
 

@@ -148,7 +148,7 @@ if (onto.wrecked) {
     game.debugCam = { x, y, z, yaw: Math.atan2(x - c.x, z - c.z), pitch: Math.atan2(c.y - y, Math.hypot(x - c.x, z - c.z)) };
   });
   await settle(); await page.waitForTimeout(2500);
-  await page.evaluate(() => { for (const b of game.chunks.blocks.values()) for (const m of b.meshes) if (/oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|dogwood|chestnut|far/.test(m.userData.type || '')) m.visible = false; });
+  await page.evaluate(() => { game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch(); });
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/slidetest_${SEED}_${K}_wreck.png` });
 }

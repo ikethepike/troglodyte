@@ -4,8 +4,9 @@ import { CAP_CELL } from '../util/spatial.js';
 import { TOPPED } from './rocktops.js';
 import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
-import { MASK_LAYER } from '../render/post.js';
-import { TREES, FAR_OF, UNDER, GROUND, ROCKS, PICKUPS, RESIN, MAT_OF, SEASONAL, BIRCH } from './floraDefs.js';
+import { FloraPool } from './florapool.js';
+import { Impostors } from '../render/impostors.js';
+import { TREES, UNDER, GROUND, ROCKS, PICKUPS, RESIN, MAT_OF, SEASONAL, BIRCH } from './floraDefs.js';
 import { FORAGE } from './floraDefs.js';
 // forage you reach up for rather than stoop to (how far above its root the hand goes); 0 for the rest
 const TALL_PICK = Object.fromEntries(FORAGE.map((t) => [t, t === 'blackberry' || t === 'poke' ? 0.8 : t === 'cattail' ? 0.5 : 0]));
@@ -13,40 +14,6 @@ const TALL_PICK = Object.fromEntries(FORAGE.map((t) => [t, t === 'blackberry' ||
 // big conifers have the ladder of branches you can climb to look out
 const CLIMB = new Set(['whitepine', 'whitepine_o', 'hemlock', 'hemlock_o', 'spruce', 'spruce_o', 'pitchpine_o']);
 export const PICKUP_TYPES = Object.fromEntries(PICKUPS.map((p) => [p, 'pickup']));
-
-// LOD tiers by distance to chunk centre (with hysteresis)
-// full-detail trees (and shrubs) only in the chunks around you; past ~110 m shrubs have popped out anyway
-const NEAR_IN = 100, NEAR_OUT = 118, MID_IN = 245, MID_OUT = 265;
-const FAR_GROUPS = ['farCon', 'farSpire', 'farPine', 'farBroad', 'farTall', 'farSnag', 'farBare'];
-
-// The sphere round what an instanced mesh's instances really cover, so it is culled (from the eye and from the
-// sun's shadow map) by where its plants stand and not by the whole block's span. Only the affine part of each
-// matrix counts: the bottom row carries the instance's stamps (materials.js iSpawn, iRand, iMode), and a
-// hidden instance (all zero) none. Padded for the sway. Instances are only ever hidden or recoloured in place,
-// never moved out, so the sphere made with the mesh holds.
-export function fitSphere(geo, m, pad = 1.5, out = new THREE.Sphere()) {
-  if (!geo.boundingSphere) geo.computeBoundingSphere();
-  const gs = geo.boundingSphere, gx = gs.center.x, gy = gs.center.y, gz = gs.center.z, gr = gs.radius;
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, n = 0;
-  const C = _fit.length >= m.length / 4 ? _fit : (_fit = new Float32Array(m.length / 4));
-  for (let o = 0; o < m.length; o += 16) {
-    if (m[o + 15] === 0) continue;
-    const cx = m[o] * gx + m[o + 4] * gy + m[o + 8] * gz + m[o + 12], cy = m[o + 1] * gx + m[o + 5] * gy + m[o + 9] * gz + m[o + 13], cz = m[o + 2] * gx + m[o + 6] * gy + m[o + 10] * gz + m[o + 14];
-    const sx = m[o] * m[o] + m[o + 1] * m[o + 1] + m[o + 2] * m[o + 2], sy = m[o + 4] * m[o + 4] + m[o + 5] * m[o + 5] + m[o + 6] * m[o + 6], sz = m[o + 8] * m[o + 8] + m[o + 9] * m[o + 9] + m[o + 10] * m[o + 10];
-    const r = gr * Math.sqrt(Math.max(sx, sy, sz));
-    C[n * 4] = cx; C[n * 4 + 1] = cy; C[n * 4 + 2] = cz; C[n * 4 + 3] = r; n++;
-    if (cx - r < x0) x0 = cx - r; if (cx + r > x1) x1 = cx + r;
-    if (cy - r < y0) y0 = cy - r; if (cy + r > y1) y1 = cy + r;
-    if (cz - r < z0) z0 = cz - r; if (cz + r > z1) z1 = cz + r;
-  }
-  if (!n) { out.center.set(0, -1e5, 0); out.radius = 0; return out; } // (nothing left to draw)
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
-  let R = 0;
-  for (let i = 0; i < n; i++) { const d = Math.hypot(C[i * 4] - mx, C[i * 4 + 1] - my, C[i * 4 + 2] - mz) + C[i * 4 + 3]; if (d > R) R = d; }
-  out.center.set(mx, my, mz); out.radius = R + pad;
-  return out;
-}
-let _fit = new Float32Array(4096);
 
 export class ChunkManager {
   constructor(game) {
@@ -56,7 +23,6 @@ export class ChunkManager {
     this.chunks = new Map();
     this.pending = 0;
     this.radius = 3;
-    this.lod = { nearIn: NEAR_IN, nearOut: NEAR_OUT, midIn: MID_IN, midOut: MID_OUT };
     this.detailRadius = 115;
     this.enabled = true;
     this.workers = [];
@@ -80,12 +46,20 @@ export class ChunkManager {
       idx.push(a, c, b, b, c, d);
     }
     this.index = new THREE.BufferAttribute(new Uint16Array(idx), 1);
+    // further off, every other row and column (a quarter of the triangles); along a chunk's edges it still goes through
+    // every point, so it meets its neighbour whichever of the two each is drawn with
+    const far = [], at = (i, j) => j * N + i;
+    for (let j = 0; j < SEG; j += 2) for (let i = 0; i < SEG; i += 2) {
+      const rim = [at(i, j)]; if (i === 0) rim.push(at(0, j + 1)); rim.push(at(i, j + 2)); if (j === SEG - 2) rim.push(at(i + 1, SEG)); rim.push(at(i + 2, j + 2));
+      if (i === SEG - 2) rim.push(at(SEG, j + 1)); rim.push(at(i + 2, j)); if (j === 0) rim.push(at(i + 1, 0));
+      if (rim.length === 4) far.push(rim[0], rim[1], rim[3], rim[3], rim[1], rim[2]);
+      else for (let k = 0; k < rim.length; k++) far.push(at(i + 1, j + 1), rim[k], rim[(k + 1) % rim.length]);
+    }
+    this.indexFar = new THREE.BufferAttribute(new Uint16Array(far), 1);
     this.arrivals = [];
     this.ready = false;
-    // trees, shrubs and rocks are drawn per 2×2-chunk block and tier, not per chunk:
-    // a third of the draw calls, and blocks are still small enough to frustum-cull
-    this.blocks = new Map();
-    this.fading = []; // block meshes being inked out after a rebuild
+    // what grows and lies on the chunks is drawn from one pool (florapool.js), from lists made for where you stand
+    this.pool = new FloraPool(this.scene, this.flora, new Impostors(game.renderer, this.flora, MATS.tree.map), game.renderer.shadowMap);
   }
 
   init(world) {
@@ -111,10 +85,7 @@ export class ChunkManager {
 
   reset() {
     for (const [k, c] of [...this.chunks]) this.unload(k, c);
-    for (const b of this.blocks.values()) { for (const m of b.meshes) { this.scene.remove(m); m.dispose(); } }
-    for (const f of this.fading) for (const m of f.meshes) { this.scene.remove(m); m.dispose(); }
-    this.fading = [];
-    this.blocks.clear();
+    this.pool.clear();
     this.pending = 0; this.arrivals = [];
     this.gen = (this.gen || 0) + 1; // (a build asked for before this comes back to nothing)
   }
@@ -135,11 +106,12 @@ export class ChunkManager {
       m.instanceMatrix.array.set(new THREE.Matrix4().makeTranslation(at.x, at.y - 30, at.z).elements);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
       m.frustumCulled = false;
-      if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; } // (and drawn into the shadow map as the blocks are: buildBlock)
+      // (what throws a shadow is drawn into the map too, as the pool's casters are)
+      if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; }
       g.add(m);
     };
     for (const set of [F.near, F.lod1, F.bare0, F.bare1]) for (const t in set) one(set[t], PICKUP_TYPES[t] ? MATS.pickup : MATS[MAT_OF[t]] || MATS.static);
-    for (const t in F.far) one(F.far[t], MATS.tree);
+    one(this.pool.imp.geo, this.pool.imp.mat);
     return g;
   }
 
@@ -147,8 +119,6 @@ export class ChunkManager {
   key(cx, cz) { return cx + ',' + cz; }
 
   update(px, pz) {
-    // drop the old meshes of rebuilt blocks once they're inked out
-    if (this.fading.length) { const now = G.uTime.value; this.fading = this.fading.filter((f) => { if (now < f.until) return true; for (const m of f.meshes) { this.scene.remove(m); m.dispose(); } return false; }); }
     if (!this.enabled || !this.ready) return;
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const R = this.radius;
@@ -168,114 +138,21 @@ export class ChunkManager {
     }
     for (let n = 0; n < 2 && this.arrivals.length; n++) this.finalize(this.arrivals.shift());
 
-    let tierBudget = 8;
     for (const [k, c] of this.chunks) {
       const d = Math.hypot((c.cx + 0.5) * CHUNK - px, (c.cz + 0.5) * CHUNK - pz);
       if (d > (R + 1.4) * CHUNK) { this.unload(k, c); continue; }
       if (c.state !== 'ready') continue;
-      const wasNear = c.tier === 'near', wasMid = c.tier === 'mid' || wasNear;
-      const L = this.lod, tier = d < (wasNear ? L.nearOut : L.nearIn) ? 'near' : d < (wasMid ? L.midOut : L.midIn) ? 'mid' : 'far';
-      if (tier !== c.tier && tierBudget > 0) { tierBudget--; this.setTier(c, tier); }
+      if (!c.tier) this.show(c);
+      const T = c.terrain?.geometry; // (a chunk with a hole in it - a cave's mouth - keeps its own)
+      if (T && (T.index === this.index ? d > 190 : T.index === this.indexFar && d < 170)) T.setIndex(d > 180 ? this.indexFar : this.index);
       if (d < this.detailRadius && !c.detail) this.buildDetail(c);
       else if (d > this.detailRadius + 40 && c.detail) this.dropDetail(c);
     }
-    let rb = 2;
-    for (const b of this.blocks.values()) if (b.dirty && rb-- > 0) this.buildBlock(b);
   }
-
-  blockOf(c) {
-    const bx = Math.floor(c.cx / 2), bz = Math.floor(c.cz / 2), k = bx + ',' + bz;
-    let b = this.blocks.get(k);
-    if (!b) this.blocks.set(k, (b = { k, bx, bz, chunks: new Set(), meshes: [], dirty: false }));
-    return b;
-  }
-  dirty(c) { const b = this.blockOf(c); b.chunks.add(c); b.dirty = true; }
-
-  buildBlock(b) {
-    b.dirty = false;
-    // the old meshes are inked out while the new ones ink in (materials.js vPop), then dropped
-    const now = G.uTime.value;
-    if (b.meshes.length) {
-      for (const m of b.meshes) {
-        const a = m.instanceMatrix.array;
-        for (let o = 0; o < a.length; o += 16) if (a[o + 11] < 0.5) { a[o + 11] = 3; a[o + 3] = now; } // (trees and rocks: the ones that swap models)
-        m.instanceMatrix.needsUpdate = true;
-      }
-      this.fading.push({ meshes: b.meshes, until: now + 1.15 });
-    }
-    b.meshes = [];
-    b.fadeIn = now;
-    for (const c of b.chunks) if (this.chunks.get(this.key(c.cx, c.cz)) !== c) b.chunks.delete(c);
-    const live = [...b.chunks].filter((c) => c.tier);
-    if (!live.length) { if (!b.chunks.size) this.blocks.delete(b.k); return; }
-    const F = this.flora, winter = this.game.season === 'winter';
-    const concat = (list, t) => {
-      let n = 0; for (const c of list) { const it = c.data.inst[t]; if (it) n += it.m.length; }
-      if (!n) return null;
-      const m = new Float32Array(n), col = new Float32Array(n / 16 * 3);
-      let o = 0;
-      for (const c of list) { const it = c.data.inst[t]; if (!it) continue; m.set(it.m, o); col.set(it.c, o / 16 * 3); o += it.m.length; }
-      return { m, c: col };
-    };
-    const add = (geo, mat, arr, t) => {
-      // (trees and rocks ink in over the old ones; a chunk's first showing keeps its own staggered stamps)
-      for (let o = 0; o < arr.m.length; o += 16) if (arr.m[o + 11] < 0.5 && arr.m[o + 3] < now - 1.2) arr.m[o + 3] = now;
-      const mesh = new THREE.InstancedMesh(geo, mat, arr.m.length / 16);
-      mesh.instanceMatrix = new THREE.InstancedBufferAttribute(arr.m, 16);
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(arr.c, 3);
-      mesh.boundingSphere = fitSphere(geo, arr.m);
-      mesh.matrixAutoUpdate = false;
-      mesh.userData.type = t;
-      // trees, shrubs and rocks cast their shadows (light.js); everything takes them
-      mesh.receiveShadow = true;
-      if (DEPTH[mat.userData.depth]) { mesh.castShadow = true; mesh.customDepthMaterial = DEPTH[mat.userData.depth]; }
-      this.scene.add(mesh);
-      b.meshes.push(mesh);
-    };
-    for (const tier of ['near', 'mid']) {
-      const list = live.filter((c) => c.tier === tier);
-      if (!list.length) continue;
-      for (const t of TREES) {
-        const a = concat(list, t); if (!a) continue;
-        const geo = winter && F.bare0[t] ? (tier === 'near' ? F.bare0[t] : F.bare1[t]) : (tier === 'near' ? F.near[t] : F.lod1[t]);
-        add(geo, MATS[MAT_OF[t]], a, t);
-      }
-      for (const t of ROCKS) { const a = concat(list, t); if (a) add(F.near[t], MATS[MAT_OF[t]], a, t); }
-      if (tier === 'near') for (const t of UNDER) {
-        const a = concat(list, t); if (!a) continue;
-        add(winter && F.bare0[t] ? F.bare0[t] : F.near[t], MATS[MAT_OF[t]], a, t);
-      }
-    }
-    // far: species collapse into a few cheap proxies, scaled to each species' real size
-    const far = live.filter((c) => c.tier === 'far');
-    if (far.length) {
-      const groups = {};
-      for (const c of far) for (const t of TREES) {
-        const it = c.data.inst[t]; let fg = FAR_OF[t];
-        if (winter && (fg === 'farBroad' || fg === 'farTall')) fg = 'farBare';
-        if (!it || !fg) continue;
-        (groups[fg] ||= []).push([t, it]);
-      }
-      for (const fg of FAR_GROUPS) {
-        const list = groups[fg]; if (!list) continue;
-        let n = 0; for (const [, it] of list) n += it.m.length / 16;
-        const m = new Float32Array(n * 16), col = new Float32Array(n * 3);
-        let k = 0;
-        for (const [t, it] of list) {
-          const dm = F.dims[t];
-          for (let i = 0; i < it.m.length / 16; i++, k++) {
-            const s = i * 16, o = k * 16;
-            for (let q = 0; q < 16; q++) m[o + q] = it.m[s + q];
-            m[o] *= dm.r; m[o + 1] *= dm.r; m[o + 2] *= dm.r;
-            m[o + 4] *= dm.h; m[o + 5] *= dm.h; m[o + 6] *= dm.h;
-            m[o + 8] *= dm.r; m[o + 9] *= dm.r; m[o + 10] *= dm.r;
-            col[k * 3] = it.c[i * 3]; col[k * 3 + 1] = it.c[i * 3 + 1]; col[k * 3 + 2] = it.c[i * 3 + 2];
-          }
-        }
-        add(F.far[fg], MATS.tree, { m, c: col }, fg);
-      }
-    }
-  }
+  // the lists for this frame's view: called when the camera is where the frame will be drawn from (post.js render)
+  sync(camera) { this.pool.update(camera, this.chunks, this.game.season); }
+  // something on this chunk stands, or no longer stands, that didn't
+  dirty(c) { this.pool.touch(); }
 
   onMessage(d) {
     if (d.type === 'map') { const cbs = this.mapCallbacks; this.mapCallbacks = []; cbs.forEach((cb) => cb(d)); return; }
@@ -309,7 +186,7 @@ export class ChunkManager {
     if (c.tier) {
       for (const t of [...TREES, ...ROCKS]) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 0, false); }
       for (const t of UNDER) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 2, false); }
-      c.firstShow = false; this.dirty(c);
+      this.dirty(c);
     }
     if (detail) this.buildDetail(c);
     return true;
@@ -351,7 +228,6 @@ export class ChunkManager {
     }
     this.rockColliders(c, d);
     c.state = 'ready';
-    if (!again) c.firstShow = true;
     this.applyBurns(c);
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
@@ -446,38 +322,22 @@ export class ChunkManager {
     }
   }
 
-  inst(geom, mat, arr, colors, c, type) {
-    const n = arr.length / 16;
-    const mesh = new THREE.InstancedMesh(geom, mat, n);
-    mesh.instanceMatrix = new THREE.InstancedBufferAttribute(arr, 16);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
-    mesh.boundingSphere = fitSphere(geom, arr); // (padded for the sway and for parting round your legs)
-    mesh.matrixAutoUpdate = false;
-    mesh.userData.type = type;
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    return mesh;
-  }
-
-  setTier(c, tier) {
-    c.tier = tier;
-    if (c.firstShow) {
-      // stamp each instance once with its spawn time (pop-in), a random, and its pop mode
-      c.firstShow = false;
-      for (const t of [...TREES, ...ROCKS]) { const it = c.data.inst[t]; if (it) this.pack(it.m, c, t, 0, true); }
-      for (const t of UNDER) { const it = c.data.inst[t]; if (it) this.pack(it.m, c, t, 2, false); }
-    }
+  // a chunk come into the drawn country: each thing on it stamped once with its spawn time (it is inked in), a random
+  // of its own, and how it comes and goes with distance
+  show(c) {
+    c.tier = 'shown';
+    for (const t of [...TREES, ...ROCKS]) { const it = c.data.inst[t]; if (it) this.pack(it.m, c, t, 0, true); }
+    for (const t of UNDER) { const it = c.data.inst[t]; if (it) this.pack(it.m, c, t, 2, false); }
     this.dirty(c);
   }
 
   buildDetail(c) {
     const d = c.data, F = this.flora, game = this.game;
-    c.detail = [];
+    c.detail = true; c.picks = {}; this.dirty(c);
     const season = this.game.season;
     for (const t of GROUND) {
       const it = d.inst[t]; if (!it || (SEASONAL[t] && !SEASONAL[t].includes(season))) continue;
       this.pack(it.m, c, t, 1, false);
-      c.detail.push(this.inst(F.near[t], MATS[MAT_OF[t]], it.m, it.c, c, t));
     }
     for (const t of PICKUPS) {
       const it = d.inst[t]; if (!it || (SEASONAL[t] && !SEASONAL[t].includes(season))) continue; // (forage keeps the calendar)
@@ -486,13 +346,11 @@ export class ChunkManager {
       const fg = TALL_PICK[t] !== undefined ? game.forage : null;
       for (let i = 0; i < n; i++) if (game.picked.has(`${c.cx},${c.cz},${t},${i}`) || (fg && fg.hidden(t, `${c.cx},${c.cz},${t},${i}`, arr[i * 16 + 12], arr[i * 16 + 14]))) arr.fill(0, i * 16, i * 16 + 16);
       this.pack(arr, c, t, 1, false);
-      const mesh = this.inst(F.near[t], MATS.pickup, arr, it.c, c, t);
-      mesh.layers.enable(MASK_LAYER); // (things to pick up: outlined firmly by the ink - post.js)
-      c.detail.push(mesh);
+      c.picks[t] = { m: arr, c: it.c }; // (its own copy: what has been picked is hidden in it)
       for (let i = 0; i < n; i++) {
         if (arr[i * 16 + 15] === 0) continue;
         const tall = TALL_PICK[t] || 0;
-        const o = { x: arr[i * 16 + 12], y: arr[i * 16 + 13] + tall, z: arr[i * 16 + 14], r: tall ? 0.9 : 0.5, kind: 'pickup', item: t, id: `${c.cx},${c.cz},${t},${i}`, mesh, index: i };
+        const o = { x: arr[i * 16 + 12], y: arr[i * 16 + 13] + tall, z: arr[i * 16 + 14], r: tall ? 0.9 : 0.5, kind: 'pickup', item: t, id: `${c.cx},${c.cz},${t},${i}`, src: arr, index: i };
         game.interactables.insert(o);
         c.interact.push(o);
       }
@@ -595,26 +453,19 @@ export class ChunkManager {
     }
     tc.needsUpdate = true;
     if (!live) return;
-    if ([...touched].some((t) => !GROUND.includes(t))) this.dirty(c);
-    for (const mesh of c.detail || []) {
-      if (!touched.has(mesh.userData.type)) continue;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    this.dirty(c);
   }
 
   // the scars have turned (wildfire.greenUp): the loaded ground that holds any is fetched again and made as it now is
   regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c).some((q) => st[q] === 3)) this.unload(k, c); }
 
   hidePickup(o) {
-    o.mesh.instanceMatrix.array.fill(0, o.index * 16, o.index * 16 + 16);
-    o.mesh.instanceMatrix.needsUpdate = true;
+    o.src.fill(0, o.index * 16, o.index * 16 + 16); this.pool.touch();
     this.game.interactables.remove(o);
   }
 
   dropDetail(c) {
-    for (const m of c.detail) { this.scene.remove(m); m.dispose(); }
-    c.detail = null;
+    c.detail = null; c.picks = null; this.dirty(c);
     for (const o of c.interact) this.game.interactables.remove(o);
     c.interact = [];
     for (const o of c.limbCols || []) this.game.colliders.remove(o);
@@ -633,11 +484,9 @@ export class ChunkManager {
   }
 
   setVisible(v) {
-    for (const b of this.blocks.values()) for (const m of b.meshes) m.visible = v;
-    for (const f of this.fading) for (const m of f.meshes) m.visible = v;
+    this.pool.setVisible(v);
     for (const c of this.chunks.values()) {
       if (c.terrain) c.terrain.visible = v;
-      if (c.detail) for (const m of c.detail) m.visible = v;
     }
   }
 

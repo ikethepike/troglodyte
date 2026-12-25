@@ -9,7 +9,7 @@ for (let lap = 0; lap < 4; lap++) {
     await page.evaluate((i) => { const a = i * 0.8, r = 900; game.player.spawn(Math.cos(a) * r, Math.sin(a) * r, a); }, i);
     await page.waitForTimeout(1500);
   }
-  const m = await page.evaluate(() => { gc(); return { heap: Math.round(performance.memory.usedJSHeapSize / 1e6), geos: game.renderer.info.memory.geometries, tex: game.renderer.info.memory.textures, chunks: game.chunks.chunks.size, blocks: game.chunks.blocks.size, colliders: game.colliders.map.size, inter: game.interactables.map.size, scene: game.scene.children.length }; });
+  const m = await page.evaluate(() => { gc(); return { heap: Math.round(performance.memory.usedJSHeapSize / 1e6), geos: game.renderer.info.memory.geometries, tex: game.renderer.info.memory.textures, chunks: game.chunks.chunks.size, blocks: game.chunks.pool.lists.size, colliders: game.colliders.map.size, inter: game.interactables.map.size, scene: game.scene.children.length }; });
   console.log('lap', lap, JSON.stringify(m));
 }
 await browser.close();
