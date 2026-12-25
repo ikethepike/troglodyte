@@ -432,6 +432,7 @@ The way out is a real line, not a prop at the depot. It runs from map edge to ma
 - **Steel where it matters:**
   - Over the big river the line crosses on Pratt through trusses: panels about 6 m, verticals and diagonals, top struts with X-bracing, braced portals with a builder's plate, the floor hung between the trusses. They stand on cut-stone piers with cutwaters, in spans of up to 60 m from bank to bank. The trestle carries the approaches over the bottomland.
   - A short crossing of a creek (under about 34 m, under 10 m high) is often a pair of deck plate girders, with stiffeners and bracing between them, on stone abutments, with a pier in the middle of a long one.
+- **Rails:** two unbroken strips, each length mitred to the next on the line's own grade and curve. The flag stop's yard comes up or down to the track where the line climbs through it.
 - **Track:** hewn ties at irregular spacing, slightly crooked, creosote-dark or weathered grey, the odd one rotted out, on grey ballast darkened with cinders. Weeds grow in the cribs in patches; goldenrod, asters, briars and sumac grow on the shoulders. The right-of-way is kept clear of trees and rocks.
 - **Telegraph:** poles about every 42 m on the uphill side, with crossarms and insulators, carrying two sagging wires.
 - **The flag stop is levelled to the line.** The depot stands on whichever side of the track is clear of the river, and faces the track: a stone plinth, a brown wainscot under buff board-and-batten, sash windows, the operator's bay looking up and down the line, a deep canopy on knee braces over a plank platform, and the station name on boards at both gables. With it are the train-order signal, a bench, a baggage cart, milk cans and freight, a staved and hooped water tank with its spout on a braced tower, and the town's frame houses.
@@ -534,6 +535,14 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
+
+### The trains (`src/game/train.js`)
+Two trains a day run the whole line, one each way: a ten-wheeler, two boxcars and a coach.
+- **On the timetable, there or not.** One is at the flag stop a little after ten in the morning, one about a quarter to nine at night. You hear it blow for the crossings, and the far wall of the valley give it back, long before you see its smoke. It is one more way to find the river.
+- **It doesn't stop unless the flag is out.** Flag it at the depot: the board says which is next and how long. It pulls up with the coach at the platform and stands about three-quarters of a minute, a little longer if you are close by. Climbing on is the way out. Sleep on the platform and the whistle wakes you.
+- **A slide on the track stops the line there.** A train from the open side comes as far as it can, to the depot or the foot of the slide, stands, and backs out; you can climb on wherever one is standing.
+- Keep off the track. The engineer blows at you, and can't stop.
+- `tools/traintest.mjs` steps two days of it, then flags, boards, sleeps, buries the line and stands on the track.
 
 ### The ones that hunt alone (`src/game/hunters.js`)
 A few bobcats, red foxes and great horned owls, each one animal with a country of its own, living there whether you know it or not.
@@ -1064,6 +1073,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `traintest.mjs`: the trains, stepped by the clock: two days against the timetable, the flag, climbing on, asleep at the stop, a slide on the line, standing on the track, the save (`OUT=` photographs one by day and by night)
 - `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save

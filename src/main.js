@@ -44,6 +44,7 @@ import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
 import { Hunters } from './game/hunters.js';
+import { Train } from './game/train.js';
 import { Beavers } from './game/beavers.js';
 import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
@@ -162,6 +163,7 @@ class Game {
     this.player = new Player(this);
     this.eco = new Ecology(this);
     this.fauna = new Fauna(this);
+    this.train = new Train(this); // the railroad, on its timetable (game/train.js)
     this.hunters = new Hunters(this); // the bobcat, the fox, the horned owl (game/hunters.js)
     this.aftermath = new Aftermath(this);
     this.structures = new Structures(this); // every building, member by member (world/structure/structure.js)
@@ -251,7 +253,7 @@ class Game {
     this.far.init();
     this.env.snow.init(this.env);
     this.creek.init();
-    this.beavers.init(); this.hunters.init();
+    this.beavers.init(); this.hunters.init(); this.train.init();
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -512,7 +514,7 @@ class Game {
 
   // ===================================================================== game flow
   newGame() {
-    this.snakes.fromJSON(null);
+    this.snakes.fromJSON(null); this.train.fromJSON(null);
     const rnd = mulberry32(this.seed + 5);
     // what you happen to have on you is part of the challenge
     this.inv.add('matches', 3 + Math.floor(rnd() * 5));
@@ -835,7 +837,8 @@ class Game {
         this.toast('A trapper\'s pencil map of these hollows: the creeks, a trail, an X by a spring. You fix it in your head.');
         break;
       }
-      case 'flag': this.win(); break;
+      case 'flag': this.train.putOut(); break;
+      case 'board': this.train.board(); break;
       case 'salvage': {
         // a board off the old place for the fire: dry if a roof kept it; and what it held may come with it
         const { S, m } = o, n = Math.max(1, Math.min(5, Math.round(m.mass / 6))), dry = m.layer !== 'outer' && m.kind !== 'roofing';
@@ -1219,6 +1222,7 @@ class Game {
         if ((woke = this.blowdown.update(dt))) break;
         if ((woke = this.beavers.update(dt))) break;
         this.hunters.update(dt);
+        if ((woke = this.train.update(dt))) break;
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -1381,7 +1385,7 @@ class Game {
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
-    d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON();
+    d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
@@ -1624,7 +1628,7 @@ class Game {
     this.eco.update(dt);
     this.birds.update(dt);
     this.snakes.update(dt);
-    this.fauna.update(dt); this.hunters.update(dt);
+    this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.aftermath.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt);
     this.structures.update(dt);

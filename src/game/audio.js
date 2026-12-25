@@ -602,6 +602,13 @@ export class Audio {
   eat() { if (!this.ready) return; [0, 0.17, 0.35].forEach((d) => { this.burst(0.06, rnd(1500, 2500), 1.2, 0.1, 'bandpass', null, null, d, 0.002); this.burst(0.05, 300, 1, 0.08, 'lowpass', null, this.brown, d); }); }
   drink() { if (!this.ready) return; [0, 0.42, 0.84].forEach((d) => { this.bubble(rnd(250, 350), 0.18, null, d, 0.09); this.burst(0.12, 500, 1, 0.08, 'lowpass', null, this.brown, d + 0.02, 0.01); }); }
   bell() { if (!this.ready) return; const o = this.out(0.35, 0, 1.2); for (const [m, g] of [[0.5, 0.25], [1, 0.3], [1.19, 0.15], [1.56, 0.1], [2, 0.08], [2.66, 0.05]]) this.tone(220 * m, 220 * m * 0.997, 4, 'sine', g, o, 0.004); }
+  // a locomotive's chime whistle, as far off as it is: l long, s short; and the valley's far wall giving it back
+  steamWhistle(pos, from, how = 'llsl') {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), k = Math.min(1, 90 / (d + 60)), lag = Math.min(6, d / 340), O = [this.out(0.05 + 0.4 * k, p, 0.5 + Math.min(1, d / 900), d), this.out(0.03 + 0.1 * k, -p * 0.7, 1.6, d + 500)];
+    let t = lag; for (const c of how) { const L = c === 'l' ? 1.7 : 0.4; O.forEach((o, e) => { const at = t + e * 1.9; for (const f of [311, 370, 466, 554]) this.tone(f * 0.97, f, L, 'triangle', e ? 0.5 : 0.8, o, 0.09, at, 0.004); if (d < 700 && !e) this.burst(L, 2400, 0.7, 0.12 * k, 'bandpass', o, this.pink, at, 0.06); }); t += L + 0.45; }
+  }
+  chuff(pos, from, pull = 0.5) { if (!this.ready) return; const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out((0.25 + 0.5 * pull) * Math.min(1, 28 / (d + 14)), p, 0.35, d); this.burst(0.2, 420 + 500 * pull, 0.6, 0.9, 'bandpass', o, this.pink, 0, 0.012); this.burst(0.3, 90, 0.8, 0.7, 'lowpass', o, this.brown, 0.02, 0.02); }
   whistle() { if (!this.ready) return; const o = this.out(0.15, 0, 0.8); [880, 1046, 988, 784].forEach((f, i) => this.tone(f, f * 1.01, 0.28, 'sine', 1, o, 0.04, i * 0.26, 0.004)); }
   echoWhistle() { if (!this.ready) return; const o = this.out(0.08, rnd(-1, 1), 1.4, 300); [880, 1046, 988, 784].forEach((f, i) => this.tone(f * 0.94, f * 0.9, 0.34, 'sine', 1, o, 0.04, 2.5 + i * 0.3, 0.004)); }
   ui() { if (!this.ready) return; this.burst(0.03, 2200, 2, 0.06, 'bandpass', null, null, 0, 0.001); }
