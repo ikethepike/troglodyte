@@ -21,6 +21,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { ClimbSwim } from './game/climbswim.js';
 import { Navigator, dirWord, CLIMB_NAME } from './game/navigation.js';
 import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
@@ -154,6 +155,7 @@ class Game {
     this.chunks = new ChunkManager(this);
     this.post.before = (camera) => this.chunks.sync(camera); // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
+    this.climbswim = new ClimbSwim(this);
     this.nature = new Nature(this.scene);
     this.player = new Player(this);
     this.eco = new Ecology(this);
@@ -633,7 +635,7 @@ class Game {
 
   // ===================================================================== reading the country
   // Looking out. Q takes you up: a tall conifer you stand at is climbed for real (the eye goes up the trunk, and it
-  // sways in the wind up there); anywhere else you straighten up where you stand. Up there you look about as you
+  // sways in the wind up there), hand over hand (game/climbswim.js); anywhere else you straighten up where you stand. Up there you look about as you
   // please, and what you look at goes on your map (Navigator.gaze), named as your eye crosses it. Q again, or a
   // step, brings you down (a wet limb may snap on the way).
   lookOut(fromTower = false) {
@@ -651,6 +653,7 @@ class Game {
     }
     const lift = tree ? Math.max(4, Math.min(34, tree.h - 2.5) - (P.eyeH ?? P.height)) : 0; // (up to where the crown thins: over the cove forest's 25 m, if the tree is a big one)
     this.look = { t: 0, phase: 'up', tree, lift, up: 0, named: new Set(), cells: 0, said: 0, sway: 0 };
+    if (tree) this.climbswim.start(tree, lift);
     // straightened up in close woods: nothing to see but the next trunk; say so, and what you might climb
     if (!tree && !fromTower && (this.nav.canopy?.[cellIndexOf(P.pos.x, P.pos.z)] || 0) > 8) {
       const c = this.nav.nearestClimb(P.pos, 45);
@@ -696,23 +699,23 @@ class Game {
   updateLook(dt) {
     const L = this.look, P = this.player, hb = this.hotbar;
     L.t += dt;
-    const climbT = L.tree ? 2.2 : 0.3;
-    if (L.phase === 'up') { L.up = Math.min(1, L.t / climbT); if (L.up >= 1) { L.phase = 'top'; L.t = 0; } }
+    const CS = L.tree ? this.climbswim : null;
+    if (CS) CS.step(L, dt);
+    if (L.phase === 'up') { if (!CS) L.up = Math.min(1, L.t / 0.3); if (L.up >= 1) { L.phase = 'top'; L.t = 0; } }
     else if (L.phase === 'down') {
-      L.up = Math.max(0, 1 - L.t / climbT);
+      if (!CS) L.up = Math.max(0, 1 - L.t / 0.3);
       if (L.up <= 0) {
-        this.look = null; P.liftY = 0; G.uHideR.value = 0;
+        CS?.endClimb(); this.look = null; P.liftY = 0; G.uHideR.value = 0;
         if (L.tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) { P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.'); }
         else if (L.cells > 0) this.toast(L.cells * WG.CELL * WG.CELL / 1e6 < 0.005 ? 'Nothing new from up there.' : `You fix the lie of the land in your head (${(L.cells * WG.CELL * WG.CELL / 1e6).toFixed(2)} km² on your map).`);
         return;
       }
     }
-    // the eye: up the trunk, eased, and swaying with the gusts once it is up there
-    const e = L.up * L.up * (3 - 2 * L.up);
+    // the eye: swaying with the gusts once it is up there (and up the trunk by the hands: CS.step, above)
     L.sway += dt * (0.9 + this.env.weather.wind * 1.4);
-    const sw = L.tree ? e * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
-    P.liftY = L.lift * e; P.swayX = Math.sin(L.sway) * sw; P.swayZ = Math.cos(L.sway * 0.83) * sw * 0.6;
-    if (L.tree) G.uHideR.value = 16 * e; // (up in the crown you see past the limbs about you and the crowns at arm's length: they are under you)
+    const sw = CS ? (1 - L.held) * clamp(L.up * 4 - 3, 0, 1) * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
+    if (!CS) P.liftY = P.swayX = P.swayZ = 0;
+    P.swayX += Math.sin(L.sway) * sw; P.swayZ += Math.cos(L.sway * 0.83) * sw * 0.6;
     if (L.phase !== 'top') return;
     if (!L.fixed && L.t > 1.5 && L.cells > 20) { L.fixed = true; this.fixHere(); } // (from up here you can place yourself among what you know)
     // a step, a jump or the light going out brings you down
@@ -1623,6 +1626,7 @@ class Game {
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); P.update(dt, inp); this.boat.late(); }
+    this.climbswim.update(dt);
     this.powers.update(dt); this.powers.tickFlood(dt);
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
     if (moved < 5) this.distanceWalked += moved;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
-import { clamp, lerp } from '../util/noise.js';
+import { clamp, lerp, smoothstep } from '../util/noise.js';
 import { resolveCircle, resolveLimbs, rockBlocked } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
@@ -153,6 +153,7 @@ export class Player {
 
   look(dx, dy) {
     if (this.game.glance && Math.abs(dx) + Math.abs(dy) > 2) { this.game.glance = null; const r = document.getElementById('glanceRing'); if (r) r.style.opacity = 0; } // (you look where you like)
+    if (Math.abs(dx) + Math.abs(dy) > 2) this.game.climbswim?.free();
     const s = this.game.settings.sens * 0.0022 * (this.game.lookScale ?? 1);
     this.yaw -= dx * s; this.yawAcc -= dx * s;
     this.pitch = clamp(this.pitch - dy * s, -1.45, 1.45);
@@ -224,6 +225,9 @@ export class Player {
         if (dv > 1.1 && (water.speed ?? 0) > 1.3 && Math.random() < dt * 0.6) this.hurt?.(6, 'rapids');
       }
     }
+
+    // your pace goes with the stroke, on through the pull and off in the glide
+    if (this.swimming) speed *= g.climbswim.swim(dt, moving ? 1 : 0, water.level);
 
     // ---------- the ground under you
     // (natural ground: not a floor, a cave, ice, the boat or deep water)
@@ -456,7 +460,8 @@ export class Player {
 
     // footsteps
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if ((this.onGround || this.wading > 0) && hs > 0.5) {
+    if (this.swimming) { this.bob = 0; this.stepAcc = 0; } // (no steps: the stroke has its own rise and sound, game/climbswim.js)
+    else if ((this.onGround || this.wading > 0) && hs > 0.5) {
       this.bob += dt * hs * 2.1;
       this.stepAcc += dt * hs;
       this.printAcc = (this.printAcc || 0) + dt * hs;
@@ -472,7 +477,7 @@ export class Player {
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
     // on your back going down the hill, or getting up out of the dirt, your eye is low
-    this.eyeH = lerp(this.eyeH ?? this.height, this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
+    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }
@@ -487,9 +492,9 @@ export class Player {
     // camera
     const cam = g.camera;
     const bobY = Math.sin(this.bob * 2) * 0.045 * clamp(hs / 4, 0, 1.3);
-    const bobX = Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
+    const bobX = this.swimming ? 0 : Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
     let shake = g.shake || 0;
-    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
+    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? g.climbswim.lift : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
     if (g.inUnder && !g.look) cam.position.y = Math.min(cam.position.y, Math.max(this.pos.y + 0.3, g.inUnder.ceil - 0.24)); // (never up into the rock)
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;
@@ -501,7 +506,7 @@ export class Player {
     cam.position.y -= Math.abs(lu) * 1.3;
     const sl = this.slideLook, sr = sl * (Math.sin(g.time * 7.3) * 0.09 + Math.sin(g.time * 13.1) * 0.04) * (0.4 + sv);
     if (sv > 0.2) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv));
-    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu, 'YXZ');
+    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5 + (this.swimming ? g.climbswim.nod : 0), this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu + (this.climbRoll || 0), 'YXZ');
 
     // viewmodel sway
     const vm = this.vm;
@@ -525,7 +530,9 @@ export class Player {
       vm.rotation.set(-0.3, -0.15, -0.34);
       vm.scale.set(-0.4, 0.4, 0.4);
     }
-    vm.visible = !g.hideVM && torchSide !== 0;
+    // (put away while your hands are at something else: climbswim.js)
+    const away = smoothstep(0, 1, g.climbswim.stow); vm.position.y -= away * 0.5;
+    vm.visible = !g.hideVM && torchSide !== 0 && away < 0.98;
     this.flame.visible = this.torchLit && vm.visible;
     vm.updateMatrixWorld(true);
     this.tip.getWorldPosition(this.flame.position);
@@ -541,10 +548,11 @@ export class Player {
     this.torchLight.position.copy(this.torchWorld).add(new THREE.Vector3(0, 0.25, 0));
     let ti = this.torchLit ? 20 * fl * fp * (1 - g.env.dayFactor * 0.6) : 0;
     // kerosene lantern
-    this.lantern.visible = lanSide !== 0 && !g.hideVM;
+    this.lantern.visible = lanSide !== 0 && !g.hideVM && away < 0.98;
     this.lanternGlow.visible = this.lanternLit;
     if (lanSide === 1) { this.lantern.position.set(0.2 + hx * 0.3, -0.27 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.5); }
     else { this.lantern.position.set(-0.21 + hx * 0.3, -0.28 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.45); }
+    this.lantern.position.y -= away * 0.5;
     this.lantern.rotation.z = Math.sin(g.time * 1.7) * 0.05 + hx * 0.6; // it swings on its bail
     for (const [h, on] of [[this.lanHandR, lanSide === 1], [this.lanHandL, lanSide === -1]]) { h.visible = this.lantern.visible && on; if (h.visible) { const s = this.lantern.scale.x; h.scale.setScalar(s * 0.68); h.position.copy(this.lantern.position); h.position.y += 0.275 * s; } }
     if (this.lanternLit) {
@@ -554,6 +562,8 @@ export class Player {
       this.torchLight.color.setRGB(1.0, 0.72, 0.4);
     } else this.torchLight.color.setRGB(1.0, 0.6, 0.29);
     if (g.inUnder) this.torchLight.position.y = Math.min(this.torchLight.position.y, Math.max(this.pos.y + 0.6, g.inUnder.ceil - 0.42)); // (held down under a low roof, not up through it)
+    // (put away, it is slung behind you: not between you and the bark, where it would burn it white)
+    if (away > 0) { this.torchLight.position.lerp(new THREE.Vector3(cam.position.x + Math.sin(this.yaw) * 0.45, cam.position.y + 0.35, cam.position.z + Math.cos(this.yaw) * 0.45), away); ti *= 1 - away * 0.6; }
     this.torchLight.intensity = ti;
     this.torchLight.distance = 34;
   }

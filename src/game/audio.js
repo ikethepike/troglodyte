@@ -511,6 +511,13 @@ export class Audio {
     this.burst(0.06, 480, 1.2, 0.22 * amt, 'bandpass', o, null, 0, 0.002); this.burst(0.18, 1100, 0.8, 0.09 * amt, 'bandpass', o, this.pink, 0.03, 0.02);
     if (amt > 0.7) this.burst(0.14, 170, 0.8, 0.3, 'lowpass', o, this.brown, 0.02, 0.005);
   }
+  // a swimming stroke: the water drawn past your hands, and a little of it falling back
+  stroke(amt = 1) {
+    if (!this.ready) return;
+    const o = this.out(1, rnd(-0.15, 0.15), 0.08);
+    this.burst(0.5, rnd(420, 620), 0.7, 0.13 * amt, 'bandpass', o, this.pink, 0, 0.16); this.burst(0.3, rnd(1100, 1500), 0.8, 0.05 * amt, 'bandpass', o, this.pink, 0.16, 0.08);
+    for (let i = 0; i < 3; i++) this.bubble(rnd(350, 900), 0.04 * amt, o, rnd(0.15, 0.55));
+  }
   thunder(dist) {
     if (!this.ready) return;
     const delay = Math.min(4.5, dist / 343); // the speed of sound: count the seconds
