@@ -186,12 +186,20 @@ export function initWorld(data) {
       cap[i] = Math.min(p.kf * 1.4 + p.ks * 1.2, Math.max(p.w >= 6 ? 0.5 : 0.15, edge - p.lvl - 0.05));
     }
     let j0 = 0, j1 = 0;
+    const held = new Float32Array(r.length);
     for (let i = 0; i < r.length; i++) {
       const win = Math.max(8, r[i].reach);
       while (al[i] - al[j0] > win) j0++;
       j1 = Math.max(j1, i); while (j1 < r.length - 1 && al[j1 + 1] - al[i] <= win) j1++;
       let m = 1e9; for (let j = j0; j <= j1; j++) m = Math.min(m, cap[j]);
-      const p = r[i], R = p.kf * 1.4 + p.ks * 1.2;
+      held[i] = m;
+    }
+    // (and it can't jump where the lowest leaves the window, a valley opening out below a narrows: the stage
+    // changes by no more than 2 mm in a metre of river)
+    for (let i = 1; i < r.length; i++) held[i] = Math.min(held[i], held[i - 1] + 0.002 * (al[i] - al[i - 1]));
+    for (let i = r.length - 2; i >= 0; i--) held[i] = Math.min(held[i], held[i + 1] + 0.002 * (al[i + 1] - al[i]));
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], R = p.kf * 1.4 + p.ks * 1.2, m = held[i];
       if (R > m) { const s = m / R; p.kf *= s; p.ks *= s; }
     }
   }
@@ -419,6 +427,32 @@ function bil(A, x, z) {
   const i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j, k = j * GRID + i;
   return (A[k] * (1 - fx) + A[k + 1] * fx) * (1 - fz) + (A[k + GRID] * (1 - fx) + A[k + GRID + 1] * fx) * fz;
 }
+// Catmull-Rom through the grid, with the slope it has there (CG: rise per metre east and south)
+const CG = { x: 0, z: 0 }, cw = new Float64Array(4), cd = new Float64Array(4), rw = new Float64Array(4), rd = new Float64Array(4);
+function basis(t, w, d) {
+  const t2 = t * t, t3 = t2 * t;
+  w[0] = -0.5 * t + t2 - 0.5 * t3; w[1] = 1 - 2.5 * t2 + 1.5 * t3; w[2] = 0.5 * t + 2 * t2 - 1.5 * t3; w[3] = -0.5 * t2 + 0.5 * t3;
+  d[0] = -0.5 + 2 * t - 1.5 * t2; d[1] = -5 * t + 4.5 * t2; d[2] = 0.5 + 4 * t - 4.5 * t2; d[3] = -t + 1.5 * t2;
+}
+function cubic(A, x, z) {
+  const gx = clamp((x + HALF) / CELL - 0.5, 0, GRID - 1.001), gz = clamp((z + HALF) / CELL - 0.5, 0, GRID - 1.001), i = gx | 0, j = gz | 0;
+  basis(gx - i, cw, cd); basis(gz - j, rw, rd);
+  const i0 = i > 0 ? i - 1 : 0, i3 = i < GRID - 2 ? i + 2 : GRID - 1;
+  let h = 0, dx = 0, dz = 0;
+  for (let m = 0; m < 4; m++) {
+    const r = clamp(j + m - 1, 0, GRID - 1) * GRID, a = A[r + i0], b = A[r + i], c = A[r + i + 1], e = A[r + i3];
+    const v = a * cw[0] + b * cw[1] + c * cw[2] + e * cw[3];
+    h += v * rw[m]; dz += v * rd[m]; dx += (a * cd[0] + b * cd[1] + c * cd[2] + e * cd[3]) * rw[m];
+  }
+  CG.x = dx / CELL; CG.z = dz / CELL;
+  return h;
+}
+// what the 4 m ground adds to the 8 m grid here
+function fineAt(x, z) {
+  const N = GRID * 2, A = W.D, gx = clamp((x + HALF) / CELL * 2 - 0.5, 0, N - 1.001), gz = clamp((z + HALF) / CELL * 2 - 0.5, 0, N - 1.001), i = gx | 0, j = gz | 0, k = j * N + i;
+  const u = gx - i, v = gz - j, fx = u * u * (3 - 2 * u), fz = v * v * (3 - 2 * v);
+  return (A[k] * (1 - fx) + A[k + 1] * fx) * (1 - fz) + (A[k + N] * (1 - fx) + A[k + N + 1] * fx) * fz;
+}
 export function cellIndex(x, z) {
   const i = clamp(Math.floor((x + HALF) / CELL), 0, GRID - 1), j = clamp(Math.floor((z + HALF) / CELL), 0, GRID - 1);
   return j * GRID + i;
@@ -473,17 +507,23 @@ function riverQuery(x, z, second = false) {
   fillReach(rq, bs, QT[bi], best, x, z);
   rq.lvlS = rq.lvl;
   if (second && best < 40) {
-    // the level the ground is shaped to: a soft maximum over this stream's nearby segments, so it
-    // can't jump where the nearest segment changes (the inside of a bend on a steep creek), and the
-    // banks never sit below any water beside them; and the nearest other stream, for the blend
-    let b2 = 1e9, i2 = -1;
+    // the level the ground is shaped to: the highest of this stream's nearby water, each point of it counting
+    // for less the farther it is than the nearest (by the square of the distance, so the best point along each
+    // segment has a closed form and the level runs smooth past every vertex: no ribs down a steep creek's
+    // banks, no jump on the inside of a bend). And the nearest other stream, for the blend
+    let b2 = 1e9, i2 = -1, D2 = 1e18;
     for (let j = 0; j < n; j++) {
-      const d = QD[j]; if (d > 1e8 || j === bi) continue;
+      const d = QD[j]; if (d > 1e8) continue;
       const s = a[j];
-      if (s.ri === bs.ri) {
-        const k = 1 - smoothstep(0, 6, d - best);
-        if (k > 0) rq.lvlS = Math.max(rq.lvlS, lerp(s.la, s.lb, QT[j]) - (1 - k) * 8);
-      } else if (d < b2) { b2 = d; i2 = j; }
+      if (s.ri !== bs.ri) { if (d < b2) { b2 = d; i2 = j; } continue; }
+      const px = x - s.ax - (s.bx - s.ax) * QT[j], pz = z - s.az - (s.bz - s.az) * QT[j]; D2 = Math.min(D2, px * px + pz * pz);
+    }
+    const c = 0.5 / (1 + Math.sqrt(D2) * 0.25);
+    for (let j = 0; j < n; j++) {
+      const s = a[j]; if (QD[j] > best + 8 || s.ri !== bs.ri) continue;
+      const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1;
+      const t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / L2 + (s.lb - s.la) / (2 * c * L2), 0, 1), px = x - s.ax - vx * t, pz = z - s.az - vz * t;
+      rq.lvlS = Math.max(rq.lvlS, lerp(s.la, s.lb, t) - c * (px * px + pz * pz - D2));
     }
     if (i2 >= 0) { fillReach(rq2, a[i2], QT[i2], b2, x, z); rq2.lvlS = rq2.lvl; }
   }
@@ -567,18 +607,24 @@ function shapeRiver(h, r, x, z, S) {
 }
 
 export function sample(x, z, out) {
-  let h = bil(W.H, x, z);
+  // the grid's ground as a smooth surface through its points (a bilinear one creases along every cell edge)
+  let h = cubic(W.H, x, z);
   // cliffs, ledges and benches: the folded beds weathered at this point (hard sandstone squeezed into a
   // near-vertical face, soft shale spread into a bench), in place of the grid's cell-wide version
+  // The 4 m ground (hollows, spurs, rills: terrainGen growRange) goes in under the weathering, except where the
+  // grid was made over since: a filled bottom, a graded river.
+  let fine = 0;
   if (HT) {
-    const A = W.H0, h0 = bil(A, x, z), sl = Math.hypot(bil(A, x + CELL, z) - bil(A, x - CELL, z), bil(A, x, z + CELL) - bil(A, x, z - CELL)) / (2 * CELL);
-    h += GEO.terrace(h0, x, z, sl) - bil(HT, x, z);
+    const h0 = cubic(W.H0, x, z), sl = Math.hypot(CG.x, CG.z), was = cubic(HT, x, z), made = Math.abs(h - was);
+    if (W.D && made < 1.5) fine = fineAt(x, z) * (1 - smoothstep(0.2, 1.5, made));
+    h += GEO.terrace(h0, x, z, sl) - was;
   }
   const m = bil(W.moist, x, z), tp = bil(W.tpi, x, z);
   const r = riverQuery(x, z, true), amd0 = r.d < 3 ? r.amd || 0 : 0;
   const rLvl0 = r.d < 1e8 ? r.lvl : 1e9, rD0 = r.d; // (kept: the query object is reused below)
   const nearW = r.d < 30 ? smoothstep(4, 30, r.d) : 1;
-  h += (1.1 * nD(x * 0.09, z * 0.09) + 0.4 * nD(x * 0.27, z * 0.27) + 1.8 * nC(x * 0.03, z * 0.03)) * nearW;
+  // (what is left to noise is only what noise is good for: root heaves, old windthrow pits, a footstep's worth)
+  h += (fine + 0.22 * nD(x * 0.09, z * 0.09) + 0.13 * nD(x * 0.27, z * 0.27)) * nearW;
   // landslides: the chute let down, the toe piled below it (slides.js). Before the streams are shaped, so
   // a creek keeps cutting its own channel through anything that came down to it
   SLO.in = 0; SLO.bare = 0; SLO.zone = 0; SLO.age = 0; SLO.ovS = 0; SLO.ovD = 0; SLO.notch = 0; SLO.damTop = -1e9; SLO.damW = 0;

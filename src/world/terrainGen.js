@@ -2,6 +2,7 @@
 // Runs once per world in a worker. Produces grids + river polylines + lakes + settlement sites.
 import { makeSimplex, mulberry32, clamp, smoothstep, lerp } from '../util/noise.js';
 import { makeGeology, ROCK } from './geology.js';
+import { evolve, finer, Drainage } from './erosion.js';
 import { slideDist } from './slides.js';
 
 export const GRID = 512;          // cells per side
@@ -9,17 +10,6 @@ export const WORLD = 4096;        // metres per side
 export const CELL = WORLD / GRID; // 8 m
 export const HALF = WORLD / 2;
 
-function ridgedMF(n, x, z, oct, freq) {
-  let sum = 0, amp = 1, w = 1, norm = 0;
-  for (let o = 0; o < oct; o++) {
-    let v = 1 - Math.abs(n(x * freq, z * freq));
-    v *= v; v *= w;
-    w = clamp(v * 1.8, 0, 1);
-    sum += v * amp; norm += amp;
-    amp *= 0.5; freq *= 2.03;
-  }
-  return sum / norm;
-}
 function fbm(n, x, z, oct, freq) {
   let sum = 0, amp = 1, norm = 0;
   for (let o = 0; o < oct; o++) { sum += n(x * freq, z * freq) * amp; norm += amp; amp *= 0.5; freq *= 2.01; }
@@ -48,126 +38,104 @@ export function riverCorridor(seed) {
   return out;
 }
 
-function carveCorridor(H, seed) {
-  // the big river: it drains a large basin beyond these mountains and cuts straight across them
-  // in a water gap, from the south edge to the north, falling ~65 m on the way. Its valley is
-  // carved before erosion, so the land around it weathers into it naturally.
-  const cor = riverCorridor(seed);
-  for (let j = 0; j < GRID; j++) {
-    const zr = -HALF + (j + 0.5) * CELL;
-    const segs = [];
-    for (let q = 0; q < cor.length - 1; q++) if (Math.min(cor[q].z, cor[q + 1].z) < zr + 700 && Math.max(cor[q].z, cor[q + 1].z) > zr - 700) segs.push(q);
-    for (let i = 0; i < GRID; i++) {
-    const x = -HALF + (i + 0.5) * CELL, z = zr;
-    let best = 1e9, bt = 0;
-    for (const q of segs) {
-      const a = cor[q], b = cor[q + 1], vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz;
-      const t = clamp(((x - a.x) * vx + (z - a.z) * vz) / L2, 0, 1);
-      const d = Math.hypot(x - a.x - vx * t, z - a.z - vz * t);
-      if (d < best) { best = d; bt = (q + t) / (cor.length - 1); }
-    }
-    if (best > 700) continue;
-    const floor = lerp(30, -10, bt) / 470; // below the natural valleys, so the gap carries all the water north
-    const target = floor + Math.max(0, best - 60) * 0.32 / 470 + Math.max(0, best - 60) ** 2 * 0.0002 / 470;
-    const k = j * GRID + i;
-    H[k] = Math.min(H[k], lerp(H[k], target, smoothstep(700, 450, best)));
-    }
-  }
-  return cor;
-}
-
-function baseTerrain(seed, progress) {
-  const nA = makeSimplex(seed), nB = makeSimplex(seed + 11), nC = makeSimplex(seed + 23), nW = makeSimplex(seed + 37);
+// The range, grown: a rough upland pushed up and worn down by its own streams (erosion.js), on ever finer
+// grids: 32 m and 16 m for the big valleys and where the divides stand, 8 m for the grid the world is planned on,
+// and a last pass at 4 m for the hollows and spurs a person walks over. Returns the 8 m heights (H, metres) and
+// what the 4 m ground adds to them (D): sample() lays the one over the other.
+function growRange(seed, geo, progress) {
+  const nA = makeSimplex(seed), nB = makeSimplex(seed + 11), nC = makeSimplex(seed + 23), nW = makeSimplex(seed + 37), nR = makeSimplex(seed + 41);
   const rnd = mulberry32(seed * 3 + 1);
-  const H = new Float32Array(GRID * GRID);
-  // a few high massifs, and a long-ridge belt across the map at an angle
+  const cor = riverCorridor(seed);
+  // where the land rises fastest: a few massifs, and long swells along the strike of the folds
   const massifs = [];
-  for (let i = 0; i < 4; i++) massifs.push({ x: (rnd() - 0.5) * WORLD * 0.8, z: (rnd() - 0.5) * WORLD * 0.8, r: 500 + rnd() * 700, h: 0.6 + rnd() * 0.6 });
-  const ang = 0.4 + rnd() * 0.5, ca = Math.cos(ang), sa = Math.sin(ang);
-  for (let j = 0; j < GRID; j++) {
-    for (let i = 0; i < GRID; i++) {
-      let x = -HALF + (i + 0.5) * CELL, z = -HALF + (j + 0.5) * CELL;
-      // domain warp for organic ridgelines
-      const wx = 260 * nW(x / 1400, z / 1400), wz = 260 * nW(x / 1400 + 31, z / 1400 - 17);
-      x += wx; z += wz;
-      const mtn = ridgedMF(nA, x, z, 6, 1 / 2200);
-      // ridge-and-valley belt: long parallel ridges, strength varies across the map
-      const u = x * ca + z * sa, v = -x * sa + z * ca;
-      const belt = smoothstep(-0.25, 0.35, nB(u / 4000, v / 2600));
-      const rv = Math.pow(1 - Math.abs(Math.sin((v + 110 * nC(u / 900, 0.5)) / 340 * Math.PI)), 1.6);
-      let m = 0;
-      for (const M of massifs) { const d = Math.hypot(x - M.x, z - M.z) / M.r; m += M.h * Math.exp(-d * d); }
-      const roll = fbm(nC, x, z, 4, 1 / 600);
-      let h = 0.08 + mtn * (0.5 + 0.4 * Math.min(1.3, m)) + belt * rv * 0.22 + roll * 0.08 + m * 0.2;
-      H[j * GRID + i] = h;
-    }
-    if (j % 64 === 0) progress?.('raising the mountains', j / GRID * 0.15);
-  }
-  // normalise 0..1
-  let lo = 1e9, hi = -1e9;
-  for (let k = 0; k < H.length; k++) { lo = Math.min(lo, H[k]); hi = Math.max(hi, H[k]); }
-  for (let k = 0; k < H.length; k++) { const t = (H[k] - lo) / (hi - lo); H[k] = Math.pow(t, 1.25); }
-  return H;
-}
-
-// --------------------------------------------------------- hydraulic erosion (droplet simulation)
-function erode(H, seed, drops, progress) {
-  const N = GRID;
-  const rnd = mulberry32(seed + 99);
-  const inertia = 0.05, capacityF = 4, minCap = 0.01, depositR = 0.3, erodeR = 0.3, evap = 0.012, grav = 4, maxSteps = 70, R = 3;
-  const offs = [], wts = [];
-  let wsum = 0;
-  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-    const d = Math.hypot(dx, dy);
-    if (d <= R) { offs.push(dx, dy); const w = R - d; wts.push(w); wsum += w; }
-  }
-  for (let i = 0; i < wts.length; i++) wts[i] /= wsum;
-  const hg = { h: 0, gx: 0, gy: 0 };
-  const heightGrad = (px, py) => {
-    const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy;
-    const k = iy * N + ix;
-    const a = H[k], b = H[k + 1], c = H[k + N], d = H[k + N + 1];
-    hg.gx = (b - a) * (1 - fy) + (d - c) * fy;
-    hg.gy = (c - a) * (1 - fx) + (d - b) * fx;
-    hg.h = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
-    return hg;
+  for (let i = 0; i < 5; i++) massifs.push({ x: (rnd() - 0.5) * WORLD * 0.95, z: (rnd() - 0.5) * WORLD * 0.95, r: 450 + rnd() * 650, h: 0.5 + rnd() * 0.7 });
+  const ca = Math.cos(geo.strike), sa = Math.sin(geo.strike);
+  const rise = (x, z) => {
+    let m = 0; for (const M of massifs) { const d = ((x - M.x) ** 2 + (z - M.z) ** 2) / (M.r * M.r); m += M.h * Math.exp(-d); }
+    const u = x * ca + z * sa, v = -x * sa + z * ca;
+    return Math.max(0.25, 0.62 + 0.62 * Math.min(1.5, m) + 0.3 * nB(u / 2600, v / 900) + 0.18 * nA(x / 1300, z / 1300));
   };
-  for (let n = 0; n < drops; n++) {
-    let px = rnd() * (N - 2), py = rnd() * (N - 2), dx = 0, dy = 0, speed = 1, water = 1, sed = 0;
-    for (let s = 0; s < maxSteps; s++) {
-      const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy;
-      const g = heightGrad(px, py);
-      const h0 = g.h;
-      dx = dx * inertia - g.gx * (1 - inertia);
-      dy = dy * inertia - g.gy * (1 - inertia);
-      const len = Math.hypot(dx, dy);
-      if (len < 1e-9) break;
-      dx /= len; dy /= len;
-      px += dx; py += dy;
-      if (px < 1 || py < 1 || px > N - 3 || py > N - 3) break;
-      const dh = heightGrad(px, py).h - h0;
-      const cap = Math.max(-dh * speed * water * capacityF, minCap);
-      if (sed > cap || dh > 0) {
-        const amt = dh > 0 ? Math.min(dh, sed) : (sed - cap) * depositR;
-        sed -= amt;
-        const k = iy * N + ix;
-        H[k] += amt * (1 - fx) * (1 - fy); H[k + 1] += amt * fx * (1 - fy);
-        H[k + N] += amt * (1 - fx) * fy; H[k + N + 1] += amt * fx * fy;
-      } else {
-        const amt = Math.min((cap - sed) * erodeR, -dh);
-        for (let b = 0; b < wts.length; b++) {
-          const bx = ix + offs[b * 2], by = iy + offs[b * 2 + 1];
-          if (bx < 0 || by < 0 || bx >= N || by >= N) continue;
-          const k = by * N + bx;
-          const e = Math.min(H[k], amt * wts[b]);
-          H[k] -= e; sed += e;
-        }
-      }
-      speed = Math.sqrt(Math.max(0, speed * speed + dh * grav));
-      water *= 1 - evap;
-    }
-    if (n % 20000 === 0) progress?.('weathering the ridges', 0.15 + (n / drops) * 0.55);
+  // The outlets. The big river drains a large basin beyond these mountains and cuts straight across them in a
+  // water gap, south edge to north, falling 40 m on the way: everything works down to it. A few hollows
+  // on each side drain off the map to valleys beyond.
+  const gaps = [];
+  const edgeAt = (t) => { t = ((t % 4) + 4) % 4; const f = (t % 1) * 2 - 1, e = HALF; return t < 1 ? [f * e, -e] : t < 2 ? [e, f * e] : t < 3 ? [-f * e, e] : [-e, -f * e]; };
+  for (let i = 0, tries = 0; i < 6 && tries < 60; tries++) {
+    const [x, z] = edgeAt(rnd() * 4);
+    if (cor.some((c) => Math.hypot(c.x - x, c.z - z) < 1100) || gaps.some((g) => Math.hypot(g.x - x, g.z - z) < 900)) continue;
+    gaps.push({ x, z, h: 70 + rnd() * 90 }); i++;
   }
+  // (the river's distance and level, cell by cell; its flat floor swells and narrows down its length)
+  const river = (n, cell) => {
+    const d = new Float32Array(n * n).fill(1e9), lv = new Float32Array(n * n);
+    for (let q = 0; q < cor.length - 1; q++) {
+      const a = cor[q], b = cor[q + 1], vx = b.x - a.x, vz = b.z - a.z, L2 = vx * vx + vz * vz, R = 260;
+      const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - R + HALF) / cell)), i1 = Math.min(n - 1, Math.ceil((Math.max(a.x, b.x) + R + HALF) / cell));
+      const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - R + HALF) / cell)), j1 = Math.min(n - 1, Math.ceil((Math.max(a.z, b.z) + R + HALF) / cell));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = -HALF + (i + 0.5) * cell, z = -HALF + (j + 0.5) * cell, t = clamp(((x - a.x) * vx + (z - a.z) * vz) / L2, 0, 1);
+        const e = Math.hypot(x - a.x - vx * t, z - a.z - vz * t), k = j * n + i;
+        if (e < d[k]) { d[k] = e; lv[k] = lerp(30, -10, (q + t) / (cor.length - 1)); }
+      }
+    }
+    return { d, lv };
+  };
+  const floorW = (x, z) => 34 + 46 * smoothstep(-0.5, 0.6, nW(x / 700, z / 700)); // half the width of the river's own floor
+  // how each rock wears, and how steep it stands (sandstone, shale, limestone, crystalline)
+  const WEAR = [0.42, 1.7, 1.15, 0.75], HOLD = [0.82, 0.5, 0.6, 0.62];
+  const setup = (n, cell) => {
+    const c = n * n, up = new Float32Array(c), outlet = new Uint8Array(c), sed = new Float32Array(c), fold = new Float32Array(c), rough = new Float32Array(c), R = river(n, cell);
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+      const x = -HALF + (i + 0.5) * cell, z = -HALF + (j + 0.5) * cell;
+      up[k] = rise(x, z); sed[k] = geo.sed(x, z); fold[k] = geo.fold(x, z); rough[k] = Math.exp(0.4 * nR(x / 420, z / 420) + 0.45 * nR(x / 130 + 9, z / 130) + 0.35 * nR(x / 48, z / 48 + 9));
+      if (R.d[k] < Math.max(cell * 0.75, floorW(x, z))) outlet[k] = 1;
+      R.lv[k] += R.d[k] * 0.03; // (the floor falls a little toward the channel: side creeks cross it, they don't run along it)
+    }
+    for (const g of gaps) outlet[clamp(Math.round((g.z + HALF) / cell - 0.5), 0, n - 1) * n + clamp(Math.round((g.x + HALF) / cell - 0.5), 0, n - 1)] = 2;
+    const rock = (h, k) => (sed[k] < 0.5 ? ROCK.CRYSTALLINE : geo.layerIn(h + fold[k]));
+    return { n, cell, up, outlet, R, erod: (i, j, h, k) => WEAR[rock(h, k)] * rough[k], hold: (i, j, h, k) => HOLD[rock(h, k)] };
+  };
+  const pin = (h, S) => { for (let k = 0; k < h.length; k++) if (S.outlet[k] === 1) h[k] = S.R.lv[k]; for (const g of gaps) h[clamp(Math.round((g.z + HALF) / S.cell - 0.5), 0, S.n - 1) * S.n + clamp(Math.round((g.x + HALF) / S.cell - 0.5), 0, S.n - 1)] = g.h; };
+  const run = (h, S, steps, rate, creep, p0, p1) => {
+    pin(h, S);
+    const up = S.up.map((v) => v * rate);
+    evolve(h, S.n, S.cell, { steps, up, erod: S.erod, hold: S.hold, creep: creep * rate * CREEP, outlet: S.outlet, K: rate / UPK, rnd, onStep: (s) => progress?.(p1 > 0.4 ? 'weathering the ridges' : 'raising the mountains', lerp(p0, p1, (s + 1) / steps)) });
+    return h;
+  };
+  // the old upland it all starts from: low, rolling, drained nowhere yet
+  let S = setup(128, 32), h = new Float32Array(128 * 128);
+  for (let j = 0, k = 0; j < 128; j++) for (let i = 0; i < 128; i++, k++) { const x = -HALF + (i + 0.5) * 32, z = -HALF + (j + 0.5) * 32; h[k] = 60 + 60 * S.up[k] + 34 * fbm(nC, x + 200 * nW(x / 900, z / 900), z + 200 * nW(x / 900 + 31, z / 900), 5, 1 / 900) + rnd() * 3; }
+  run(h, S, 150, 3, 6, 0, 0.1);
+  h = finer(h, 128); S = setup(256, 16); run(h, S, 46, 2.4, 5, 0.1, 0.25);
+  h = finer(h, 256); S = setup(512, 8); run(h, S, 16, 1.6, 2.8, 0.25, 0.5);
+  widenValleys(h, S);
+  // the last of it at 4 m, on what the streams have just been given to work with
+  h = finer(h, 512); S = setup(1024, 4); run(h, S, 5, 1.0, 0.9, 0.5, 0.7);
+  const H = new Float32Array(GRID * GRID), D = new Float32Array(4 * GRID * GRID), M = GRID * 2;
+  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const k = 2 * j * M + 2 * i; H[j * GRID + i] = (h[k] + h[k + 1] + h[k + M] + h[k + M + 1]) / 4; }
+  const B = finer(H, GRID); for (let k = 0; k < D.length; k++) D[k] = clamp(h[k] - B[k], -6, 6);
+  return { H, D, corridor: cor };
+}
+const CREEP = 15; // how fast soil works downhill: rounds the crests and fills the hollows' heads
+const UPK = 11; // uplift over erodibility: how steep the streams stand, and so how high the range
+
+// A stream with a valley to work in swings back and forth across it and planes a floor, wider the more water
+// it carries: below ~15 ha none, a couple of rods either side at 1 km², and on. The hillside is cut back to it.
+function widenValleys(h, S) {
+  const { n, cell } = S, D = new Drainage(n), jig = new Float32Array(65536).fill(0.5), c = n * n;
+  D.gather(D.route(h, S.outlet, jig, 0), cell);
+  const cut = Float32Array.from(h);
+  for (let k = 0; k < c; k++) {
+    const A = D.area[k] / 1e6; if (A < 0.15 || S.outlet[k] === 1) continue;
+    const r = D.recv[k]; if (r < 0) continue;
+    const s = (h[k] - h[r]) / (D.len[k] * cell), W = 30 * Math.pow(A, 0.42) * smoothstep(0.14, 0.03, s); if (W < cell) continue; // (a steep one keeps its narrow bed)
+    const m = Math.ceil((W + 30) / cell), x = k % n, y = (k / n) | 0;
+    for (let b = Math.max(0, y - m); b <= Math.min(n - 1, y + m); b++) for (let a = Math.max(0, x - m); a <= Math.min(n - 1, x + m); a++) {
+      const d = Math.hypot(a - x, b - y) * cell, e = Math.max(0, d - W), t = h[k] + d * 0.012 + e * 0.12 + e * e * 0.012, q = b * n + a;
+      if (t < cut[q]) cut[q] = t;
+    }
+  }
+  h.set(cut);
 }
 
 // differential erosion of the folded beds (see geology.js): hard sandstone stands up as ledges
@@ -178,20 +146,6 @@ function weatherStrata(H, geo) {
     const k = j * N + i;
     const sl = Math.hypot(src[k + 1] - src[k - 1], src[k + N] - src[k - N]) / (2 * CELL);
     H[k] = geo.terrace(src[k], -HALF + (i + 0.5) * CELL, -HALF + (j + 0.5) * CELL, sl);
-  }
-}
-
-// gentle thermal pass: collapse slopes steeper than talus angle
-function thermal(H, iters, talus) {
-  const N = GRID;
-  for (let it = 0; it < iters; it++) {
-    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
-      const k = j * N + i;
-      for (const o of [1, N]) {
-        const d = H[k] - H[k + o];
-        if (Math.abs(d) > talus) { const m = (Math.abs(d) - talus) * 0.35 * Math.sign(d); H[k] -= m; H[k + o] += m; }
-      }
-    }
   }
 }
 
@@ -338,17 +292,9 @@ function routeFlats(F, flat, recv, distHigh, seed) {
 // --------------------------------------------------------- main entry
 export function generateWorld(seed, progress) {
   const N = GRID;
-  const H = baseTerrain(seed, progress);
-  erode(H, seed, Math.floor(N * N * 0.7), progress);
-  const corridor = carveCorridor(H, seed);
-  // to metres
-  const RELIEF = 470;
-  for (let k = 0; k < H.length; k++) H[k] = H[k] * RELIEF;
-  // soil creeps and slumps until slopes sit near the angle of repose (~33°): Appalachian
-  // hillsides are long, steady and steep, not alpine
-  thermal(H, 60, CELL * Math.tan(27 * Math.PI / 180)); // per axis: ~35° on the diagonal
-  progress?.('cutting the cliffs', 0.71);
   const geo = makeGeology(seed);
+  const { H, D, corridor } = growRange(seed, geo, progress);
+  progress?.('cutting the cliffs', 0.71);
   const H0 = Float32Array.from(H); // (the ground before the strata weathered: worldgen sample() weathers it again, finer)
   weatherStrata(H, geo);
   progress?.('filling the hollows', 0.72);
@@ -520,6 +466,20 @@ export function generateWorld(seed, progress) {
       r.forEach((p, i) => { const k = key(p.x, p.z); let a = hash.get(k); if (!a) hash.set(k, (a = [])); a.push({ x: p.x, z: p.z, w: wOf(p.acc), lvl: p.lvl, acc: p.acc, ord: p.ord, ri, i }); });
     });
   }
+  // The drainage knows only eight directions: a creek running a little south of east goes east, east, southeast,
+  // east. Its line is eased (a Gaussian about 14 m wide along it) so it turns in bends, not corners. Biggest first
+  // (the order they were traced in), each one's mouth moved with the point of the stream it runs into.
+  {
+    const moved = new Map(), key = (x, z) => Math.round((x + HALF) * 4) * 20011 + Math.round((z + HALF) * 4);
+    for (const r of rivers) {
+      const n = r.length, was = r.map((p) => key(p.x, p.z)), e = moved.get(was[n - 1]); if (e) { r[n - 1].x = e[0]; r[n - 1].z = e[1]; }
+      if (Math.pow(r[n >> 1].acc * CELL * CELL / 1e6, 0.4) < 3) for (let it = 0; it < 6; it++) {
+        let px = r[0].x, pz = r[0].z;
+        for (let i = 1; i < n - 1; i++) { const p = r[i], q = r[i + 1], x = p.x, z = p.z; p.x = (px + 2 * x + q.x) / 4; p.z = (pz + 2 * z + q.z) / 4; px = x; pz = z; }
+      }
+      r.forEach((p, i) => { if (!moved.has(was[i])) moved.set(was[i], [p.x, p.z]); });
+    }
+  }
   // smooth (Chaikin) + meander, monotone water level
   const rr = mulberry32(seed + 5);
   const nM = makeSimplex(seed + 71);
@@ -549,7 +509,7 @@ export function generateWorld(seed, progress) {
       let x = p.x, z = p.z;
       if (i > 0 && i < r.length - 1) {
         const tx = r[i + 1].x - r[i - 1].x, tz = r[i + 1].z - r[i - 1].z, tl = Math.hypot(tx, tz) || 1;
-        const m = nM(x / 90, z / 90) * Math.min(3.5, CELL * 0.35);
+        const m = nM(x / 90, z / 90) * 2.8 + nM(x / 34 + 50, z / 34) * 1.3;
         x += -tz / tl * m; z += tx / tl * m;
       }
       pts.push({ x, z, lvl: p.lvl, w, depth, resp, ord: p.ord || 1, area: areaHa });
@@ -567,6 +527,21 @@ export function generateWorld(seed, progress) {
     for (const r of out) {
       if (r.length < 50 || Math.max(...r.map((p) => p.w)) < 6) continue;
       const s = [0]; for (let i = 1; i < r.length; i++) s.push(s[i - 1] + Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z));
+      // (its bed is one long even grade: the steps of the ground it was traced over are worn out of it, a running
+      // mean over a couple of hundred metres each way, which can't make it climb. The shoals below put the fall back
+      // where hard rock would hold it)
+      {
+        const m0 = r.findIndex((p) => p.w >= 6), was = r.map((p) => p.lvl), n = r.length;
+        for (let i = m0 + 1, a = m0, b = m0, sum = 0; i < n - 1; i++) {
+          const R = Math.min(220, s[i] - s[m0], s[n - 1] - s[i]);
+          while (b < n && s[b] <= s[i] + R) sum += was[b++];
+          while (b > i + 1 && s[b - 1] > s[i] + R) sum -= was[--b];
+          while (s[a] < s[i] - R) sum -= was[a++];
+          while (a > m0 && s[a - 1] >= s[i] - R) sum += was[--a];
+          r[i].lvl = sum / (b - a);
+        }
+        for (let i = Math.max(1, m0); i < n; i++) r[i].lvl = Math.min(r[i].lvl, r[i - 1].lvl);
+      }
       const k0 = Math.floor(r.length * 0.25), n1 = r.length - 1;
       const Smax = Math.max(0.002, 2.5 * (r[k0].lvl - r[n1].lvl) / Math.max(1, s[n1] - s[k0]));
       for (let i = n1 - 1; i >= 0; i--) {
@@ -774,10 +749,12 @@ export function generateWorld(seed, progress) {
 
   const lakeOut = lakes.map((L) => ({ id: L.id, level: L.level, cells: Int32Array.from(L.cells) }));
   const bigRiver = rivers.reduce((b, r) => (Math.max(...r.map((p) => p.acc)) > (b ? Math.max(...b.map((p) => p.acc)) : 0) ? r : b), null); // (the trunk: the big inflow)
-  const sites = pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver);
+  // (nothing is built in a creek: neither where the drainage has it nor where it has swung to since)
+  const inCreek = Uint8Array.from(chan); for (const r of out) for (const p of r) inCreek[clamp(Math.floor((p.z + HALF) / CELL), 0, N - 1) * N + clamp(Math.floor((p.x + HALF) / CELL), 0, N - 1)] = 1;
+  const sites = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
   const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId);
   progress?.('drawing the map', 0.96);
-  return { seed, H, H0, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
+  return { seed, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
 }
 
 // Meanders. A river on a gentle gradient with room on its floodplain swings from side to side:

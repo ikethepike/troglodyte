@@ -57,8 +57,8 @@ window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
 window.__DATA = { ITEMS, RECIPES }; // (tools/yeartest.mjs: what there is to carry and to make)
 
-const SAVE_KEY = 'backcountry-save-v2';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
-const SUSPEND_KEY = 'backcountry-suspend-v2'; // where you quit to the title: Continue picks it up once, then it is gone
+const SAVE_KEY = 'backcountry-save-v3';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
+const SUSPEND_KEY = 'backcountry-suspend-v3'; // where you quit to the title: Continue picks it up once, then it is gone
 const NOTES_KEY = 'holler-notes-v1';          // field notes: what the country has taught you, kept from one life to the next
 const SET_KEY = 'backcountry-settings-v2';
 const SESSION_KEY = 'backcountry-next';

@@ -18,30 +18,39 @@ const IN_PERIOD = CYCLE.reduce((a, c) => a + c[2], 0);
 
 export function makeGeology(seed) {
   const rnd = mulberry32(seed * 13 + 5);
-  const nF = makeSimplex(seed + 501), nS = makeSimplex(seed + 503);
+  const nF = makeSimplex(seed + 501), nS = makeSimplex(seed + 503), nO = makeSimplex(seed + 507);
   const strike = 0.4 + rnd() * 0.5 + Math.PI / 2, cs = Math.cos(strike), sn = Math.sin(strike);
   const amp = 25 + rnd() * 30, wav = 700 + rnd() * 500, dip = (rnd() - 0.5) * 0.02, ph = rnd() * 6.28;
   // structural offset: how far the beds have been pushed up or down here by folding
   const fold = (x, z) => {
     const v = -x * sn + z * cs, u = x * cs + z * sn;
-    return amp * Math.sin(v / wav * 6.283 + ph + nF(u / 2500, v / 2500) * 1.2) + dip * u;
+    return amp * Math.sin(v / wav * 6.283 + ph + nF(u / 2500, v / 2500) * 1.2) + dip * u + 4.5 * nF(u / 330 + 40, v / 210);
   };
   // how much of the country is layered sedimentary rock (vs the crystalline core)
   const sed = (x, z) => smoothstep(-0.25, 0.25, nS(x / 1800, z / 1800) + 0.15);
-  // the layer at a point on the surface
-  const layerAt = (x, z, h) => {
-    if (sed(x, z) < 0.5) return ROCK.CRYSTALLINE;
-    let t = ((h + fold(x, z)) % PERIOD + PERIOD) % PERIOD;
+  // the bed at a height in the undisturbed stack (h + fold)
+  const layerIn = (s) => {
+    let t = (s % PERIOD + PERIOD) % PERIOD;
     for (const [r, th] of CYCLE) { if (t < th) return r; t -= th; }
     return ROCK.SHALE;
   };
+  // the layer at a point on the surface
+  const layerAt = (x, z, h) => {
+    if (sed(x, z) < 0.5) return ROCK.CRYSTALLINE;
+    return layerIn(h + fold(x, z));
+  };
   // differential erosion: map an original elevation to the weathered one, squeezing hard beds
   // into steep faces and spreading soft ones into benches (only on slopes, only in layered rock)
+  // A ledge does not run round a mountain unbroken: a bed is massive in one place and thin or shaly in the next, and
+  // most of its length lies under its own rubble. So each bed stands out over some reaches and is buried over others
+  // (where one cycle meets the next the ground is where it was either way, so the change of bed never shows as a step)
   const terrace = (h, x, z, slope) => {
-    const w = sed(x, z) * smoothstep(0.2, 0.45, slope);
+    let w = sed(x, z) * smoothstep(0.22, 0.55, slope);
     if (w <= 0) return h;
     const f = fold(x, z), s = h + f;
-    const cyc = Math.floor(s / PERIOD), t = (s - cyc * PERIOD) / PERIOD * IN_PERIOD;
+    const cyc = Math.floor(s / PERIOD);
+    w *= smoothstep(-0.05, 0.6, nO(x / 260 + cyc * 17.3, z / 260 - cyc * 9.1) + 0.35 * nO(x / 70 - cyc * 5, z / 70)) * 0.95 + 0.05;
+    const t = (s - cyc * PERIOD) / PERIOD * IN_PERIOD;
     let acc = 0, out = 0;
     for (const [, th, tin] of CYCLE) {
       if (t <= acc + tin) { out += (t - acc) / tin * th; break; }
@@ -53,5 +62,5 @@ export function makeGeology(seed) {
   // roofs it (how the Plateau coals lie). Distance (m, in the beds) from its middle; 99 off the sediments
   const SEAM = CYCLE[0][1] + CYCLE[1][1] + CYCLE[2][1] - 0.7;
   const coal = (x, z, h) => { if (sed(x, z) < 0.5) return 99; const t = ((h + fold(x, z)) % PERIOD + PERIOD) % PERIOD; return Math.abs(t - SEAM); };
-  return { fold, sed, layerAt, terrace, strike, PERIOD, coal };
+  return { fold, sed, layerAt, layerIn, terrace, strike, PERIOD, coal };
 }
