@@ -25,6 +25,7 @@ const CYCLE = [[ROCK.SHALE, 12, 16], [ROCK.LIMESTONE, 20, 22.5], [ROCK.SHALE, 14
 const PERIOD = CYCLE.reduce((a, c) => a + c[1], 0); // 61 m
 // where the kinds lie in a cycle, in metres up from its foot (the terrain's shader has the same beds: rockface.js)
 export const BEDS = { period: PERIOD, lime: 12, chert: 21.5, dolomite: 23, upper: 32, coal: 44.6, cong: 46, sand: 49.5 };
+export const THRUST = 34 * Math.PI / 180, DRAG = 5, CORE = { granite: -0.18, green: 0.3 };
 const IN_PERIOD = CYCLE.reduce((a, c) => a + c[2], 0);
 
 export function makeGeology(seed) {
@@ -76,12 +77,30 @@ export function makeGeology(seed) {
   // the two things that change from one part of the country to another: the colour the muds were laid down in
   // (grey under water, red on dry flats), and what the old core is made of
   const nK = makeSimplex(seed + 521);
-  const mudAt = (x, z) => nK(x / 800, z / 800), coreAt = (x, z) => nK(x / 950 + 60, z / 950 - 40);
+  const mudAt = (x, z) => nK(x / 800, z / 800);
+  // Nothing in the ground meets along an upright wall. The old core has been pushed up over the beds on a thrust, a
+  // surface tilted at THRUST: go down a hillside of gneiss and you come out of it into the shale it lies on. What is inside the core
+  // is tilted too: granite, come up from below, under gneiss, under greenstone that was poured out on top.
+  // Heights are taken against the lie of the country round about (G.ref: worldgen.js, the height grid smoothed out), and not
+  // without limit, so the line on the map stays within some 65 m of where the land was shaped by it (sed).
+  const G = { ref: null }, rel = (x, z, h) => (G.ref ? 45 * Math.tanh((h - G.ref(x, z)) / 45) : 0), SD = Math.sin(THRUST), CD = Math.cos(THRUST);
+  // how far (m, square to it) a point is from the thrust: > 0 in the beds under it, < 0 in the core over it
+  const raw = (x, z) => nS(x / 1800, z / 1800) + 0.15;
+  const contact = (x, z, h) => {
+    const v = raw(x, z), e = 9, g = Math.max(4e-4, Math.hypot(raw(x + e, z) - raw(x - e, z), raw(x, z + e) - raw(x, z - e)) / (2 * e));
+    return clamp(v / g, -400, 400) * SD - rel(x, z, h) * CD;
+  };
+  const coreAt = (x, z, h) => nK(x / 950 + 60, z / 950 - 40) + (h === undefined ? 0 : rel(x, z, h) * 0.0025);
+  // the beds just under the thrust are dragged up with it
+  const bedAt = (x, z, h, c = contact(x, z, h)) => { const s = h + fold(x, z) - DRAG * Math.exp(-Math.max(0, c) / 7); return (s % PERIOD + PERIOD) % PERIOD; };
   const kindAt = (x, z, h) => {
-    if (sed(x, z) < 0.5) { const c = coreAt(x, z); return c < -0.18 ? KIND.GRANITE : c < 0.3 ? KIND.GNEISS : KIND.GREENSTONE; }
-    const t = ((h + fold(x, z)) % PERIOD + PERIOD) % PERIOD, B = BEDS;
+    const k = contact(x, z, h);
+    if (k < 0) { const c = coreAt(x, z, h); return c < CORE.granite ? KIND.GRANITE : c < CORE.green ? KIND.GNEISS : KIND.GREENSTONE; }
+    const t = bedAt(x, z, h, k), B = BEDS;
     if (t < B.lime) return mudAt(x, z) > 0.05 ? KIND.MUDSTONE : KIND.SHALE;
     return t < B.chert ? KIND.LIMESTONE : t < B.dolomite ? KIND.CHERT : t < B.upper ? KIND.DOLOMITE : t < B.coal ? KIND.SHALE : t < B.cong ? KIND.COAL : t < B.sand ? KIND.CONGLOMERATE : KIND.SANDSTONE;
   };
-  return { fold, sed, mudAt, coreAt, kindAt, layerAt, layerIn, terrace, strike, PERIOD, coal };
+  // the seam's floor (m above the sea) at a place, the one nearest a height there: what a mine is driven along
+  const seamAt = (x, z, h) => { const f = fold(x, z), k = Math.round((h + f - BEDS.coal) / PERIOD); return k * PERIOD + BEDS.coal - f; };
+  return Object.assign(G, { fold, sed, mudAt, coreAt, contact, bedAt, seamAt, kindAt, layerAt, layerIn, terrace, strike, PERIOD, coal });
 }

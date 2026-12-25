@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { W, GEO, HALF, CHUNK, SEG, height, groundAt, riseK, caveHole } from './worldgen.js';
+import { BEDS } from './geology.js';
 import { mulberry32, makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 
 export const CS = 0.4;
@@ -33,7 +34,7 @@ export class Under {
   // which of the ends can be got to from the mouth (some are past a fall): nothing worth finding is put in the others
   reach() {
     const g = this.g, seen = new Uint8Array(g.wd.length), cell = (p) => Math.round((p.z - g.z0) / CS) * g.nx + Math.round((p.x - g.x0) / CS), q = [cell(this.at(2))]; seen[q[0]] = 1;
-    for (let h = 0; h < q.length; h++) for (const d of [1, -1, g.nx, -g.nx]) { const b = q[h] + d; if (!seen[b] && g.wd[b] > 0.5 && g.C[b] - g.F[b] > 1.25) { seen[b] = 1; q.push(b); } }
+    for (let h = 0; h < q.length; h++) for (const d of [1, -1, g.nx, -g.nx]) { const b = q[h] + d; if (!seen[b] && g.wd[b] > 0.5 && g.C[b] - g.F[b] > 1.25 && !(g.lv[b] > g.C[b] - 0.45)) { seen[b] = 1; q.push(b); } }
     for (const e of this.ends) e.shut = !seen[cell(e)];
   }
   P(u, v = 0) { return [this.x + this.ux * u + this.vx * v, this.z + this.uz * u + this.vz * v]; }
@@ -47,6 +48,8 @@ export class Under {
     }
     return true;
   }
+  // limestone, floor to roof (nothing else here dissolves: a passage goes along the bed, whichever way that bends)
+  lime(x, z, f, h) { const t = (((f + GEO.fold(x, z)) % BEDS.period) + BEDS.period) % BEDS.period; return t > BEDS.lime + 0.2 - (this.slack || 0) && t + h < BEDS.upper + 0.4; }
   // a passage through points { x, z, f, w, h, al, lv }: floor, half-width, height, metres in from the mouth, water level
   lay(pts, o = {}) {
     const id = o.id ?? this.segs.length + 1;
@@ -69,23 +72,29 @@ export class Under {
     const outer = (u) => Math.min(groundAt(...this.P(u)), y + 0.3) - 0.06;
     pts.push({ x: 0, z: 0, f: outer(-4), w: 2.6, h: 6, al: -4 }, { x: 0, z: 0, f: outer(-1.8), w: 2.1, h: 3.1, al: -1.8 });
     pts.forEach((p) => { [p.x, p.z] = this.P(p.al); });
-    let ang = 0, x, z, al = 0, turn = (R() - 0.5) * 0.12;
+    // The floor goes with the bed as near as water lets it: a stream's up into the hill, never flat; a dry one's down
+    // (a spring comes out where the limestone sits on the shale that stopped the water: its floor may be cut down into that)
+    { const t = (((y + GEO.fold(this.x, this.z)) % BEDS.period) + BEDS.period) % BEDS.period; this.slack = t < BEDS.lime + 1.5 ? clamp(BEDS.lime + 1.6 - t, 0, 3.4) : 0; }
+    let ang = 0, x, z, al = 0, turn = (R() - 0.5) * 0.12, fb = y + 0.02, sl = dip;
     for (; al <= want; al++) {
-      const f = y + 0.02 + (al > 2 ? (al - 2) * dip : 0) + (al > 6 ? nz(al * 0.13, 7) * 0.12 : 0), w = 1.45 + 0.4 * nz(al * 0.11, 1) + 0.25 * (al < 3), h = 2.45 + 0.4 * nz(al * 0.14, 3);
-      if (al < 9) { [x, z] = this.P(al); pts.push({ x, z, f, w, h, al }); continue; }
+      if (al > 2 && al < 7) fb += dip;
+      const wob = al > 6 ? nz(al * 0.13, 7) * 0.12 : 0, w = 1.45 + 0.4 * nz(al * 0.11, 1) + 0.25 * (al < 3), h0 = 2.45 + 0.4 * nz(al * 0.14, 3);
+      if (al < 7) { [x, z] = this.P(al); pts.push({ x, z, f: fb + wob, fb, w, h: h0, al }); continue; }
       // on, by whichever way keeps the most rock overhead without doubling back
       turn = clamp(turn + (R() - 0.5) * 0.16, -0.2, 0.2);
       let best = null, bs = -1e9;
-      for (let k = -3; k <= 3; k++) {
-        const a = ang + turn + k * 0.13, c = Math.cos(a), s = Math.sin(a), nx = x + this.ux * c + this.vx * s, nzz = z + this.uz * c + this.vz * s;
-        if (Math.abs(a) > 1.9) continue;
-        if (!(this.clear(nx, nzz, f, w, h) && this.clear(nx + (this.ux * c + this.vx * s) * 5, nzz + (this.uz * c + this.vz * s) * 5, f, w, h))) continue;
+      for (let wide = 1; wide < 4 && !best; wide++) for (let k = -3; k <= 3; k++) for (const g of wide < 2 ? [dip * 0.4, dip, dip * 2.4] : [dip * 0.4, dip, dip * 2.4, 0.13, 0.2]) {
+        const h = h0 - (wide > 2 ? 0.7 : 0); // (at the last, lower: where there is little rock over it)
+        const a = ang + turn + k * 0.13 * wide, c = Math.cos(a), s = Math.sin(a), ax = this.ux * c + this.vx * s, az = this.uz * c + this.vz * s, nx = x + ax, nzz = z + az, f = fb + g + wob;
+        if (Math.abs(a) > 2.1) continue;
+        if (!this.lime(nx, nzz, f, h) || !this.lime(nx + ax * 6, nzz + az * 6, f + g * 6, h)) continue;
+        if (!(this.clear(nx, nzz, f, w, h) && this.clear(nx + ax * 5, nzz + az * 5, f + g * 5, w, h))) continue;
         if (pts.some((p) => p.al < al - 9 && Math.hypot(p.x - nx, p.z - nzz) < 6.5)) continue;
-        const sc = Math.min(12, this.top(nx, nzz) - f) * 0.05 - Math.abs(k) * 0.12 + R() * 0.05;
-        if (sc > bs) { bs = sc; best = [nx, nzz, a]; }
+        const sc = Math.min(12, this.top(nx, nzz) - f) * 0.05 - Math.abs(k) * 0.12 * wide - Math.abs(g - sl) * 5 - Math.abs(g - dip) * 1.5 + R() * 0.05;
+        if (sc > bs) { bs = sc; best = [nx, nzz, a, g, h]; }
       }
       if (!best) break;
-      [x, z, ang] = best; pts.push({ x, z, f, w, h, al });
+      let h; [x, z, ang, sl, h] = best; fb += sl; pts.push({ x, z, f: fb + wob, fb, w, h, al });
     }
     const L = this.len = pts[pts.length - 1].al, at_ = (a) => pts[clamp(Math.round(a) + 2, 0, pts.length - 1)];
     // rooms: where there is the rock to hold them up
@@ -100,8 +109,8 @@ export class Under {
     if (L > 34 && R() < 0.6) { const c = L * (0.42 + R() * 0.2); if (!this.rooms.some((p) => Math.abs(p.al - c) < 8)) for (const q of pts) { const k = Math.exp(-(((q.al - c) / 1.7) ** 2)); q.h = lerp(q.h, 1.5, k); } }
     // the water
     if (spring) {
-      for (const p of pts) { p.lv = p.al < -1 ? NaN : y + 0.08 + Math.max(0, p.al - 2) * dip; p.f = p.al < 0 ? p.f : p.lv + 0.1 + (p.al > 6 ? nz(p.al * 0.13, 7) * 0.04 : 0); }
-      const e = pts[pts.length - 1]; for (const p of pts) { const k = smoothstep(L - 8, L - 3, p.al); p.f -= k * 1.5; p.w += k * 0.7; if (k > 0) p.lv = Math.min(p.lv, y + 0.08 + (L - 10) * dip); } // (the pool it wells up in, under the end wall)
+      for (const p of pts) { p.lv = p.al < -1 ? NaN : (p.fb ?? y) + 0.06; p.f = p.al < 0 ? p.f : p.lv + 0.1 + (p.al > 6 ? nz(p.al * 0.13, 7) * 0.04 : 0); }
+      const e = pts[pts.length - 1]; for (const p of pts) { const k = smoothstep(L - 8, L - 3, p.al); p.f -= k * 1.5; p.w += k * 0.7; if (k > 0) p.lv = Math.min(p.lv, at_(L - 10).lv); } // (the pool it wells up in, under the end wall)
       this.pool = { x: e.x, z: e.z };
     } else {
       const s = L * (0.62 + R() * 0.1), lv = at_(s).f + 0.03; this.level = lv;
@@ -119,7 +128,7 @@ export class Under {
       for (let d = 1; d <= len; d++) {
         tw = clamp(tw + (R() - 0.5) * 0.25, -0.25, 0.25); a += tw; xx += Math.cos(a); zz += Math.sin(a);
         const end = smoothstep(len - 4, len, d), w = w0 + end * 0.8, h = lerp(2.15, 1.45, Math.exp(-(((d - low) / 1.6) ** 2))) + end * 0.4, f = p.f + Math.max(0, d - p.w) * (0.03 + 0.05 * (p.lv > p.f));
-        if (d > p.w + 2 && !this.clear(xx, zz, f, w, h, d < p.w + 5 ? mid : null)) break;
+        if (d > p.w + 2 && (!this.clear(xx, zz, f, w, h, d < p.w + 5 ? mid : null) || !this.lime(xx, zz, f, h))) break;
         br.push({ x: xx, z: zz, f, w, h, al: p.al + d, lv: p.lv });
       }
       if (br.length < 7) continue;
@@ -130,38 +139,54 @@ export class Under {
   }
 
   // ---------------------------------------------------------------- a mine
-  // Room and pillar, as the seam was got: a heading driven straight in from the portal, another beside it for the air,
-  // crosscuts between, rooms turned off to either side; then half of it lost to falls. The floor is the seam's own, and
-  // the seam tilts: water stands in the side it tilts to, up to the height it can run out at the portal.
+  // Room and pillar, as the seam was got: in from the portal till there is good roof, then a heading turned to run along the
+  // seam where it lies nearest level (a hair uphill, so it drains and the full cars come down), another beside it for the
+  // air, crosscuts between, rooms turned off to either side; then half of it lost to falls. The floor is the seam's own
+  // floor, wherever the folds take it: up the rise till the hill runs out over it, down the dip till the water stands to the
+  // roof, which is as high as it can run out at the portal.
   layMine(at) {
-    const R = this.rnd, y = at.floor, DU = 11 + R() * 2, DV = 9 + R() * 2, NJ = 3, w = 1.45, h = 1.98;
-    const e = 6, slope = -(GEO.fold(at.x + this.vx * e, at.z + this.vz * e) - GEO.fold(at.x - this.vx * e, at.z - this.vz * e)) / (2 * e);
-    const dip = (slope < 0 ? -1 : 1) * clamp(Math.abs(slope), 0.03, 0.06), rise = 0.012; // (across the entry; up it, a hair, so it drains)
-    const F = (u, v) => y + Math.max(0, u - 1) * rise + v * dip;
-    this.level = y - 0.1; this.dip = dip;
-    const node = (i, j) => { const u = i * DU + (j ? 3 : 4), v = j * DV, [x, z] = this.P(u, v); return { i, j, u, v, x, z, f: F(u, v), w, h, al: Math.abs(u) + Math.abs(v), lv: this.level }; };
-    const ok = (a, b) => { for (let t = 0; t <= 1.001; t += 0.2) { if (!a.j && !b.j && lerp(a.u, b.u, t) < 6) continue; /* (the hill's own face, by the portal) */ const x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t); if (Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) return false; for (const o of [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6]]) if (this.top(x + o[0], z + o[1]) < lerp(a.f, b.f, t) + h + ROOF) return false; } return true; };
+    const R = this.rnd, y = at.floor, DU = 11 + R() * 2, DV = 9 + R() * 2, NJ = 3, w = 1.45, h = 1.98, IN = 13;
+    this.level = y - 0.1;
+    const seam = GEO.seamAt(at.x, at.z, y + 0.6), off = GEO.fold(at.x, at.z);
+    const F = (x, z) => lerp(y, seam - 0.25 + off - GEO.fold(x, z), smoothstep(1.5, IN, Math.hypot(x - at.x, z - at.z)));
+    let ca = 1, sa = 0; // (which way the heading turns)
+    const Q = (u, v) => (u <= IN && !v ? this.P(u) : this.P(IN + (u - IN) * ca - v * sa, (u - IN) * sa + v * ca));
+    const node = (i, j) => { const u = i * DU + IN, v = j * DV, [x, z] = Q(u, v); return { i, j, u, v, x, z, f: F(x, z), w, h, al: Math.abs(u) + Math.abs(v), lv: this.level }; };
+    const ok = (a, b) => {
+      if (b.f < this.level - (a.j || b.j ? 2.2 : 1.2)) return false; // (drowned: they would have had to pump it. The main way is never under to the roof)
+      for (let t = 0; t <= 1.001; t += 0.2) {
+        const x = lerp(a.x, b.x, t), z = lerp(a.z, b.z, t); if (Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) return false;
+        if ((x - this.x) * this.ux + (z - this.z) * this.uz < 9) return false; // (nor back out under the face)
+        for (const o of [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6]]) if (this.top(x + o[0], z + o[1]) < lerp(a.f, b.f, t) + h + ROOF) return false;
+      }
+      return true;
+    };
+    { let bs = -1e9, best = 0; for (let k = -9; k <= 9; k++) {
+      const a = k * 0.15; ca = Math.cos(a); sa = Math.sin(a); let n = 0, p = node(0, 0), pay = 0;
+      for (let i = 1; i < 8; i++) { const q = node(i, 0); if (!ok(p, q)) break; n++; const g = (q.f - p.f) / DU; pay -= Math.abs(g - 0.02) * 9; p = q; }
+      const sc = n + pay - Math.abs(k) * 0.05; if (sc > bs) { bs = sc; best = a; }
+    } ca = Math.cos(best); sa = Math.sin(best); }
     // the heading
     const N = []; let last = { ...node(0, 0), u: 0 };
     [last.x, last.z] = this.P(0); last.f = y; last.al = 0;
     const out0 = [-4.5, -1.5].map((u) => { const [x, z] = this.P(u); return { x, z, f: Math.min(groundAt(x, z), y + 0.1) - 0.05, w: 1.5, h: u < -3 ? 5 : 2.3, al: u, lv: NaN }; });
     const head = [...out0, last];
-    for (let i = 0; i < 8; i++) { const n = node(i, 0); if (i && !ok(N[i - 1], n)) break; N.push(n); head.push(n); }
-    this.len = N[N.length - 1].u; this.main = head;
+    for (let i = 0; i < 8; i++) { const n = node(i, 0); n.w = i === 1 ? 2.3 : 1.6; /* (the first crossing is the parting, where one car waited for another: room to get by) */ if (i && !ok(N[i - 1], n)) break; if (!i) for (const u of [4.5, 8.5]) { const [x, z] = this.P(u); head.push({ ...n, x, z, f: F(x, z), al: u, lv: this.level }); } N.push(n); head.push(n); }
+    this.len = N[N.length - 1].u; this.main = head; this.parting = N[1] ? N[1].u : 0;
     this.lay(head, { main: true });
     // the net each side of it: every link that has the roof, thinned out, and only what can still be reached
     const key = (i, j) => i * 100 + j, nodes = new Map(N.map((n) => [key(n.i, 0), n])), links = [];
     const link = (a, b) => links.push({ a, b, d: Math.hypot(a.x - b.x, a.z - b.z) });
     const q = [...N]; const seen = new Set(N.map((n) => key(n.i, 0)));
     for (const n of q) for (const [di, dj] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      const i = n.i + di, j = n.j + dj; if (i < 0 || i > N.length || Math.abs(j) > NJ || (j === 0 && n.j === 0) || (i === 0 && j !== 0 && n.j === 0 && di === 0)) continue;
+      const i = n.i + di, j = n.j + dj; if (i < -3 || i > N.length || Math.abs(j) > NJ || (j === 0 && n.j === 0) || (i === 0 && j !== 0 && n.j === 0 && di === 0)) continue;
       const k = key(i, j), b = nodes.get(k) || node(i, j);
       if (links.some((l) => (l.a === n && l.b === b) || (l.a === b && l.b === n))) continue;
-      if (R() < (seen.has(k) ? 0.6 : 0.2) || !ok(n, b)) continue;
+      if (R() < (seen.has(k) ? 0.6 : 0.2) + (b.f < this.level - 0.3 ? 0.35 : 0) || !ok(n, b)) continue; // (they left the wet side alone where they could)
       link(n, b); if (!seen.has(k)) { seen.add(k); nodes.set(k, b); q.push(b); }
     }
     // how far each is from the daylight by the way you would walk it
-    for (const n of nodes.values()) n.al = n.j ? 1e9 : n.u;
+    for (const n of nodes.values()) n.al = N.includes(n) ? n.u : 1e9;
     for (let k = 0, ch = true; k < 60 && ch; k++) { ch = false; for (const l of links) for (const [a, b] of [[l.a, l.b], [l.b, l.a]]) if (a.al + l.d < b.al - 1e-3) { b.al = a.al + l.d; ch = true; } }
     const deg = new Map(); for (const l of links) for (const n of [l.a, l.b]) deg.set(n, (deg.get(n) || 0) + 1);
     this.falls = [];
@@ -173,7 +198,7 @@ export class Under {
     // rooms worked out off the ends, wide, and the air in the low ones never changes (blackdamp lies in them)
     for (const n of nodes.values()) {
       if (!n.j || (deg.get(n) || 0) > 1) continue;
-      const s = Math.sign(n.j), len = 7 + R() * 5, [x, z] = this.P(n.u, n.v + s * len), b = { ...n, x, z, v: n.v + s * len, f: F(n.u, n.v + s * len), w: 2.5, al: n.al + len }; if (!ok(n, b)) { this.ends.push(n); continue; }
+      const s = Math.sign(n.j), len = 7 + R() * 5, [x, z] = Q(n.u, n.v + s * len), b = { ...n, x, z, v: n.v + s * len, f: F(x, z), w: 2.5, al: n.al + len }; if (!ok(n, b)) { this.ends.push(n); continue; }
       const deep = n.al > 38 || b.f < this.level - 0.3, bad = deep && R() < 0.7 ? 1 : 0;
       this.lay([{ ...n, w: 1.5 }, { ...b, x: lerp(n.x, x, 0.35), z: lerp(n.z, z, 0.35), f: lerp(n.f, b.f, 0.35), al: n.al + len * 0.35 }, b], { bad });
       this.ends.push({ ...b, bad });
@@ -261,7 +286,7 @@ export class Under {
 
   // ================================================================ the rock
   // the outside of it: the bluff a cave opens from, or the face a mine was driven into. > 0 in the rock.
-  outside(u, v, y, x, z) {
+  outside(u, v, y, x, z, k) {
     const nz = this.noise;
     if (this.kind === 'mine') {
       const e = Math.max(smoothstep(2.6, 4, Math.abs(v)), smoothstep(4, 6.5, u), smoothstep(-2, -3.5, u));
@@ -269,7 +294,7 @@ export class Under {
     }
     // beds, each standing out or worn back by its own amount, the one over the mouth furthest out; its sides turn back
     // into the hill and its top goes in under the turf
-    const h = y - this.y, bed = (h + 0.35 * nz(v * 0.09, 3)) / 0.85, r = Math.floor(bed), fr = bed - r, av = Math.abs(v + nz(h * 0.4, 9) * 0.5);
+    const h = y - this.y, dipd = this.folds[k] - (this.fold0 ??= GEO.fold(this.x, this.z)), bed = (h + dipd + 0.35 * nz(v * 0.09, 3)) / 0.85, r = Math.floor(bed), fr = bed - r, av = Math.abs(v + nz(h * 0.4, 9) * 0.5);
     const out = nz(r * 3.7, 11) * 0.34, back = smoothstep(0.0, 0.16, Math.min(fr, 1 - fr)); // (weathered in along the parting)
     let face = -0.35 - out * back + (1 - back) * 0.32 + nz(v * 0.35, h * 0.5) * 0.4 + nz(v * 1.1, h * 1.3 + 4) * 0.13 + Math.max(0, h - 4) * 0.35 - Math.exp(-(((h - 3.3) / 0.7) ** 2)) * 0.55 * (1 - smoothstep(3, 6, av));
     face += (Math.max(0, av - 3.6) / 3.2) ** 2 * 4;
@@ -283,24 +308,25 @@ export class Under {
   air(k, x, y, z) {
     const g = this.g, nz = this.noise, wd = g.wd[k], f = g.F[k], c = g.C[k];
     if (this.kind === 'mine') return smin(smin(wd + nz(x * 0.55 + y * 0.8, z * 0.55 - y * 0.5) * 0.12, c - y + nz(x * 0.5, z * 0.5) * 0.12 + Math.max(0, nz(x * 0.13 + 9, z * 0.13) - 0.55) * 1.6, 0.12), y - f + nz(x * 1.1, z * 1.1) * 0.05, 0.1);
-    const s = y + GEO.fold(this.x, this.z), bed = s / 0.62 + nz(x * 0.05, z * 0.05) * 0.6, r = Math.floor(bed), fr = bed - r;
+    const s = y + this.folds[k], bed = s / 0.62 + nz(x * 0.05, z * 0.05) * 0.6, r = Math.floor(bed), fr = bed - r;
     const ledge = nz(r * 5.3, 2) * 0.2 * smoothstep(0, 0.2, Math.min(fr, 1 - fr)), rough = nz(x * 0.33 + y * 0.41, z * 0.33 - y * 0.29) * 0.2 + nz(x * 1.2 - y, z * 1.2 + y * 0.7) * 0.07;
     return smin(smin(wd + ledge + rough, (c - y) * 0.85 + nz(x * 0.4, z * 0.4) * 0.28, 1.1), y - f + nz(x * 0.9, z * 0.9) * 0.05, 0.25);
   }
   // Surface nets: a corner in every cell the surface goes through, set at the middle of where it crosses the cell's edges
   mesh() {
+    { const g = this.g, P = new Float32Array(g.wd.length * 3); for (let k = 0; k < g.wd.length; k++) { P[k * 3] = g.x0 + (k % g.nx) * CS; P[k * 3 + 2] = g.z0 + ((k / g.nx) | 0) * CS; } const B = this.beds(P).array; this.folds = new Float32Array(g.wd.length); for (let k = 0; k < g.wd.length; k++) this.folds[k] = B[k * 3]; }
     const g = this.g, { nx, nz } = g, mine = this.kind === 'mine', yb = Math.min(g.y0, this.y - 1.4) - 0.9, yt = Math.max(g.y1, this.y + (mine ? 9 : 10)) + 0.8, ny = Math.ceil((yt - yb) / CS) + 1, NXZ = nx * nz;
     const D = new Float32Array(NXZ * ny).fill(NaN), day = new Float32Array(NXZ);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, x = g.x0 + i * CS, z = g.z0 + j * CS, u = (x - this.x) * this.ux + (z - this.z) * this.uz, v = (x - this.x) * this.vx + (z - this.z) * this.vz;
       const inP = g.wd[k] > -1.3, patch = mine ? u > -3.6 && u < 6.6 && Math.abs(v) < 4.2 : u > -4 && u < 8 && Math.abs(v) < 10;
       day[k] = g.al[k] > 0 && inP && u > 0.2 ? this.dayAt(g.al[k]) : 1;
-      if (!inP && !patch) continue;
+      if (!inP && !patch || !patch && g.al[k] < 0.5) continue; // (the way goes on out into the open: no rock round it there to draw)
       // (as far up and down as the cells round it go: a roof that steps down must still be met by the wall under the step)
       let lo = 1e9, hi = -1e9; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const b = k + dj * nx + di; if (i + di < 0 || j + dj < 0 || i + di >= nx || j + dj >= nz || !(g.wd[b] > -1.3)) continue; lo = Math.min(lo, g.F[b] - 1); hi = Math.max(hi, g.C[b] + 1.3); }
       for (let q = 0; q < ny; q++) {
         const y = yb + q * CS, tube = y > lo && y < hi; if (!tube && !patch) continue;
-        const a = inP ? this.air(k, x, y, z) : -1.2, o = patch ? -this.outside(u, v, y, x, z) : -1.2;
+        const a = inP ? this.air(k, x, y, z) : -1.2, o = patch ? -this.outside(u, v, y, x, z, k) : -1.2;
         D[q * NXZ + k] = clamp(Math.max(a, o), -1.2, 1.2);
       }
     }
@@ -328,8 +354,20 @@ export class Under {
     G3.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     G3.setAttribute('aIn', new THREE.Float32BufferAttribute(att, 4));
     G3.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+    G3.setAttribute('aBed', this.beds(pos));
     G3.setIndex(idx); G3.computeVertexNormals();
     return G3;
+  }
+  // where each of these corners is in the rock (rockface.js): the fold, how far under the thrust, the muds' colour. All broad:
+  // taken every 4 m and drawn between. (Caves and seams are in the beds, well clear of the break, whatever is over them)
+  beds(pos) {
+    const L = (this.lat ||= new Map()), S = 4, at = (i, j) => { const k = i * 1e5 + j; let v = L.get(k); if (!v) { const x = i * S, z = j * S; L.set(k, (v = [GEO.fold(x, z), Math.max(14, GEO.contact(x, z, this.y)), GEO.mudAt(x, z)])); } return v; };
+    const out = new Float32Array(pos.length);
+    for (let q = 0; q < pos.length; q += 3) {
+      const x = pos[q] / S, z = pos[q + 2] / S, i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j, A = at(i, j), B = at(i + 1, j), C = at(i, j + 1), D = at(i + 1, j + 1);
+      for (let k = 0; k < 3; k++) out[q + k] = (A[k] * (1 - a) + B[k] * a) * (1 - b) + (C[k] * (1 - a) + D[k] * a) * b;
+    }
+    return new THREE.BufferAttribute(out, 3);
   }
   // the roof as it was drawn, over a place (or the floor under it): where a thing hangs from, or stands
   surf(x, z, up) {
@@ -359,7 +397,7 @@ export function dress(U, geo, m, col, kind, vary = 0.1) {
   g.applyMatrix4(m); const p = g.attributes.position, n = p.count, c = new Float32Array(n * 3), a = new Float32Array(n * 4);
   const u = U.near(U.g.al, m.elements[12], m.elements[14]), day = U.dayAt(Number.isFinite(u) ? u : 0);
   for (let i = 0; i < n; i++) { const v = 1 + (((i / 3 | 0) * 0.618 + U.rnd() * 0.01) % 1 - 0.5) * 2 * vary; c[i * 3] = col[0] * v; c[i * 3 + 1] = col[1] * v; c[i * 3 + 2] = col[2] * v; a[i * 4] = day; a[i * 4 + 1] = kind; a[i * 4 + 2] = p.getY(i) - m.elements[13]; a[i * 4 + 3] = 0; }
-  g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('aIn', new THREE.BufferAttribute(a, 4));
+  g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('aIn', new THREE.BufferAttribute(a, 4)); g.setAttribute('aBed', U.beds(p.array));
   return g;
 }
 export const gather = (rock, parts) => mergeGeometries([rock, ...parts.map((g) => { const n = g.attributes.position.count, i = new Uint32Array(n); for (let k = 0; k < n; k++) i[k] = k; g.setIndex(new THREE.BufferAttribute(i, 1)); return g; })], false);

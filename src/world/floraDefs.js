@@ -39,7 +39,7 @@ export const MAT_OF = {
   fern: 'flora', cfern: 'tall', xfern: 'flora', grass: 'flora', goldenrod: 'tall', aster: 'flora', reeds: 'tall', moss: 'static',
   mayapple: 'flora', trillium: 'flora',
   branchfall: 'static', log: 'static', stump: 'static', shroom: 'static', pebbles: 'static',
-  rock: 'static', mrock: 'static', slabrock: 'static', roundrock: 'static', outcrop: 'static', windthrow: 'static',
+  rock: 'static', mrock: 'static', slabrock: 'static', roundrock: 'static', outcrop: 'bedrock', windthrow: 'static',
   sticks: 'pickup', stone: 'pickup', mushroom: 'pickup', berry: 'pickup', sang: 'pickup',
   ...Object.fromEntries(FORAGE.map((t) => [t, 'pickup'])), pawpawtree: 'bush', persimmontree: 'bush',
   chestnut: 'tree', sumac: 'bush', cedar: 'bush', apple: 'bush', broomsedge: 'flora',

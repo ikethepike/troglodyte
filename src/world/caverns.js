@@ -86,7 +86,7 @@ export function buildWorkings(game, Mn, loot) {
     // sets of timber down the headings, some kicked out, some down altogether; lagging over them where the roof is bad
     run(s, 2.6, (x, z, yaw, al, w) => {
       if (al < 1.5 || R() < 0.12) return;
-      const ca = Math.cos(yaw), sa = Math.sin(yaw), y = U.read(g.F, x, z), hw = Math.min(1.28, w - 0.16), top = U.read(g.C, x, z) - 0.14, H = top - y, down = R() < 0.1, sag = down ? 0 : R() * 0.05;
+      const ca = Math.cos(yaw), sa = Math.sin(yaw), y = U.read(g.F, x, z), hw = Math.min(1.54, w - 0.16), top = U.read(g.C, x, z) - 0.14, H = top - y, down = R() < 0.1, sag = down ? 0 : R() * 0.05;
       // (not out in the open where two ways cross: the leg would stand in the road)
       const legs = [-1, 1].map((sd) => { const lx = x + ca * hw * sd, lz = z - sa * hw * sd; return { sd, lx, lz, ok: U.read(g.wd, lx, lz) < 0.55 }; }); if (!legs[0].ok && !legs[1].ok) return;
       for (const l of legs) { if (!l.ok || (down && l.sd > 0)) continue; put(new THREE.CylinderGeometry(0.085, 0.1, H, 7), M(l.lx, y + H / 2 - 0.03, l.lz, 0, yaw, l.sd * -0.03 + (R() - 0.5) * 0.05), TIMBER, 3); }
@@ -96,8 +96,9 @@ export function buildWorkings(game, Mn, loot) {
     // the track: down the main heading and into some of the rest
     if (s.main || R() < 0.3) run(s, 0.75, (x, z, yaw, al) => {
       if (al < 0.4 || al > U.len - 2 && s.main) return; const y = U.read(g.F, x, z), ca = Math.cos(yaw), sa = Math.sin(yaw);
-      if (R() > 0.15) put(new THREE.BoxGeometry(1.05, 0.07, 0.13), M(x, y + 0.03, z, 0, yaw + (R() - 0.5) * 0.12), OLDWOOD, 3);
-      for (const sd of [-1, 1]) if (R() > 0.06) put(new THREE.BoxGeometry(0.045, 0.075, 0.78), M(x + ca * 0.38 * sd, y + 0.1, z - sa * 0.38 * sd, 0, yaw), RUST, 4);
+      const e = 0.4, tilt = -Math.atan((U.read(g.F, x + sa * e, z + ca * e) - U.read(g.F, x - sa * e, z - ca * e)) / (2 * e)); // (laid to the floor)
+      if (R() > 0.15) put(new THREE.BoxGeometry(1.05, 0.07, 0.13), M(x, y + 0.03, z, tilt, yaw + (R() - 0.5) * 0.12), OLDWOOD, 3);
+      for (const sd of [-1, 1]) if (R() > 0.06) put(new THREE.BoxGeometry(0.045, 0.075, 0.78), M(x + ca * 0.38 * sd, y + 0.1, z - sa * 0.38 * sd, tilt, yaw), RUST, 4);
     });
   }
   // the falls: slate off the roof, heaped to it
@@ -105,17 +106,17 @@ export function buildWorkings(game, Mn, loot) {
   for (const f of U.falls) heap(f.x, f.z, 2.6, 70);
   { const e = U.main[U.main.length - 1], b = U.main[U.main.length - 2], l = Math.hypot(e.x - b.x, e.z - b.z) || 1; heap(e.x + (e.x - b.x) / l * 1.2, e.z + (e.z - b.z) / l * 1.2, 1.9, 40); }
   for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) { const [x, z] = U.P(0.6 + R() * 2.4, sd * (1.05 + R() * 0.3)), s = 0.15 + R() * 0.25; put(jitter(new THREE.BoxGeometry(s * 1.4, s * 0.6, s), s * 0.2, i), M(x, U.read(g.F, x, z) + s * 0.2, z, R(), R() * 6, 0), SLATE, 6); }
-  // a car left standing on the track, half full; cribs of crossed timber holding up the wide places
-  { const d = Math.min(U.len * 0.45, 26) + R() * 4, p = U.at(d), q = U.at(d + 1), yaw = Math.atan2(q.x - p.x, q.z - p.z), y = p.f + 0.12, ca = Math.cos(yaw), sa = Math.sin(yaw);
+  // a car left standing at the parting, half full; cribs of crossed timber holding up the wide places
+  if (U.parting) { const d = U.parting, p = U.at(d), q = U.at(d + 1), yaw = Math.atan2(q.x - p.x, q.z - p.z), y = p.f + 0.12, ca = Math.cos(yaw), sa = Math.sin(yaw);
     for (const sd of [-1, 1]) { put(new THREE.BoxGeometry(0.05, 0.55, 1.5), M(p.x + ca * 0.45 * sd, y + 0.55, p.z - sa * 0.45 * sd, 0, yaw), OLDWOOD, 3); put(new THREE.BoxGeometry(0.9, 0.55, 0.05), M(p.x + sa * 0.75 * sd, y + 0.55, p.z + ca * 0.75 * sd, 0, yaw), OLDWOOD, 3); for (const e of [-1, 1]) put(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 10), M(p.x + ca * 0.4 * sd + sa * 0.45 * e, y + 0.18, p.z - sa * 0.4 * sd + ca * 0.45 * e, 0, yaw, Math.PI / 2), RUST, 4); }
     put(jitter(new THREE.BoxGeometry(0.85, 0.3, 1.4, 4, 1, 5), 0.14, 5), M(p.x, y + 0.62, p.z, 0, yaw), [0.09, 0.085, 0.08], 6); for (const e of [-0.45, 0.45]) post(game, p.x + sa * e, p.z + ca * e, 0.45, y - 0.5, y + 0.95); }
   for (const e of U.ends) if (e.w > 2 && R() < 0.8) { const y = U.read(g.F, e.x, e.z), H = U.read(g.C, e.x, e.z) - y; for (let q = 0; q < Math.ceil(H / 0.16); q++) for (const o of [-0.35, 0.35]) put(new THREE.BoxGeometry(q % 2 ? 0.95 : 0.14, 0.15, q % 2 ? 0.14 : 0.95), M(e.x + (q % 2 ? 0 : o), y + 0.08 + q * 0.16, e.z + (q % 2 ? o : 0)), TIMBER, 3); post(game, e.x, e.z, 0.55, y - 0.5, y + H); }
   finish(game, U, parts);
   // the men's dinner pails and lamps, in the ends that are dry and have air; one better, further in
-  const dry = U.ends.filter((e) => !e.shut && !e.bad && e.f > U.level + 0.05).sort((a, b) => b.al - a.al), far = dry[0] || { ...U.at(U.len - 3), al: U.len };
+  const dry = U.ends.filter((e) => !e.shut && !e.bad && e.f > U.level + 0.05).sort((a, b) => b.al - a.al), far = dry[0] || { ...U.at(U.len - 3), al: U.len }; // (the main way's end can always be got to)
   const spot = (e, id, l, label) => { const a = R() * 6.28; game.interactables.insert({ x: e.x + Math.cos(a) * 0.9, y: e.f + 0.4, z: e.z + Math.sin(a) * 0.9, r: 1.7, kind: 'loot', id, loot: l, label }); };
   spot(far, Mn.id + '-far', loot, 'Search the last man\'s place');
   if (dry[1]) spot(dry[1], Mn.id + '-pail', R() < 0.5 ? { canned: 1, matches: 2 } : { tincan: 1, cloth: 2 }, 'Open the dinner pail');
-  const low = U.ends.filter((e) => e.bad && !e.shut)[0]; if (low) spot(low, Mn.id + '-low', { kerosene: 2, lantern: 1 }, 'Reach for the lamp');
+  const low = U.ends.filter((e) => e.bad && !e.shut && e.f > U.level - 1)[0]; if (low) spot(low, Mn.id + '-low', { kerosene: 2, lantern: 1 }, 'Reach for the lamp');
   return U;
 }

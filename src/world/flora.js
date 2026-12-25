@@ -347,14 +347,15 @@ function mossify(g, amt, moss = [0.27, 0.33, 0.13], seed = 3) {
 // A boulder as frost and a long creep downhill leave one: a lump split along a few flat faces, their edges worn round.
 // A ball of points is cut back to each plane in turn (cuts: how many; how deep they go), then lit smoothly over its
 // corners, so the faces read as faces and the edges as edges, not as the triangles it is made of.
-function boulder(seed, detail, col, cuts = 11, deep = 0.72) {
+// (sq: how far off square its joints may stand)
+function boulder(seed, detail, col, cuts = 11, deep = 0.72, sq = 0.55) {
   const rnd = mulberry32(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, planes = [], N = new Float32Array(p.count * 3), c = new Float32Array(p.count * 3), acc = new Map();
   // (a bed's top and its underside, the joints it broke along between them, standing near upright, and a corner or two
   // knocked off: out from its middle, a point of the stone lies on whichever of those planes is met first)
   planes.push([0.1 * (rnd() - 0.5), 1, 0.1 * (rnd() - 0.5), deep + 0.16 * rnd()], [0, -1, 0.08, 0.85]);
   const sides = cuts >> 1;
   for (let i = 0; i < cuts - 2; i++) {
-    const side = i < sides, a = (side ? (i + (rnd() - 0.5) * 0.55) / sides : rnd()) * 6.283, y = side ? (rnd() - 0.42) * 0.5 : 0.45 + rnd() * 0.5, l = Math.hypot(1, y);
+    const side = i < sides, a = (side ? (i + (rnd() - 0.5) * sq) / sides : rnd()) * 6.283, y = side ? (rnd() - 0.42) * 0.5 : 0.45 + rnd() * 0.5, l = Math.hypot(1, y);
     planes.push([Math.cos(a) / l, y / l, Math.sin(a) / l, side ? deep + rnd() * (0.95 - deep) : 0.9 + rnd() * 0.1]);
   }
   for (let i = 0; i < p.count; i++) {
@@ -991,8 +992,9 @@ function roundrock() {
 function outcrop() {
   const rnd = mulberry32(131);
   const P = [];
-  // (four slabs of one bed after another, broken back along their joints)
-  for (let i = 0; i < 4; i++) P.push(mergeVertices(boulder(40 + i, 2, [0.52, 0.5, 0.45], 8, 0.72).applyMatrix4(M((rnd() - 0.5) * 1.6, 0.3 + i * 0.35, (rnd() - 0.5) * 1.6, (rnd() - 0.5) * 0.4, rnd() * 3, (rnd() - 0.5) * 0.3, 1.6 + rnd() * 0.6, 0.55, 1.2 + rnd() * 0.4)), 1e-5));
+  // (four beds, one on another, each broken back along the same two sets of joints: square to them, and a little further
+  // back the higher it lies)
+  for (let i = 0; i < 4; i++) P.push(mergeVertices(boulder(40 + i, 2, [0.52, 0.5, 0.45], 8, 0.72, 0.16).applyMatrix4(M((rnd() - 0.5) * 1.3, 0.3 + i * 0.35, (rnd() - 0.5) * 1.3, (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.14, (rnd() - 0.5) * 0.05, 2.05 - i * 0.17 + rnd() * 0.35, 0.55, 1.6 - i * 0.14 + rnd() * 0.3)), 1e-5));
   const g = merge(P, false); g.userData.parts = P.map((q) => q.attributes.position.count); // (chunks.js rockColliders takes each slab's own edges)
   mossify(g, 0.55, [0.36, 0.38, 0.22], 7); // lichen and moss on the ledges
   return g;

@@ -15,7 +15,7 @@ const out = await page.evaluate(() => {
     const G = U.g, N = G.wd.length, id = `${U.kind} @${U.x | 0},${U.z | 0}`, cell = (x, z) => Math.round((z - G.z0) / CS) * G.nx + Math.round((x - G.x0) / CS), pos = (k) => [G.x0 + (k % G.nx) * CS, G.z0 + ((k / G.nx) | 0) * CS];
     // the way to every cell from the mouth, keeping to the middle
     const s0 = U.at(1.5), start = cell(s0.x, s0.z), prev = new Int32Array(N).fill(-1), q = [start]; prev[start] = start; const clear = (k) => { const [x, z] = pos(k); let ok = true; g.colliders.query(x, z, 1.5, (c) => { if (c.under && Math.hypot(c.x - x, c.z - z) < c.r + 0.42 && c.y1 > G.F[k] + 0.4) ok = false; }); return ok; };
-    for (let h = 0; h < q.length; h++) { const k = q[h]; for (const d of [1, -1, G.nx, -G.nx]) { const b = k + d; if (prev[b] < 0 && G.wd[b] > 0.6 && G.C[b] - G.F[b] > 1.3 && clear(b)) { prev[b] = k; q.push(b); } } }
+    for (let h = 0; h < q.length; h++) { const k = q[h]; for (const d of [1, -1, G.nx, -G.nx]) { const b = k + d; if (prev[b] < 0 && G.wd[b] > 0.6 && G.C[b] - G.F[b] > 1.3 && !(G.lv[b] > G.C[b] - 0.45) && clear(b)) { prev[b] = k; q.push(b); } } }
     const goals = [['the end', U.at(U.len - 2)], ...U.ends.map((e, i) => [`way ${i}`, e])], walk = (pts) => {
       let i = 0, t = 0, stuck = 0, bump = 0, last = 1e9; inp.down.clear(); inp.down.add('KeyW');
       while (i < pts.length && t < 3000) { const [x, z] = pts[i], d = Math.hypot(x - P.pos.x, z - P.pos.z); if (d < 0.6) { i++; last = 1e9; stuck = 0; continue; } P.yaw = Math.atan2(P.pos.x - x, P.pos.z - z); const y = P.pos.y; tick(); if (Math.abs(P.pos.y - y) > 0.5) bump++; if (d > last - 0.005) { if (++stuck > 75) return { i, at: [x, z], bump }; } else stuck = 0; last = Math.min(last, d); t++; }

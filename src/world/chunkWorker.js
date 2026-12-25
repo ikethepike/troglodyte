@@ -19,7 +19,13 @@ const ROCK_COL = KINDS.map((k) => k[1]), ROCK_TINT = KINDS.map(([, c]) => c.map(
 const SLABBY = new Set([KIND.SHALE, KIND.MUDSTONE, KIND.LIMESTONE, KIND.DOLOMITE]), ROUND = new Set([KIND.GRANITE, KIND.GNEISS, KIND.GREENSTONE]);
 const stoneOf = (kind, mossy) => (ROUND.has(kind) ? 'roundrock' : SLABBY.has(kind) && !mossy ? 'slabrock' : mossy ? 'mrock' : 'rock');
 // (a creek carries down stones of everything it runs over: some of these are strangers here)
-const STRANGERS = [KIND.SANDSTONE, KIND.SANDSTONE, KIND.CONGLOMERATE, KIND.LIMESTONE, KIND.CHERT, KIND.GNEISS];
+const TOUGH = { [KIND.SHALE]: KIND.SANDSTONE, [KIND.MUDSTONE]: KIND.SANDSTONE, [KIND.COAL]: KIND.CONGLOMERATE };
+// (r, 0..1: from how far up the side of the valley. What is soft never gets this far as a boulder)
+const carried = (x, z, h, r) => { const k = kindAt(x, z, h + 6 + r * 80); return TOUGH[k] ?? k; };
+// A ledge is still part of the hill: it stands square to the joints, which run with the folds and across them. Its three
+// colours are not colours but where it is in the rock (materials.js bedrock draws it from that)
+const jointed = (r) => -STRATA.strike + Math.floor(r * 4) * Math.PI / 2 + ((r * 4) % 1 - 0.5) * 0.22;
+const ledge = (B, x, y, z, r, sx, sy, sz, h) => { const c = STRATA.contact(x, z, h); B.outcrop.push(x, y, z, jointed(r), sx, sy, sz, 0, 0, STRATA.fold(x, z), c, c > 0 ? STRATA.mudAt(x, z) : STRATA.coreAt(x, z, h)); };
 // (moss greens a round boulder by its tint: it has the one model)
 const greened = (tc, mossy) => (mossy ? [tc[0] * 0.72, tc[1] * 0.88, tc[2] * 0.6] : tc);
 function terrainColor(x, z, nx, ny, nz, inf, out) {
@@ -114,7 +120,7 @@ function buildTerrain(cx, cz) {
     // (what lies over the rock, so a bare face there is not drawn as clean stone: spray, raw slide, spoil, ballast, rust)
     const f = infos[k]; way[wo + 3] = clamp(Math.max((f.spray || 0) * 0.75, f.slideBare || 0, f.gob || 0, f.rail || 0, f.road || 0, f.amd || 0, (f.wet || 0) * 0.6), 0, 1) * 127;
     // (the beds under it, all of them broad: the shader finds the one at each pixel's own height, so a contact between two is a line)
-    geo[wo] = STRATA.fold(x, z); geo[wo + 1] = STRATA.sed(x, z); geo[wo + 2] = STRATA.mudAt(x, z); geo[wo + 3] = STRATA.coreAt(x, z);
+    geo[wo] = STRATA.fold(x, z); geo[wo + 1] = STRATA.contact(x, z, hs[k]); geo[wo + 2] = STRATA.mudAt(x, z); geo[wo + 3] = STRATA.coreAt(x, z, hs[k]);
   }
   // leave the ground open over cave mouths
   let hole = null;
@@ -252,8 +258,8 @@ function buildChunk(cx, cz) {
     // (a slide's scarp is a cut bank in the soil, not a ledge: nothing juts from it)
     if (e.slope > 1.0 && (!e.cl || e.spray > 0.05) && e.riverD > 1 && !(e.slide > 0.1 && e.slideAge < 90) && rC < 0.06 + (e.slope - 1) * 0.07) {
       const sc = 1.3 + rnd() * 1.4;
-      const tc = ROCK_TINT[kindAt(x, z, e.h)], tv = (0.9 + rnd() * 0.2) * (1 - e.spray * 0.45); // (wet with spray near the fall)
-      B.outcrop.push(x, e.h - sc * 0.55, z, rnd() * 6.28, sc * 1.2, sc * (1.1 + rnd() * 0.6), sc, 0, 0, tc[0] * tv, tc[1] * tv, tc[2] * tv);
+      rnd(); // (kept: what comes after is drawn from the same run of numbers)
+      ledge(B, x, e.h - sc * 0.55, z, rnd(), sc * 1.2, sc * (1.1 + rnd() * 0.6), sc, e.h);
       occupy(x, z, sc * 2.2); // (solid where drawn: chunks.js rockColliders)
       continue;
     }
@@ -273,7 +279,7 @@ function buildChunk(cx, cz) {
       const sc = 0.45 + rnd() * (0.6 + Math.min(1, e.rslope * 25));
       const st = Math.min(1, (info.amd || 0) * 1.3); // (coated orange below a mine)
       // (rolled round on the way down, all but the biggest, which the creek has only uncovered)
-      const rk = rC < 0.45 ? STRANGERS[Math.floor(rC / 0.45 * STRANGERS.length)] : kindAt(x, z, e.h), ms = rB < 0.5 && st < 0.3, tc = ROCK_TINT[rk], g0 = sc < 0.95 || ROUND.has(rk), gt = g0 ? greened(tc, ms) : tc;
+      const rk = rC < 0.45 ? carried(x, z, e.h, rC / 0.45) : kindAt(x, z, e.h), ms = rB < 0.5 && st < 0.3, tc = ROCK_TINT[rk], g0 = sc < 0.95 || ROUND.has(rk), gt = g0 ? greened(tc, ms) : tc;
       B[g0 ? 'roundrock' : stoneOf(rk, ms)].push(x, e.h - sc * 0.35, z, rnd() * 6.28, sc * (0.9 + rnd() * 0.4), sc * (0.55 + rnd() * 0.3), sc, 0, 0, gt[0] * 0.9 * (1 - st) + st * 1.27, gt[1] * 0.9 * (1 - st) + st * 0.65, gt[2] * 0.9 * (1 - st) + st * 0.31);
       occupy(x, z, sc);
       continue;
@@ -304,8 +310,7 @@ function buildChunk(cx, cz) {
       if (e.slope > 0.75 && rockiness > 0.05 && rC < 0.45 && !e.cl && !(e.slide > 0.1 && e.slideAge < 90)) {
         const sc = 1.1 + rnd() * 1.6;
         // (bedded in the slope across its own width, so the downhill side doesn't float: settle)
-        const tc = ROCK_TINT[kindAt(x, z, e.h)];
-        B.outcrop.push(x, e.h - sc * 0.35, z, rnd() * 6.28, sc, sc * (0.8 + rnd() * 0.5), sc, 0, 0, tc[0] * (0.92 + rnd() * 0.16), tc[1] * 0.98, tc[2] * 0.98);
+        ledge(B, x, e.h - sc * 0.35, z, rnd(), sc, sc * (0.8 + rnd() * 0.5), sc, e.h); rnd();
         occupy(x, z, sc * 2.3);
       } else {
         const big = !e.cl && rnd() < 0.18;

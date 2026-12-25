@@ -219,7 +219,7 @@ class Game {
   }
 
   onWorld(world) {
-    initWorld(world);
+    initWorld(world); G.uStrike.value.set(Math.cos(WG.GEO.strike), Math.sin(WG.GEO.strike));
     this.seed = world.seed;
     this.chunks.init(world);
     this.nav.init();

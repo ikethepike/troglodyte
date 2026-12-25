@@ -20,6 +20,7 @@ export const G = {
   uDrought: { value: 0 },      // baseflow failing: small creeks drop in a dry spell        // hoarfrost after a clear, cold night        // freezing-rain glaze on everything out of doors          // ice on still water, 0..1 (≈ thickness / 10 cm) // wind integrated over time (drift of particles)
   uPopDist: { value: 40 },
   uLod: { value: new THREE.Vector4(48, 8, 120, 18) }, // where a tree's full model gives way to the light one, and that to its picture (distance, width of the crossing; twice): world/florapool.js
+  uStrike: { value: new THREE.Vector2(1, 0) }, // the way the folds run (geology.js strike), for the rock's joints
   tNoise: { value: null },     // the hash lattice the shaders' value noise reads (post.js InkPost draws it)
   uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
   uFlood: { value: 0 },
@@ -154,7 +155,7 @@ const SNOW_FRAG = /* glsl */`
 `;
 function addSnowFrag(sh, trail = false, cover = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
-  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
+  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike; sh.uniforms.uSnow = G.uSnow; sh.uniforms.uSnowLine = G.uSnowLine; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
@@ -390,6 +391,24 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
   return mat;
 }
 
+// A ledge standing out of the hill, drawn as the face it stands out of (rockface.js): a bed runs on from the one into the
+// other. Where a thing's tint would be is where it lies in the rock (chunkWorker.js ledge); its moss is in its corners' colours.
+function makeBedrock() {
+  const m = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'bedrock'), patch = m.onBeforeCompile;
+  m.onBeforeCompile = (sh) => {
+    patch(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBed; varying float vMoss;')
+      .replace('vWPos = (modelMatrix * mvPosition).xyz;', 'vWPos = (modelMatrix * mvPosition).xyz;\nvMoss = smoothstep(0.965, 1.0, color.g / max(color.r, 0.01));\n#ifdef USE_INSTANCING_COLOR\n vBed = instanceColor;\n#else\n vBed = vec3(0.0, 99.0, 0.0);\n#endif');
+    if (!sh.vertexShader.includes('vBed = instanceColor')) console.error('materials: the ledges did not take their rock');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBed; varying float vMoss;')
+      .replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + ROCK_GLSL)
+      .replace('#include <color_fragment>', `{ float dk; vec3 bn = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+        vec3 rc = rockFace(vWPos, vec4(vBed.xy, vBed.z, vBed.z), bn, distance(vWPos, uEye), dk) * (1.0 - dk);
+        diffuseColor.rgb = mix(rc * (0.78 + 0.3 * vn(vWPos.xz * 0.9 + vWPos.y * 0.7)), vec3(0.36, 0.38, 0.22) * (0.8 + 0.4 * vn(vWPos.xz * 3.0)), vMoss * smoothstep(0.1, 0.6, bn.y) * 0.75); }`);
+  };
+  return m;
+}
+
 // A far tree: its picture (render/impostors.js), lit, tinted, snowed on and stripped of its leaves as the tree itself is.
 export function makeImpostorMaterial(leafed, bare, dims, grid, px) {
   const m = patchInstanced(new THREE.MeshLambertMaterial({ alphaTest: 0.34, side: THREE.DoubleSide }), 0.00095, null, 'card', true, true);
@@ -453,7 +472,7 @@ export function makeTerrainMaterial() {
         // a rock face (wherever the ground stands steeper than ~55°: the strata's ledges, a fall's amphitheatre,
         // a gorge wall) shows the rock it is made of, bed by bed at its own height (rockface.js)
         vec3 wn = normalize(vWN);
-        float face = smoothstep(0.62, 0.4, wn.y);
+        float face = smoothstep(0.62, 0.4, wn.y + (vn(vWPos.xz * 0.8 + vWPos.y * 0.5) - 0.5) * 0.14 + (vn(vWPos.xz * 3.3) - 0.5) * 0.06); // (the turf's edge along it, ragged)
         if (face > 0.0) {
           leaf *= 1.0 - face; ln = mix(ln, 0.75, face * 0.6);
           float dk, bare = face * (1.0 - vWay.w); vec3 rc = rockFace(vWPos, vGeo, wn, distance(vWPos, uEye), dk);
@@ -526,14 +545,14 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain10';
+  m.customProgramCacheKey = () => 'terrain14';
   return m;
 }
 
 export function makeWaterMaterial() {
   const m = new THREE.MeshPhongMaterial({ color: 0x1c1712, specular: 0x6a5a48, shininess: 70, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = G.uTime; sh.uniforms.tNoise = G.tNoise;
+    sh.uniforms.uTime = G.uTime; sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike;
     sh.uniforms.uFlood = G.uFlood;
     sh.uniforms.uFlash = G.uFlash;
     sh.uniforms.uIce = G.uIce;
@@ -669,23 +688,23 @@ export function makeUnderMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aIn; varying vec4 vIn; varying vec3 vWPos, vWN; varying float vCover;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal); vIn = aIn; vCover = 1.0 - smoothstep(0.88, 1.0, aIn.x);');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aIn; attribute vec3 aBed; varying vec3 vBed; varying vec4 vIn; varying vec3 vWPos, vWN; varying float vCover;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal); vIn = aIn; vBed = aBed; vCover = 1.0 - smoothstep(0.88, 1.0, aIn.x);');
     addSnowFrag(sh, false, true);
     sh.uniforms.uTorchP = G.uTorchP; sh.uniforms.uTime = G.uTime;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vIn; varying vec3 vWN; uniform vec4 uTorchP; uniform float uTime; float uShine;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vIn; varying vec3 vWN, vBed; uniform vec4 uTorchP; uniform float uTime; float uShine;')
       .replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + ROCK_GLSL + `
         float knob(vec3 p){ return vn(p.xz * 1.3 + p.y * vec2(0.9, -1.1)) + vn(p.xz * 3.7 + p.y * vec2(-2.9, 3.3)) * 0.4 + vn(p.xy * 9.0 + p.z * 5.0) * 0.12; }`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         vec3 wn = normalize(vWN), P = vWPos; float dE = distance(P, uEye), fine = 1.0 - smoothstep(8.0, 26.0, dE), dk = 0.0, K = floor(vIn.y + 0.5), gr = vn(P.xz * 2.3 + P.y * 1.7);
-        vec2 hz = normalize(vec2(-wn.z, wn.x) + 1e-4); float u = dot(P.xz, hz), flr = smoothstep(0.45, 0.8, wn.y), roof = smoothstep(-0.4, -0.75, wn.y);
+        float u = rAlong(P, wn), flr = smoothstep(0.45, 0.8, wn.y), roof = smoothstep(-0.4, -0.75, wn.y);
         uShine = 0.0;
         if (K < 0.5 || K > 4.5 && K < 5.5) {
-          vec3 c = limeFace(P, u, P.y, 0.0, fine, dk); dk *= 1.0 - max(flr, roof) * 0.8;
+          vec3 c = rockFace(P, vec4(vBed, 0.0), wn, dE, dk); dk *= 1.0 - max(flr, roof) * 0.8;
           // the roof and the upper walls, dissolved smooth into shallow scoops; soot-grey, or the bare pale stone
           float scoop = abs(vn(P.xz * 1.9 + P.y * 1.1) - 0.5) * 2.0; dk += (1.0 - smoothstep(0.05, 0.25, scoop)) * 0.22 * fine * (1.0 - flr) * (1.0 - dk);
-          c = mix(c, vec3(0.5, 0.47, 0.42), roof * 0.5);
+          c = mix(c, vec3(0.5, 0.47, 0.42), roof * 0.5 * vCover);
           // calcite come down the walls in curtains, cream and rust
           float drape = smoothstep(0.56, 0.74, vn(vec2(u * 0.55 + vn(P.xz * 0.4) * 1.2, P.y * 0.13 + 3.0))) * (1.0 - flr) * (1.0 - step(4.5, K)) * vCover;
           c = mix(c, mix(vec3(0.86, 0.79, 0.64), vec3(0.74, 0.5, 0.3), smoothstep(0.4, 0.8, vn(vec2(u * 2.6, P.y * 0.2)))), drape * 0.85); dk = mix(dk, rLine(u * 2.3 + vn(vec2(P.y, u) * 0.7) * 1.3, 0.16) * 0.3 * fine, drape);
@@ -698,16 +717,15 @@ export function makeUnderMaterial() {
           // (out in the weather: moss and lichen on what faces up)
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.32, 0.14) * (0.8 + 0.5 * gr), smoothstep(0.4, 0.75, wn.y + (gr - 0.5) * 0.5) * (1.0 - vCover) * 0.8);
         } else if (K < 1.5) {
-          // the seam, floor to shoulder: coal, bright and in cubes, with a leaf of grey clay through it; the shale of the roof over it
-          float h = vIn.z + (vn(P.xz * 0.25) - 0.5) * 0.35, cube = max(rLine(u * 4.0 + vn(vec2(u, P.y)) * 0.6, 0.09), rLine(P.y * 4.6 + vn(P.xz) * 0.8, 0.08));
-          vec3 coal = vec3(0.085, 0.08, 0.078) * (0.65 + 0.9 * h21(floor(vec2(u * 4.0, P.y * 4.6)))); float ds = 0.0;
-          vec3 roofc = mix(vec3(0.33, 0.31, 0.285), vec3(0.44, 0.4, 0.34), smoothstep(0.5, 0.65, vn(P.xz * 0.21 + 4.0))) * (0.8 + 0.35 * gr);
-          float over = smoothstep(1.38, 1.5, h), part = 1.0 - smoothstep(0.05, 0.08, abs(h - 0.82));
-          vec3 c = mix(mix(coal, vec3(0.4, 0.375, 0.34), part), roofc, over); dk = mix(cube * 0.4 * fine, rLine(P.y * 5.0, 0.16) * 0.3 * fine * (1.0 - roof) + roof * rLine((P.x * 0.6 + P.z * 0.8) / 2.3 + vn(P.xz * 0.5) * 0.6, 0.03) * 0.4, over);
-          vec3 dirt = vec3(0.17, 0.15, 0.135) * (0.7 + 0.6 * gr); c = mix(c, dirt, flr); dk *= 1.0 - flr;
+          // the seam (it is where it is: the way was driven along it) and the river pebbles and sandstone that roof it, as they show in
+          // the face at the portal; the floor trodden to black dirt; soot and damp over all of it
+          vec3 c = rockFace(P, vec4(vBed, 0.0), wn, dE, dk); float coal = rCoal; dk *= 1.0 - flr;
+          dk = max(dk, roof * rLine((P.x * 0.6 + P.z * 0.8) / 2.3 + vn(P.xz * 0.5) * 0.6, 0.03) * 0.4);
+          c = mix(c, c * (0.62 + 0.25 * gr), vCover * (1.0 - coal));
+          vec3 dirt = vec3(0.17, 0.15, 0.135) * (0.7 + 0.6 * gr); c = mix(c, dirt, flr * vCover);
           c = mix(c, vec3(0.5, 0.25, 0.09), vIn.w * (1.0 - smoothstep(0.05, 0.4, vIn.z)) * smoothstep(0.35, 0.6, gr) * 0.75); // (iron, along the wet)
-          diffuseColor.rgb = mix(roofc, c, vCover); uShine = (1.0 - over) * (1.0 - flr) * (1.0 - part) * 0.7 * step(0.55, h21(floor(vec2(u * 4.0, P.y * 4.6)) + 5.0)) * vCover;
-          if (vCover < 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.33, 0.24) * (0.8 + 0.4 * gr), smoothstep(0.5, 0.8, wn.y));
+          diffuseColor.rgb = c; uShine = coal * (1.0 - flr) * 0.7 * step(0.55, h21(floor(vec2(u * 4.0, P.y * 4.6)) + 5.0)) * vCover;
+          if (vCover < 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.17, 0.145), vec3(0.4, 0.33, 0.24), smoothstep(0.8, 1.8, vIn.z)) * (0.8 + 0.4 * gr), smoothstep(0.45, 0.75, wn.y));
         } else if (K < 2.5) { // drip-stone: rings and runs of calcite, wet
           dk = (rLine(P.y * 5.0 + gr * 1.5, 0.14) * 0.14 + rLine(u * 9.0, 0.2) * 0.12) * fine; diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.8, 0.6), smoothstep(0.45, 0.75, vn(P.xz * 1.1 + P.y * 0.5))); uShine = 0.9;
         } else if (K < 3.5) { dk = step(0.62, vn(vec2(u * 14.0, P.y * 1.1))) * 0.28 * fine; diffuseColor.rgb *= 0.8 + 0.4 * gr; }
@@ -724,7 +742,7 @@ export function makeUnderMaterial() {
     sunPatch(sh);
     byDay(sh);
   };
-  m.customProgramCacheKey = () => 'under2';
+  m.customProgramCacheKey = () => 'under6';
   return m;
 }
 // the sun and the sky on a thing only as far as the day gets in to it (vIn.x)
@@ -810,11 +828,12 @@ export function initMaterials(leafAtlas) {
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
   MATS.terrain = makeTerrainMaterial();
+  MATS.bedrock = makeBedrock();
   MATS.under = makeUnderMaterial();
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
-  DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0);
+  DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0); DEPTH.bedrock = depthMat(0);
   // (what has limbs to bend, and how quick they are against a great tree's)
   for (const [k, f] of [['tree', '1.0'], ['bush', '1.6']]) for (const m of [MATS[k], DEPTH[k]]) m.defines = { ...m.defines, FLEX: f };
   for (const k of Object.keys(DEPTH)) MATS[k].userData.depth = k; // (the small ground plants cast none)
