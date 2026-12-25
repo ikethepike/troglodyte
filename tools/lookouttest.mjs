@@ -1,10 +1,10 @@
 // tools/lookouttest.mjs — looking out. Stands at the nearest climbable conifer to where you wake: the prompt
 // names it; Q climbs it (the eye goes up the trunk); held still, only the country in front of you goes on the
 // map; turned about, the rest; through the glasses, held steady on a far ridge, a long narrow line of it out
-// to kilometres. Photographs the view from the top (OUT). PORT=5199 SEED=4242 OUT=dir node tools/lookouttest.mjs
+// to kilometres. Photographs the view from the top (OUT). PORT=5199 SEED=4242 OUT=dir (W=320 H=180 where there is no GPU) node tools/lookouttest.mjs
 import { launch } from './_launch.mjs';
 const OUT = process.env.OUT;
-const browser = await launch(), page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const browser = await launch(), page = await browser.newPage({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}&season=autumn`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.loadedFraction() > 0.9 && window.game.chunks.chunks.size > 12, null, { timeout: 120000 });
@@ -22,8 +22,9 @@ const prompt = await page.evaluate(() => document.getElementById('prompt').textC
 ok(/Climb the/.test(prompt) && /Q/.test(prompt), `the prompt names it: "${prompt}"`);
 ok(await page.evaluate(() => game.notes.has('climb')), 'and the field note is written');
 // face north and climb
-await page.evaluate(() => { window.__before = game.nav.seen.slice(); game.player.yaw = 0; game.player.pitch = 0.02; game.lookOut(); });
-await page.waitForTimeout(3200);
+await page.evaluate(() => { window.__before = game.nav.seen.slice(); game.glance = null; /* (or the climb gives you back the view from before it) */ game.player.yaw = 0; game.player.pitch = 0.02; game.lookOut(); });
+await page.waitForFunction(() => game.look?.phase === 'top', null, { timeout: 120000 }).catch(() => {}); // (hand over hand: some eight seconds of the game's time, more of yours on a slow machine)
+await page.waitForTimeout(400);
 const up = await page.evaluate(() => ({ cam: game.camera.position.y - game.player.pos.y, phase: game.look?.phase, cells: game.look?.cells, fog: game.env.weather.fog, rain: game.env.weather.rain, day: game.env.dayFactor, yaw: game.player.yaw, pitch: game.player.pitch, glance: !!game.glance, pos: [game.player.pos.x | 0, game.player.pos.z | 0] }));
 ok(up.phase === 'top' && up.cam > 8, `up the trunk: eye ${up.cam.toFixed(1)} m over the ground (${up.phase})`);
 // held still: what goes on the map lies north
@@ -52,7 +53,7 @@ if (OUT) await page.screenshot({ path: `${OUT}/lookout_glasses.png` });
 await page.evaluate(() => { game.hotbar.raised = false; });
 await page.waitForTimeout(500);
 // down again
-await page.evaluate(() => game.lookOut()); await page.waitForTimeout(2800);
+await page.evaluate(() => game.lookOut()); await page.waitForFunction(() => !game.look, null, { timeout: 120000 }).catch(() => {}); await page.waitForTimeout(600);
 ok(await page.evaluate(() => !game.look && Math.abs(game.camera.position.y - game.player.pos.y - (game.player.eyeH || 1.65)) < 0.3), 'Q again: down the tree');
 // on the ground through the glasses, held still: something (the canopy permitting)
 ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));

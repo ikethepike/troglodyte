@@ -476,6 +476,11 @@ function onLimb(g, b = null, stiff = 1) {
   g.setAttribute('aLimb1', new THREE.BufferAttribute(A, 4)); g.setAttribute('aLimb2', new THREE.BufferAttribute(B, 4)); g.setAttribute('aSwing', new THREE.BufferAttribute(C, 2));
   return g;
 }
+// the holds you climb a tree by (game/climbswim.js): short dead limbs broken off, each from a to b in the tree's own space
+export const climbHolds = (list) => {
+  const g = mergeTree(list.map(({ a, b, r }) => { const m = a.clone().lerp(b, 0.55); m.y -= a.distanceTo(b) * 0.03; return tube([a, m, b, b.clone().lerp(m, -0.06)], [r * 1.35, r, r * 0.8, r * 0.12], 6, [0.36, 0.3, 0.24]); }));
+  g.computeBoundingSphere(); return g;
+};
 const mergeTree = (P) => merge(P.map((g) => (g.attributes.aLimb1 ? g : onLimb(g))), false);
 
 // what a limb stops: capsules along it, as far out as it is thick enough to feel (every other length: the bends are slight)
