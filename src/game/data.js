@@ -204,7 +204,9 @@ export const NOTES = {
   flint: 'Chert, steel and char cloth light a fire that no rain soaks the matches of. A fire steel throws a better spark than the back of a hatchet, and the damp still makes it hard.',
   bowdrill: 'A bow drill will make fire out of nothing but cord and dry wood, and a great deal of your strength. Wet wood, or a spindle off the ground, only polishes the board.',
   climb: 'The big white pines, hemlocks and red spruce carry a ladder of limbs to the top. Stand at the trunk and look out (Q): from up there you see over the woods, and what you look at goes on your map. Through the glasses, held steady, it goes on far out.',
-  footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. Your boots will tell you: when they start to skid, ease off to a walk and you keep your feet. Run on and you go down; crouch, and you dig your heels in.',
+  grab: 'A tree is the best brake there is on a hillside. Going down, reach out (hold E) and get an arm round one; and run a slick slope from trunk to trunk, with a hand to each.',
+  deertrail: 'Deer do not climb where they can go round. Their trails keep to the easy grade, cross the ridges at the gaps and the creeks where they can be crossed, and the tread is packed hard: it holds your boots when the hillside will not.',
+  footing: 'Wet leaves on a steep hillside are as bad as ice, and worst going down. So is a glaze after freezing rain, and clay in the wet. It lies in patches, darker and with a shine on them: go between. Your boots will tell you: when they start to skid, ease off to a walk and you keep your feet. Run on and you go down; crouch, and you dig your heels in.',
   // --- other people (game/folk.js)
   folk: 'A smoke on a far ridge that is not yours is somebody\'s camp. They are there at dawn and from dusk on, and out at their work through the day. They trade, and what they tell you is so.',
   still: 'A still is run on quiet nights, up a dark hollow. Come up on one with your light showing, like an honest man, or do not come up on it at all.',

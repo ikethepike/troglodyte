@@ -33,7 +33,7 @@ import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks } from './world/landmarks.js';
-import { initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
+import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
 import { SpatialHash, rockTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
@@ -717,6 +717,8 @@ class Game {
   // ===================================================================== interaction
   focusInteract() {
     const P = this.player, eye = this.camera.position;
+    // (going down the hill there is only one thing to do with your hands)
+    if (P.slide && !P.slide.carry) { this.focus = null; this.waterFocus = null; this.ui.prompt(P.trunkNear(5) ? 'Hold, to catch a tree' : ''); return; }
     const f = _v.set(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
     let best = null, bs = -1e9;
     this.interactables.query(P.pos.x, P.pos.z, 4.5, (o) => {
@@ -1552,7 +1554,7 @@ class Game {
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
     if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
-    if (inp.pressed('KeyE')) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyE') && !this.player.slide) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
     if (this.look) this.updateLook(dt); else this.glassGaze(dt);
     this.updateGlance(dt);
@@ -1774,6 +1776,7 @@ class Game {
     this.discT = 0.5;
     const P = this.player.pos;
     this.nav.tick(P);
+    if (trailDist(P.x, P.z) < 0.8) { if (++this.onTrail > 5) this.learn('deertrail'); } else this.onTrail = 0; // (a few seconds along one)
     for (const c of this.crossings) {
       if (c.seen || Math.hypot(c.x - P.x, c.z - P.z) > 14) continue;
       c.seen = true;

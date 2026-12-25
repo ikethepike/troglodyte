@@ -491,6 +491,7 @@ export class Environment {
     const freezing = W_.rain > 0.15 && tv < 0.3 && tv > -4 && !snowing ? W_.rain : 0;
     this.glaze = clamp((this.glaze || 0) + (freezing * 0.004 - (tv > 1 ? 0.002 * tv : 0) - this.dayFactor * 0.0003) * dt, 0, 1);
     G.uGlaze.value = this.glaze;
+    G.uCrust.value = this.snowCover > 0.3 && (this.valleyTemp ?? 5) < -3 ? 1 : 0;
     // hoarfrost forms on clear, calm, below-freezing nights; the morning sun burns it off
     const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && W_.rain < 0.05;
     this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.0011 + Math.max(0, tv - 1) * 0.001 + W_.rain * 0.01) * dt, 0, 1);

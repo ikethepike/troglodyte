@@ -270,8 +270,8 @@ export function initWorld(data) {
   trailHash = new Map();
   for (const t of W.trails || []) for (let i = 0; i < t.length - 1; i++) {
     const a = t[i], b = t[i + 1], sg = { ax: a.x, az: a.z, bx: b.x, bz: b.z };
-    for (let cx = Math.floor((Math.min(a.x, b.x) - 3) / SH); cx <= Math.floor((Math.max(a.x, b.x) + 3) / SH); cx++)
-      for (let cz = Math.floor((Math.min(a.z, b.z) - 3) / SH); cz <= Math.floor((Math.max(a.z, b.z) + 3) / SH); cz++) {
+    for (let cx = Math.floor((Math.min(a.x, b.x) - 4) / SH); cx <= Math.floor((Math.max(a.x, b.x) + 4) / SH); cx++)
+      for (let cz = Math.floor((Math.min(a.z, b.z) - 4) / SH); cz <= Math.floor((Math.max(a.z, b.z) + 4) / SH); cz++) {
         const k = cx * 100003 + cz; let arr = trailHash.get(k); if (!arr) trailHash.set(k, (arr = [])); arr.push(sg);
       }
   }
@@ -376,8 +376,8 @@ function coalMines() {
     M.drain = path;
     for (let i = 0; i < path.length - 1; i++) {
       const a = path[i], b = path[i + 1], sg = { ax: a.x, az: a.z, bx: b.x, bz: b.z };
-      for (let cx = Math.floor((Math.min(a.x, b.x) - 3) / SH); cx <= Math.floor((Math.max(a.x, b.x) + 3) / SH); cx++)
-        for (let cz = Math.floor((Math.min(a.z, b.z) - 3) / SH); cz <= Math.floor((Math.max(a.z, b.z) + 3) / SH); cz++) {
+      for (let cx = Math.floor((Math.min(a.x, b.x) - 4) / SH); cx <= Math.floor((Math.max(a.x, b.x) + 4) / SH); cx++)
+        for (let cz = Math.floor((Math.min(a.z, b.z) - 4) / SH); cz <= Math.floor((Math.max(a.z, b.z) + 4) / SH); cz++) {
           const k2 = cx * 100003 + cz; let arr = drainHash.get(k2); if (!arr) drainHash.set(k2, (arr = [])); arr.push(sg);
         }
     }
@@ -1248,6 +1248,19 @@ export function trailDist(x, z) {
     best = Math.min(best, Math.hypot(x - s.ax - vx * t, z - s.az - vz * t));
   }
   return best;
+}
+// the same, with which side of the trail it is on (its sign): it runs evenly through nought across the tread, so
+// a line far narrower than the ground's lattice can be drawn from it
+export function trailSide(x, z) {
+  const a = trailHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
+  if (!a) return 99;
+  let best = 99, side = 1;
+  for (const s of a) {
+    const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1, px = x - s.ax, pz = z - s.az;
+    const t = clamp((px * vx + pz * vz) / L2, 0, 1), d = Math.hypot(px - vx * t, pz - vz * t);
+    if (d < best) { best = d; side = vx * pz - vz * px < 0 ? -1 : 1; }
+  }
+  return best * side;
 }
 export function openAt(x, z) { return W.open ? W.open[cellIndex(x, z)] / 255 : 0; }
 export function moistureAt(info, northness) { return clamp(info.moist + northness * 0.22, 0, 1); }

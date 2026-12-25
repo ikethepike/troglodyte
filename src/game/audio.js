@@ -504,6 +504,13 @@ export class Audio {
     else { this.burst(0.3, 620, 0.8, 0.14 * v, 'bandpass', o, this.brown, 0, 0.04); for (let i = 0; i < 3; i++) this.burst(0.02, rnd(1400, 2600), 2, 0.05 * v, 'bandpass', o, null, 0.08 + i * 0.07, 0.001); }
     this.burst(0.1, 130, 0.7, 0.16 * v, 'lowpass', o, this.brown, 0.24, 0.006); // (and it bites)
   }
+  // a hand slapped onto bark and taking your weight
+  hold(amt = 1) {
+    if (!this.ready) return;
+    const o = this.out(1, 0, 0.04);
+    this.burst(0.06, 480, 1.2, 0.22 * amt, 'bandpass', o, null, 0, 0.002); this.burst(0.18, 1100, 0.8, 0.09 * amt, 'bandpass', o, this.pink, 0.03, 0.02);
+    if (amt > 0.7) this.burst(0.14, 170, 0.8, 0.3, 'lowpass', o, this.brown, 0.02, 0.005);
+  }
   thunder(dist) {
     if (!this.ready) return;
     const delay = Math.min(4.5, dist / 343); // the speed of sound: count the seconds

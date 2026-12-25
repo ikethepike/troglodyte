@@ -785,7 +785,7 @@ export function generateWorld(seed, progress) {
   // (nothing is built in a creek: neither where the drainage has it nor where it has swung to since)
   const inCreek = Uint8Array.from(chan); for (const r of out) for (const p of r) inCreek[clamp(Math.floor((p.z + HALF) / CELL), 0, N - 1) * N + clamp(Math.floor((p.x + HALF) / CELL), 0, N - 1)] = 1;
   const sites = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
-  const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId);
+  const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId, D);
   progress?.('drawing the map', 0.96);
   return { seed, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
 }
@@ -906,7 +906,7 @@ function chamfer(D) {
 
 // --------------------------------------------------------- where people would have built
 // ------------------------------------------------------- natural features that follow from the land
-function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, lakeId) {
+function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, lakeId, fine) {
   const N = GRID, rnd = mulberry32(seed + 909);
   const start = sites.find((s) => s.kind === 'start');
   const pos = (k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: H[k] });
@@ -1441,7 +1441,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
   }
   // game trails: deer and bear wear paths along the cheapest ways between the places they need —
   // meadows to graze, springs and fords to drink, the stones and logs where a creek can be crossed.
-  // A* over the land: steep ground and creek channels are dear, contours and saddles are cheap.
+  // and the gaps, where a ridge can be crossed without climbing over it. A* over the land: steep ground and creek
+  // channels are dear, contours and saddles are cheap, and a way already trodden is cheapest of all, so the
+  // trails run together and part again and make a net of the country rather than a handful of lines.
   const trails = [];
   {
     const cross = new Uint8Array(N * N);
@@ -1450,9 +1452,28 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
     const cellOf = (p) => clamp(Math.floor((p.z + HALF) / CELL), 2, N - 3) * N + clamp(Math.floor((p.x + HALF) / CELL), 2, N - 3);
     const pts = [...springs.map(cellOf), ...crossings.map(cellOf), ...fords.map(cellOf)];
     for (let n = 0; n < 4000 && pts.length < 90; n++) { const k = Math.floor(rnd() * N * N); if (open[k] > 120) pts.push(k); }
+    for (let n = 0; n < 120; n++) rnd(); // (draws an older net made: what is laid out after this keeps its place)
+    // the gaps: low on their ridge, high across it (two rises and two falls round a ring 48 m out)
+    const gaps = [];
+    for (let y = 10; y < N - 10; y += 2) for (let x = 10; x < N - 10; x += 2) {
+      const h0 = H[y * N + x]; let turns = 0, up = 0, down = 0, last = 0;
+      for (let a = 0; a <= 16; a++) {
+        const d = H[(y + Math.round(Math.sin(a * 0.3927) * 6)) * N + x + Math.round(Math.cos(a * 0.3927) * 6)] - h0, s = d > 2 ? 1 : d < -2 ? -1 : 0;
+        if (d > 0) up = Math.max(up, d); else down = Math.max(down, -d);
+        if (s && s !== last) { if (last) turns++; last = s; }
+      }
+      if (turns >= 3 && up > 6 && down > 6) gaps.push({ k: y * N + x, x, y, v: Math.min(up, down) });
+    }
+    gaps.sort((a, b) => b.v - a.v);
+    const kept = [];
+    for (const q of gaps) { if (kept.length >= 60) break; if (!kept.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < 32)) kept.push(q); }
+    for (const q of kept) pts.push(q.k);
+    const G4 = new Float32Array(N * N); // (the ground as it is walked, the 4 m hollows and spurs in it)
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const q = (y * 2) * N * 2 + x * 2; G4[y * N + x] = H[y * N + x] + (fine[q] + fine[q + 1] + fine[q + N * 2] + fine[q + N * 2 + 1]) / 4; }
+    const worn = new Uint8Array(N * N);
     const cost = (a, b, diag) => {
-      const dh = Math.abs(H[b] - H[a]) / (CELL * (diag ? 1.414 : 1));
-      let c = (diag ? 1.414 : 1) * (1 + (dh * 7) ** 2);
+      const dh = Math.abs(G4[b] - G4[a]) / (CELL * (diag ? 1.414 : 1));
+      let c = (diag ? 1.414 : 1) * (1 + (dh * 8) ** 2 + (dh > 0.36 ? 25 : 0)) * (worn[b] ? 0.45 : 1);
       if (deep[b] && !cross[b]) c += 400;
       else if (chan[b] && !cross[b]) c += 14;
       return c;
@@ -1471,25 +1492,29 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
     const lakeIdAt = (q) => lakeId[q] >= 0 || (q % N > 0 && lakeId[q - 1] >= 0) || lakeId[q + 1] >= 0 || lakeId[q - N] >= 0 || lakeId[q + N] >= 0;
     const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N);
     let run = 0;
-    const astar = (s0, t0) => {
+    const shut = new Int32Array(N * N), heap = new Heap(N * 64);
+    const astar = (s0, t0, most) => { // (most: dearer than this and nothing goes that way)
       run++;
       const tx = t0 % N, ty = (t0 / N) | 0;
-      const heap = new Heap(N * 8);
+      heap.n = 0;
       g[s0] = 0; stamp[s0] = run; from[s0] = -1;
       heap.push(s0, 0);
       let it = 0;
       while (heap.n && it++ < 120000) {
         const k = heap.pop();
+        if (shut[k] === run) continue;
+        shut[k] = run;
         if (k === t0) break;
         const x = k % N, y = (k / N) | 0;
         for (let d = 0; d < 8; d++) {
           const nx = x + NB[d][0], ny = y + NB[d][1];
           if (nx < 1 || ny < 1 || nx > N - 2 || ny > N - 2) continue;
           const q = ny * N + nx, diag = NB[d][0] && NB[d][1];
+          if (shut[q] === run) continue;
           const ng = g[k] + cost(k, q, diag);
-          if (stamp[q] === run && ng >= g[q]) continue;
+          if ((stamp[q] === run && ng >= g[q]) || ng > most) continue;
           stamp[q] = run; g[q] = ng; from[q] = k;
-          if (heap.n < heap.k.length - 1) heap.push(q, ng + Math.hypot(nx - tx, ny - ty) * 1.1);
+          if (heap.n < heap.k.length - 1) heap.push(q, ng + Math.hypot(nx - tx, ny - ty) * 0.9);
         }
       }
       if (stamp[t0] !== run) return null;
@@ -1497,25 +1522,50 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
       for (let k = t0; k >= 0 && path.length < 4000; k = from[k]) path.push(k);
       return path.reverse();
     };
-    const used = new Set();
-    for (let n = 0; n < 60 && trails.length < 22; n++) {
-      const a = pts[Math.floor(rnd() * pts.length)], b = pts[Math.floor(rnd() * pts.length)];
-      if (a === b || used.has(a + ',' + b)) continue;
-      const d = Math.hypot((a % N) - (b % N), ((a / N) | 0) - ((b / N) | 0)) * CELL;
-      if (d < 300 || d > 1400) continue;
-      used.add(a + ',' + b);
-      const path = astar(a, b);
-      if (!path) continue;
-      let line = path.map((k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL }));
-      for (let it = 0; it < 2; it++) {
-        const sm = [line[0]];
-        for (let i = 0; i < line.length - 1; i++) { const p = line[i], q = line[i + 1]; sm.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75 }); }
-        sm.push(line[line.length - 1]); line = sm;
+    // each place to its nearest neighbours, the short ways first
+    const P = pts.map((k) => ({ k, x: k % N, y: (k / N) | 0 })), links = [], used = new Set();
+    P.forEach((a, i) => {
+      const near = P.map((b, j) => ({ j, d: Math.hypot(a.x - b.x, a.y - b.y) * CELL })).filter((q) => q.j !== i && q.d > 160 && q.d < 900).sort((p, q) => p.d - q.d).slice(0, 3);
+      for (const q of near) { const id = Math.min(i, q.j) * 1000 + Math.max(i, q.j); if (!used.has(id)) { used.add(id); links.push({ a, b: P[q.j], d: q.d }); } }
+    });
+    links.sort((p, q) => p.d - q.d);
+    const nT = makeSimplex(seed + 777), at = (k) => { const x = -HALF + ((k % N) + 0.5) * CELL, z = -HALF + (((k / N) | 0) + 0.5) * CELL; return { x: x + nT(x / 40, z / 40) * 1.6, z: z + nT(z / 40 + 9, x / 40) * 1.6 }; }; // (wandering a little, as animals do)
+    const join = (p) => { let best = p, bd = 9; for (const t of trails) for (const q of t) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = q; } } return { x: best.x, z: best.z }; };
+    const bil = (A, n, x, z) => { const gx = clamp((x + HALF) / (2 * HALF) * n - 0.5, 0, n - 1.001), gz = clamp((z + HALF) / (2 * HALF) * n - 0.5, 0, n - 1.001), i = gx | 0, j = gz | 0, u = gx - i, v = gz - j, k = j * n + i; return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + n] * (1 - u) + A[k + n + 1] * u) * v; };
+    const hAt = (x, z) => bil(H, N, x, z) + bil(fine, N * 2, x, z);
+    let total = 0;
+    for (const L of links) {
+      if (total > 48000) break;
+      const path = astar(L.a.k, L.b.k, 6 * L.d / CELL);
+      if (!path) continue; // (nothing goes that way: too steep, or the river between)
+      // only what is new of it is a new trail: where it runs in one already trodden, it is that one
+      const runs = []; let run0 = null;
+      for (let i = 1; i < path.length; i++) {
+        if (!worn[path[i]] || !worn[path[i - 1]]) { if (!run0) runs.push(run0 = [path[i - 1]]); run0.push(path[i]); } else run0 = null;
       }
-      // wander a little, as animals do
-      const nT = makeSimplex(seed + 777 + n);
-      line = line.map((p, i) => (i && i < line.length - 1 ? { x: p.x + nT(p.x / 40, p.z / 40) * 1.6, z: p.z + nT(p.z / 40 + 9, p.x / 40) * 1.6 } : p));
-      trails.push(line);
+      const old = runs.map((r) => [worn[r[0]], worn[r[r.length - 1]]]);
+      for (const k of path) worn[k] = 1;
+      runs.forEach((r, n) => {
+        if (r.length < 4) return;
+        let line = r.map(at);
+        for (let it = 0; it < 2; it++) {
+          const sm = [line[0]];
+          for (let i = 0; i < line.length - 1; i++) { const p = line[i], q = line[i + 1]; sm.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75 }); }
+          sm.push(line[line.length - 1]); line = sm;
+        }
+        // and it finds its own feet: each step moved a little up or down the hill to where the going is most even
+        for (let it = 0; it < 4; it++) for (let i = 1; i < line.length - 1; i++) {
+          const a = line[i - 1], p = line[i], b = line[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, ha = hAt(a.x, a.z), hb = hAt(b.x, b.z);
+          let bo = 0, bv = 1e9;
+          for (let o = -1; o <= 1; o++) { const x = p.x + nx * o * 0.8, z = p.z + nz * o * 0.8, h = hAt(x, z), mx = (a.x + b.x) / 2 - x, mz = (a.z + b.z) / 2 - z, v = (h - ha) ** 2 + (hb - h) ** 2 + (mx * mx + mz * mz) * 0.12; if (v < bv) { bv = v; bo = o; } }
+          p.x += nx * bo * 0.8; p.z += nz * bo * 0.8;
+        }
+        for (let it = 0; it < 3; it++) line = line.map((p, i) => (i && i < line.length - 1 ? { x: p.x * 0.5 + (line[i - 1].x + line[i + 1].x) * 0.25, z: p.z * 0.5 + (line[i - 1].z + line[i + 1].z) * 0.25 } : p));
+        if (old[n][0]) line[0] = join(line[0]);
+        if (old[n][1]) line[line.length - 1] = join(line[line.length - 1]);
+        for (let i = 1; i < line.length; i++) total += Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z);
+        trails.push(line);
+      });
     }
   }
   // old wagon roads: a team can't pull much over 15%, so the roads keep to the valleys and climb

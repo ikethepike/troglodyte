@@ -4,6 +4,8 @@ import { clamp, lerp } from '../util/noise.js';
 import { resolveCircle, resolveLimbs, rockBlocked } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
+import { trailDist } from '../world/worldgen.js';
+import { slickHow, SLICK_TRAIL } from '../world/slick.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 const _out = { px: 0, pz: 0 }; // (rockBlocked's way out)
 
@@ -235,16 +237,25 @@ export class Player {
     const env = g.env, wet = G.uWet.value;
     // how slick the ground is here (0 holds .. 1 like soap): wet leaves in the fall (the worst of it), a glaze of
     // ice after freezing rain, rain-greased clay, crusted snow; a fresh slide's raw earth is clay at its worst
-    const slickHere = () => {
+    const slickHere = (down = false) => {
       const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
       const raw = g.slides?.rawAt?.(this.pos.x, this.pos.z) || 0;
-      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = (env.snowCover || 0) > 0.3 && (env.valleyTemp ?? 5) < -3 ? 0.5 : 0;
+      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = G.uCrust.value > 0 && this.pos.y > (env.snowLineY ?? -1e9) ? 0.5 : 0;
       const m = Math.max(leaves, glaze, clay, crust);
       this.slickKind = m === glaze ? 'on the ice' : m === leaves ? 'on the wet leaves' : m === crust ? 'on the crust' : raw > 0.3 ? 'in the raw mud of the slide' : 'in the wet clay';
-      return m;
+      if (down) return m; // (once you are down you take the loose of it along with you)
+      // (in patches, as it shines - world/slick.js - and hardly at all where the animals have trodden it down)
+      const off = clamp((trailDist(this.pos.x, this.pos.z) - 0.7) / 0.4, 0, 1);
+      return m * slickHow(this.pos.x, this.pos.z) * (SLICK_TRAIL + (1 - SLICK_TRAIL) * off);
     };
     this.slipT = Math.max(0, (this.slipT || 0) - dt);
     let wear = 0; // (how fast your feet are going from under you)
+    this.grabT = Math.max(0, (this.grabT || 0) - dt);
+    this.hold = this.slide || this.footing < 0.75 ? this.trunkNear(this.slide ? 1.15 : 0.95) : null;
+    if (this.hold && !this.grabT) {
+      if (!this.slide) this.steady(this.hold);
+      else if (input.key('KeyE') && !this.slide.carry && this.slide.t > 0.15) this.grab(this.hold);
+    }
     if (this.slide) this.updateSlide(dt, input, gx, gz, slope, slickHere);
     else if (moving && this.onGround && (!surf.onFloor || surf.cave)) {
       const hA = g.surfaceInfo(this.pos.x + ahead.x * 0.8, this.pos.z + ahead.z * 0.8, this.pos.y).ground;
@@ -583,6 +594,35 @@ export class Player {
     g.audio?.skid?.(kind === 'on the ice' || kind === 'on the crust' ? 'ice' : kind === 'on the wet leaves' ? 'leaf' : 'dirt', amt);
     if (kind !== 'steep' && (this.skidTold || 0) < 2 && g.time - (this.skidTime ?? -1e9) > 45) { this.skidTold = (this.skidTold || 0) + 1; this.skidTime = g.time; g.toast(`Your boots skid ${kind}. Ease off to a walk.`); }
   }
+  // the nearest standing trunk within arm's length (reach: from your side to its bark), thin enough to get a hand round
+  trunkNear(reach) {
+    let best = null, bd = 1e9; const x = this.pos.x, z = this.pos.z, y = this.pos.y;
+    this.game.colliders.query(x, z, reach + 1.2, (c) => {
+      if (c.kind || !c.nat || c.rock || c.box || c.r > 0.75 || (c.y1 !== undefined && c.y1 < y + 1.3)) return;
+      const d = Math.hypot(c.x - x, c.z - z) - c.r - this.radius;
+      if (d < reach && d < bd) { bd = d; best = c; }
+    });
+    return best;
+  }
+  // a hand on a trunk as you pass it, when your boots have begun to go: it gives you back some of your feet
+  steady(c) {
+    this.grabT = 2.5; this.footing = Math.min(1, this.footing + 0.45); this.lurch = 0.35;
+    this.lurchSide = Math.sign((c.x - this.pos.x) * Math.cos(this.yaw) - (c.z - this.pos.z) * Math.sin(this.yaw)) || 1;
+    this.game.audio?.hold?.(0.5);
+  }
+  // going down the hill and reaching out (E held): you get an arm round a trunk and it stops you. At a good pace
+  // it wrenches; at a great one it is torn out of your hands and only slows you.
+  grab(c) {
+    const g = this.game, v = Math.hypot(this.vel.x, this.vel.z), st = this.stats;
+    this.grabT = 0.7; g.audio?.hold?.(1); g.shake = Math.max(g.shake || 0, Math.min(0.25, v * 0.03));
+    st.stamina = Math.max(0, st.stamina - 6 - v);
+    if (v > 7.5 || st.stamina < 1) { this.vel.x *= 0.45; this.vel.z *= 0.45; return; }
+    if (v > 5) this.hurt(1 + (v - 5) * 1.5, 'fall');
+    this.vel.x = 0; this.vel.z = 0;
+    this.endSlide(); this.getupT = 0.35; this.footing = 1;
+    this.wedged = 1; this.wedgeAt = { x: this.pos.x, z: this.pos.z }; // (you have hold of it: the steep doesn't take you again till you let go and move off)
+    g.learn?.('grab');
+  }
   updateSlide(dt, input, gx, gz, slope, slickHere) {
     const S = this.slide, g = this.game;
     S.t += dt;
@@ -592,7 +632,7 @@ export class Player {
     } else {
       const c = 1 / Math.sqrt(1 + slope * slope), sn = slope * c;
       // friction: dry litter holds (0.6); slick takes it away; dug in (crouched, after a beat) it bites
-      let mu = 0.62 - Math.min(0.4, slickHere() * 0.36) + Math.min(0.45, S.t * 0.18); // (you scrabble, and grab at roots: it bites more as it goes)
+      let mu = 0.62 - Math.min(0.4, slickHere(true) * 0.36) + Math.min(0.5, S.t * 0.24); // (you scrabble, and grab at roots: it bites more as it goes)
       if ((input.key('KeyC') || input.key('KeyS')) && S.t > 0.4) mu += 0.5; // (crouching or pulling back: either is what the hands do by themselves)
       if (slope > 1e-3) { this.vel.x += (-gx / slope) * 9.8 * sn * dt; this.vel.z += (-gz / slope) * 9.8 * sn * dt; }
       const hv = Math.hypot(this.vel.x, this.vel.z), fr = mu * 9.8 * c * dt;
