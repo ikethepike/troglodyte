@@ -33,6 +33,10 @@ void main(){
   } else if (vKind < 2.5) {                // bear: a broad pad and five toes
     m = ell(p, vec2(0.5, 0.38), vec2(0.42, 0.3));
     for (int i = 0; i < 5; i++) { float fi = float(i); m = max(m, ell(p, vec2(0.14 + fi * 0.18, 0.8 - abs(fi - 2.0) * 0.05), vec2(0.08, 0.1))); }
+  } else if (vKind > 3.5) {                // a cat: round, four toes, no claws; a dog: longer, the claws showing
+    float dog = step(4.5, vKind);
+    m = ell(p, vec2(0.5, 0.3), mix(vec2(0.27, 0.2), vec2(0.2, 0.18), dog));
+    for (int i = 0; i < 4; i++) { float fi = float(i) - 1.5, y = (abs(fi) < 1.0 ? 0.74 : 0.6) + dog * (abs(fi) < 1.0 ? 0.04 : 0.0); m = max(m, ell(p, vec2(0.5 + fi * mix(0.23, 0.17, dog), y), vec2(0.1, 0.13))); if (dog > 0.5) m = max(m, ell(p, vec2(0.5 + fi * 0.17, y + 0.17), vec2(0.028, 0.05))); }
   } else {                                 // turkey: three long toes forward, one back
     m = max(max(seg(p, vec2(0.5, 0.32), vec2(0.5, 0.92)), seg(p, vec2(0.5, 0.32), vec2(0.2, 0.75))), max(seg(p, vec2(0.5, 0.32), vec2(0.8, 0.75)), seg(p, vec2(0.5, 0.32), vec2(0.5, 0.1))));
   }
@@ -42,7 +46,7 @@ void main(){
   vec3 dT = vW - uTorchP.xyz;
   gl_FragColor = vec4(vec3(0.2, 0.21, 0.24) * min(1.0, uAmb + uTorchP.w * 1.6 / (1.0 + dot(dT, dT) * 0.08)), 1.0);
 }`;
-const SIZE = [[0.15, 0.32], [0.15, 0.19], [0.3, 0.36], [0.24, 0.26]]; // a touch larger than life: prints spread and blur in snow // boot, deer, bear, turkey
+const SIZE = [[0.15, 0.32], [0.15, 0.19], [0.3, 0.36], [0.24, 0.26], [0.13, 0.13], [0.12, 0.16]]; // a touch larger than life: prints spread and blur in snow // boot, deer, bear, turkey, cat, dog
 
 export class Tracks {
   constructor(scene) {
@@ -59,7 +63,7 @@ export class Tracks {
     this.i = 0; this.cover = 0; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(); this.p = new THREE.Vector3();
     this.dirty = false;
   }
-  // kind: 0 boot, 1 deer, 2 bear, 3 turkey; side ±1 for left/right
+  // kind: 0 boot, 1 deer, 2 bear, 3 turkey, 4 bobcat, 5 fox; side ±1 for left/right
   add(kind, x, y, z, yaw, side = 1) {
     const i = this.i; this.i = (this.i + 1) % N;
     const [w, l] = SIZE[kind], j = (Math.random() - 0.5) * 0.15;
@@ -70,17 +74,17 @@ export class Tracks {
   }
   // a line of prints from (x,z) back along a heading, as if something walked here a while ago
   trail(kind, x, z, yaw, len, groundY, age = 0.3) {
-    const stride = kind === 1 ? 0.55 : kind === 2 ? 0.7 : kind === 3 ? 0.3 : 0.75;
+    const stride = kind === 1 ? 0.55 : kind === 2 ? 0.7 : kind === 3 ? 0.3 : kind === 4 ? 0.42 : kind === 5 ? 0.36 : 0.75, wide = kind >= 4 ? 0.02 : 0.09; // (a cat and a fox set the hind foot in the print of the fore: one straight line)
     for (let d = stride, s = 1; d < len; d += stride, s = -s) {
-      const px = x - Math.sin(yaw) * d + Math.cos(yaw) * 0.09 * s, pz = z - Math.cos(yaw) * d - Math.sin(yaw) * 0.09 * s;
+      const px = x - Math.sin(yaw) * d + Math.cos(yaw) * wide * s, pz = z - Math.cos(yaw) * d - Math.sin(yaw) * wide * s;
       this.add(kind, px, groundY(px, pz), pz, yaw, s);
       this.attr.setY((this.i + N - 1) % N, this.cover - age);
     }
   }
-  update(dt, env) {
+  update(dt, env, snow = env.snowCover) {
     // fresh snow fills old prints: count snowfall
     if (env.precipSnow && env.weather.rain > 0.05) this.cover += env.weather.rain * dt / 120;
-    if (env.snowCover < 0.05) this.cover += dt / 60; // melted out
+    if (snow < 0.05) this.cover += dt / 60; // melted out
     this.u.uCover.value = this.cover;
     if (this.dirty) { this.mesh.instanceMatrix.needsUpdate = true; this.attr.needsUpdate = true; this.dirty = false; }
   }

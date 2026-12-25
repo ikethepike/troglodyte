@@ -232,6 +232,8 @@ export class ChunkManager {
     c.state = 'ready';
     this.applyBurns(c);
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
+    this.game.blowdown?.applyChunk(c); // (the stands a storm laid over: blowdown.js)
+    this.game.beavers?.applyChunk(c); // (the trees the beavers have had: beavers.js)
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }
 

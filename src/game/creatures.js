@@ -491,10 +491,11 @@ export function makeRabbit() {
 // ------------------------------------------------------------------ coyote
 // The eastern coyote: a lean grey-tan dog on long legs, grizzled dark down the back, pale at the throat
 // and belly, rufous on the legs and behind the big pointed ears, the brush hung low and tipped black.
-export function makeCoyote(seed = 0) {
+// (o: another hunter on the same frame - makeFox, makeBobcat)
+export function makeCoyote(seed = 0, o = {}) {
   const rig = new Rig();
-  const k = 0.94 + hash3(seed, 3, 1) * 0.14;
-  const C = [0.47, 0.41, 0.33], GRZ = [0.24, 0.21, 0.18], PALE = [0.74, 0.69, 0.6], RUF = [0.56, 0.38, 0.24], D = [0.07, 0.06, 0.055];
+  const k = (0.94 + hash3(seed, 3, 1) * 0.14) * (o.k ?? 1);
+  const C = o.C ?? [0.47, 0.41, 0.33], GRZ = o.GRZ ?? [0.24, 0.21, 0.18], PALE = o.PALE ?? [0.74, 0.69, 0.6], RUF = o.RUF ?? [0.56, 0.38, 0.24], D = [0.07, 0.06, 0.055];
   const HY = 0.55, HZ = -0.3;
   const body = rig.bone(rig.root, 0, HY, HZ);
   const rel = (x, y, z) => [x, y - HY, z - HZ];
@@ -515,7 +516,7 @@ export function makeCoyote(seed = 0) {
     { x: 0, y: 0.6, z: 0.39, w: 0.06, t: 0.07, b: 0.09 },
   ].map((p) => ({ ...p, sq: 2.2 })), coat, { n: 12, capA: 0.03, capB: 0.01, vary: 0.09, seed: 81 }), false);
   // neck carried low and forward; a thick ruff, white at the throat
-  const neck = rig.bone(body, ...rel(0, 0.6, 0.34), 0);
+  const neck = rig.bone(body, ...rel(0, 0.6, 0.34), o.low ?? 0); // (o.low: carried lower still)
   rig.add(neck, tube([
     { x: 0, y: -0.01, z: -0.04, w: 0.085, t: 0.085, b: 0.11 },
     { x: 0, y: 0.06, z: 0.06, w: 0.07, t: 0.065, b: 0.08 },
@@ -524,7 +525,7 @@ export function makeCoyote(seed = 0) {
   // the head: a broad skull, a long narrow muzzle, pale round the mouth, a black nose
   const head = rig.bone(neck, 0, 0.13, 0.13, 0.45);
   const EYE = [0.036, 0.018, 0.03];
-  rig.add(head, tube([
+  rig.add(head, tube(o.skull ?? [
     { x: 0, y: 0.0, z: -0.055, w: 0.04, t: 0.04, b: 0.04 },
     { x: 0, y: 0.008, z: -0.01, w: 0.06, t: 0.052, b: 0.046 },
     { x: 0, y: 0.004, z: 0.04, w: 0.05, t: 0.042, b: 0.042 },
@@ -533,7 +534,7 @@ export function makeCoyote(seed = 0) {
     { x: 0, y: -0.02, z: 0.19, w: 0.016, t: 0.015, b: 0.014 },
   ], (u, a, sx, c) => {
     const aa = A_(a);
-    if (c[2] > 0.175) return D;
+    if (c[2] > (o.nose ?? 0.175)) return D;
     if (aa > 1.5 && c[2] > 0.05) return PALE;
     if (aa > 2.2) return PALE;
     if (c[2] > 0.06) return RUF;
@@ -545,19 +546,19 @@ export function makeCoyote(seed = 0) {
     rig.add(e, tube([
       { x: 0, y: 0, z: 0, w: 0.03, t: 0.008, b: 0.012 },
       { x: 0, y: 0.05, z: -0.004, w: 0.032, t: 0.007, b: 0.014 },
-      { x: 0, y: 0.105, z: 0, w: 0.006, t: 0.004, b: 0.004 },
-    ], (u, a) => (A_(a) > 2.0 ? PALE : RUF), { n: 8, capA: 0, capB: 0.006, seed: 84 + s }));
+      { x: 0, y: o.ear ?? 0.105, z: 0, w: 0.006, t: 0.004, b: 0.004 },
+    ], (u, a) => (o.tips && u > 0.55 ? D : A_(a) > 2.0 ? PALE : RUF), { n: 8, capA: 0, capB: 0.006, seed: 84 + s }));
     ears.push(e);
   }
   // the brush: full, carried low, a black tip
   const tail = rig.bone(body, ...rel(0, 0.56, -0.43), 0.55);
-  rig.add(tail, tube([
+  rig.add(tail, tube(o.brush ?? [
     { x: 0, y: 0.02, z: 0, w: 0.03, t: 0.03, b: 0.03 },
     { x: 0, y: -0.1, z: 0, w: 0.048, t: 0.045, b: 0.048 },
     { x: 0, y: -0.24, z: 0, w: 0.052, t: 0.048, b: 0.05 },
     { x: 0, y: -0.34, z: 0, w: 0.03, t: 0.03, b: 0.03 },
-  ], (u, a, sx, c) => (u > 0.8 ? D : hash3(c[0] * 30, c[1] * 30, c[2] * 30, 7) > 0.6 ? GRZ : C), { n: 8, capA: 0, capB: 0.03, vary: 0.12, seed: 86 }));
-  const legCol = (u, a) => (A_(a) > 2.2 ? PALE : RUF);
+  ], (u, a, sx, c) => (u > 0.8 ? o.tip ?? D : hash3(c[0] * 30, c[1] * 30, c[2] * 30, 7) > 0.6 ? GRZ : C), { n: 8, capA: 0, capB: 0.03, vary: 0.12, seed: 86 }));
+  const legCol = o.stocking ? (u) => (u > 0.25 ? D : RUF) : (u, a, sx, c) => (A_(a) > 2.2 ? PALE : o.bars && Math.sin(c[1] * 70) > 0.55 ? GRZ : RUF);
   const paw = () => tube([{ x: 0, y: 0.01, z: -0.01, w: 0.02, t: 0.02, b: 0.018 }, { x: 0, y: -0.018, z: 0.02, w: 0.024, t: 0.022, b: 0.014 }, { x: 0, y: -0.026, z: 0.045, w: 0.02, t: 0.016, b: 0.01, sq: 2.6 }], flat(mix(RUF, PALE, 0.4)), { n: 6, capA: 0, capB: 0.006, seed: 87 });
   const legs = [];
   for (const s of [-1, 1]) legs.push(chain(rig, body, ...rel(s * 0.07, 0.52, 0.26), [
@@ -579,6 +580,17 @@ export function makeCoyote(seed = 0) {
   root.userData = { rig, mesh, body, neck, head, ears, tail, legs, eyeMat, L: 0.56, legLen: 0.52, fold: [[0.9, -1.8, 0.9], [-0.5, 1.2, -0.7]] };
   return root;
 }
+
+// A red fox: two-thirds of the coyote, rust red, white under the jaw and at the end of a brush as long as its
+// body, black to the elbow.
+export const makeFox = (seed = 0) => makeCoyote(seed, { k: 0.68, C: [0.6, 0.29, 0.12], GRZ: [0.5, 0.24, 0.11], PALE: [0.85, 0.82, 0.76], RUF: [0.62, 0.3, 0.12], tip: [0.88, 0.85, 0.8], stocking: true, ear: 0.12,
+  brush: [{ x: 0, y: 0.02, z: 0, w: 0.035, t: 0.035, b: 0.035 }, { x: 0, y: -0.14, z: 0, w: 0.065, t: 0.06, b: 0.065 }, { x: 0, y: -0.36, z: 0, w: 0.075, t: 0.07, b: 0.072 }, { x: 0, y: -0.52, z: 0, w: 0.035, t: 0.035, b: 0.035 }] });
+// A bobcat: tawny and spotted, high behind, a short broad face in a ruff of cheek fur, ear tips black, and no
+// tail to speak of.
+export const makeBobcat = (seed = 0) => { const m = catFrame(seed); m.scale.set(1.4, 0.84, 0.88); m.userData.head.scale.setScalar(1.3); return m; }; // (low and thick, on heavy legs)
+const catFrame = (seed) => makeCoyote(seed, { k: 0.8, low: 0.35, C: [0.52, 0.4, 0.27], GRZ: [0.3, 0.21, 0.14], PALE: [0.8, 0.74, 0.64], RUF: [0.55, 0.41, 0.27], bars: true, tips: true, ear: 0.1, nose: 0.098,
+  skull: [{ x: 0, y: 0.0, z: -0.055, w: 0.05, t: 0.04, b: 0.045 }, { x: 0, y: -0.004, z: -0.015, w: 0.088, t: 0.054, b: 0.07 }, { x: 0, y: 0.002, z: 0.03, w: 0.062, t: 0.046, b: 0.052 }, { x: 0, y: -0.008, z: 0.07, w: 0.036, t: 0.032, b: 0.036 }, { x: 0, y: -0.012, z: 0.105, w: 0.02, t: 0.018, b: 0.018 }],
+  brush: [{ x: 0, y: 0.02, z: 0, w: 0.03, t: 0.03, b: 0.03 }, { x: 0, y: -0.05, z: 0, w: 0.032, t: 0.03, b: 0.032 }, { x: 0, y: -0.12, z: 0, w: 0.022, t: 0.022, b: 0.022 }] });
 
 // ------------------------------------------------------------------ raccoon
 // Hunched and round-backed, grey grizzled fur, the black mask between white brows and a white muzzle,

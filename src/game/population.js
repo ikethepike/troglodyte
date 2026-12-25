@@ -43,7 +43,7 @@ export class Web {
   constructor(half, daySeconds = 1200) {
     this.HALF = half; this.ECELL = (half * 2) / EN; this.DAY = daySeconds;
     const n = EN * EN, F = () => new Float32Array(n);
-    this.oak = F(); this.hem = F(); this.open = F(); this.dens = F(); this.wat = F(); this.burn = F(); this.hot = new Uint8Array(n);
+    this.oak = F(); this.hem = F(); this.open = F(); this.dens = F(); this.wat = F(); this.burn = F(); this.gap = F(); this.hot = new Uint8Array(n);
     this.brw = F(); this.acn = F(); this.rab = F(); this.sqr = F();
     this.groups = []; this.carcasses = []; this.nextId = 1;
     this.S = { y: 2.5, season: 'autumn', yearN: 0, hr: 8, feed: 1, night: 0, snow: 0, drought: 0, flood: 0, mast: 0.5, mastLast: 0.5 };
@@ -78,9 +78,11 @@ export class Web {
     return r < 0.3 ? 0.1 : r < 0.74 ? 0.5 : 1;
   }
   // what a cell can grow, at most: browse (deer-days per CB), rabbits and squirrels per cell
-  capB(c) { return 0.12 + this.open[c] * 0.9 + this.edge(c) * 0.45 + Math.min(this.burn[c], 1.6) * 0.5 + this.dens[c] * 0.2 + this.hem[c] * 0.1; }
-  capR(c) { const o = this.open[c], d = this.dens[c]; return (0.15 + o * 1.4 + this.edge(c) * 1.5 + Math.min(this.burn[c], 1) * 0.9 + (d < 0.8 ? this.wat[c] * 0.5 : 0)) * (0.3 + 0.7 * this.brw[c]); }
+  capB(c) { return 0.12 + this.open[c] * 0.9 + this.edge(c) * 0.45 + Math.min(this.burn[c], 1.6) * 0.5 + this.gap[c] * 0.55 + this.dens[c] * 0.2 + this.hem[c] * 0.1; }
+  capR(c) { const o = this.open[c], d = this.dens[c]; return (0.15 + o * 1.4 + this.edge(c) * 1.5 + Math.min(this.burn[c], 1) * 0.9 + this.gap[c] * 1.3 + (d < 0.8 ? this.wat[c] * 0.5 : 0)) * (0.3 + 0.7 * this.brw[c]); }
   capS(c) { return 0.1 + this.oak[c] * 2.6 * (0.25 + 0.75 * this.S.mastLast) + this.hem[c] * 0.4 + this.dens[c] * 0.3; }
+  // the snow on a cell (a map in the game, ecology.js; one figure for the whole country in popsim)
+  sn(c) { return this.snw ? this.snw[c] : this.S.snow; }
   acorns(c) { return this.oak[c] * this.S.mastLast * this.acn[c]; }
   // set the season's figures from where in the year it is (y: 0..4 from the first day of spring)
   calendar(y, yearN) {
@@ -94,10 +96,11 @@ export class Web {
     const S = this.S, o = this.open[c], d = this.dens[c], hem = this.hem[c], w = this.wat[c], b = this.burn[c], e = this.edge(c), ac = this.acorns(c);
     let s;
     if (k === 'deer') {
-      if (S.snow > 0.55) s = hem * 2.2 + d * 0.4 + ac * 0.6 + this.brw[c] * 0.3;                    // yarded up: thermal cover, and what the hemlocks drop
+      const sn = this.sn(c);
+      if (sn > 0.55) s = hem * 2.2 + d * 0.4 + ac * 0.6 + this.brw[c] * 0.3 - (sn - 0.55) * 0.9;                    // yarded up: thermal cover, and what the hemlocks drop
       else if (S.feed) s = this.brw[c] * this.capB(c) * 1.4 + e * 0.3 + ac * 1.6 + w * (0.25 + S.drought * 1.2); // browse where it stands, mast, water in a dry spell
-      else s = d * 0.9 + hem * 0.6 + (1 - o) * 0.2;                                                 // lying up in the thick stuff through the day
-    } else if (k === 'turkey') s = ac * 1.8 + this.oak[c] * 0.25 + e * 0.5 + o * (S.season === 'summer' ? 0.7 : 0.2) + (S.snow > 0.5 ? hem * 0.8 : 0);
+      else s = d * 0.9 + hem * 0.6 + (1 - o) * 0.2 + this.gap[c] * 0.5;                                                 // lying up in the thick stuff through the day
+    } else if (k === 'turkey') s = ac * 1.8 + this.oak[c] * 0.25 + e * 0.5 + o * (S.season === 'summer' ? 0.7 : 0.2) + (this.sn(c) > 0.5 ? hem * 0.8 - 0.3 : 0);
     else if (k === 'bear') {
       if (S.season === 'spring') s = o + w * 0.5 + hem * 0.4;                // first green, the wet coves
       else if (S.season === 'summer') s = o * 0.8 + b + e * 0.6 + w * 0.2;   // berries: openings, edges, last year's burn
@@ -263,8 +266,8 @@ export class Web {
       this.acn[c] -= aD * this.acn[c] * days;
       const kr = this.capR(c), ks = this.capS(c);
       let r = this.rab[c], s = this.sqr[c];
-      // (hawks, owls, foxes, weasels take a steady share; a few always come in from the next hollow)
-      r += ((rR > 0 ? rR * (1 - r / kr) : rR) * r - 0.012 * r + 0.004 * kr) * days;
+      // (hawks, owls, foxes, weasels take a steady share - in the game the cats, foxes and big owls are out there one by one: hunters.js -; a few always come in from the next hollow)
+      r += ((rR > 0 ? rR * (1 - r / kr) : rR) * r - (this.hunters ? 0.005 : 0.012) * r + 0.004 * kr) * days;
       s += ((rS > 0 ? rS * (1 - s / ks) : rS) * s - 0.008 * s + 0.003 * ks) * days;
       if (this.hot[c]) { r *= 1 - Math.min(1, 4 * days); s *= 1 - Math.min(1, 4 * days); this.brw[c] *= 1 - Math.min(1, 4 * days); }
       if (flood && this.wat[c]) r *= 1 - Math.min(1, flood * days * 4);
@@ -293,7 +296,7 @@ export class Web {
   graze(G, need, acornShare, snowCut, browse = true) {
     const n = this.block(this.ci(G.x, G.z), 1), B = this._blk, S = this.S;
     let br = 0, ac = 0;
-    for (let i = 0; i < n; i++) { const c = B[i]; br += this.brw[c] * this.capB(c) * CB * (snowCut ? Math.max(1 - S.snow * 0.8, this.hem[c] * 0.6) : 1); ac += this.acorns(c) * CA; }
+    for (let i = 0; i < n; i++) { const c = B[i]; br += this.brw[c] * this.capB(c) * CB * (snowCut ? Math.max(1 - this.sn(c) * 0.8, this.hem[c] * 0.6) : 1); ac += this.acorns(c) * CA; }
     const eA = Math.min(ac * 0.5, need * acornShare), eB = browse ? Math.min(br * 0.5, need - eA) : 0;
     if (ac > 0 && eA > 0) { const f = 1 - eA / ac; for (let i = 0; i < n; i++) this.acn[B[i]] *= f; }
     if (br > 0 && eB > 0) { const f = 1 - eB / br; for (let i = 0; i < n; i++) this.brw[B[i]] *= f; }
@@ -303,19 +306,19 @@ export class Web {
   lifeDeer(G, days) {
     const S = this.S, se = S.season, I = this.graze(G, G.n * days, 0.5, true);
     G.I = G.I === undefined ? I : G.I + (I - G.I) * Math.min(1, days * 4);   // (how well it has been eating, lately)
-    const cost = { spring: 0.03, summer: 0.032 + (G.young ? 0.01 : 0), autumn: 0.026, winter: 0.04 + S.snow * 0.04 }[se];
+    const cost = { spring: 0.03, summer: 0.032 + (G.young ? 0.01 : 0), autumn: 0.026, winter: 0.04 + this.sn(this.ci(G.x, G.z)) * 0.04 }[se];
     const gain = 0.085 * I * (se === 'winter' ? 0.6 : se === 'autumn' ? 1.1 : 1);
     G.fat = clamp(G.fat + (gain - cost) * days, 0, 1);
     if (G.young) this.deaths(G, 0.05, days, 'bobcat, fox, dogs and sickness', true);
-    this.deaths(G, 0.005 + (G.fat < 0.35 ? (0.35 - G.fat) * 0.5 : 0), days, G.fat >= 0.35 ? 'age, accident and the hunters' : se === 'winter' || S.snow > 0.4 ? 'winter' : 'starved');
+    this.deaths(G, 0.005 + (G.fat < 0.35 ? (0.35 - G.fat) * 0.5 : 0), days, G.fat >= 0.35 ? 'age, accident and the hunters' : se === 'winter' || this.sn(this.ci(G.x, G.z)) > 0.4 ? 'winter' : 'starved');
   }
   lifeTurkey(G, days) {
     const S = this.S, se = S.season, c = this.ci(G.x, G.z);
     this.graze(G, G.n * 0.25 * days, 1, true, false);
-    const bugs = se === 'summer' || se === 'spring' ? 0.45 + 0.4 * (this.open[c] + this.edge(c)) : 0.3 * (1 - S.snow * 0.6);   // (grasshoppers and seed; in winter, fern and the green at the springs)
-    const I = clamp(bugs + (this._ateA / (G.n * 0.25 * days || 1)) * 0.8 + (S.snow > 0.5 ? this.hem[c] * 0.15 : 0), 0, 1) * 20 / (20 + G.n);   // (a big flock scratches the same leaves)
+    const bugs = se === 'summer' || se === 'spring' ? 0.45 + 0.4 * (this.open[c] + this.edge(c)) : 0.3 * (1 - this.sn(c) * 0.6);   // (grasshoppers and seed; in winter, fern and the green at the springs)
+    const I = clamp(bugs + (this._ateA / (G.n * 0.25 * days || 1)) * 0.8 + (this.sn(c) > 0.5 ? this.hem[c] * 0.15 : 0), 0, 1) * 20 / (20 + G.n);   // (a big flock scratches the same leaves)
     G.I = G.I === undefined ? I : G.I + (I - G.I) * Math.min(1, days * 4);
-    const cost = { spring: 0.035, summer: 0.03, autumn: 0.025, winter: 0.035 + S.snow * 0.06 }[se];
+    const cost = { spring: 0.035, summer: 0.03, autumn: 0.025, winter: 0.035 + this.sn(c) * 0.06 }[se];
     G.fat = clamp(G.fat + (0.08 * I - cost) * days, 0, 1);
     if (G.young) this.deaths(G, 0.13, days, 'weather, foxes and owls', true);
     this.deaths(G, 0.012 + (G.fat < 0.3 ? (0.3 - G.fat) * 0.6 : 0), days, se === 'winter' ? 'winter' : 'starved');
@@ -475,7 +478,7 @@ export class Web {
   vuln(D) {
     const S = this.S;
     if (D.young > 0 && S.y > 0.9 && S.y < 2) return 2.2;
-    return (D.fat < 0.4 ? 1 + (0.4 - D.fat) * 8 : 0.35) * (S.snow > 0.5 ? 3 : 1);
+    return (D.fat < 0.4 ? 1 + (0.4 - D.fat) * 8 : 0.35) * (this.sn(this.ci(D.x, D.z)) > 0.5 ? 3 : 1);
   }
   // how many of m die at a rate h per day over `days` (each its own chance)
   draw(m, h, days) { let d = 0; const p = h * days; for (let i = 0; i < m; i++) if (this.R() < p) d++; return d; }

@@ -257,7 +257,7 @@ export class UI {
       cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
       thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.',
       lightning: 'Lightning found you on the ridge.', coyote: 'The pack came in out of the dark, and you had nothing left to keep them off.', slide: 'The hillside let go under you and took you down with it.', drown: 'The water took you downstream.', blackdamp: 'The air in the old workings had nothing in it. You sat down to get your breath.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
-      fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.',
+      fire: 'The fire came up the slope faster than you could run.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.', train: 'You had come all that way to find the railroad, and it found you.',
     }[cause] || 'The mountains kept you.';
     const told = g.telling?.() || [];
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>

@@ -246,7 +246,7 @@ export class Powers {
     for (const k of this.cellsNear(M.x, M.z, FIRE_R)) {
       if (f.state[k] === 2) burnt++;
       const t = f.fuel(k); if (!t) continue; fuel++;
-      const Md = f.constructor.MODELS[t], mf = Math.max(0, 1 - f.moisture(k) / Md.Mx);
+      const Md = f.model(k, t), mf = Math.max(0, 1 - f.moisture(k) / Md.Mx);
       run = Math.max(run, Md.R0 * mf * mf * (1 + phiW) * Md.res / CELL);
     }
     if (!fuel) return burnt ? 'Burnt over. Nothing left here to burn.' : 'Bare rock or road. Nothing here to carry a fire.';
@@ -310,7 +310,7 @@ export class Powers {
   // what burns near the mark dies to black ground
   quench(M) {
     const f = this.game.fire; let n = 0;
-    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; this.game.chunks.charCell(k); n++; }
+    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; this.game.blowdown.burn(k); this.game.chunks.charCell(k); n++; }
     if (n) f.draw();
     return n;
   }

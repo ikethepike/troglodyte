@@ -609,6 +609,13 @@ export class Audio {
   eat() { if (!this.ready) return; [0, 0.17, 0.35].forEach((d) => { this.burst(0.06, rnd(1500, 2500), 1.2, 0.1, 'bandpass', null, null, d, 0.002); this.burst(0.05, 300, 1, 0.08, 'lowpass', null, this.brown, d); }); }
   drink() { if (!this.ready) return; [0, 0.42, 0.84].forEach((d) => { this.bubble(rnd(250, 350), 0.18, null, d, 0.09); this.burst(0.12, 500, 1, 0.08, 'lowpass', null, this.brown, d + 0.02, 0.01); }); }
   bell() { if (!this.ready) return; const o = this.out(0.35, 0, 1.2); for (const [m, g] of [[0.5, 0.25], [1, 0.3], [1.19, 0.15], [1.56, 0.1], [2, 0.08], [2.66, 0.05]]) this.tone(220 * m, 220 * m * 0.997, 4, 'sine', g, o, 0.004); }
+  // a locomotive's chime whistle, as far off as it is: l long, s short; and the valley's far wall giving it back
+  steamWhistle(pos, from, how = 'llsl') {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), k = Math.min(1, 90 / (d + 60)), lag = Math.min(6, d / 340), O = [this.out(0.05 + 0.4 * k, p, 0.5 + Math.min(1, d / 900), d), this.out(0.03 + 0.1 * k, -p * 0.7, 1.6, d + 500)];
+    let t = lag; for (const c of how) { const L = c === 'l' ? 1.7 : 0.4; O.forEach((o, e) => { const at = t + e * 1.9; for (const f of [311, 370, 466, 554]) this.tone(f * 0.97, f, L, 'triangle', e ? 0.5 : 0.8, o, 0.09, at, 0.004); if (d < 700 && !e) this.burst(L, 2400, 0.7, 0.12 * k, 'bandpass', o, this.pink, at, 0.06); }); t += L + 0.45; }
+  }
+  chuff(pos, from, pull = 0.5) { if (!this.ready) return; const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out((0.25 + 0.5 * pull) * Math.min(1, 28 / (d + 14)), p, 0.35, d); this.burst(0.2, 420 + 500 * pull, 0.6, 0.9, 'bandpass', o, this.pink, 0, 0.012); this.burst(0.3, 90, 0.8, 0.7, 'lowpass', o, this.brown, 0.02, 0.02); }
   whistle() { if (!this.ready) return; const o = this.out(0.15, 0, 0.8); [880, 1046, 988, 784].forEach((f, i) => this.tone(f, f * 1.01, 0.28, 'sine', 1, o, 0.04, i * 0.26, 0.004)); }
   echoWhistle() { if (!this.ready) return; const o = this.out(0.08, rnd(-1, 1), 1.4, 300); [880, 1046, 988, 784].forEach((f, i) => this.tone(f * 0.94, f * 0.9, 0.34, 'sine', 1, o, 0.04, 2.5 + i * 0.3, 0.004)); }
   ui() { if (!this.ready) return; this.burst(0.03, 2200, 2, 0.06, 'bandpass', null, null, 0, 0.001); }
@@ -658,9 +665,22 @@ export class Audio {
     // a drum on a dead limb: quick knocks, the wood ringing, speeding and fading
     let a = 0; for (let i = 0; i < 16; i++) { this.burst(0.03, rnd(1100, 1400), 7, 0.8 * (1 - i / 22), 'bandpass', o, null, a, 0.0006); a += 0.05 - i * 0.0012; }
   }
-  bobcat() {
+  // a great horned owl, from its tree: hoo, h'HOO, hoo, hoo - deep, soft, and carrying a kilometre; its mate a little higher
+  hoot(pos, from, high = false) {
     if (!this.ready) return;
-    const o = this.out(0.15, rnd(-1, 1), 1.2, rnd(40, 120));
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.03 + 0.2 * Math.min(1, 40 / (d + 25)), p, 0.8 + Math.min(0.5, d / 700), d), f = high ? 300 : 235;
+    [[0, 0.32, 1], [0.55, 0.12, 0.7], [0.72, 0.4, 1.1], [1.45, 0.34, 0.9], [2.1, 0.36, 0.85]].forEach(([t, L, g]) => { this.chirp([[0, f * 0.94], [0.05, f], [L, f * 0.95]], g, o, t, 0.1); this.burst(L, f * 2, 1.5, 0.08 * g, 'bandpass', o, this.pink, t, 0.04); });
+  }
+  // a fox at night in the winter: a hoarse scream, or three dry barks
+  foxBark(pos, from, scream = false) {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.03 + 0.22 * Math.min(1, 40 / (d + 25)), p, 0.6, d);
+    if (scream) this.voice({ f0: 900, f1: 620, dur: 0.9, formants: [[1300, 3, 1], [2600, 4, 0.6]], gain: 0.6, dest: o, jitter: 0.12, breath: 0.9, attack: 0.05 });
+    else for (let i = 0; i < 3; i++) this.voice({ f0: 620, f1: 430, dur: 0.13, formants: [[1000, 3, 1], [2100, 4, 0.5]], gain: 0.6, dest: o, at: i * 0.38, jitter: 0.08, breath: 0.6, attack: 0.01 });
+  }
+  bobcat(pos = null, from = null) {
+    if (!this.ready) return;
+    const q = pos ? this.pan(pos, from, this.yaw || 0) : null, o = q ? this.out(0.03 + 0.25 * Math.min(1, 40 / (q.d + 25)), q.p, 1.2, q.d) : this.out(0.15, rnd(-1, 1), 1.2, rnd(40, 120));
     this.voice({ f0: 800, f1: 1300, dur: 0.9, formants: [[1100, 4, 1], [2400, 5, 0.5]], gain: 0.4, dest: o, jitter: 0.06, breath: 0.4, attack: 0.08 });
     this.voice({ f0: 1250, f1: 600, dur: 1.1, formants: [[1000, 4, 1], [2200, 5, 0.5]], gain: 0.35, dest: o, at: 0.9, jitter: 0.06, breath: 0.4, attack: 0.05 });
   }

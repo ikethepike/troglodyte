@@ -270,8 +270,8 @@ export class Under {
   // as high as its creek (rise0): a whole hillside's sinkholes come down one pipe
   update() {
     const F = W.flood || {}, c = this.creek;
-    this.rise = this.kind === 'mine' ? (F.slow || 0) * 0.22 : this.stream ? clamp(Math.max(c ? riseK(c.kf || 0, c.ks || 0, c.kd || 0) : 0, (F.fast || 0) * 1.0 + (F.slow || 0) * 0.35) - (W.drought || 0) * 0.05, -0.1, 1.35) : clamp((F.slow || 0) * 1.5 + (F.fast || 0) * 0.35 - (W.drought || 0) * 0.45, -0.5, 1.7);
-    this.rise0 = this.stream && c ? Math.min(this.rise, riseK(c.kf || 0, c.ks || 0, c.kd || 0)) : this.rise;
+    this.rise = this.kind === 'mine' ? (F.slow || 0) * 0.22 : this.stream ? clamp(Math.max(c ? riseK(c.kf || 0, c.ks || 0, c.kd || 0, F, c.bg || 0) : 0, (F.fast || 0) * 1.0 + (F.slow || 0) * 0.35) - (W.drought || 0) * 0.05, -0.1, 1.35) : clamp((F.slow || 0) * 1.5 + (F.fast || 0) * 0.35 - (W.drought || 0) * 0.45, -0.5, 1.7);
+    this.rise0 = this.stream && c ? Math.min(this.rise, riseK(c.kf || 0, c.ks || 0, c.kd || 0, F, c.bg || 0)) : this.rise;
     return this.rise;
   }
   riseAt(u) { return this.rise + (this.rise0 - this.rise) * this.dayAt(u); }
