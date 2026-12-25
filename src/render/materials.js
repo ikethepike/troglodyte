@@ -312,7 +312,10 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
         if (!bark && dc < mix(0.45, 1.45, hn)) discard;
       }
       ${BARE_FRAG}
-      #include <alphatest_fragment>`);
+      #include <alphatest_fragment>`)
+      // a leaf card's normals say where in the crown it is, not which way the card faces: seen from behind it is lit
+      // the same (three turns them round on a back face, and half of every crown went black)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  if (!(vMapUv.x > 0.74 && vMapUv.y < 0.25)) normal *= faceDirection;\n#endif');
     }
     if (extraFrag) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + extraFrag);
     sh.uniforms.uEye = G.uEye;

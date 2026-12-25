@@ -376,12 +376,12 @@ export class ChunkManager {
       if (!geo._parts) {
         // the separate lumps a geometry is merged from (an outcrop is four), each with its own edges
         const P = geo.attributes.position.array, I = geo.index ? geo.index.array : null, n = I ? I.length : P.length / 3;
-        const nParts = t === 'outcrop' ? 4 : 1, per = Math.ceil((P.length / 3) / nParts);
+        const sizes = geo.userData.parts || [P.length / 3], partOf = new Uint8Array(P.length / 3);
         geo._parts = [];
-        for (let q = 0; q < nParts; q++) geo._parts.push({ v0: q * per, v1: Math.min(P.length / 3, (q + 1) * per), edges: [] });
+        let v0 = 0; for (let q = 0; q < sizes.length; q++) { geo._parts.push({ v0, v1: v0 + sizes[q], edges: [] }); partOf.fill(q, v0, v0 += sizes[q]); }
         for (let k = 0; k < n; k += 3) for (let e = 0; e < 3; e++) {
           const a = I ? I[k + e] : k + e, b = I ? I[k + (e + 1) % 3] : k + (e + 1) % 3;
-          geo._parts[Math.min(nParts - 1, Math.floor(a / per))].edges.push(a, b);
+          geo._parts[partOf[a]].edges.push(a, b);
         }
       }
       const P = geo.attributes.position.array, nv = P.length / 3;

@@ -195,9 +195,9 @@ export function initWorld(data) {
       held[i] = m;
     }
     // (and it can't jump where the lowest leaves the window, a valley opening out below a narrows: the stage
-    // changes by no more than 2 mm in a metre of river)
-    for (let i = 1; i < r.length; i++) held[i] = Math.min(held[i], held[i - 1] + 0.002 * (al[i] - al[i - 1]));
-    for (let i = r.length - 2; i >= 0; i--) held[i] = Math.min(held[i], held[i + 1] + 0.002 * (al[i + 1] - al[i]));
+    // changes by no more than a millimetre and a half in a metre of river)
+    for (let i = 1; i < r.length; i++) held[i] = Math.min(held[i], held[i - 1] + 0.0014 * (al[i] - al[i - 1]));
+    for (let i = r.length - 2; i >= 0; i--) held[i] = Math.min(held[i], held[i + 1] + 0.0014 * (al[i + 1] - al[i]));
     for (let i = 0; i < r.length; i++) {
       const p = r[i], R = p.kf * 1.4 + p.ks * 1.2, m = held[i];
       if (R > m) { const s = m / R; p.kf *= s; p.ks *= s; }
