@@ -37,10 +37,53 @@ export class Tools {
   }
   reset() { for (const c of this.cuts.values()) this.dropNotch(c); this.cuts.clear(); this.brush.clear(); for (const s of this.spots) s.mesh.drop(); this.spots = []; }
   dropNotch(c) { if (c.notch) { this.game.scene.remove(c.notch); for (const m of c.notch.children) m.geometry.dispose(); c.notch = null; } }
-  // a cut in the bark: a lens lying round the trunk, so wide (half its angle) and so tall
-  lens(r, half, tall) {
-    const g = new THREE.CylinderGeometry(r, r, 1, 14, 2, true, -half, half * 2), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * tall * Math.cos(Math.atan2(p.getX(i), p.getZ(i)) / half * Math.PI / 2));
+  // the drawn trunk at height y, for a cut facing the point (ex, ez): its own centre there (a trunk leans off its foot,
+  // so that can be a hand's breadth or more from where the tree is planted) and how far the bark stands from it, felt
+  // out along rays over 80 degrees either way. Each tube of the model is an unbroken run of
+  // triangles, and the trunk is the stoutest one passing near the foot: the rest are limbs.
+  bark(T, y, ex, ez, r) {
+    const g = this.game, F = g.chunks.flora, geo = (g.season === 'winter' && F.bare0[T.t]) || F.near[T.t], N = 24, H = [-0.16, 0, 0.16], out = H.map(() => new Float32Array(N + 1));
+    let x = T.x, z = T.z, run = [];
+    if (geo) {
+      const p = geo.attributes.position, ix = geo.index, n = ix ? ix.count : p.count, last = { i: -1 };
+      _m.fromArray(T.m, T.o); const e = _m.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; // (an instance keeps its sway and colour in the spare row)
+      const get = (i) => { const v = new THREE.Vector3().fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(_m); v.y -= y; return v; };
+      const runs = [];
+      for (let i = 0; i < n; i += 3) {
+        const a = get(i), b = get(i + 1), c = get(i + 2);
+        if (Math.min(a.y, b.y, c.y) > 0.16 || Math.max(a.y, b.y, c.y) < -0.16) continue;
+        if (!runs.length || i - last.i > 30) runs.push([]);
+        runs[runs.length - 1].push([a, b, c]); last.i = i;
+      }
+      let best = 0;
+      for (const R of runs) {
+        let sx = 0, sz = 0, sn = 0; // (where its sides cross the height itself, weighed by length: its centre and girth)
+        for (const t of R) {
+          const q = []; for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3]; if (a.y > 0 !== b.y > 0) { const f = a.y / (a.y - b.y); q.push([a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f]); } }
+          if (q.length === 2) { const l = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); sx += (q[0][0] + q[1][0]) / 2 * l; sz += (q[0][1] + q[1][1]) / 2 * l; sn += l; }
+        }
+        if (sn > best && Math.hypot(sx / sn - T.x, sz / sn - T.z) < r * 1.5) { best = sn; x = sx / sn; z = sz / sn; run = R; }
+      }
+    }
+    const yaw = Math.atan2(ex - x, ez - z), ray = new THREE.Ray(), hit = new THREE.Vector3();
+    for (let h = 0; h < 3; h++) for (let k = 0; k <= N; k++) {
+      const w = yaw + (k / N * 2 - 1) * 1.4; ray.origin.set(x, H[h], z); ray.direction.set(Math.sin(w), 0, Math.cos(w));
+      for (const t of run) if (ray.intersectTriangle(t[0], t[1], t[2], false, hit)) out[h][k] = Math.max(out[h][k], Math.hypot(hit.x - x, hit.z - z));
+      if (!out[h][k]) out[h][k] = r * 0.85;
+    }
+    const at = (w, v) => { // (angle off the facing, height off the cut)
+      const u = clamp((w / 1.4 + 1) / 2, 0, 1) * N, k = Math.min(N - 1, Math.floor(u)), f = u - k, q = clamp(v / 0.16 + 1, 0, 2), h = Math.min(1, Math.floor(q)), t = q - h;
+      return (out[h][k] * (1 - f) + out[h][k + 1] * f) * (1 - t) + (out[h + 1][k] * (1 - f) + out[h + 1][k + 1] * f) * t;
+    };
+    return { x, z, yaw, at };
+  }
+  // a cut in the bark: a lens lying on it, so wide (half its angle) and so tall
+  lens(R, off, half, tall) {
+    const g = new THREE.CylinderGeometry(1, 1, 1, 28, 4, true, -half, half * 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const w = Math.atan2(p.getX(i), p.getZ(i)), y = p.getY(i) * tall * Math.cos(w / half * Math.PI / 2), r = R(w, y) + off;
+      p.setXYZ(i, Math.sin(w) * r, y, Math.cos(w) * r);
+    }
     g.computeVertexNormals(); return g;
   }
   get eye() { const cam = this.game.camera; return { o: cam.position, f: new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion) }; }
@@ -160,10 +203,11 @@ export class Tools {
     // the cut, on the side you stand, opening
     if (!c.notch) {
       c.notch = new THREE.Group(); c.notch.add(new THREE.Mesh(new THREE.BufferGeometry(), this.notchOut), new THREE.Mesh(new THREE.BufferGeometry(), this.notchIn));
-      c.notch.position.set(T.x, clamp(p.y, T.y + 0.45, T.y + 1.1), T.z); c.notch.rotation.y = Math.atan2(p.x - T.x, p.z - T.z); g.scene.add(c.notch);
+      const y = clamp(p.y, T.y + 0.45, T.y + 1.1), B = this.bark(T, y, g.player.pos.x, g.player.pos.z, r);
+      c.notch.position.set(B.x, y, B.z); c.notch.rotation.y = B.yaw; c.bark = B.at; g.scene.add(c.notch);
     }
     const f = c.n / need, half = 0.45 + 0.55 * f, tall = 0.1 + 0.2 * f;
-    c.notch.children.forEach((m, i) => { m.geometry.dispose(); m.geometry = i ? this.lens(r * 1.05 + 0.012, half * 0.85, tall * 0.4) : this.lens(r * 1.05, half, tall); });
+    c.notch.children.forEach((m, i) => { m.geometry.dispose(); m.geometry = this.lens(c.bark, i ? 0.014 : 0.008, i ? half * 0.85 : half, i ? tall * 0.4 : tall); });
     if (c.n >= need) {
       const { f: d } = this.eye, l = Math.hypot(d.x, d.z) || 1;
       this.dropNotch(c); this.cuts.delete(k);

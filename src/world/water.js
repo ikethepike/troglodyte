@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger } from './worldgen.js';
+import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 import { smoothstep } from '../util/noise.js';
 
@@ -46,8 +46,6 @@ export function buildWater(scene) {
       // (a wide river's sheet needs a vertex well inside its channel too: one on the bank would tuck the
       // whole outer strip under the ground where a creek's mouth or a bar stands at the edge)
       const offs = [0, p.w * 0.5, p.w * 0.75, p.w * 0.9];
-      const b0 = Math.min(halfW, p.w + 1);
-      for (let k = 0; k < SIDE - 3; k++) offs.push(Math.max(offs[offs.length - 1], b0 + (halfW - b0) * Math.pow(k / (SIDE - 4), 1.1)));
       const verts = new Array(R);
       const cl = cuts.get(ri * 100000 + i) || cuts.get(ri * 100000 + i - 1);
       for (const sd of [-1, 1]) {
@@ -56,6 +54,19 @@ export function buildWater(scene) {
         // hollow). Ground that belongs to another, lower reach ends the sheet right there.
         // (on the inside of a bend the sheet stops short of the bend's own centre)
         let crest = -1e4, stop = Infinity, prev = 0;
+        // the shore: where the drawn ground first comes up through the water. A vertex goes just inside the bank there
+        // and stays at the water's level, so the sheet is flat right up to the edge. (Without it the sheet dived from
+        // its last wet vertex to one tucked under the bank, went under the bed on the way, and the shore was cut in
+        // straight-sided corners.)
+        const into = Math.min(0.7, 0.2 + p.w * 0.3); let shore = -1;
+        for (let s2 = p.w * 0.75, h0 = NaN; s2 < Math.min(halfW, p.w + 6); s2 += 0.8) {
+          const [dx2, dz2] = dirAt(s2), h = groundAt(p.x + dx2 * s2 * sd, p.z + dz2 * s2 * sd);
+          if (h > p.lvl) { shore = Math.min(halfW, s2 - (h0 <= p.lvl ? 0.8 * (h - p.lvl) / (h - h0) : 0) + into); break; }
+          h0 = h;
+        }
+        const b0 = shore > p.w * 0.9 ? shore : Math.min(halfW, p.w + 1);
+        offs.length = 4; offs[3] = shore > 0 ? Math.min(p.w * 0.9, shore) : p.w * 0.9;
+        for (let k = 0; k < SIDE - 3; k++) offs.push(Math.max(offs[offs.length - 1], b0 + (halfW - b0) * Math.pow(k / (SIDE - 4), 1.1)));
         for (let k = 0; k < offs.length; k++) {
           let o = Math.min(offs[k], halfW, stop), low = 1e4;
           for (let s2 = prev; s2 < o || (k === 0 && s2 === 0); s2 += s2 < p.w + 16 ? 2 : 4) {
@@ -70,7 +81,7 @@ export function buildWater(scene) {
           }
           prev = o;
           const [dx3, dz3] = dirAt(o), x = p.x + dx3 * o * sd, z = p.z + dz3 * o * sd, hg = height(x, z);
-          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : crest, ground: Math.min(hg, low), mouth: Math.max(-20, insideBigger(x, z, ri, p.w, p.lvl)), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
+          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : o === shore ? -1e4 : crest, ground: o === shore ? hg : Math.min(hg, low), mouth: Math.max(-20, insideBigger(x, z, ri, p.w, p.lvl)), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
         }
       }
       cs.push({ verts, lvl: p.lvl, along, ff, steep, speed: 0.5 + Math.min(3, steep * 25), k: [p.kf, p.ks, p.kd], stain: p.amd || 0 });
