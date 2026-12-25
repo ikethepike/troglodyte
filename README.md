@@ -535,6 +535,15 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
+### The beavers (`src/game/beavers.js`)
+A colony lives by a small slow creek while there is young hardwood in reach of the water.
+- **They build.** A dam goes up over about three days and the pond rises behind it: the ground is surveyed and flooded just as it is behind a slide. You can walk the crest.
+- **They cut** the hardwoods round the shore, near and small ones first, and leave the pencil points.
+- **They move.** When the wood is gone, a fire has been through, or floods have taken the dam three times, they go up or down the valley and begin again. Grown young leave in early summer to found their own (seven colonies at most).
+- **What they leave** goes grey and seeps, holds till high water finds it, then goes out with its pond, as a surge down the creek.
+- The beaver ponds the world is made with are part of the ground and stay; a colony may live on one or have left it. The swimmer at dusk is only on ponds with somebody home.
+- `tools/beavertest.mjs` raises a dam, moves a colony, floods a grey dam and runs six years.
+
 ### The trout (`src/game/creek.js`)
 Every stream is cut into reaches of about 100 m (and at every fall). Each holds a count of brook trout against what its width, pools and bends would feed: about 7,500 in seed 7.
 - **Cold water.** A shaded headwater stays near the ground's own 11° all summer. The lower creek comes up with the air, and so does one whose shade has burned off. Over about 20° there is less room for trout, and over 22° they die.
@@ -1046,6 +1055,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
 - `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)

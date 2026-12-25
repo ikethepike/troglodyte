@@ -163,6 +163,7 @@ export const NOTES = {
   sun: 'In winter, the sun on a south slope is worth a coat. A north cove never gets it.',
   weir: 'A stick trap in a riffle fishes all night while you sleep. High water takes it.',
   spring: 'Water that comes straight out of the hill, from a cave or a seep, is the cleanest there is.',
+  beaverwork: 'Beavers stay while there is young hardwood in reach of the water. Then they go up or down the creek and build again. A dam with wet mud on it is lived in. A grey one will go out in the next high water, and the pond with it: do not camp below.',
   beaver: 'Never drink below beavers. Still water, and they foul it.',
   river: 'Big-river water has been past every farm upstream. Boil it.',
   flood: 'In a flood, all water is bad water.',

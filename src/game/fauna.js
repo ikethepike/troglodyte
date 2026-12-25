@@ -1101,7 +1101,7 @@ export class Fauna {
 
   updateBeaver(dt) {
     const g = this.game, B = this.beaver, P = g.player.pos, hr = timeOfDay(g.env);
-    const ponds = (W.dams || []).filter((d) => d.kind === 'beaver');
+    const ponds = g.beavers.homes(); // (the ponds with a colony on them now)
     const out = (hr > 18.3 || hr < 6.8) && g.env.season !== 'winter' && !(g.env.ice > 2);
     if (B.state === 'off') {
       B.dive = Math.max(0, B.dive - dt);

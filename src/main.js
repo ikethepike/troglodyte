@@ -43,6 +43,7 @@ import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
+import { Beavers } from './game/beavers.js';
 import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
 import { Wildfire } from './game/wildfire.js';
@@ -170,6 +171,7 @@ class Game {
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
+    this.beavers = new Beavers(this); // the dams they raise, leave and lose (game/beavers.js)
     this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
     this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
     this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
@@ -247,6 +249,7 @@ class Game {
     this.far.init();
     this.env.snow.init(this.env);
     this.creek.init();
+    this.beavers.init();
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -1212,6 +1215,7 @@ class Game {
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
         if ((woke = this.blowdown.update(dt))) break;
+        if ((woke = this.beavers.update(dt))) break;
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -1371,7 +1375,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
@@ -1412,7 +1416,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1619,7 +1623,7 @@ class Game {
     this.snakes.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
-    this.blowdown.update(dt);
+    this.blowdown.update(dt); this.beavers.update(dt);
     this.structures.update(dt);
     this.collapse.update(dt);
     this.floodWreck.update(dt);
@@ -1683,6 +1687,7 @@ class Game {
     if (!this._still) {
       this._still = [];
       for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
+      for (const P of this.beavers.dams) if (P.S && P.up > 0.3) this._still.push([P.x - P.dx * 12, P.z - P.dz * 12]);
       for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % 512) + 0.5) * 8; sz += -HALF + (((c / 512) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
       for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
     }

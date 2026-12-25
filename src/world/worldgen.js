@@ -1045,7 +1045,7 @@ export function waterNear(x, z) {
   if (o === undefined) { o = waterStatic(qx / 2, qz / 2); t.set(k, o); wnN++; }
   if (ponds.length) {
     const P = pondAt(o.x, o.z);
-    if (P) { if (o.hp === undefined) o.hp = height(o.x, o.z); if (o.hp < P.level) { const w = waterFrom(o, W.flood); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; } }
+    if (P) { if (o.hp === undefined) o.hp = height(o.x, o.z); if (o.hp < P.level) { const w = waterFrom(o, W.flood); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, beaver: P.beaver, ice: W.ice || 0 }; } }
   }
   return waterFrom(o, W.flood);
 }
@@ -1054,7 +1054,7 @@ export function waterNear(x, z) {
 export function waterAt(x, z) {
   if (ponds.length) {
     const P = pondAt(x, z);
-    if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; }
+    if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, beaver: P.beaver, ice: W.ice || 0 }; }
   }
   return waterAtOwn(x, z);
 }
@@ -1134,6 +1134,7 @@ export function waterSource(x, z, w) {
   const F = W.flood, high = (F.fast || 0) + (F.slow || 0), dr = W.drought || 0;
   let kind = 'creek', risk = 0.1, text = 'Cold creek water.';
   if (w.quarry) { kind = 'quarry'; risk = 0.08; text = 'Deep, still quarry water. It tastes of stone.'; }
+  else if (w.beaver) { kind = 'beaver'; risk = 0.45; text = 'Beaver-pond water. Old-timers called what it gives you beaver fever.'; }
   else if (w.lake) { kind = 'pond'; risk = 0.25; text = 'Pond water, warm at the top and green at the edges.'; }
   else {
     const r = riverQuery(x, z), riv = W.rivers[r.ri], head = riv && riv[0];
