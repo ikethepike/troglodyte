@@ -35,14 +35,14 @@ export const SEASONAL = {
 // material class for each type (see materials.js MATS)
 export const MAT_OF = {
   ...Object.fromEntries(TREES.map((t) => [t, 'tree'])),
-  rhodo: 'bush', laurel: 'bush', blueberry: 'bush', sapling: 'bush', bramble: 'bush', cane: 'tall',
+  rhodo: 'bush', laurel: 'bush', blueberry: 'bush', sapling: 'young', bramble: 'bush', cane: 'tall',
   fern: 'flora', cfern: 'tall', xfern: 'flora', grass: 'flora', goldenrod: 'tall', aster: 'flora', reeds: 'tall', moss: 'static',
   mayapple: 'flora', trillium: 'flora',
   branchfall: 'static', log: 'static', stump: 'static', shroom: 'static', pebbles: 'static',
   rock: 'static', mrock: 'static', outcrop: 'static', windthrow: 'static',
   sticks: 'pickup', stone: 'pickup', mushroom: 'pickup', berry: 'pickup', sang: 'pickup',
-  ...Object.fromEntries(FORAGE.map((t) => [t, 'pickup'])), pawpawtree: 'bush', persimmontree: 'bush',
-  chestnut: 'tree', sumac: 'bush', cedar: 'bush', apple: 'bush', broomsedge: 'flora',
+  ...Object.fromEntries(FORAGE.map((t) => [t, 'pickup'])), pawpawtree: 'young', persimmontree: 'young',
+  chestnut: 'tree', sumac: 'bush', cedar: 'bush', apple: 'young', broomsedge: 'flora',
   rub: 'static', scrape: 'static', scratching: 'static', bvstump: 'static', bvlog: 'static', claws: 'static', claws_o: 'static', wrack: 'static',
   fencepost: 'static', fencewire: 'static', oldstump: 'static', tornlog: 'static', logjam: 'static',
 };

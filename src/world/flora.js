@@ -289,6 +289,10 @@ function leafCards(cards, reg, out) {
 // a shade of its own: lighter or darker, a little yellower or bluer
 const shade = (col, rnd, vary, k = 1) => { const v = k * (1 + (rnd() - 0.5) * 2 * vary), h = (rnd() - 0.5) * vary * 0.7; return [col[0] * v * (1 + h), col[1] * v, col[2] * v * (1 - h)]; };
 
+// a shrub's stem: one bent skin; LIGHTER: slivers
+let LIGHTER = false; // when set, a shrub is being made as it is drawn from further off: two sprays in five, each standing for more
+const stem = (pts, radii, col) => (LIGHTER ? pts.slice(1).map((q, i) => sliver(pts[i], q, radii[i], radii[i + 1], col, i * 1.3 + q.x * 9)) : [tube(pts, radii, 3, col)]);
+
 // a tuft of foliage: small cards standing every way round a point, flattened as the plant holds its leaves
 function clump(p, r, col, flat, rnd, reg, vary = 0.12, n = 5) {
   const cards = [], bloom = col[0] > 0.93;
@@ -297,7 +301,8 @@ function clump(p, r, col, flat, rnd, reg, vary = 0.12, n = 5) {
     const d = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)), w = r * (1.35 + rnd() * 0.4);
     cards.push({ p: new THREE.Vector3(p.x + d.x * off, p.y + d.y * off * Math.max(0.5, flat), p.z + d.z * off), n: d.clone().add(new THREE.Vector3(0, (1 - flat) * 1.6 + 0.2, 0)), w, h: w, roll: rnd() * 6.283, col: bloom ? col : shade(col, rnd, vary, 0.86 + 0.24 * (d.y * 0.5 + 0.5)) });
   }
-  return leafCards(cards, reg, new THREE.Vector3(p.x, p.y - r * 0.4, p.z));
+  const drawn = LIGHTER ? cards.filter((c, k) => k % 5 === 0 || k % 5 === 2).map((c) => ({ ...c, w: c.w * 1.45, h: c.h * 1.45 })) : cards;
+  return leafCards(drawn, reg, new THREE.Vector3(p.x, p.y - r * 0.4, p.z));
 }
 
 // a flat drooping needle spray (hemlock): a card anchored at its base on the branch
@@ -584,8 +589,8 @@ function broadleafTree(sp0, seed, lod, bare = false, form = null) {
     for (const t of K.tips) for (let i = 0, n = lod ? 4 : 7; i < n; i++) {
       const o = at(t.b, 0.35 + 0.65 * (i + 1) / n), l = sp.clump * (0.7 + rnd() * 0.6), d = tilt(o.d, 0.25 + rnd() * 0.6, i * 2.39996 + rnd());
       const e = o.p.clone().addScaledVector(d, l); e.y += l * 0.16;
-      if (lod) { P.push(onLimb(sliver(o.p, e, 0.026, 0, sp.bark, i * 1.9, reg), t.b)); continue; }
-      // (near by, each is a bow and not a rod: out along its branch, then up)
+      if (lod || i % 2) { P.push(onLimb(sliver(o.p, e, lod ? 0.026 : 0.013, 0, sp.bark, i * 1.9, reg), t.b)); continue; }
+      // (near by, every other one is a bow and not a rod: out along its branch, then up)
       const m = o.p.clone().lerp(e, 0.5).addScaledVector(o.d, l * 0.1); m.y -= l * 0.07;
       P.push(onLimb(bow(o.p, m, e, 0.014, 0.009, sp.bark, i * 1.9, reg), t.b));
     }
@@ -746,8 +751,7 @@ function rhodo() {
     const a = i * 0.9 + rnd(), r = 0.3 + rnd() * 1.2;
     const top = new THREE.Vector3(Math.cos(a) * r, 1.0 + rnd() * 1.6, Math.sin(a) * r);
     const mid = new THREE.Vector3(Math.cos(a + 0.4) * r * 0.5, top.y * 0.45, Math.sin(a + 0.4) * r * 0.5);
-    P.push(limb(new THREE.Vector3(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15), mid, 0.06, 0.045, 3, [0.36, 0.29, 0.22]));
-    P.push(limb(mid, top, 0.045, 0.025, 3, [0.36, 0.29, 0.22]));
+    P.push(...stem([new THREE.Vector3(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15), mid, top], [0.06, 0.045, 0.025], [0.36, 0.29, 0.22]));
     P.push(clump(top, 0.62 + rnd() * 0.25, C, 0.45, rnd, REG.ovate));
     P.push(clump(mid.clone().lerp(top, 0.6).add(new THREE.Vector3(Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3)), 0.45, C, 0.45, rnd, REG.ovate));
     if (i % 2 === 0) P.push(clump(top.clone().add(new THREE.Vector3(0, 0.25, 0)), 0.26, BLOOM_SUMMER, 0.8, rnd, REG.ovate, 0.02));
@@ -762,8 +766,7 @@ function laurelShrub() {
     const a = i * 0.7 + rnd(), r = 0.2 + rnd() * 0.75;
     const top = new THREE.Vector3(Math.cos(a) * r, 0.7 + rnd() * 0.8, Math.sin(a) * r);
     const mid = new THREE.Vector3(Math.cos(a + 0.6) * r * 0.4, top.y * 0.5, Math.sin(a + 0.6) * r * 0.4);
-    P.push(limb(new THREE.Vector3(0, 0, 0), mid, 0.045, 0.035, 3, [0.4, 0.32, 0.24]));
-    P.push(limb(mid, top, 0.035, 0.02, 3, [0.4, 0.32, 0.24]));
+    P.push(...stem([new THREE.Vector3(0, 0, 0), mid, top], [0.045, 0.035, 0.02], [0.4, 0.32, 0.24]));
     P.push(clump(top, 0.42 + rnd() * 0.2, [0.24, 0.27, 0.15], 0.75, rnd, REG.ovate));
     if (i % 2 === 1) P.push(clump(top.clone().add(new THREE.Vector3(0, 0.18, 0)), 0.22, BLOOM_SPRING, 0.8, rnd, REG.ovate, 0.02));
   }
@@ -828,7 +831,7 @@ function bramble() {
     const p1 = new THREE.Vector3(Math.cos(a) * out * 0.4, hgt, Math.sin(a) * out * 0.4);
     const p2 = new THREE.Vector3(Math.cos(a) * out, hgt * 0.75, Math.sin(a) * out);
     const p3 = new THREE.Vector3(Math.cos(a) * out * 1.3, 0.15, Math.sin(a) * out * 1.3);
-    P.push(limb(p0, p1, 0.016, 0.013, 3, CANE), limb(p1, p2, 0.013, 0.01, 3, CANE), limb(p2, p3, 0.01, 0.007, 3, CANE));
+    P.push(...stem([p0, p1, p2, p3], [0.016, 0.013, 0.01, 0.007], CANE));
     for (const q of [p1.clone().lerp(p2, 0.3), p2, p1.clone().lerp(p0, 0.3)]) P.push(clump(q, 0.3 + rnd() * 0.1, LEAF, 0.6, rnd, REG.maple));
   }
   return merge(P, false);
@@ -1410,6 +1413,8 @@ export function buildFlora() {
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (const k in lod1) if (lod0[k]) fit(lod1[k], lod0[k]);
   for (const k in bare1) if (bare0[k]) fit(bare1[k], bare0[k]);
+  // the shrubs that fill the woods have a light model too (world/florapool.js: past some 24 m)
+  LIGHTER = true; for (const [k, fn] of [['rhodo', rhodo], ['laurel', laurelShrub], ['blueberry', blueberry], ['bramble', bramble]]) lod1[k] = fn(); LIGHTER = false;
   // how tall each species stands (up its trunk: climbing), and how far its limbs reach (for collision queries)
   const dims = {}, reach = {};
   for (const k in lod0) {
@@ -1449,8 +1454,8 @@ export function buildFlora() {
     if (A.color) { put('color', Uint8Array, 4, 255, 0); g.setAttribute('color', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(g.attributes.color.array, 4), 3, 0, true)); }
   };
   const weld = (set) => { for (const k in set) { const g = set[k]; if (g.index) { g.computeBoundingBox(); continue; } const w = mergeVertices(g, 1e-5); w.userData = g.userData; w.computeBoundingBox(); w.computeBoundingSphere(); set[k] = w; } };
-  // (one material draws the trees, one the bushes: a plant of either with no limbs of its own says so)
-  for (const set of [near, lod1, bare0, bare1]) for (const k in set) if ((MAT_OF[k] === 'tree' || MAT_OF[k] === 'bush') && !set[k].attributes.aLimb1) onLimb(set[k]);
+  // (one material draws the trees, one the young ones and orchard: a plant of either with no limbs of its own says so)
+  for (const set of [near, lod1, bare0, bare1]) for (const k in set) if ((MAT_OF[k] === 'tree' || MAT_OF[k] === 'young') && !set[k].attributes.aLimb1) onLimb(set[k]);
   weld(near); weld(lod1); weld(bare0); weld(bare1);
   for (const set of [near, lod1, bare0, bare1]) for (const k in set) pack(set[k]);
   return { near, lod1, dims, bare0, bare1, limbs, reach };
