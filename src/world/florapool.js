@@ -63,6 +63,7 @@ export class FloraPool {
     M.instanceMatrix = new THREE.InstancedBufferAttribute(m, 16).setUsage(THREE.DynamicDrawUsage);
     if (!L.cast) M.instanceColor = new THREE.InstancedBufferAttribute(c, 3).setUsage(THREE.DynamicDrawUsage);
     M.frustumCulled = false; M.matrixAutoUpdate = false; M.visible = false; M.userData.type = L.t; M.userData.pool = true;
+    M.renderOrder = L.key === 'cards' ? 2 : L.key.endsWith(':1') ? 1 : 0; // (what is near first: the graphics card skips what it hides)
     if (L.cast) { M.castShadow = true; M.customDepthMaterial = DEPTH[L.mat.userData.depth]; }
     else { M.receiveShadow = true; if (MAT_OF[L.t] === 'pickup') M.layers.enable(MASK_LAYER); } // (things to pick up: outlined firmly by the ink - post.js)
     this.scene.add(M);

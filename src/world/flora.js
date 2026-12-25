@@ -1364,7 +1364,16 @@ export function buildFlora() {
   };
   // every corner shared by the faces that meet there: a tube's skin and a leaf card take a third to a quarter of the
   // vertices they were laid out with, and the card works out each corner once
+  // and each corner is packed small for the graphics card: normal, colour and place in the atlas in four bytes apiece
+  // (24 bytes a corner instead of 44; the positions stay whole, the game reads them)
+  const pack = (g) => {
+    const A = g.attributes, n = A.position.count, put = (name, T, size, k, lo) => { const a = A[name]; if (!a || !(a.array instanceof Float32Array)) return; const o = new T(n * size); for (let i = 0; i < n; i++) for (let c = 0; c < a.itemSize; c++) o[i * size + c] = Math.round(Math.min(1, Math.max(lo, a.array[i * a.itemSize + c])) * k); g.setAttribute(name, new THREE.BufferAttribute(o, size, true)); };
+    put('normal', Int8Array, 4, 127, -1); put('uv', Uint16Array, 2, 65535, 0);
+    // (three bytes of colour and one to spare; told to three.js as three, or every material here would be compiled twice over)
+    if (A.color) { put('color', Uint8Array, 4, 255, 0); g.setAttribute('color', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(g.attributes.color.array, 4), 3, 0, true)); }
+  };
   const weld = (set) => { for (const k in set) { const g = set[k]; if (g.index) { g.computeBoundingBox(); continue; } const w = mergeVertices(g, 1e-5); w.userData = g.userData; w.computeBoundingBox(); w.computeBoundingSphere(); set[k] = w; } };
   weld(near); weld(lod1); weld(bare0); weld(bare1);
+  for (const set of [near, lod1, bare0, bare1]) for (const k in set) pack(set[k]);
   return { near, lod1, dims, bare0, bare1, limbs, reach };
 }

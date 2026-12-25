@@ -356,10 +356,12 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
 
 ### Terrain (`src/world/terrainGen.js`, run in a worker)
 
-1. **Base relief.** Domain-warped ridged multifractal noise, a band of long parallel ridges (ridge-and-valley country) and a few high massifs.
-2. **Hydraulic erosion.** About 180,000 simulated raindrops pick up, carry and drop sediment.
-3. **Thermal erosion.** Soil creeps until hillsides sit near the angle of repose, about 27° per axis and about 35° on the diagonal. Median slopes are 10–14° and the steepest 10% run 33–40°: long, steady Appalachian hillsides rather than alpine walls.
-4. **Strata.** Sandstone beds stand up as cliff bands and shale wears back into benches, following the folded structure. Ground steeper than about 50° can't be walked up.
+1. **The mountains are worn, not drawn** (`src/world/erosion.js`, a landscape evolution model). The land is pushed up slowly, faster in some places than others, while water cuts it down. Every cell drains to a neighbour, the water gathers down the tree that makes, and a stream wears its bed in proportion to its slope and the water it carries (the stream power law, solved implicitly: Whipple & Tucker 1999; Braun & Willett 2013).
+   - What comes of it is what noise can't give: valleys that branch as rivers do, hollows that lead somewhere, spurs that run down between two streams to where they meet, and valley floors that fall evenly to the river.
+   - It is worked out coarse first and then finer, on grids of 32, 16, 8 and 4 m, so the big valleys settle before the hollows are cut into them. `tools/relief.mjs` draws the result as a shaded relief map.
+2. **Slopes.** Between the streams the soil creeps, which rounds the crests, and no slope stands steeper than its rock can hold. Median slopes are 15–17° and the steepest 10% run past 28–32°: long, steady Appalachian hillsides rather than alpine walls.
+3. **Valley floors.** The bigger creeks have worn themselves a floor as wide as their water and their grade allow; the steep ones keep a narrow bed.
+4. **Strata.** Sandstone beds stand up as cliff bands and shale wears back into benches, following the folded structure. A ledge comes and goes along its bed as it weathers. Ground steeper than about 50° can't be walked up.
    - **The big river:** it drains about 220 km² beyond the map and cuts a water gap through the ridges, entering at the south edge and flowing north past the railroad. It is about 35 m wide and over your head. Cross it at the shallow riffle fords, or swim it.
 5. **Depression filling.** The terrain is filled in double precision so every cell drains off the map (priority-flood: Barnes, Lehman & Mulla 2014).
 6. **Lakes and flats.** Only small, shallow basins stay as ponds. Larger basins become sediment-filled bottomland, which is credible for unglaciated mountains.
@@ -699,11 +701,11 @@ The river ribbons are built from cross-sections with vertices close at the banks
 
 **Fire can't burn on water.** The fuel map treats every cell with standing water at normal flow as unburnable: channels, lakes, ponds and their backwaters, quarry ponds (`wetAtRest()`).
 
-**Nothing pops.** Plants and trees coming into view are inked in through a screen-space stipple, not grown out of the ground: ground plants over a 6 m band, shrubs over 9 m, a newly loaded chunk's trees over a second. When a block of the forest changes its detail (near, mid or far), the old models are inked out through the complementary stipple while the new ones ink in, so every pixel shows exactly one of the two and nothing swaps or doubles (`materials.js`, `chunks.js`; measured by `tools/popwalk.mjs`).
+**Nothing pops.** Plants and trees coming into view are inked in through a screen-space stipple, not grown out of the ground: ground plants over a 6 m band, shrubs over 9 m, a newly loaded chunk's trees over a second. A tree changes its detail by its own distance: where two of its models meet, for a few metres both are drawn, one through the stipple and the other through its complement, so every pixel shows exactly one of the two and nothing swaps or doubles (`materials.js` vBand, `florapool.js`; measured by `tools/popwalk.mjs`).
 
 **Nothing passes through anything.** Plants, shrubs, thickets, sticks and stones don't grow out of a rock face (the drawn ground's own slope is tested), or on the track bed or a road; the weeds in the cribs are slender tufts that fit between the ties, clear of the rails. A tree trunk claims its ground, so fallen logs and windthrow lie clear of trunks and rocks along their whole length, and boulders don't sink into each other (`chunkWorker.js`; measured by `tools/clipaudit.mjs`).
 
-**Trees stand on the ground, at every distance.** Each tree is set down so the foot of its trunk meets the lowest drawn ground under it, so on a slope the downhill side never stands off the ground. Its lighter model (past ~100 m) is stretched to the full model's height and crown spread, so trees don't shrink or grow where the detail changes, and the far stand-ins (past ~250 m) are scaled to match each species' real height and crown. Their trunks run down into the slope. In winter a distant bare hardwood is a grey-brown haze of twigs, not a pole (`flora.js`; checked by `tools/treeaudit.mjs`).
+**Trees stand on the ground, at every distance.** Each tree is set down so the foot of its trunk meets the lowest drawn ground under it, so on a slope the downhill side never stands off the ground. Its lighter model (past ~50 m) is the same tree, limb for limb, stretched to the full model's height and crown spread, and beyond ~120 m it is a picture of the full model, so trees don't shrink, grow or change shape where the detail does. In winter that picture is of its bare limbs (`flora.js`; checked by `tools/treeaudit.mjs`).
 
 **Rocks are solid where they are drawn.** Each boulder and outcrop lump is sliced at body height (knee to above the head) as it actually stands: scaled, turned and sunk on its slope. The slice is covered with circles along its long axis, and its real top height lets you step over low ones. There are no invisible walls (`chunks.js rockColliders`; checked by `tools/rockfit.mjs`, which casts rays at the drawn rocks).
 
@@ -740,6 +742,8 @@ A creek's mouth keeps its own size, not the size of the river it joins, and cuts
   - evergreen Christmas fern that stays green through winter
   - moss, mossy cove boulders, cliff-band rock, and windthrown trees with their root plates stood on edge
 - **Leaves and bark:** a procedurally drawn atlas holds lobed oak, palmate maple, tulip-tree and ovate leaves, hemlock sprays, pine tufts, spruce bottlebrush and fern fronds, plus furrowed and birch bark. The ink pass turns bark texture into hand-drawn lines.
+- **A tree is one piece of wood.** Trunk and limbs are laid out first as one branching line, each limb leaving its parent along the parent's own grain and swinging out to its own; then the whole is given one continuous tapering skin, flared at the roots (`flora.js` skeleton, tube). Both levels of detail, and the bare winter tree, are skins on the same skeleton. Leaves are sprays set along the ends of the branches and lit by where they are in the crown, not by which way each card faces.
+- **Boulders** are broken along their bedding and joints: a flat top, near-upright sides, the odd corner knocked off.
 - **Branch collision:** every limb thick enough to stop a person is a capsule. Limbs at body height push you aside, limbs below the knee are stepped over, and limbs overhead stop a jump. Foliage within arm's length dissolves rather than filling the screen, and soft plants part around your legs.
 - **Seasons:** foliage is tinted by season. Deciduous trees are bare in winter, but beech keeps its papery leaves. Fireflies come out on summer evenings, some flashing in unison, and leaves fall in the autumn wind.
 
@@ -879,8 +883,11 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
 - **Valley mist:** an exponential height fog integrated along each view ray from the depth buffer, so mist pools in the hollows.
 - **Snow and rain:** snow settles on up-facing surfaces above an altitude snow line, and rain darkens surfaces.
 - **Performance:**
-  - GPU instancing throughout. Trees, shrubs and rocks are merged per 2×2-chunk block and detail tier, so one draw call covers each species per block.
-  - Full-detail trees only within about 100 m, with a lighter detail level and far stand-ins beyond.
+  - Everything that grows or lies on the ground is drawn from one pool (`world/florapool.js`): an instanced mesh for each kind at each level of detail, holding only what can be seen from where you stand. The lists are gone through again when you have moved a step or turned a few degrees, in about a millisecond.
+  - Each tree has the detail its own distance asks for: every limb and spray to about 50 m, a model with a fifth of the triangles to about 120 m, and beyond that a picture of itself on two triangles (`render/impostors.js`: each kind drawn once at loading, from two sides, in leaf and bare). All the far trees are one draw call.
+  - Shadows are cast by the light models, and only as far out as the shadow map reaches.
+  - The far range is drawn in pieces, only those in front of you; the ground past about 180 m with a quarter of the triangles; streams only as far as they show.
+  - The shaders' value noise is looked up in a small texture instead of being worked out from four hashes each time.
   - A fixed pool of three point lights.
   - Every shader is compiled and used once during loading, so nothing compiles while you walk.
   - World generation and chunk streaming run in Web Workers.
@@ -984,7 +991,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `treehouse.mjs`: visits every building and lists tree trunks standing inside a room or a structure
 - `weathershot.mjs`: one view under a chosen sky (`KIND`, `TIME`, `SEASON`, `TEMP`, `TORCH`); prints the HUD line, so the label can be checked against what is falling
 - `spotcheck.mjs`: drops the player at random places weighted toward stream banks, roads and homeplaces, photographs what they see, and logs where they stand relative to the drawn ground and the water
-- `popwalk.mjs`: walks the camera at a walking pace through the woods and measures what is changing on screen that isn't the camera's doing (instances inking in or out, weighted by their size on screen; detail switches; detail builds)
+- `popwalk.mjs`: walks the camera at a walking pace through the woods and measures what is changing on screen that isn't the camera's doing (instances inking in or out, weighted by their size on screen; chunks coming in; detail builds)
 - `clipaudit.mjs`: things passing through things around homeplaces, the railroad and steep ground: inside buildings, on the track or a road, out of a rock face, logs through trunks or rocks, rocks through rocks
 - `wateroverlap.mjs`: every water surface rasterised as drawn, measuring where two stand within 30 cm of each other above the ground (a folded ribbon, a confluence, a lake), with the worst spots photographed
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
