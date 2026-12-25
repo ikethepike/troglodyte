@@ -43,13 +43,14 @@ export class Blowdown {
     const r = Math.hypot(u, v) + Math.sin(x * 0.11 + P.s) * 0.12 + Math.sin(z * 0.13 - P.s) * 0.12;
     return 1 - smoothstep(0.65, 1.05, r);
   }
-  lay(P) {
+  lay(P, fresh = false) {
     const R = P.a * 1.3, F = this.game.fire;
     for (let z = P.z - R; z <= P.z + R; z += CELL) for (let x = P.x - R; x <= P.x + R; x += CELL) {
       if (Math.abs(x) > HALF - CELL || Math.abs(z) > HALF - CELL) continue;
       const k = cellIndex(x, z), cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
       const w = this.at(P, cx, cz) * smoothstep(0.2, 0.6, forestDensity(cx, cz));
       if (w < 0.08 || !F.fuelType?.[k]) continue;
+      if (fresh) this.spent.delete(k); // (woods grown back over an old burn, and down again)
       if (w > this.down[k]) this.down[k] = w;
       this.day[k] = P.day;
     }
@@ -87,8 +88,8 @@ export class Blowdown {
     }
     if (!best) return null;
     const a = 38 + rnd() * 42, P = { x: Math.round(best.x), z: Math.round(best.z), fx: +wx.toFixed(3), fz: +wz.toFixed(3), a: Math.round(a), b: Math.round(a * (0.4 + rnd() * 0.25)), day: +day.toFixed(3), s: +(rnd() * 100).toFixed(2) };
-    this.patches.push(P);
-    if (this.patches.length > MAX) { this.patches.shift(); this.rebuild(); } else this.lay(P);
+    this.patches.push(P); this.lay(P, true);
+    if (this.patches.length > MAX) { this.patches.shift(); this.rebuild(); }
     return P;
   }
 
