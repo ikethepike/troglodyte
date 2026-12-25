@@ -6,9 +6,7 @@ await page.waitForFunction(() => window.game && window.game.state === 'title' &&
 await page.evaluate(() => { game.newGame(); game.ui.hide(); });
 await page.waitForTimeout(4000);
 console.log(await page.evaluate(() => {
-  const o = { near: 0, mid: 0, far: 0, detail: 0, nearTypes: 0, chunks: game.chunks.chunks.size, sceneChildren: game.scene.children.length };
-  for (const c of game.chunks.chunks.values()) { if (c.tier) o[c.tier] += c.trees.length; if (c.detail) o.detail += c.detail.length; }
-  const cam = game.camera; const fr = new (game.camera.constructor.prototype.constructor === undefined ? Object : Object)();
+  const o = { chunks: game.chunks.chunks.size, sceneChildren: game.scene.children.length, pool: game.chunks.pool.stats };
   let inst = 0, tris = 0; const byType = {};
   game.scene.traverse((m) => { if (m.isInstancedMesh && m.visible) { inst++; const t = m.userData.type; byType[t] = (byType[t] || 0) + m.count; } });
   o.instancedMeshes = inst;

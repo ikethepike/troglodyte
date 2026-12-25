@@ -25,7 +25,7 @@ const ev = await page.evaluate(() => {
   return { t: e.t, x: e.x | 0, z: e.z | 0, th: +e.th.toFixed(2) };
 });
 console.log('fell', JSON.stringify(ev));
-if (E.SOLO) await page.evaluate(() => { const hide = () => { for (const b of game.chunks.blocks.values()) for (const m of b.meshes) m.visible = false; for (const f of game.chunks.fading || []) for (const m of f.meshes) m.visible = false; }; hide(); setInterval(hide, 50); });
+if (E.SOLO) await page.evaluate(() => { game.chunks.pool.without = /^(?!wrack|logjam)/; game.chunks.pool.touch(); });
 for (let k = 0; k < 6; k++) { await page.screenshot({ path: `${E.OUT}/fall_${k}.png` }); await page.waitForTimeout(420); }
 await page.waitForTimeout(1500); await page.screenshot({ path: `${E.OUT}/fall_9.png` });
 // ---- a flood up and down, then the drift found on a bank nearby

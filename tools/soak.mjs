@@ -20,7 +20,7 @@ for (let i = 0; i < 14; i++) {
   }, i);
   await page.keyboard.down('KeyW'); await page.waitForTimeout(1600); await page.keyboard.up('KeyW');
 }
-const r = await page.evaluate(() => ({ day: game.env.day, phase: game.env.syn?.phase, kind: game.env.kind, fireBurning: game.fire.burning.size, chunks: game.chunks.chunks.size, blocks: game.chunks.blocks.size, doors: game.doors.length, calls: game.post.stats.calls, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + 'MB' : '?' }));
+const r = await page.evaluate(() => ({ day: game.env.day, phase: game.env.syn?.phase, kind: game.env.kind, fireBurning: game.fire.burning.size, chunks: game.chunks.chunks.size, blocks: game.chunks.pool.lists.size, doors: game.doors.length, calls: game.post.stats.calls, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + 'MB' : '?' }));
 console.log(JSON.stringify(r));
 console.log(logs.slice(0, 12).join('\n') || 'no errors');
 await browser.close();

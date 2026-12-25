@@ -145,7 +145,7 @@ export class Player {
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
-    this.slide = null; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0;
+    this.slide = null; this.footing = 1; this.steepT = 0; this.lurch = 0; this.lurchSide = 1; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0;
     this.fallStartY = null; this.onGround = true; // (set down here: not a fall from wherever you were before)
   }
 
@@ -244,6 +244,7 @@ export class Player {
       return m;
     };
     this.slipT = Math.max(0, (this.slipT || 0) - dt);
+    let wear = 0; // (how fast your feet are going from under you)
     if (this.slide) this.updateSlide(dt, input, gx, gz, slope, slickHere);
     else if (moving && this.onGround && (!surf.onFloor || surf.cave)) {
       const hA = g.surfaceInfo(this.pos.x + ahead.x * 0.8, this.pos.z + ahead.z * 0.8, this.pos.y).ground;
@@ -256,25 +257,42 @@ export class Player {
         st.stamina = Math.max(0, st.stamina - (climb - 0.55) * (this.crouch ? 14 : 26) * dt);
         if (st.stamina < 6) speed *= 0.45; // (blown: a step at a time)
       }
-      // Footing: ground that is steep and slick puts down anyone who hurries on it, and then it takes them
-      // down the hill. Going slowly, or crouched with a hand down, you keep your feet.
-      const steep = Math.abs(climb) - 0.22;
-      if (steep > 0 && speed > 3 && !this.slipT && !g.godMode && natural) {
-        const slick = slickHere();
-        if (slick > 0.12 && Math.random() < dt * slick * steep * (sprint ? 0.9 : 0.07) * (climb < 0 ? 1.6 : 0.7)) {
-          this.startSlide({ how: this.slickKind, run: sprint });
-          g.learn?.('footing');
-        }
+      // going down it is the same: past ~35° you go heels first, not at a run
+      else if (climb < -0.7 && natural) speed *= clamp(1.35 + climb * 0.5, 0.6, 1);
+      // Footing: ground that is steep and slick wears away the feet of anyone who runs on it (never of a walker).
+      // Nothing is left to chance: it goes by how steep and how slick, never faster than you can feel it going
+      // (the boots skid, the view lurches down the hill) and ease off. Run on regardless and it takes you down.
+      if (sprint && natural && !this.slipT && !g.godMode) {
+        const steep = Math.abs(climb) - ((env.glaze || 0) > 0.1 ? 0.26 : 0.36), slick = steep > 0 ? slickHere() : 0;
+        if (slick > 0.15) { wear = Math.min(0.6, slick * (0.12 + steep * 1.7) * (climb < 0 ? 1 : 0.35)); speed *= 0.82 + 0.18 * this.footing; }
       }
     }
-    // ground too steep to stand on (over ~45°, and running on down the hill, not a bank you step off) takes you
+    const foot0 = this.footing;
+    this.footing = clamp(foot0 + (wear ? -wear : sprint ? 0.5 : 1.4) * dt, 0, 1);
+    if (wear) {
+      if ((foot0 > 0.72 && this.footing <= 0.72) || (foot0 > 0.36 && this.footing <= 0.36)) this.skid(gx, gz, slope, this.footing < 0.5 ? 1 : 0.6, this.slickKind);
+      if (this.footing <= 0) { this.footing = 1; this.startSlide({ how: this.slickKind, run: true }); g.learn?.('footing'); }
+    }
+    // ground too steep to stand on (over ~50°, or ~45° at a run, and going on down the hill) takes you
     if (this.wedged && this.wedgeAt && Math.hypot(this.pos.x - this.wedgeAt.x, this.pos.z - this.wedgeAt.z) > 0.8) this.wedged = 0; // (held up against something: until you move off it)
+    // - but not at once: your heels go first, and a bank you are over in a stride or two is only a bank
+    let going = false;
     if (!this.slide && natural && this.onGround && slope > 1.0 && !this.wedged && !(this.getupT > 0) && !g.godMode && !g.boat?.aboard) {
       const dx = -gx / slope, dz = -gz / slope;
       // (a face over 50° holds nobody; between 45° and 50° it is going down it that takes you: climbing, you scramble)
       const down = moving ? (ahead.x * dx + ahead.z * dz) : 1;
-      if ((down > 0.2 || slope > 1.19) && ground - gAt(this.pos.x + dx * 1.6, this.pos.z + dz * 1.6) > 1.5) this.startSlide({ how: 'steep', run: false });
+      // (working up or across a face there is no such grace, or it could be climbed by inches)
+      if (down <= 0.2) { if (slope > 1.19 && ground - gAt(this.pos.x + dx * 1.6, this.pos.z + dz * 1.6) > 1.5) this.startSlide({ how: 'steep', run: false }); }
+      // (45° to 50° can be gone down heels first, at a walk: it is running on it, or a face steeper than that, that takes you)
+      else if ((sprint || slope > 1.19) && ground - gAt(this.pos.x + dx * 2.6, this.pos.z + dz * 2.6) > 2.5) {
+        going = true;
+        if (!this.steepT) this.skid(gx, gz, slope, 0.8, 'steep');
+        this.steepT = (this.steepT || 0) + dt * (slope > 1.19 ? 1.8 : 1);
+        if (this.steepT > 0.7) { this.steepT = 0; this.startSlide({ how: 'steep', run: false }); }
+      }
     }
+
+    if (!going) this.steepT = Math.max(0, (this.steepT || 0) - dt * 2);
 
     const slowF = this.slow || 0;
     speed *= 1 - slowF;
@@ -462,16 +480,19 @@ export class Player {
     // a slide throws the view about: tipped back and rolling as you go, more the faster
     const sv = this.slide ? Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 6) : 0;
     this.slideLook = lerp(this.slideLook || 0, this.slide ? 1 : 0, Math.min(1, dt * (this.slide ? 8 : 2.5)));
+    this.lurch = Math.max(0, (this.lurch || 0) - dt * 2.4); // (a skid: quick out, and gathered in again)
+    const lu = Math.sin(Math.min(1, this.lurch) * Math.PI) * 0.055 * (this.lurchSide || 1);
+    cam.position.y -= Math.abs(lu) * 1.3;
     const sl = this.slideLook, sr = sl * (Math.sin(g.time * 7.3) * 0.09 + Math.sin(g.time * 13.1) * 0.04) * (0.4 + sv);
     if (sv > 0.2) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv));
-    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr, 'YXZ');
+    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu, 'YXZ');
 
     // viewmodel sway
     const vm = this.vm;
     // what you hold lags a little behind a turn of the head and rides your breathing (not the camera: the hands only)
     { const k = 1 - Math.exp(-dt * 9), wy = this.yaw - (this._ly ?? this.yaw), wp = this.pitch - (this._lp ?? this.pitch); this._ly = this.yaw; this._lp = this.pitch;
       this.lagX = lerp(this.lagX || 0, clamp(Math.atan2(Math.sin(wy), Math.cos(wy)) / Math.max(dt, 1e-3) * 0.012, -0.05, 0.05), k); this.lagY = lerp(this.lagY || 0, clamp(-wp / Math.max(dt, 1e-3) * 0.01, -0.04, 0.04), k); }
-    const flail = this.slideLook || 0; // (sliding: the hands go up and grab at things)
+    const flail = Math.max(this.slideLook || 0, Math.abs(lu) * 9); // (sliding: the hands go up and grab at things)
     const hx = bobX + this.lagX + flail * Math.sin(g.time * 11) * 0.05, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004 + flail * (0.06 + Math.sin(g.time * 9.7) * 0.04);
     this.bobX = hx; this.bobY = hy;
     // which hand holds the light: the right if it's the chosen tool, else the left while it's lit
@@ -550,7 +571,17 @@ export class Player {
     const lit = this.torchLit && (hb?.held === 'torch' || !hb);
     if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || (g.env.snowCover || 0) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
     if (g.inv?.count?.('sticks') >= 2 && Math.random() < 0.5) { const n = 1 + (Math.random() < 0.4 ? 1 : 0); g.inv.remove('sticks', n); g.later?.(1.4, () => g.toast(n > 1 ? 'A couple of your sticks go off down the slope.' : 'A stick goes off down the slope.')); }
-    if (!carry) g.toast(how === 'steep' ? 'Too steep to stand. You are going down the hill.' : `Your feet go out from under you ${how}, and you are going down.`);
+    // (said the once, with what to do about it; after that the fall speaks for itself)
+    if (!carry && g.time - (this.fallTold ?? -1e9) > 300) { this.fallTold = g.time; g.toast(how === 'steep' ? 'Too steep to stand. Crouch to dig your heels in.' : `Your feet go ${how}. Crouch to dig your heels in.`); }
+  }
+  // your boots let go for an instant and catch: the scrape of it, a lurch of the view down the hill and the hands
+  // thrown out. This is the warning, and mostly the only one; the first couple of times it is put in words too.
+  skid(gx, gz, slope, amt, kind) {
+    const g = this.game, s = slope || 1;
+    const right = (-gx * Math.cos(this.yaw) + gz * Math.sin(this.yaw)) / s; // (which way is downhill, across your view)
+    this.lurch = amt; this.lurchSide = Math.abs(right) > 0.25 ? Math.sign(right) : Math.random() < 0.5 ? -1 : 1;
+    g.audio?.skid?.(kind === 'on the ice' || kind === 'on the crust' ? 'ice' : kind === 'on the wet leaves' ? 'leaf' : 'dirt', amt);
+    if (kind !== 'steep' && (this.skidTold || 0) < 2 && g.time - (this.skidTime ?? -1e9) > 45) { this.skidTold = (this.skidTold || 0) + 1; this.skidTime = g.time; g.toast(`Your boots skid ${kind}. Ease off to a walk.`); }
   }
   updateSlide(dt, input, gx, gz, slope, slickHere) {
     const S = this.slide, g = this.game;
@@ -561,8 +592,8 @@ export class Player {
     } else {
       const c = 1 / Math.sqrt(1 + slope * slope), sn = slope * c;
       // friction: dry litter holds (0.6); slick takes it away; dug in (crouched, after a beat) it bites
-      let mu = 0.62 - Math.min(0.45, slickHere() * 0.4) + Math.min(0.35, S.t * 0.1); // (you scrabble, and grab at roots: it bites more as it goes)
-      if (input.key('KeyC') && S.t > 0.6) mu += 0.5;
+      let mu = 0.62 - Math.min(0.4, slickHere() * 0.36) + Math.min(0.45, S.t * 0.18); // (you scrabble, and grab at roots: it bites more as it goes)
+      if ((input.key('KeyC') || input.key('KeyS')) && S.t > 0.4) mu += 0.5; // (crouching or pulling back: either is what the hands do by themselves)
       if (slope > 1e-3) { this.vel.x += (-gx / slope) * 9.8 * sn * dt; this.vel.z += (-gz / slope) * 9.8 * sn * dt; }
       const hv = Math.hypot(this.vel.x, this.vel.z), fr = mu * 9.8 * c * dt;
       if (hv > 1e-4) { const k = Math.max(0, hv - fr) / hv * (hv > 9 ? 9 / hv : 1); this.vel.x *= k; this.vel.z *= k; }

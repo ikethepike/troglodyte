@@ -1,9 +1,8 @@
 // Pop-in, measured where you'd see it: walks the camera at a walking pace along a line through the
 // woods, and every step counts what is changing on screen that isn't the camera's doing:
-//   grow     instances part-way through inking in or out (by distance, a new chunk, or a block
-//            crossfading its detail), weighted by how big they stand on screen (projected height in
+//   grow     instances part-way through inking in or out (by distance, or a new chunk), weighted by how big they stand on screen (projected height in
 //            pixels), so a fern at 40 m counts for little and a tree at 90 m for a lot
-//   tiers    chunks switching detail (near/mid/far) this step, and their distance
+//   tiers    chunks coming into the drawn country this step, and their distance
 //   detail   chunks getting or dropping their ground detail this step
 // FRAMES=1 also saves a frame each step (OUT=dir) to look at.
 //   SEED=9009 STEPS=60 node tools/popwalk.mjs
@@ -21,7 +20,7 @@ const start = await page.evaluate(() => {
   for (let t = 0; t < 3000; t++) { const x = (R() * 2 - 1) * 1500, z = (R() * 2 - 1) * 1500, a = R() * 6.283; let ok = 0; for (let d = 0; d < 90; d += 10) { const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (WG.forestDensity(px, pz) > 0.6 && !WG.waterAt(px, pz) && Math.abs(WG.height(px + 2, pz) - WG.height(px, pz)) < 0.8) ok++; } if (ok === 9) { best = { x, z, a }; break; } }
   // instrument the chunk manager
   const C = game.chunks, ev = (window.__ev = { tier: [], detail: [] });
-  const st = C.setTier.bind(C); C.setTier = (c, tier) => { ev.tier.push([Math.hypot((c.cx + 0.5) * 80 - game.camera.position.x, (c.cz + 0.5) * 80 - game.camera.position.z) | 0, c.tier, tier]); return st(c, tier); };
+  const st = C.show.bind(C); C.show = (c) => { ev.tier.push([Math.hypot((c.cx + 0.5) * 80 - game.camera.position.x, (c.cz + 0.5) * 80 - game.camera.position.z) | 0, 'none', 'shown']); return st(c); };
   const bd = C.buildDetail.bind(C); C.buildDetail = (c) => { ev.detail.push(Math.hypot((c.cx + 0.5) * 80 - game.camera.position.x, (c.cz + 0.5) * 80 - game.camera.position.z) | 0); return bd(c); };
   game.player.spawn(best.x, best.z, 0);
   return best;
@@ -49,9 +48,8 @@ for (let k = 0; k < STEPS; k++) {
         const px = a[q + 12], py = a[q + 13], pz = a[q + 14], dc = Math.hypot(px - cam.position.x, py - cam.position.y, pz - cam.position.z);
         let pp = 1;
         // (as materials.js draws it: inked in over a 6 m band (ground plants), 9 m (shrubs), 1.1 s (a new
-        // chunk, or a block changing its detail: mode 3 inks the old one out)
-        if (mode > 2.5) pp = Math.min(1, Math.max(0, (now - spawn) / 1.1));
-        else if (mode > 0.5) { const R = pop * (mode > 1.5 ? 2.6 : 1); pp = Math.min(1, Math.max(0, (R * (0.75 + rr * 0.5) - dc) / (mode > 1.5 ? 9 : 6))); }
+        // chunk); a tree crossing from one model to the next is whole at every moment, and isn't counted
+        if (mode > 0.5 && mode < 999) { const R = pop * (mode > 1.5 ? 2.6 : 1); pp = Math.min(1, Math.max(0, (R * (0.75 + rr * 0.5) - dc) / (mode > 1.5 ? 9 : 6))); }
         else pp = Math.min(1, Math.max(0, (now - spawn) / 1.1));
         if (pp <= 0.001 || pp >= 0.999) continue;
         v.set(px, py, pz).project(cam); if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || v.z > 1) continue;

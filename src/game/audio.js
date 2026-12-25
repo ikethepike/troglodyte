@@ -495,6 +495,15 @@ export class Audio {
       this.burst(0.1, 900, 0.6, 0.035 * v, 'bandpass', o, this.pink, 0, 0.01);
     }
   }
+  // a boot letting go and catching again: a short scrape, by what is under it
+  skid(kind, amt = 1) {
+    if (!this.ready) return;
+    const o = this.out(1, rnd(-0.12, 0.12), 0.04), v = 0.6 + amt * 0.5;
+    if (kind === 'ice') { this.burst(0.28, 2600, 2.5, 0.07 * v, 'bandpass', o, null, 0, 0.03); this.tone(520, 300, 0.2, 'triangle', 0.025 * v, o, 0.03); }
+    else if (kind === 'leaf') { this.burst(0.32, 1500, 0.7, 0.11 * v, 'bandpass', o, this.pink, 0, 0.05); for (let i = 0; i < 6; i++) this.burst(0.025, rnd(1800, 4200), 1.6, 0.05 * v, 'bandpass', o, null, i * 0.04, 0.002); }
+    else { this.burst(0.3, 620, 0.8, 0.14 * v, 'bandpass', o, this.brown, 0, 0.04); for (let i = 0; i < 3; i++) this.burst(0.02, rnd(1400, 2600), 2, 0.05 * v, 'bandpass', o, null, 0.08 + i * 0.07, 0.001); }
+    this.burst(0.1, 130, 0.7, 0.16 * v, 'lowpass', o, this.brown, 0.24, 0.006); // (and it bites)
+  }
   thunder(dist) {
     if (!this.ready) return;
     const delay = Math.min(4.5, dist / 343); // the speed of sound: count the seconds
