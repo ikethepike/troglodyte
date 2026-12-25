@@ -46,7 +46,8 @@ import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
 import { Wildfire } from './game/wildfire.js';
 import { Audio } from './game/audio.js';
-import { UI, SITE_NAME } from './game/ui.js';
+import { UI } from './game/ui.js';
+import { SITE_NAME } from './game/sitenames.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
@@ -280,10 +281,18 @@ class Game {
     document.getElementById('clickToPlay').addEventListener('click', () => this.lock());
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas;
-      if (!this.locked && this.state === 'playing' && !this.ui.mode && !this.suppressPause) this.ui.openPause();
+      if (!this.locked && this.state === 'playing' && !this.ui.mode && !this.suppressPause) { this.ui.openPause(); this.pausedAt = performance.now(); }
       this.suppressPause = false;
+      if (this.locked) { this.wantLock = false; if (this.ui.mode) this.unlock(); } // (it came late, with a menu already open: the menu needs the pointer)
     });
-    document.addEventListener('mousemove', (e) => { if (this.locked && this.state === 'playing' && !this.ui.mode) this.player.look(e.movementX, e.movementY); });
+    // Esc pauses, and Esc again resumes. With the mouse captured the browser takes the first Esc for itself and
+    // only lets the mouse go (above); some send the key as well, so one that comes on the heels of that is the same press.
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.repeat) this.onEscape(); });
+    // And a browser will not give the mouse back for an Esc, nor for a second or so after one. So the walk goes on at once,
+    // the view follows the loose pointer, and the first key or click it will accept takes the mouse again.
+    const retake = (e) => { if (this.wantLock && e.code !== 'Escape' && this.state === 'playing' && !this.ui.mode && !this.isTouch && performance.now() - (this.triedLock || 0) > 300) this.lock(); };
+    addEventListener('keydown', retake); addEventListener('mousedown', retake);
+    document.addEventListener('mousemove', (e) => { if ((this.locked || this.wantLock) && this.state === 'playing' && !this.ui.mode) this.player.look(e.movementX, e.movementY); });
     document.getElementById('btnNew').onclick = () => { this.audio.init(); this.audio.resume(); this.ui.openIntro(() => this.newGame()); };
     document.getElementById('btnContinue').onclick = () => { this.audio.init(); this.audio.resume(); this.loadGame(); };
     document.getElementById('btnWorld').onclick = () => this.restart(null);
@@ -392,9 +401,22 @@ class Game {
 
   lock() {
     const c = this.renderer.domElement;
-    try { const p = c.requestPointerLock?.({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { c.requestPointerLock(); } catch (e) { /* refused */ } }); }
-    catch (e) { try { c.requestPointerLock(); } catch (e2) { /* refused */ } }
+    if (this.locked) return;
+    this.wantLock = !this.isTouch; this.triedLock = performance.now();
+    const plain = () => { try { c.requestPointerLock()?.catch?.(() => { /* refused: asked again at the next key or click */ }); } catch (e) { /* refused */ } };
+    try { const p = c.requestPointerLock?.({ unadjustedMovement: true }); if (p && p.catch) p.catch((e) => { if (e?.name === 'NotSupportedError') plain(); }); }
+    catch (e) { plain(); }
   }
+  onEscape() {
+    const ui = this.ui;
+    if (this.state === 'title') { if (ui.panelKind === 'controls' || ui.panelKind === 'intro') ui.hide(); return; }
+    if (this.state !== 'playing') return;
+    if (!ui.mode) { this.unlock(); ui.openPause(); return; }
+    if (ui.panelKind === 'pause' && performance.now() - (this.pausedAt ?? -1e9) < 250) return; // (the press that let the mouse go)
+    this.closeMenus();
+  }
+  // a page of the book (game/book.js), or the map; its own key again shuts it
+  openBook(page) { this.unlock(); this.ui.openBook(page); }
   unlock() { if (document.pointerLockElement) { this.suppressPause = true; document.exitPointerLock?.(); } }
 
   applyQuality() {
@@ -557,7 +579,7 @@ class Game {
 
   restart(seed) { session.put({ seed: seed ?? (1 + Math.floor(Math.random() * 999998)), action: 'new' }); location.reload(); }
   toTitle() { if (this.state === 'playing' && !this.player.dead && !this.won) this.save(true, SUSPEND_KEY); location.reload(); } // (save and quit: picked up once from here)
-  closeMenus() { this.ui.hide(); if (this.state === 'playing') this.lock(); }
+  closeMenus() { this.ui.hide(); this.pausedAt = undefined; if (this.state === 'playing') this.lock(); }
 
   onDeath(cause) {
     if (this.state === 'dead') return;
@@ -957,6 +979,7 @@ class Game {
     if (r.water && !this.forage.atRunningWater()) return false;
     return true;
   }
+  scentNow() { this.eco.smell(0); return this.eco.scent; }
   craft(id) {
     const r = RECIPES.find((x) => x.id === id);
     if (!r || !this.canCraft(r)) return;
@@ -975,7 +998,7 @@ class Game {
       const w = this.waterHere(fx, fz, P.pos.y);
       if (w && w.level > (this.inUnder ? fy : height(fx, fz)) - 0.1) { this.toast('Not in the water.'); return; }
       const how = id === 'bowdrill' ? 'drill' : this.ignition();
-      if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') && this.inv.count('sticks') >= 6 ? ' You could try a bow drill (TAB), if the wood is dry.' : this.inv.has('chert') && !this.inv.has('charcloth') ? ' The chert wants char cloth to catch its spark: a rag baked in a can at a fire.' : '')); return; }
+      if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') && this.inv.count('sticks') >= 6 ? ' You could try a bow drill (B), if the wood is dry.' : this.inv.has('chert') && !this.inv.has('charcloth') ? ' The chert wants char cloth to catch its spark: a rag baked in a can at a fire.' : '')); return; }
       const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
       const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1) + this.env.weather.wind * 0.25;
       const wetWood = this.work.wetLight(wetness); // (wet sticks; fatwood answers it)
@@ -1073,11 +1096,11 @@ class Game {
   // can be seen from here and nothing is happening to you, so you see what the note is about)
   learn(id, at) {
     if (!NOTES[id] || (this.notes ||= new Set()).has(id)) return;
-    this.notes.add(id); this.moment?.('note');
+    this.notes.add(id); this.ui?.book.learned(id); this.moment?.('note');
     if (TELL[id]) this.tell(TELL[id], 'note');
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     const looked = at && this.glanceAt(at);
-    this.later(looked ? 0.7 : 2.5, () => this.toast('Field notes: ' + NOTES[id]));
+    this.later(looked ? 0.7 : 2.5, () => this.toast(`Field notes: ${NOTES[id].match(/^.*?[.!?](?=\s|$)/)?.[0] || NOTES[id]} (J)`));
   }
   // The glance: the view eases round to a thing (0.6 s), holds on it (1.6 s), and eases back. Not when you are
   // running, swimming, sliding, hurt a moment ago or in white water, not if a ridge stands between, not for a
@@ -1165,7 +1188,7 @@ class Game {
     if (P.useLantern && this.inv.has('lantern')) { P.useLantern = false; this.toast('Lantern out.'); return; }
     if (P.torchLit) { P.torchLit = false; this.toast('You snuff the torch.'); this.audio.hiss(); return; }
     if (P.swimming) return;
-    if (P.stats.fuel <= 0) { this.toast('No pitch on the torch. Pine pitch + a stick (TAB).'); return; }
+    if (P.stats.fuel <= 0) { this.toast('No pitch on the torch. Pine pitch + a stick (B).'); return; }
     if (this.nearFire(3)) { P.torchLit = true; this.audio.ignite(); return; }
     const how = this.ignition();
     if (how === 'flint') { // (a spark into char cloth, blown up in a little tinder, and the torch put to it)
@@ -1463,9 +1486,10 @@ class Game {
     this.last = now;
     this.frameEma = lerp(this.frameEma, dt * 1000, 0.05);
     dt = Math.min(dt, 0.05);
-    G.uTime.value += dt;
+    if (!(this.state === 'playing' && this.ui.mode)) G.uTime.value += dt;
     this.time = G.uTime.value;
-    for (const t of this.tasks) t.t -= dt;
+    const held = this.state === 'playing' && !!this.ui.mode; // (paused, or in the book: the world stands still, and what was to come later waits)
+    if (!held) for (const t of this.tasks) t.t -= dt;
     const due = this.tasks.filter((t) => t.t <= 0);
     this.tasks = this.tasks.filter((t) => t.t > 0);
     due.forEach((t) => t.fn());
@@ -1580,9 +1604,11 @@ class Game {
     const P = this.player, st = P.stats, inp = this.input, ui = this.ui;
     document.getElementById('clickToPlay').classList.toggle('hidden', this.locked || !!ui.mode || this.isTouch);
     if (inp.pressed('KeyV') && !ui.mode) this.setFly(!this.fly);
-    if (inp.pressed('Tab')) { if (ui.panelKind === 'inv') this.closeMenus(); else if (!ui.mode || ui.mode === 'panel') { this.unlock(); ui.openInventory(); } }
-    if (inp.pressed('KeyM')) { if (ui.mode === 'map') this.closeMenus(); else if (!ui.mode) { this.unlock(); ui.openMap(); } }
-    if (inp.pressed('Escape') && ui.mode && ui.panelKind !== 'pause') this.closeMenus();
+    if (!ui.mode || ui.mode === 'map' || ui.book.page || ui.panelKind === 'pause') {
+      const now = ui.mode === 'map' ? 'map' : ui.book.page;
+      const page = inp.pressed('Tab') || inp.pressed('KeyI') ? 'satchel' : inp.pressed('KeyB') ? 'make' : inp.pressed('KeyJ') ? 'journal' : inp.pressed('KeyM') ? 'map' : null;
+      if (page) { if (page === now) this.closeMenus(); else this.openBook(page); } else if (now) ui.book.keys(inp);
+    }
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
     if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
