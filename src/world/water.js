@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, CELL, GRID, HALF, height, riverRaw, lastRiver } from './worldgen.js';
+import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 import { smoothstep } from '../util/noise.js';
 
@@ -13,7 +13,7 @@ export function buildWater(scene) {
   const tile = (x, z) => {
     const k = Math.floor(x / TILE) + ',' + Math.floor(z / TILE);
     let t = tiles.get(k);
-    if (!t) tiles.set(k, (t = { pos: [], flow: [], flow2: [], bank: [], rise: [], acr: [], stain: [], src: [], idx: [], n: 0 }));
+    if (!t) tiles.set(k, (t = { pos: [], flow: [], flow2: [], bank: [], rise: [], acr: [], stain: [], src: [], mouth: [], idx: [], n: 0 }));
     return t;
   };
   // Each cross-section runs from the centre line out to the stream's reach, with vertices close at
@@ -70,7 +70,7 @@ export function buildWater(scene) {
           }
           prev = o;
           const [dx3, dz3] = dirAt(o), x = p.x + dx3 * o * sd, z = p.z + dz3 * o * sd, hg = height(x, z);
-          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : crest, ground: Math.min(hg, low), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
+          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : crest, ground: Math.min(hg, low), mouth: Math.max(-20, insideBigger(x, z, ri, p.w, p.lvl)), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
         }
       }
       cs.push({ verts, lvl: p.lvl, along, ff, steep, speed: 0.5 + Math.min(3, steep * 25), k: [p.kf, p.ks, p.kd], stain: p.amd || 0 });
@@ -93,6 +93,7 @@ export function buildWater(scene) {
         t.acr.push(v.acr, v.cw); // across the stream in metres, and the channel's half-width
         t.stain.push(c.stain); // (iron from a mine upstream: worldgen coalMines)
         t.src.push(ri, c === a ? i : i + 1); // (which stream and section drew it: debug.js overlaps)
+        t.mouth.push(v.mouth); // (how far out over a bigger stream it has run: the shader lets that one's water take over)
       }
       for (let s2 = 0; s2 < R - 1; s2++) {
         const q = base + s2;
@@ -117,7 +118,7 @@ export function buildWater(scene) {
         t.pos.push(px, L.level, pz);
         t.flow.push(px * 0.3, 0.5, 0.7);
         // (along x, 'across' z: still water's ripples need two axes, or they draw as stripes)
-        t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.8, 0); t.acr.push(pz, 1e3); t.stain.push(0); t.src.push(-1 - W.lakes.indexOf(L), 0);
+        t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.8, 0); t.acr.push(pz, 1e3); t.stain.push(0); t.src.push(-1 - W.lakes.indexOf(L), 0); t.mouth.push(-20);
       }
       t.idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       t.n += 4;
@@ -127,10 +128,10 @@ export function buildWater(scene) {
   for (const Q of W.quarries || []) {
     if (Q.level === null) continue;
     const t = tile(Q.x, Q.z), b = t.n, n = 28, R = Q.r + 4;
-    t.pos.push(Q.x, Q.level, Q.z); t.flow.push(Q.x * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z, 1e3); t.stain.push(0); t.src.push(-1000, 0);
+    t.pos.push(Q.x, Q.level, Q.z); t.flow.push(Q.x * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z, 1e3); t.stain.push(0); t.src.push(-1000, 0); t.mouth.push(-20);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283;
-      t.pos.push(Q.x + Math.cos(a) * R, Q.level, Q.z + Math.sin(a) * R); t.flow.push((Q.x + Math.cos(a) * R) * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z + Math.sin(a) * R, 1e3); t.stain.push(0); t.src.push(-1000, 0);
+      t.pos.push(Q.x + Math.cos(a) * R, Q.level, Q.z + Math.sin(a) * R); t.flow.push((Q.x + Math.cos(a) * R) * 0.3, 0.5, 0.7); t.flow2.push(0.05, 0); t.bank.push(-1e4, -1e4); t.rise.push(0, 0.3, 0); t.acr.push(Q.z + Math.sin(a) * R, 1e3); t.stain.push(0); t.src.push(-1000, 0); t.mouth.push(-20);
     }
     for (let i = 0; i < n; i++) t.idx.push(b, b + 1 + ((i + 1) % n), b + 1 + i);
     t.n += n + 1;
@@ -147,6 +148,7 @@ export function buildWater(scene) {
     g.setAttribute('aAcross', new THREE.Float32BufferAttribute(t.acr, 2));
     g.setAttribute('aStain', new THREE.Float32BufferAttribute(t.stain, 1));
     g.setAttribute('aSrc', new THREE.Float32BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
+    g.setAttribute('aMouth', new THREE.Float32BufferAttribute(t.mouth, 1));
     g.userData.src = new Float32Array(t.src); // (not uploaded: debug.js reads it)
     const nrm = new Int8Array(t.n * 4); // (level: a byte a side says it)
     for (let i = 0; i < t.n; i++) nrm[i * 4 + 1] = 127;

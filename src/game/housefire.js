@@ -48,8 +48,8 @@ export class HouseFire {
   onStart(S, why) {
     const g = this.game, c = S.center, d = Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z);
     g.moment?.('housefire');
-    if (d < 90) g.toast?.(why === 'floor' ? 'The floorboards under the fire have caught. Flame is running along them.' : why === 'spark' ? 'Sparks from the old chimney have caught in the shakes. The roof is burning.' : why === 'lightning' ? 'Lightning has struck the old house. It is burning.' : 'The fire has reached the old house. It is burning.', d < 30);
-    g.tell?.(why === 'floor' ? 'a fire you built on the floor of an old house set it alight.' : why === 'wildfire' ? 'the wildfire took an old house.' : 'an old house burned.', 'fire');
+    if (d < 90) g.toast?.(why === 'floor' ? 'The floorboards under the fire have caught. Flame is running along them.' : why === 'spark' ? 'Sparks from the old chimney have caught in the shakes. The roof is burning.' : why === 'torch' ? 'The torch takes hold. Flame climbs the old boards.' : why === 'lightning' ? 'Lightning has struck the old house. It is burning.' : 'The fire has reached the old house. It is burning.', d < 30);
+    g.tell?.(why === 'torch' ? 'you put a torch to an old house.' : why === 'floor' ? 'a fire you built on the floor of an old house set it alight.' : why === 'wildfire' ? 'the wildfire took an old house.' : 'an old house burned.', 'fire');
   }
   // ---------------------------------------------------------------- each tick
   update(dt0) {

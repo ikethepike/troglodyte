@@ -109,7 +109,7 @@ export function boxCollider(x, z, hx, hz, rot, y0 = -1e9, y1 = 1e9) {
 // knee to the crown of the head: limbs below the knee are stepped over, limbs at body height push
 // you aside, limbs just above the head stop a jump.
 const KNEE = 0.5, HEAD = 1.78;
-function worldCaps(c) {
+export function worldCaps(c) {
   const L = c.limbs, m = c.mat, o = c.mo, n = L.length / 7;
   const cap = new Float32Array(n * 7);
   const sc = (Math.hypot(m[o], m[o + 2]) + Math.hypot(m[o + 8], m[o + 10])) * 0.5;

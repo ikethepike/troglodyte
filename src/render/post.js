@@ -352,7 +352,14 @@ void main(){
   float lumEdge = (abs(ll - lr) + abs(lu - ld)) / (0.08 + lc);
   float edge = smoothstep(0.05, 0.12, dEdge);
   edge = max(edge, smoothstep(0.012, 0.035, crease) * 0.75);
-  edge = max(edge, smoothstep(0.35, 0.8, lumEdge) * 0.65);
+  // water beside water is one surface, whatever sheets it is drawn as: no outline between them, only a light hand
+  // with the glitter; and where it meets the bank a thinner line than round a solid thing (its alpha marks it)
+  float wa = 0.0;
+  { vec4 n4 = vec4(texture2D(tColor, uvE - vec2(o.x, 0.0)).a, texture2D(tColor, uvE + vec2(o.x, 0.0)).a, texture2D(tColor, uvE + vec2(0.0, o.y)).a, texture2D(tColor, uvE - vec2(0.0, o.y)).a);
+    vec4 isw = step(vec4(0.22), n4) * step(n4, vec4(0.78)); float ca = texture2D(tColor, uvE).a;
+    wa = (dot(isw, vec4(1.0)) + step(0.22, ca) * step(ca, 0.78)) / 5.0; }
+  edge *= wa > 0.99 ? 0.0 : 1.0 - 0.45 * step(0.1, wa);
+  edge = max(edge, smoothstep(0.35, 0.8, lumEdge) * 0.65 * (wa > 0.99 ? 0.4 : 1.0));
   float brk = mix(smoothstep(0.12, 0.32, vnt(fc * 0.07 + bt * 1.7)), 1.0, mk);
   // aerial perspective in the line as in the tone: the near ridge is drawn hard, each one behind it
   // lighter, and the last range against the sky is hardly more than a change of tone

@@ -530,6 +530,22 @@ function riverQuery(x, z, second = false) {
   return rq;
 }
 
+// How far (m) a point lies inside the channel of a bigger stream than ri (of two the same size, the first), whose
+// water stands at about this level: negative outside it. Where a creek's mouth runs out over a river there are two
+// sheets of water in one place; the drawn water (water.js, materials.js) gives the creek's up to the river's by this.
+export function insideBigger(x, z, ri, w, lvl) {
+  let best = -1e3;
+  const a = segHash?.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH)); if (!a) return best;
+  for (const s of a) {
+    if (s.ri === ri || s.fall) continue;
+    if (s.cut && (x - s.cut[0]) * s.cut[2] + (z - s.cut[1]) * s.cut[3] > 0 || s.cut0 && (x - s.cut0[0]) * s.cut0[2] + (z - s.cut0[1]) * s.cut0[3] > 0) continue;
+    const vx = s.bx - s.ax, vz = s.bz - s.az, t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / (vx * vx + vz * vz || 1), 0, 1), sw = lerp(s.wa, s.wb, t);
+    if (sw < w || sw === w && s.ri > ri || Math.abs(lerp(s.la, s.lb, t) - lvl) > 0.15) continue;
+    best = Math.max(best, sw - Math.hypot(x - s.ax - vx * t, z - s.az - vz * t));
+  }
+  return best;
+}
+
 // The ground shaped by one reach: channel, banks, point bars, cut banks, levees, a pond's drowned
 // floor. S gets wet / bar / pond. (sample() blends two of these across the line where the nearest
 // reach changes, so the ground never jumps there.)

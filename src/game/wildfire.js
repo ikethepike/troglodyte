@@ -96,6 +96,7 @@ export class Wildfire {
     this.mesh = new THREE.InstancedMesh(ig, new THREE.ShaderMaterial({ vertexShader: FLAME_V, fragmentShader: FLAME_F, uniforms: { uTime: G.uTime, uWind: G.uWind }, side: THREE.DoubleSide, transparent: true, depthWrite: false }), this.MAX);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
+    this.tongue = g;
     game.scene.add(this.mesh);
     // the ember bed: a glowing, crawling carpet under the flames that smoulders on after the front
     const eg = new THREE.PlaneGeometry(1, 1); eg.rotateX(-Math.PI / 2);
@@ -167,6 +168,23 @@ export class Wildfire {
     return Math.max(0.02, base + W.moist[k] * 0.08 + this.north[k] * 0.05 - sun * (0.02 + 0.035 * G.uBare.value));
   }
 
+  // a small flame of its own, in the same fire as the front's: n tongues round a point, laid by the caller's size k
+  spot(x, y, z, n = 6) {
+    const g = this.tongue.clone(), f = new Float32Array(n * 4); for (let i = 0; i < n; i++) f.set([0, 0, 1, (i * 0.618 + 0.13) % 1], i * 4);
+    g.setAttribute('aF', new THREE.InstancedBufferAttribute(f, 4));
+    const mesh = new THREE.InstancedMesh(g, this.mesh.material, n); mesh.frustumCulled = false; this.game.scene.add(mesh);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), dir = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const lay = (k) => {
+      this.game.camera.getWorldDirection(dir); q.setFromAxisAngle(up, Math.atan2(-dir.x, -dir.z));
+      for (let i = 0; i < n; i++) {
+        const a = i * 2.4, r = 0.3 * k * Math.sqrt(i / n), h = k * (1 - 0.55 * i / n);
+        m.compose(p.set(x + Math.cos(a) * r, y - 0.06 * h, z + Math.sin(a) * r), q, s.set(h * 0.75, h, 1)); mesh.setMatrixAt(i, m);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    lay(0.2);
+    return { lay, drop: () => { this.game.scene.remove(mesh); mesh.dispose(); g.dispose(); } };
+  }
   ignite(x, z, force = false) {
     const k = cellIndex(x, z);
     if (this.state[k] !== 0 && this.state[k] !== 3) return false;

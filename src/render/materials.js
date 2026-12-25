@@ -563,7 +563,7 @@ export function makeWaterMaterial() {
     sh.uniforms.uSurge = G.uSurge; sh.uniforms.uSurgeL = G.uSurgeL;
     sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aSrc;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aSrc;\nattribute float aMouth;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         vFlow = aFlow; vFlow2 = aFlow2;
         float rise = uFlash * aRise.x + uFlood * aRise.y - uDrought * aRise.z; // (worldgen riseK)
@@ -579,15 +579,20 @@ export function makeWaterMaterial() {
         // stream stands a hair higher, so the same one always wins the depth test: no flicker between them
         transformed.y += 0.015 * clamp(aAcross.y / 20.0, 0.0, 1.0);
         vDepth = position.y + rise - aBank.y; // water over the bed here (the ground under this vertex)
-        vAcross = aAcross; vStain = aStain;
+        vAcross = aAcross; vStain = aStain; vMouth = aMouth;
         // the water can't get over the bank to here at this stage: keep the sheet under the ground
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         // (past the chunks the far range draws the rivers itself; the sheet out there would only fight it for the depth)
         if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
+        // a creek run out over the river it joins: its sheet gives way to the river's in ragged tongues, not along
+        // the straight edge of a triangle, and quietens as it comes there
+        float merge = vMouth + (vn(vWPos.xz * 0.7) - 0.5) * 1.8 + (vn(vWPos.xz * 2.9 + 5.0) - 0.5) * 0.7;
+        if (merge > 1.0) discard;
+        float mouth = smoothstep(-3.0, 0.8, merge);
         float flood = clamp(uFlood + uFlash * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
         // The patterns ride the current, each at the speed of the water under it. Scrolled by time x speed
@@ -611,6 +616,7 @@ export function makeWaterMaterial() {
         float st = FLOWN(vec2(am0 * 0.07, xm0 * 0.55), 0.75);
         float st2 = FLOWN(vec2(am0 * 0.24, xm0 * 1.4 + 3.0), 1.0);
         float streak = smoothstep(0.6, 0.78, st) * 0.65 + smoothstep(0.68, 0.84, st2) * 0.35;
+        streak *= 1.0 - mouth * 0.8;
         if (running) diffuseColor.rgb += vec3(0.3, 0.26, 0.2) * streak * (0.25 + 0.6 * (1.0 - shallow)) * (0.6 + flood) * clamp(sp * 0.6, 0.3, 1.2);
         // still water too reads as water, not as the damp ground of a dry channel: the wind's catspaws, light
         // lines across it that drift and break (fewer where a current already draws its own)
@@ -628,6 +634,7 @@ export function makeWaterMaterial() {
         float white = rap * clamp(crest * (0.55 + 0.45 * vn(vec2(am * 0.9 - uTime * 1.5, xm * 0.8))) + strk * 0.45, 0.0, 1.0) * (0.35 + 0.65 * inCh);
         if (running) white += shallow * smoothstep(0.72, 0.9, FLOWN(vec2(am0 * 0.95, xm0 * 1.3), 1.6)) * 0.7 * smoothstep(0.55, 1.0, vFlow2.x);
         white += (1.0 - smoothstep(0.0, 0.035, dep)) * smoothstep(0.45, 0.7, vn(vec2(am0 * 1.3 - uTime * 0.2, xm0 * 4.0))) * 0.4; // (only at the very lip: a shelving bank is not a metre of foam)
+        white *= 1.0 - mouth * 0.85;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.79), clamp(white, 0.0, 1.0));
         // and the sky on it, at a low angle
         #ifndef FLAT_SHADED
@@ -658,7 +665,7 @@ export function makeWaterMaterial() {
         }`);
     // the surface is never flat: small ripples carried on the current break the sun on it into glitter
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-      { float wsp = 0.3; vec2 wp = vec2(vFlow.x / 0.3 - uTime * wsp, vAcross.x) * vec2(2.1, 3.3);
+      { float wsp = 0.3; vec2 wp = vWPos.xz * vec2(2.7, 2.4) + vWPos.zx * vec2(0.6, -0.8) - uTime * wsp * vec2(2.1, 1.1); // (over the ground, not along the stream: where two sheets meet the ripples run on from one to the other)
         float w0 = vn(wp) + vn(wp * 2.7 + 3.0) * 0.5;
         vec3 wg = vec3(vn(wp + vec2(0.3, 0.0)) + vn(wp * 2.7 + vec2(3.81, 3.0)) * 0.5 - w0, 0.0, vn(wp + vec2(0.0, 0.3)) + vn(wp * 2.7 + vec2(3.0, 3.81)) * 0.5 - w0);
         // (and a finer chop on top, a hand's width across: it is what breaks the sun's road into glitter)
@@ -675,10 +682,10 @@ export function makeWaterMaterial() {
     sh.fragmentShader = 'uniform vec2 uWind, uWindOff;\n' + sh.fragmentShader;
     // the mirror: the picture's alpha, which nothing else uses, carries how much of one this water is (post.js
     // sceneColor finds what stands in it); everything else that is drawn solid writes 1
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    float wob = vn(vWPos.xz * 0.8) * 0.6 + vn(vWPos.xz * 2.6 + 11.0) * 0.28 + vn(vWPos.xz * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (0.24 * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water24';
+  m.customProgramCacheKey = () => 'water26';
   return m;
 }
 
