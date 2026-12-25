@@ -43,7 +43,7 @@ export class Web {
   constructor(half, daySeconds = 1200) {
     this.HALF = half; this.ECELL = (half * 2) / EN; this.DAY = daySeconds;
     const n = EN * EN, F = () => new Float32Array(n);
-    this.oak = F(); this.hem = F(); this.open = F(); this.dens = F(); this.wat = F(); this.burn = F(); this.hot = new Uint8Array(n);
+    this.oak = F(); this.hem = F(); this.open = F(); this.dens = F(); this.wat = F(); this.burn = F(); this.gap = F(); this.hot = new Uint8Array(n);
     this.brw = F(); this.acn = F(); this.rab = F(); this.sqr = F();
     this.groups = []; this.carcasses = []; this.nextId = 1;
     this.S = { y: 2.5, season: 'autumn', yearN: 0, hr: 8, feed: 1, night: 0, snow: 0, drought: 0, flood: 0, mast: 0.5, mastLast: 0.5 };
@@ -78,8 +78,8 @@ export class Web {
     return r < 0.3 ? 0.1 : r < 0.74 ? 0.5 : 1;
   }
   // what a cell can grow, at most: browse (deer-days per CB), rabbits and squirrels per cell
-  capB(c) { return 0.12 + this.open[c] * 0.9 + this.edge(c) * 0.45 + Math.min(this.burn[c], 1.6) * 0.5 + this.dens[c] * 0.2 + this.hem[c] * 0.1; }
-  capR(c) { const o = this.open[c], d = this.dens[c]; return (0.15 + o * 1.4 + this.edge(c) * 1.5 + Math.min(this.burn[c], 1) * 0.9 + (d < 0.8 ? this.wat[c] * 0.5 : 0)) * (0.3 + 0.7 * this.brw[c]); }
+  capB(c) { return 0.12 + this.open[c] * 0.9 + this.edge(c) * 0.45 + Math.min(this.burn[c], 1.6) * 0.5 + this.gap[c] * 0.55 + this.dens[c] * 0.2 + this.hem[c] * 0.1; }
+  capR(c) { const o = this.open[c], d = this.dens[c]; return (0.15 + o * 1.4 + this.edge(c) * 1.5 + Math.min(this.burn[c], 1) * 0.9 + this.gap[c] * 1.3 + (d < 0.8 ? this.wat[c] * 0.5 : 0)) * (0.3 + 0.7 * this.brw[c]); }
   capS(c) { return 0.1 + this.oak[c] * 2.6 * (0.25 + 0.75 * this.S.mastLast) + this.hem[c] * 0.4 + this.dens[c] * 0.3; }
   acorns(c) { return this.oak[c] * this.S.mastLast * this.acn[c]; }
   // set the season's figures from where in the year it is (y: 0..4 from the first day of spring)
@@ -96,7 +96,7 @@ export class Web {
     if (k === 'deer') {
       if (S.snow > 0.55) s = hem * 2.2 + d * 0.4 + ac * 0.6 + this.brw[c] * 0.3;                    // yarded up: thermal cover, and what the hemlocks drop
       else if (S.feed) s = this.brw[c] * this.capB(c) * 1.4 + e * 0.3 + ac * 1.6 + w * (0.25 + S.drought * 1.2); // browse where it stands, mast, water in a dry spell
-      else s = d * 0.9 + hem * 0.6 + (1 - o) * 0.2;                                                 // lying up in the thick stuff through the day
+      else s = d * 0.9 + hem * 0.6 + (1 - o) * 0.2 + this.gap[c] * 0.5;                                                 // lying up in the thick stuff through the day
     } else if (k === 'turkey') s = ac * 1.8 + this.oak[c] * 0.25 + e * 0.5 + o * (S.season === 'summer' ? 0.7 : 0.2) + (S.snow > 0.5 ? hem * 0.8 : 0);
     else if (k === 'bear') {
       if (S.season === 'spring') s = o + w * 0.5 + hem * 0.4;                // first green, the wet coves

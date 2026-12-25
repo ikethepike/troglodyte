@@ -44,6 +44,7 @@ import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
 import { Wildfire } from './game/wildfire.js';
+import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
 import { UI, SITE_NAME } from './game/ui.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
@@ -167,6 +168,7 @@ class Game {
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
+    this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
     this.far = new FarLand(this);
     this.beacons = new Beacons(this);
     this.ui = new UI(this);
@@ -236,6 +238,7 @@ class Game {
     }
     this.env.sunField.init();
     this.fire.buildFuels(); // (now, while the world is being made: the first time anything burns is no time to work out the whole range's fuels)
+    this.blowdown.old();
     this.far.init();
     this.beacons.init();
     this.work.init();
@@ -1201,6 +1204,7 @@ class Game {
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
+        if ((woke = this.blowdown.update(dt))) break;
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -1356,7 +1360,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON();
@@ -1397,7 +1401,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1604,6 +1608,7 @@ class Game {
     this.snakes.update(dt);
     this.fauna.update(dt);
     this.aftermath.update(dt);
+    this.blowdown.update(dt);
     this.structures.update(dt);
     this.collapse.update(dt);
     this.floodWreck.update(dt);

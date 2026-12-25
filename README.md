@@ -535,6 +535,13 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
+### Blowdown (`src/game/blowdown.js`)
+A big storm also lays over whole stands at once, 80 to 160 m long, all one way, anywhere on the map: on slopes that face the wind, the shoulders of ridges and soaked flats where the roots are shallow. A world begins with a few old ones.
+- **As you find it:** root plates on edge upwind, trunks lying downwind, snapped stems and their logs, a tree left standing here and there, and tops to push through. The trees are the chunk's own, laid over the same way each time it loads.
+- **As fuel** (`wildfire.js` `model`): the first season it is green and holds a fire back. From the next dry season on it is the heaviest fuel in the woods, open to the sun and wind: a ground fire that creeps into it comes out as a crown fire, throwing embers. Fire uses it up; left alone it rots down over four or five years.
+- **As cover:** tops to browse, then briars and sprouts, and a tangle no coyote can run in, so rabbits thicken there and deer lie up in it (`population.js` `gap`).
+- `tools/blowtest.mjs` lays one down, photographs it, and sets the same fire to it bare, green and cured.
+
 ### Homeplaces (`src/world/landmarks.js`)
 
 Old homeplaces are built the way people here built them. The house faces down the hollow toward the water and is one of:
@@ -1014,6 +1021,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `blowtest.mjs`: a stand laid over by a storm: how many went down, the same fire run into it bare, green and cured, the rabbits it holds, and the save
 - `landview.mjs`: photographs landforms at eye height (KIND=cliff: the tallest faces, square on from across the hollow; gorge: from the gorge floor looking upstream; shoal: from the bank) and reports how steep the drawn ground stands
 - `fallaudit.mjs`: every waterfall as drawn against the water and ground around it, at normal flow, in flood and in drought (veil top against the creek at the lip, foam against the pool, the veil's foot, the wet width beside the veil, the ledge's height in the ground, the pool's depth, veil inside the drawn ground), and photographs from downstream, the side and above the lip
 - `treeaudit.mjs`: every canopy tree around several kinds of place, for each detail level: trunk feet standing off the ground, trunks in water or on a road or the railroad, and each species' near, mid and far models compared in height and crown

@@ -85,9 +85,12 @@ export class Ecology extends Web {
   }
   // burn scars (and what is alight this minute), a row of the map at a time
   scars() {
-    const st = this.game.fire.state, j = this.row, q = GRID / EN;
+    const st = this.game.fire.state, j = this.row, q = GRID / EN, D = this.game.blowdown;
     for (let i = 0; i < EN; i++) {
-      let b = 0;
+      let b = 0, w = 0;
+      // (a blowdown: tops to browse and a tangle to hide in at once, briars and sprouts up through it after)
+      if (D?.patches.length) for (let v = 0; v < q; v++) for (let u = 0; u < q; u++) w += D.left((j * q + v) * GRID + i * q + u);
+      this.gap[j * EN + i] = w / (q * q);
       for (let v = 0; v < q; v++) for (let u = 0; u < q; u++) if (st[(j * q + v) * GRID + i * q + u] >= 2) b += st[(j * q + v) * GRID + i * q + u] === 3 ? 1.6 : 0.6; // (black ground is poor feed; the green flush after it is the best there is)
       this.burn[j * EN + i] = Math.min(1.6, b / (q * q));
     }
