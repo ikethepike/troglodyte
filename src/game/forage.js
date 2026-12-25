@@ -490,7 +490,7 @@ export class Forage {
           if (dx * dx + dy * dy + dz * dz < tg.r * tg.r) { s.hitTree = true; v.multiplyScalar(0.3); this.shake(tg, s); break; }
         }
         const gy = height(p.x, p.z);
-        if (p.y - gy < 1.2 && v.y < 0) {
+        if (p.y - gy < 8 && v.y < 0) { // (deep water stands well above its bed: the surface is what a stone meets first)
           const w = waterAt(p.x, p.z);
           if (w && w.level > gy + 0.04 && p.y <= w.level) {
             const hs = Math.hypot(v.x, v.z), ang = Math.atan2(-v.y, hs);

@@ -170,6 +170,38 @@ class Heap {
 
 const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 
+// Running water leaves nothing undrained, so a range worn by it alone has no ponds. What makes one is an accident: a
+// slump that left a hollow behind its toe, a cut-off bend, a spring's basin on a bench. A dozen or so are sunk into the
+// gentlest low ground, away from the big river: a shallow lobed bowl whose water stands at the lowest place on its rim.
+function hollowPonds(H, D, corridor, seed) {
+  const N = GRID, rnd = mulberry32(seed + 1207), at = [], tries = [];
+  const hAt = (x, y) => H[clamp(Math.round(y), 0, N - 1) * N + clamp(Math.round(x), 0, N - 1)];
+  for (let t = 0; t < 9000; t++) {
+    const x = 14 + rnd() * (N - 28), y = 14 + rnd() * (N - 28), h = hAt(x, y), R = 2.7 + rnd() * 1.7;
+    let lo = 1e9, hi = -1e9, far = 0;
+    for (let a = 0; a < 12; a++) { const c = Math.cos(a * 0.5236), s = Math.sin(a * 0.5236), q = hAt(x + c * (R + 0.8), y + s * (R + 0.8)); lo = Math.min(lo, q); hi = Math.max(hi, q); far += hAt(x + c * 11, y + s * 11) / 12; }
+    if (hi - lo > 7 || far < h + 2) continue; // (level enough to hold it, and with higher ground about it: not on a crest)
+    const wx = -HALF + (x + 0.5) * CELL, wz = -HALF + (y + 0.5) * CELL;
+    if (corridor.some((p) => Math.hypot(p.x - wx, p.z - wz) < 190)) continue;
+    tries.push({ x, y, R, lo, k: (hi - lo) * (0.7 + rnd() * 0.6) });
+  }
+  tries.sort((a, b) => a.k - b.k);
+  const want = 11 + Math.floor(rnd() * 6);
+  for (const p of tries) {
+    if (at.length >= want) break;
+    if (at.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 36)) continue; // (300 m apart or more)
+    at.push(p);
+    const e = 0.75 + rnd() * 0.25, th = rnd() * 3.14, ph = rnd() * 6.28, deep = 2.2 + rnd() * 1.6, M = Math.ceil(p.R * 1.7) + 1;
+    for (let y = Math.floor(p.y - M); y <= p.y + M; y++) for (let x = Math.floor(p.x - M); x <= p.x + M; x++) {
+      const dx = x - p.x, dy = y - p.y, u = dx * Math.cos(th) + dy * Math.sin(th), v = (dy * Math.cos(th) - dx * Math.sin(th)) / e, a = Math.atan2(v, u);
+      const d = Math.hypot(u, v) / (p.R * (1 + 0.14 * Math.sin(a * 2 + ph) + 0.08 * Math.sin(a * 3 - ph)));
+      if (d >= 1.5) continue;
+      const k = y * N + x, bowl = p.lo + (d < 1 ? -deep * (1 - d * d) : (d - 1) * (2 + (d - 1) * 14)); // (a low shore, and the bank laid back behind it)
+      if (H[k] > bowl) H[k] = bowl;
+      for (let j = 0; j < 4; j++) D[(y * 2 + (j >> 1)) * N * 2 + x * 2 + (j & 1)] = 0; // (none of the finer spurs in it)
+    }
+  }
+}
 function fill(H) {
   const N = GRID, F = new Float64Array(H), done = new Uint8Array(N * N); // f64: the epsilon gradient must survive across wide flats
   const heap = new Heap(N * N);
@@ -295,6 +327,7 @@ export function generateWorld(seed, progress) {
   const geo = makeGeology(seed);
   const { H, D, corridor } = growRange(seed, geo, progress);
   progress?.('cutting the cliffs', 0.71);
+  hollowPonds(H, D, corridor, seed);
   const H0 = Float32Array.from(H); // (the ground before the strata weathered: worldgen sample() weathers it again, finer)
   weatherStrata(H, geo);
   progress?.('filling the hollows', 0.72);

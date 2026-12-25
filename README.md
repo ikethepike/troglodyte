@@ -364,7 +364,7 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
 4. **Strata.** Sandstone beds stand up as cliff bands and shale wears back into benches, following the folded structure. A ledge comes and goes along its bed as it weathers. Ground steeper than about 50° can't be walked up.
    - **The big river:** it drains about 220 km² beyond the map and cuts a water gap through the ridges, entering at the south edge and flowing north past the railroad. It is about 35 m wide and over your head. Cross it at the shallow riffle fords, or swim it.
 5. **Depression filling.** The terrain is filled in double precision so every cell drains off the map (priority-flood: Barnes, Lehman & Mulla 2014).
-6. **Lakes and flats.** Only small, shallow basins stay as ponds. Larger basins become sediment-filled bottomland, which is credible for unglaciated mountains.
+6. **Lakes and flats.** Running water leaves nothing undrained, so a dozen or so hollows (old slumps, cut-off bends) are sunk into gentle low ground for ponds (`hollowPonds`). Only small, shallow basins stay as ponds. Larger basins become sediment-filled bottomland, which is credible for unglaciated mountains.
 7. **Flat resolution.** On filled flats, flow converges into one channel instead of combing into straight parallel lines.
 8. **Drainage network.** Flow directions, flow accumulation and Strahler stream order.
    - **Channel heads:** a channel starts where drainage area × slope² crosses a threshold (Montgomery & Dietrich). Above that point, water moves through the soil; on sediment flats it moves as sheet flow.
