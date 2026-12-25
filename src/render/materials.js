@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SLICK_GLSL } from '../world/slick.js';
 
 // Global shader uniforms shared by every patched material.
 export const G = {
@@ -29,6 +30,7 @@ export const G = {
   uTorchP: { value: new THREE.Vector4() }, // the torch: where (xyz) and whether lit (w)
   uSnow: { value: 0 },        // ground snow cover 0..1
   uSnowLine: { value: 9999 }, // altitude above which snow lies
+  uCrust: { value: 0 },       // snow frozen hard enough to skid on
   uWet: { value: 0 },         // surfaces darkened by rain
   uLeafTint: { value: new THREE.Vector3(1, 1, 1) }, // seasonal colour of foliage
   uPlayer: { value: new THREE.Vector3(0, -999, 0) },
@@ -407,12 +409,12 @@ export function makeTerrainMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nvarying float vTrail;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nattribute vec4 aWay;\nvarying vec3 vWay;\nvarying float vTrail;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail; vWay = aWay.xyz;');
     addSnowFrag(sh, true);
-    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uWash = G.uWash; sh.uniforms.uWorldInv = G.uWorldInv;
+    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uWash = G.uWash; sh.uniforms.uWorldInv = G.uWorldInv; sh.uniforms.uCrust = G.uCrust;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; float hPuddle;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; uniform float uCrust; varying vec3 vWay; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
         float leaf = smoothstep(0.62, 0.95, vn(vWPos.xz * 8.3 + 7.0)); // (a paler fleck here and there)
@@ -447,7 +449,28 @@ export function makeTerrainMaterial() {
           hPuddle *= 1.0 - clamp(uSnow * 2.0 * smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y), 0.0, 1.0);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35, hPuddle);
         }
-        float dE = distance(vWPos, uEye), nearK = (1.0 - smoothstep(16.0, 42.0, dE)) * (1.0 - face) * (1.0 - TRAILK * 0.8);
+        dE = distance(vWPos, uEye);
+        // the tread of a game trail: a hand or two wide, packed bare and dished, its edges broken by the leaves
+        // that drift into it; and either side of it the litter scuffed thin
+        hTread = 0.0;
+        if (vWay.y < 0.6) {
+          float off = abs(vWay.x * 4.0 + (vn(vWPos.xz * 0.6) - 0.5) * 0.35), rag = (vn(vWPos.xz * 3.7) - 0.5) * 0.3, on = (1.0 - smoothstep(0.35, 0.6, vWay.y)) * (1.0 - face);
+          hTread = (1.0 - smoothstep(0.24, 0.34 + dE * 0.006, off + rag)) * on * (1.0 - smoothstep(45.0, 95.0, dE));
+          float scuff = (1.0 - smoothstep(0.4, 1.3, off + rag)) * on;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.235, 0.145) * (0.8 + 0.35 * vn(vWPos.xz * 5.1)), hTread * 0.88);
+          diffuseColor.rgb *= 1.0 + 0.14 * scuff * (1.0 - hTread);
+        }
+        // slick ground: where a slope too steep to run on in the wet is slick (world/slick.js: the same patches that
+        // take your feet), it is dark with water and shines
+        hSlick = 0.0;
+        if (max(uWet, max(uGlaze, uCrust)) > 0.08 && dE < 90.0) {
+          float slope = sqrt(max(0.0, 1.0 - wn.y * wn.y)) / max(wn.y, 0.2), lies = clamp(uSnow * 2.0 * smoothstep(uSnowLine - 30.0, uSnowLine + 30.0, vWPos.y), 0.0, 1.0);
+          float s = max(max(uWet * 1.4 * max(uAutumn * 0.8, uBare) * vWay.z, uWet * 0.5) * (1.0 - lies), max(uGlaze * 2.2, uCrust * 0.5 * lies));
+          s *= slickHow(vWPos.xz) * mix(1.0, 0.2, 1.0 - smoothstep(0.7, 1.1, vWay.y * 4.0));
+          hSlick = smoothstep(0.2, 0.75, s) * smoothstep(0.24, 0.38, slope) * (1.0 - face) * (1.0 - smoothstep(55.0, 90.0, dE));
+          diffuseColor.rgb *= 1.0 - 0.38 * hSlick * (1.0 - lies);
+        }
+        float nearK = (1.0 - smoothstep(16.0, 42.0, dE)) * (1.0 - face) * (1.0 - TRAILK * 0.5) * (1.0 - hTread);
         if (nearK > 0.0) {
           float fresh = clamp(uAutumn * 1.5 - 0.35, 0.0, 1.0) * (1.0 - uBare * 0.75), lie = vSun.y * (0.3 + 0.6 * max(fresh, uBare));
           for (int L = 0; L < 3; L++) { // (lying over one another)
@@ -462,6 +485,11 @@ export function makeTerrainMaterial() {
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float wsh = texture2D(uWash, vWPos.xz * uWorldInv + 0.5).r; totalEmissiveRadiance += vec3(0.95, 0.84, 0.62) * wsh * 0.7; } // (a pale wash of ink over the country as it is fixed in your head)
+        if (hSlick > 0.0) { // (the sky in the wet of it: broken over the leaves, more the lower you look along it)
+          float gz = 1.0 - max(0.0, dot(normalize(vWN), normalize(uEye - vWPos))), far = smoothstep(4.0, 13.0, dE);
+          float gl = mix(smoothstep(0.66, 0.84, vn(vWPos.xz * vec2(21.0, 29.0)) * 0.8 + vn(vWPos.xz * 5.3 + 3.0) * 0.2), 0.12, far); // (a glint on the edge of a leaf here and there; past a few metres they run together)
+          totalEmissiveRadiance += uSkyCol * vec3(0.82, 0.98, 1.2) * hSlick * (0.03 + 0.3 * gz * gz * (0.6 + 0.8 * vn(vWPos.xz * 1.9 + 3.0)) + 0.34 * gl);
+        }
         if (hPuddle > 0.0) {
           vec2 rp = vWPos.xz * 9.0; float ring = sin(length(fract(rp) - 0.5) * 30.0 - uTime * 9.0 - h21(floor(rp)) * 6.283);
           totalEmissiveRadiance += uSkyCol * hPuddle * (0.55 + 0.25 * ring * smoothstep(0.4, 0.6, uWet) * step(0.6, h21(floor(rp) + floor(uTime * 1.3))));
@@ -474,7 +502,7 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain8';
+  m.customProgramCacheKey = () => 'terrain9';
   return m;
 }
 

@@ -24,7 +24,7 @@ const R = await page.evaluate(() => {
     for (let lap = 0; lap < 40; lap++) {
       P.spawn(S.x + S.gx * 12, S.z + S.gz * 12, 0); P.yaw = Math.atan2(S.gx, S.gz); P.sprain = 0; P.slipT = 0; P.stats.health = 100; P.stats.stamina = 100; P.vel.set(0, 0, 0); P.onGround = true; P.footing = 1; P.steepT = 0; P.slide = null; sinceSkid = -1;
       inp.down.clear(); keys.forEach((k) => inp.down.add(k));
-      for (let i = 0; i < 240; i++) { const x = P.pos.x, z = P.pos.z, sl = !!P.slide; if (sinceSkid >= 0) sinceSkid += 1 / 60;
+      for (let i = 0; i < 240 || (P.slide && i < 900); i++) { const x = P.pos.x, z = P.pos.z, sl = !!P.slide; if (sinceSkid >= 0) sinceSkid += 1 / 60;
         // (someone who takes the hint: half a second after a skid they are walking, for a second)
         if (heed) { if (sinceSkid > 0.5 && sinceSkid < 1.5) inp.down.delete('ShiftLeft'); else inp.down.add('ShiftLeft'); } if (sinceSkid > 1.5 && (heed || P.footing > 0.95)) sinceSkid = -1;
         P.update(1 / 60, inp); const d = Math.hypot(P.pos.x - x, P.pos.z - z); dist += d; if (sl) { slid += d; vmax = Math.max(vmax, d * 60); } }
@@ -41,6 +41,30 @@ const R = await page.evaluate(() => {
     run('glaze, running down', () => { base(); env.glaze = 0.6; }, ['KeyW', 'ShiftLeft']),
   ] };
 });
+// a trunk to catch hold of: sent down the hill towards one with E held, and without
+R.grab = await page.evaluate(async () => {
+  const g = game, P = g.player, inp = g.input, G = window.__G; g.env.glaze = 0; G.uWet.value = 0.9;
+  let best = null; g.godMode = true;
+  for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); if (i > 4 && g.chunks.loadedFraction() > 0.9) break; } // (the woods round the slope the runs were on)
+  g.godMode = false; G.uWet.value = 0.9;
+  for (const c of g.chunks.chunks.values()) for (const o of c.colliders || []) {
+    if (o.kind || !o.nat || o.rock || o.box || o.r > 0.6 || o.r < 0.1 || (o.y1 !== undefined && o.y1 < WG.groundAt(o.x, o.z) + 1.5)) continue;
+    const gx = (WG.groundAt(o.x + 1.5, o.z) - WG.groundAt(o.x - 1.5, o.z)) / 3, gz = (WG.groundAt(o.x, o.z + 1.5) - WG.groundAt(o.x, o.z - 1.5)) / 3, sl = Math.hypot(gx, gz);
+    if (sl > 0.3 && sl < 0.75 && (!best || Math.abs(sl - 0.5) < Math.abs(best.sl - 0.5))) best = { o, ux: -gx / sl, uz: -gz / sl, sl };
+  }
+  if (!best) { const cs = [...g.chunks.chunks.values()], all = cs.flatMap((c) => c.colliders || []); return { err: 'no tree on a slope here', chunks: cs.length, n: all.length, kinds: all.reduce((a, o) => { const k = `${o.kind}${o.rock ? 'r' : ''}${o.nat ? 'n' : ''}${o.y1 !== undefined ? 'y' : ''}`; a[k] = (a[k] || 0) + 1; return a; }, {}), at: [P.pos.x, P.pos.z] }; }
+  const go = (hold) => {
+    const { o, ux, uz } = best, off = o.r + 1.0; // (passing it at arm's length)
+    P.spawn(o.x - ux * 3 - uz * off, o.z - uz * 3 + ux * off, 0); P.yaw = Math.atan2(-ux, -uz); P.stats.health = 100; P.stats.stamina = 100; P.onGround = true; P.slide = null; P.slipT = 0; P.grabT = 0; P.sprain = 0; P.getupT = 0;
+    P.vel.set(ux * 4, 0, uz * 4); P.startSlide({ how: 'on the wet leaves' }); const h0 = P.stats.health;
+    inp.down.clear(); if (hold) inp.down.add('KeyE');
+    const x0 = P.pos.x, z0 = P.pos.z; let t = 0; while (P.slide && t < 8) { P.update(1 / 60, inp); t += 1 / 60; }
+    inp.down.clear(); return { t: +t.toFixed(2), m: +Math.hypot(P.pos.x - x0, P.pos.z - z0).toFixed(1), hurt: +(h0 - P.stats.health).toFixed(1) };
+  };
+  return { slope: +best.sl.toFixed(2), held: go(true), not: go(false) };
+});
+// the ground: slick where it shines, hardly at all on a trail
+R.trail = await page.evaluate(() => { const T = WG.W().trails || []; return { n: T.length, km: +(T.reduce((a, t) => a + t.slice(1).reduce((b, p, i) => b + Math.hypot(p.x - t[i].x, p.z - t[i].z), 0), 0) / 1000).toFixed(1) }; });
 console.log(JSON.stringify(R, null, 1));
 const r = R.runs || []; let bad = 0; const chk = (n, ok) => { console.log(ok ? 'ok  ' : 'FAIL', n); if (!ok) bad++; };
 chk('dry summer ground holds', r[0]?.falls === 0);
@@ -52,5 +76,7 @@ chk('crouched, you keep your feet', r[3]?.falls === 0);
 chk('glaze puts a runner down', r[5]?.falls >= 2);
 chk('a fall takes you down the hill (metres slid per fall on wet leaves)', r[1]?.slidPerFall > 2);
 chk('…and not to the bottom of it', r[1]?.slidPerFall < 40);
+chk('a tree caught hold of stops you (E held)', R.grab?.held && R.grab.held.m < 4.5 && R.grab.held.t < R.grab.not.t);
+chk('the country has its trails', R.trail.n > 40);
 chk('no page errors', !errs.length); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
 await browser.close(); process.exit(bad ? 1 : 0);

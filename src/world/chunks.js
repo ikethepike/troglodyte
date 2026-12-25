@@ -202,6 +202,7 @@ export class ChunkManager {
     g.setAttribute('normal', new THREE.BufferAttribute(d.terr.nrm, 3));
     g.setAttribute('color', new THREE.BufferAttribute(d.terr.col, 3));
     g.setAttribute('aTrail', new THREE.BufferAttribute(d.terr.trl, 1));
+    g.setAttribute('aWay', new THREE.BufferAttribute(d.terr.way, 4, true));
     if (d.terr.hole) {
       const N = SEG + 1, idx = [];
       for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {

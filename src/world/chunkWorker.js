@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, drainDist, coalAt, inFootprint } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -45,9 +45,9 @@ function terrainColor(x, z, nx, ny, nz, inf, out) {
   if (rl > 0) { const cind = smoothstep(-0.1, 0.5, noiseC(x * 0.21, z * 0.21)) * 0.6, gv = 0.44 + noiseD(x * 2.1, z * 2.1) * 0.05 - cind * 0.14; r += (gv * 1.02 - r) * rl * 0.9; g += (gv * 0.96 - g) * rl * 0.9; b += (gv * 0.88 - b) * rl * 0.9; }
   const rd = inf.road * (1 - rl);
   if (rd > 0) { const rut = 1 - 0.35 * Math.exp(-(((inf.roadD - 0.9) / 0.32) ** 2)) + 0.12 * (1 - smoothstep(0, 0.5, inf.roadD)); r += (0.52 * rut - r) * rd * 0.8; g += (0.42 * rut - g) * rd * 0.8; b += (0.28 * rut - b) * rd * 0.8; }
-  // game trails: a narrow tread of packed, bare earth
+  // game trails: a narrow tread of packed, bare earth (the line of it is the shader's: materials.js; this is the scuffed ground by it)
   const td = trailDist(x, z);
-  if (td < 1.4) { const t = (1 - smoothstep(0.3, 1.4, td)) * 0.75; r += (0.5 - r) * t; g += (0.38 - g) * t; b += (0.26 - b) * t; }
+  if (td < 1.4) { const t = (1 - smoothstep(0.3, 1.4, td)) * 0.3; r += (0.5 - r) * t; g += (0.38 - g) * t; b += (0.26 - b) * t; }
   // the spray of a waterfall keeps the rock and soil round its pool dark and wet
   const sp = inf.spray || 0;
   if (sp > 0) { r += (0.16 - r) * sp * 0.75; g += (0.14 - g) * sp * 0.7; b += (0.11 - b) * sp * 0.7; }
@@ -89,7 +89,7 @@ function buildTerrain(cx, cz) {
     sample(x0 + (i - 1) * step, z0 + (j - 1) * step, o);
     hs[j * Mx + i] = o.h; infos[j * Mx + i] = o;
   }
-  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N);
+  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N), way = new Int8Array(N * N * 4);
   const c3 = [0, 0, 0];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const k = (j + 1) * Mx + (i + 1), o = (j * N + i) * 3;
@@ -100,14 +100,17 @@ function buildTerrain(cx, cz) {
     nrm[o] = nx; nrm[o + 1] = ny; nrm[o + 2] = nz;
     terrainColor(x, z, nx, ny, nz, infos[k], c3);
     col[o] = c3[0]; col[o + 1] = c3[1]; col[o + 2] = c3[2];
-    trl[j * N + i] = Math.max(infos[k].road || 0, 1 - smoothstep(0.3, 1.3, trailDist(x, z)));
+    const td = trailSide(x, z), wo = (j * N + i) * 4;
+    trl[j * N + i] = Math.max(infos[k].road || 0, 1 - smoothstep(0.3, 1.3, Math.abs(td)));
+    // (for the tread and the wet: how far off the trail and on which side, 4 m full scale; the trees overhead)
+    way[wo] = clamp(td / 4, -1, 1) * 127; way[wo + 1] = Math.min(1, Math.abs(td) / 4) * 127; way[wo + 2] = clamp(forestDensity(x, z), 0, 1) * 127;
   }
   // leave the ground open over cave mouths
   let hole = null;
   for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
     if (caveHole(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step)) { (hole ||= new Uint8Array(SEG * SEG))[j * SEG + i] = 1; }
   }
-  return { pos, nrm, col, hole, trl };
+  return { pos, nrm, col, hole, trl, way };
 }
 
 class Bucket {
@@ -931,7 +934,7 @@ function buildChunk(cx, cz) {
   for (const t in SETTLE) { const Bk = B[t]; if (!Bk) continue; for (let n = 0, N = Bk.m.length / 16; n < N; n++) settle(Bk, t, n, Gd); }
 
   const inst = {};
-  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer];
+  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer, terr.way.buffer];
   // ---- the tops of rocks, stumps and fallen trunks, as they now lie: ground to stand on (rocktops.js)
   const caps = [];
   if (GEO) for (const t of TOPPED) {
