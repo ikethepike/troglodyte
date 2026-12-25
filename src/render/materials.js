@@ -175,8 +175,8 @@ varying vec3 vWPos;
 attribute vec4 aLimb1, aLimb2; attribute vec2 aSwing; // (the joints a corner hangs from, how far it turns about each, and where each is in its swing: world/flora.js hang)
 // turned about a joint toward the push F: nothing end-on to it, most across it, and never stretched
 vec3 hinge(vec3 p, vec4 L, vec3 F){
-  vec3 o = L.xyz * 40.0, v = p - o, r = cross(v, F) * (L.w / max(length(v), 1e-4)); float a = length(r);
-  return a < 1e-5 ? p : o + v * cos(a) + cross(r / a, v) * sin(a);
+  vec3 o = L.xyz * 40.0, v = p - o, r = cross(v, F) * (L.w / max(length(v), 1e-4)); float a2 = dot(r, r);
+  return o + v * (1.0 - a2 * 0.5) + cross(r, v) * (1.0 - a2 / 6.0); // (sine and cosine of a small turn)
 }
 #endif
 float easeBack(float x){ float c1=1.70158; float c3=c1+1.0; float y=x-1.0; return 1.0 + c3*y*y*y + c1*y*y; }
@@ -221,6 +221,10 @@ vBand = vec2(0.0, 1.0);
     float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
     pp = clamp((R * (0.75 + iRand * 0.5) - dEye) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);
     vBand.y = pp;
+    if (iMode > 2.05) { // (a shrub with two models: they meet halfway to where the trees' do)
+      float a = clamp((uLod.x * 0.5 - dEye) / 5.0 + 0.5, 0.0, 1.0);
+      if (iMode < 2.15) vBand.y = min(pp, a); else vBand.x = a;
+    }
     float up = mix(0.82, 1.0, pp * pp * (3.0 - 2.0 * pp)); transformed *= up; grow *= up;
   }
   #ifdef IMPOSTOR
@@ -230,6 +234,9 @@ vBand = vec2(0.0, 1.0);
     #define PY position.y
   #endif
   float hgt = max(PY, 0.0);
+  // (what doesn't sway, the rocks and logs, has none of this to work out; nor has what won't be drawn)
+  #ifdef SWAYS
+  if (!(POP_GONE)) {
   float wsp = length(uWind);
   // gusts roll across the forest as waves travelling downwind; each plant leans with the wind,
   // bends further in a gust and sways about that; outer branches lag a little
@@ -244,19 +251,25 @@ vBand = vec2(0.0, 1.0);
   float bend = 0.4 + gust * 0.95 + sin(ph) * 0.3 + sin(ph * 2.3) * 0.1;
   windOff = uWind * bend * hgt * hgt * uSwayK;
   #ifdef FLEX
-  if (aLimb1.w + aLimb2.w > 1e-4) {
+  // (the branches' own swing is let go by the edge of the full model, where it is a pixel or so, and the great limbs' by
+  // the edge of the light one: the picture beyond it only leans)
+  float give2 = 1.0 - smoothstep(uLod.x - 16.0, uLod.x - 4.0, dEye), give1 = 1.0 - smoothstep(uLod.z - 40.0, uLod.z - 12.0, dEye);
+  if (aLimb1.w > 1e-4 && give1 > 0.0) {
     // the limbs, each about its own joint: pressed downwind, more in a gust, and swinging there in time of their own,
     // up and down as well as along, the great limbs slowly and the branches on them quicker. (In the tree's own frame;
     // a gale presses less than in proportion, for what bends out of the wind catches less of it)
     mat3 iR = mat3(instanceMatrix);
     vec3 wm = (vec3(uWind.x, 0.0, uWind.y) * iR) / length(iR[1]); wm *= 1.35 / (1.0 + 0.35 * wsp);
-    float wl = length(wm), t = uTime * FLEX, lively = 0.25 + 0.4 * gust;
-    float p1 = aSwing.x * 6.2831 + iRand * 40.0, p2 = aSwing.y * 6.2831 + iRand * 23.0;
+    float wl = length(wm), t = uTime * FLEX, lively = 0.25 + 0.4 * gust, p1 = aSwing.x * 6.2831 + iRand * 40.0;
     vec3 F1 = wm * (0.3 + gust * 0.8 + lively * (sin(t * 1.9 + p1) * 0.65 + sin(t * 2.9 + p1 * 1.7) * 0.35));
     F1.y += wl * lively * (sin(t * 1.6 + p1 * 1.3) * 0.65 + sin(t * 2.5 + p1 * 2.1) * 0.35);
-    vec3 F2 = wm * (0.25 + gust * 0.7 + lively * 1.3 * (sin(t * 3.7 + p2) * 0.6 + sin(t * 5.3 + p2 * 1.7) * 0.4));
-    F2.y += wl * lively * 1.3 * (sin(t * 3.1 + p2 * 1.3) * 0.6 + sin(t * 4.6 + p2 * 2.1) * 0.4);
-    transformed += (hinge(hinge(position, aLimb2, F2), aLimb1, F1) - position) * grow;
+    vec3 q = position;
+    if (aLimb2.w > 1e-4 && give2 > 0.0) {
+      float p2 = aSwing.y * 6.2831 + iRand * 23.0;
+      vec3 F2 = wm * (0.25 + gust * 0.7 + lively * sin(t * 3.7 + p2)); F2.y += wl * lively * sin(t * 4.6 + p2 * 1.7);
+      q = hinge(q, aLimb2, F2 * give2);
+    }
+    transformed += (hinge(q, aLimb1, F1 * give1) - position) * grow;
   }
   #endif
   #ifdef USE_MAP
@@ -265,6 +278,8 @@ vBand = vec2(0.0, 1.0);
       float fl = sin(uTime * 9.0 + dot(position, vec3(3.1, 2.7, 1.9)) + iRand * 20.0) * 0.035 * (0.25 + wsp * (0.6 + gust));
       windOff += vec2(fl, fl * 0.7) * min(1.0, hgt * 0.5);
     }
+  #endif
+  }
   #endif
 #endif
 `;
@@ -339,7 +354,7 @@ const LEAF_FRAG = /* glsl */`
   #endif
 `;
 
-const BAREK = { tree: 1, bush: 0.3, tall: 0.75, flora: 0.75 }; // (the laurel and rhododendron are evergreen)
+const BAREK = { tree: 1, bush: 0.3, young: 0.3, tall: 0.75, flora: 0.75 }; // (the laurel and rhododendron are evergreen)
 export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow = true, leaf = false, push = 0) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uPlayer = G.uPlayer;
@@ -357,7 +372,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uHideR = G.uHideR;
     sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.x >= vBand.y)\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.x >= vBand.y)\n' + (sway ? '#define SWAYS\n' : '') + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vIRand;\nvarying float vBloom;\nvarying vec2 vBand;\n')
@@ -385,7 +400,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst5' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst7' + sway + key + push;
   return mat;
 }
 
@@ -680,7 +695,7 @@ function depthMat(sway, map = null, bare = 0) {
     for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n' + HEAD)
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n' + (sway ? '#define SWAYS\n' : '') + HEAD)
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };
@@ -688,7 +703,7 @@ function depthMat(sway, map = null, bare = 0) {
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.y < 0.5) discard; // (not yet inked in: no shadow yet)')
       .replace('#include <alphatest_fragment>', BARE_FRAG + '\n#include <alphatest_fragment>');
   };
-  m.customProgramCacheKey = () => 'depth4' + sway + (map ? 'm' : '') + bare;
+  m.customProgramCacheKey = () => 'depth5' + sway + (map ? 'm' : '') + bare;
   return m;
 }
 export const DEPTH = {};
@@ -699,6 +714,7 @@ export function initMaterials(leafAtlas) {
   MATS.flora = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.35, null, 'flora', true, true, 0.8);
   MATS.tall = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.12, null, 'tall', true, true, 0.55);
   MATS.bush = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.04, null, 'bush', true, true, 0.45);
+  MATS.young = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.04, null, 'young', true, true, 0.45); // (a bush with limbs to bend)
   MATS.static = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'static');
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
@@ -706,9 +722,9 @@ export function initMaterials(leafAtlas) {
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
-  DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0);
+  DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.young = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0);
   // (what has limbs to bend, and how quick they are against a great tree's)
-  for (const [k, f] of [['tree', '1.0'], ['bush', '1.6']]) for (const m of [MATS[k], DEPTH[k]]) m.defines = { ...m.defines, FLEX: f };
+  for (const [k, f] of [['tree', '1.0'], ['young', '1.6']]) for (const m of [MATS[k], DEPTH[k]]) m.defines = { ...m.defines, FLEX: f };
   for (const k of Object.keys(DEPTH)) MATS[k].userData.depth = k; // (the small ground plants cast none)
   return MATS;
 }

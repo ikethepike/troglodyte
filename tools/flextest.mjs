@@ -7,13 +7,13 @@
 import * as THREE from 'three';
 import { buildFlora } from '../src/world/flora.js';
 const F = buildFlora(), S = 40, V = (x, y, z) => new THREE.Vector3(x, y, z);
-const hinge = (p, o, w, f) => { const v = p.clone().sub(o), r = v.clone().cross(f).multiplyScalar(w / Math.max(v.length(), 1e-4)), a = r.length(); if (a < 1e-5) return p.clone(); r.divideScalar(a); return v.clone().multiplyScalar(Math.cos(a)).addScaledVector(r.cross(v), Math.sin(a)).add(o); };
+const hinge = (p, o, w, f) => { const v = p.clone().sub(o), r = v.clone().cross(f).multiplyScalar(w / Math.max(v.length(), 1e-4)), a2 = r.lengthSq(); return v.clone().multiplyScalar(1 - a2 / 2).addScaledVector(r.cross(v), 1 - a2 / 6).add(o); };
 const { sin } = Math;
 function bend(g, i, wsp, t, gust = 1) {
   const A = g.attributes.aLimb1, B = g.attributes.aLimb2, p = V().fromBufferAttribute(g.attributes.position, i), wl = wsp * 1.35 / (1 + 0.35 * wsp), l = 0.25 + 0.4 * gust;
   const C = g.attributes.aSwing, p1 = C.getX(i) * 6.2831, p2 = C.getY(i) * 6.2831;
   const F1 = V(wl * (0.3 + gust * 0.8 + l * (sin(t * 1.9 + p1) * 0.65 + sin(t * 2.9 + p1 * 1.7) * 0.35)), wl * l * (sin(t * 1.6 + p1 * 1.3) * 0.65 + sin(t * 2.5 + p1 * 2.1) * 0.35), 0);
-  const F2 = V(wl * (0.25 + gust * 0.7 + l * 1.3 * (sin(t * 3.7 + p2) * 0.6 + sin(t * 5.3 + p2 * 1.7) * 0.4)), wl * l * 1.3 * (sin(t * 3.1 + p2 * 1.3) * 0.6 + sin(t * 4.6 + p2 * 2.1) * 0.4), 0);
+  const F2 = V(wl * (0.25 + gust * 0.7 + l * sin(t * 3.7 + p2)), wl * l * sin(t * 4.6 + p2 * 1.7), 0);
   const at = (Q) => V(Q.getX(i) * S, Q.getY(i) * S, Q.getZ(i) * S);
   return hinge(hinge(p, at(B), B.getW(i), F2), at(A), A.getW(i), F1);
 }

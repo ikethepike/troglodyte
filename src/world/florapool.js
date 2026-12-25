@@ -13,6 +13,7 @@ import { TREES, UNDER, ROCKS, GROUND, PICKUPS, MAT_OF, SEASONAL } from './floraD
 //   near    every limb and spray             to about 48 m
 //   light   a fifth of the triangles         to about 120 m
 //   card    a picture of the tree on a quad  beyond (render/impostors.js), every kind of tree in one draw
+// The shrubs that fill the understory have the first two, meeting at half that distance.
 // Where two models meet both are drawn for a few metres of distance, one through a stipple and the other through its
 // complement (materials.js vBand): no tree is ever switched, whichever way you walk, and nothing keeps time for it.
 // The nearest chunks are written first, so what hides is drawn before what it hides.
@@ -117,6 +118,7 @@ export class FloraPool {
     live.sort((a, b) => a._d - b._d);
     const reach = G.uShadowK.value.x, cast = all && this.shadowMap?.enabled, pop = G.uPopDist.value;
     const n1 = D1 + 4 + STEP, m0 = D1 - 4 - STEP, m1 = D2 + 9 + STEP, f0 = D2 - 9 - STEP;
+    const s0 = D1 / 2 - 2.5 - STEP, s1 = D1 / 2 + 2.5 + STEP; // (where a shrub's two models meet)
     let total = 0;
     for (const { t, k } of this.kinds) {
       if (this.without?.test(t)) continue;
@@ -125,8 +127,9 @@ export class FloraPool {
       if (!geo) continue;
       if (!geo.boundingSphere) geo.computeBoundingSphere();
       const gs = geo.boundingSphere, gy = gs.center.y, gr = gs.radius + Math.hypot(gs.center.x, gs.center.z) + 1;
-      const lightG = k === 0 ? (bare ? F.bare1[t] : F.lod1[t]) || geo : geo;
-      const NL = this.list(this.lists, t, geo, mat, t, false), ML = k === 0 ? this.list(this.lists, t + ':1', lightG, mat, t, false) : null;
+      const two = k === 1 && !bare && F.lod1[t]; // (a shrub with a light model of its own)
+      const lightG = k === 0 ? (bare ? F.bare1[t] : F.lod1[t]) || geo : two || geo;
+      const NL = this.list(this.lists, t, geo, mat, t, false), ML = k === 0 || two ? this.list(this.lists, t + ':1', lightG, mat, t, false) : null;
       const CL = cast && k < 3 && mat.userData.depth ? this.list(this.casts, t, lightG, mat, t, true) : null;
       const FL = k === 0 ? this.list(this.lists, 'cards', this.imp.geo, this.imp.mat, 'cards', false) : null, tile = k === 0 ? this.imp.index[t] : 0;
       // how far its kind is drawn at all, and how far out one could still shade what the map covers
@@ -147,6 +150,7 @@ export class FloraPool {
           const s = Math.max(Math.abs(m[o + 5]), Math.hypot(m[o], m[o + 2]));
           if (!seen(m[o + 12] + m[o + 4] * gy, m[o + 13] + gy * m[o + 5], m[o + 14] + m[o + 6] * gy, gr * s + d * SLACK + STEP)) continue;
           total++;
+          if (two) { if (d < s1) this.put(NL, m, o, col, q, 2.1); if (d > s0) this.put(ML, m, o, col, q, 2.2); continue; }
           if (k !== 0) { this.put(NL, m, o, col, q, mode); continue; }
           if (d < n1) this.put(NL, m, o, col, q, 0.1);
           if (d > m0 && d < m1) this.put(ML, m, o, col, q, 0.2);
