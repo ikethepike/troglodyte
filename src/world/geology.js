@@ -10,10 +10,21 @@
 import { makeSimplex, mulberry32, clamp, smoothstep, lerp } from '../util/noise.js';
 
 export const ROCK = { SANDSTONE: 0, SHALE: 1, LIMESTONE: 2, CRYSTALLINE: 3 };
+// What each of those four classes is, looked at closely. The classes shape the land (cliffs, benches, caves,
+// shoals); the kinds only say what the rock is and what it looks like, so they can be told apart without moving
+// a stone of any world already made. [name, the colour of a clean face]
+export const KINDS = [
+  ['sandstone', [0.78, 0.68, 0.5]], ['conglomerate', [0.7, 0.6, 0.46]], ['grey shale', [0.36, 0.34, 0.31]], ['red mudstone', [0.5, 0.29, 0.21]],
+  ['limestone', [0.7, 0.69, 0.64]], ['dolomite', [0.71, 0.63, 0.49]], ['chert', [0.33, 0.31, 0.31]], ['coal', [0.07, 0.065, 0.06]],
+  ['granite', [0.7, 0.6, 0.54]], ['gneiss', [0.55, 0.53, 0.5]], ['greenstone', [0.37, 0.43, 0.35]],
+];
+export const KIND = { SANDSTONE: 0, CONGLOMERATE: 1, SHALE: 2, MUDSTONE: 3, LIMESTONE: 4, DOLOMITE: 5, CHERT: 6, COAL: 7, GRANITE: 8, GNEISS: 9, GREENSTONE: 10 };
 // one depositional cycle, bottom to top: [rock, thickness in the landscape (m), share of the
 // original slope it takes up — hard rock squeezes into a steep face, soft rock spreads out]
 const CYCLE = [[ROCK.SHALE, 12, 16], [ROCK.LIMESTONE, 20, 22.5], [ROCK.SHALE, 14, 19], [ROCK.SANDSTONE, 15, 2.5]]; // (the caprock: a massive bed that stands as rimrock)
-const PERIOD = CYCLE.reduce((a, c) => a + c[1], 0); // 56 m
+const PERIOD = CYCLE.reduce((a, c) => a + c[1], 0); // 61 m
+// where the kinds lie in a cycle, in metres up from its foot (the terrain's shader has the same beds: rockface.js)
+export const BEDS = { period: PERIOD, lime: 12, chert: 21.5, dolomite: 23, upper: 32, coal: 44.6, cong: 46, sand: 49.5 };
 const IN_PERIOD = CYCLE.reduce((a, c) => a + c[2], 0);
 
 export function makeGeology(seed) {
@@ -62,5 +73,15 @@ export function makeGeology(seed) {
   // roofs it (how the Plateau coals lie). Distance (m, in the beds) from its middle; 99 off the sediments
   const SEAM = CYCLE[0][1] + CYCLE[1][1] + CYCLE[2][1] - 0.7;
   const coal = (x, z, h) => { if (sed(x, z) < 0.5) return 99; const t = ((h + fold(x, z)) % PERIOD + PERIOD) % PERIOD; return Math.abs(t - SEAM); };
-  return { fold, sed, layerAt, layerIn, terrace, strike, PERIOD, coal };
+  // the two things that change from one part of the country to another: the colour the muds were laid down in
+  // (grey under water, red on dry flats), and what the old core is made of
+  const nK = makeSimplex(seed + 521);
+  const mudAt = (x, z) => nK(x / 800, z / 800), coreAt = (x, z) => nK(x / 950 + 60, z / 950 - 40);
+  const kindAt = (x, z, h) => {
+    if (sed(x, z) < 0.5) { const c = coreAt(x, z); return c < -0.18 ? KIND.GRANITE : c < 0.3 ? KIND.GNEISS : KIND.GREENSTONE; }
+    const t = ((h + fold(x, z)) % PERIOD + PERIOD) % PERIOD, B = BEDS;
+    if (t < B.lime) return mudAt(x, z) > 0.05 ? KIND.MUDSTONE : KIND.SHALE;
+    return t < B.chert ? KIND.LIMESTONE : t < B.dolomite ? KIND.CHERT : t < B.upper ? KIND.DOLOMITE : t < B.coal ? KIND.SHALE : t < B.cong ? KIND.COAL : t < B.sand ? KIND.CONGLOMERATE : KIND.SANDSTONE;
+  };
+  return { fold, sed, mudAt, coreAt, kindAt, layerAt, layerIn, terrace, strike, PERIOD, coal };
 }

@@ -971,6 +971,23 @@ function rockG(mossy) {
   if (mossy) mossify(g, 1, [0.26, 0.31, 0.13], 5);
   return merge([g], false);
 }
+// two leaves of one bed, broken off together: wide, low, square-edged (shale and limestone part like this)
+function slabrock() {
+  const P = [boulder(61, 2, [0.5, 0.48, 0.44], 9, 0.74).applyMatrix4(M(0, -0.22, 0, 0, 0, 0, 1.12, 0.62, 0.95)), boulder(64, 2, [0.54, 0.52, 0.47], 9, 0.7).applyMatrix4(M(0.12, 0.34, -0.06, 0.05, 0.5, -0.04, 0.88, 0.4, 0.74))].map((g) => mergeVertices(g));
+  const g = merge(P, false); g.userData.parts = P.map((q) => q.attributes.position.count);
+  return g;
+}
+// a corestone: rock with no beds in it rots inward from its joints and what is left in the middle is round; so is
+// what a creek has rolled
+function roundrock() {
+  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const t = 0.97 + 0.07 * Math.sin(x * 2.3 + 1.1) * Math.cos(z * 2.1 - 0.4) + 0.05 * Math.sin(y * 3.1 + x * 1.7) + 0.02 * Math.sin(z * 7.1 + y * 5.3), sq = 1 / Math.pow(x ** 4 + y ** 4 + z ** 4, 0.09); // (a little square yet)
+    p.setXYZ(i, x * t * sq * 0.92, y * t * sq * 0.84, z * t * sq * 0.88);
+  }
+  return merge([prep(g, [0.5, 0.48, 0.44], null, 0.1)]);
+}
 function outcrop() {
   const rnd = mulberry32(131);
   const P = [];
@@ -1427,7 +1444,7 @@ export function buildFlora() {
     xfern: fernRosette(89, 13, 0.55, 0.9, 0.4, 0.45, 0.34, [0.2, 0.27, 0.13]),
     grass: grassTuft(), goldenrod: goldenrod(), aster: aster(), reeds: reeds(), moss: moss(), mayapple: mayapple(), trillium: trillium(),
     branchfall: branchfall(), log: mossyLog(), stump: stump(), shroom: shroomDecor(), pebbles: pebbles(),
-    rock: rockG(false), mrock: rockG(true), outcrop: outcrop(), windthrow: windthrow(),
+    rock: rockG(false), mrock: rockG(true), slabrock: slabrock(), roundrock: roundrock(), outcrop: outcrop(), windthrow: windthrow(),
     sticks: sticks(), stone: stone(), mushroom: mushroom(), berry: berryShrub(), sang: sangPlant(),
     broomsedge: broomsedge(), sumac: sumac(false), cedar: cedar(), apple: broadleafTree(SPECIES.apple, 211, false),
     fencepost: fencePost(false), fencewire: fencePost(true), oldstump: oldStump(),

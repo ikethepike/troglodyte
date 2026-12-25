@@ -146,13 +146,17 @@ export class Debug {
     // 4. caves are roofed by rock and open onto ground at their mouth
     const caveIssues = [];
     for (const C of g.caves) {
-      if (C.tunnel) continue;
-      const mx = C.x - C.ux * 1.5, mz = C.z - C.uz * 1.5;
-      if (Math.abs(height(mx, mz) - C.floorAt(0)) > 1.6) caveIssues.push(`mouth step ${(height(mx, mz) - C.floorAt(0)).toFixed(1)}m @${C.x | 0},${C.z | 0}`);
-      for (let u = 6; u < C.len; u += 3) { const x = C.x + C.ux * u + C.vx * C.bend(u), z = C.z + C.uz * u + C.vz * C.bend(u); if (height(x, z) < C.floorAt(u) + 3.4) { caveIssues.push(`thin roof at u=${u} @${C.x | 0},${C.z | 0}`); break; } }
-      if (GEO.layerAt(C.x, C.z, C.floorAt(0) + 1) !== ROCK.LIMESTONE) caveIssues.push(`not in limestone @${C.x | 0},${C.z | 0}`);
+      if (C.tunnel || !C.under) continue;
+      const mx = C.x - C.ux * 3, mz = C.z - C.uz * 3, f0 = C.under.at(-1).f;
+      if (Math.abs(height(mx, mz) - f0) > 1.6) caveIssues.push(`mouth step ${(height(mx, mz) - f0).toFixed(1)}m @${C.x | 0},${C.z | 0}`);
+      if (GEO.layerAt(C.x, C.z, f0 + 1) !== ROCK.LIMESTONE) caveIssues.push(`not in limestone @${C.x | 0},${C.z | 0}`);
     }
-    add('caves: limestone, roofed, walk-in mouths', caveIssues.length === 0, caveIssues.join('; ') || `${g.caves.filter((c) => !c.tunnel).length} caves ok`);
+    for (const U of g.unders) { // every part of it, side ways and all (tools/undergen.mjs goes into more)
+      const q = U.g; let thin = 99, tx = 0, tz = 0; for (let k = 0; k < q.wd.length; k += 3) if (q.wd[k] > 0.3 && q.al[k] > 4) { const x = q.x0 + (k % q.nx) * 0.4, z = q.z0 + ((k / q.nx) | 0) * 0.4, t = height(x, z) - q.C[k]; if (t < thin) { thin = t; tx = x; tz = z; } }
+      if (thin < 0.6) caveIssues.push(`${U.kind} roof ${thin.toFixed(1)}m thick @${tx | 0},${tz | 0}`);
+      if (U.len < (U.kind === 'mine' ? 30 : 20)) caveIssues.push(`${U.kind} only ${U.len | 0}m long @${U.x | 0},${U.z | 0}`);
+    }
+    add('caves and mines: limestone, roofed, walk-in mouths', caveIssues.length === 0, caveIssues.join('; ') || `${g.unders.filter((u) => u.kind === 'cave').length} caves, ${g.unders.filter((u) => u.kind === 'mine').length} mines ok`);
     // 5. crossings stand clear of the water at normal flow
     let drown = 0; for (const fl of g.floors) if (fl.cross) { const w = waterAt(fl.x, fl.z); if (w && w.level > fl.y - 0.02) drown++; }
     add('stepping stones / logs above water', drown === 0, `${drown} walking surfaces under water`, 'warn');

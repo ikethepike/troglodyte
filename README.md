@@ -153,7 +153,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - Hoarfrost whitens everything after a clear, freezing night and burns off in the morning sun.
   - Game trails and old roads show as packed tracks in the snow.
   - Brook trout hold in the creek pools and scatter from your shadow.
-  - Caves have stalactites, flowstone and dripping water.
+  - Caves have stalactites, columns, flowstone, rimstone pools and dripping water.
 - **Game trails:** a net of deer and bear trails, about 45 km of it, runs between meadows, springs, crossings and the gaps in the ridges, so most ground is within 200 m of one. They are routed by least effort (steep ground dear, a way already trodden cheap, so trails join and part), then eased up or down the slope to the most even going. The tread is a hand or two wide, bare of leaves and packed hard: the brush is broken through along it, and it holds your boots when the hillside won't. The tread is drawn finer than the ground's own lattice, from how far each point lies off the trail and on which side (`worldgen.js` trailSide, `materials.js`).
 - **Sign:** the animals mark the woods, so you can read them before you see anything.
   - A buck's rub line runs along a trail at the woods' edge: saplings with the bark scraped off from knee to chest height, the top broken.
@@ -327,7 +327,23 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
   - Creeks fall where they cross sandstone.
   - Rock shelters ("rock houses") form where shale weathers out from under a sandstone cap.
   - Caves dissolve out of limestone where it outcrops on a valley wall.
-  - Bare rock is coloured by its bed: tan sandstone, dark shale, pale limestone.
+- **Eleven rocks to look at.** Four classes (sandstone, shale, limestone, crystalline) shape the land. Within them, what you see is one of eleven, by its height in the beds and where it is in the country: sandstone, conglomerate, grey shale, red mudstone, limestone, dolomite, chert, coal, granite, gneiss and greenstone (`geology.js` kindAt).
+  - Each has its own face, drawn in the terrain shader from the world position (`render/rockface.js`): cross-bedded sandstone, pebbles in the conglomerate, fissile shale, fluted limestone with chert in it, banded and folded gneiss, jointed granite, sheared greenstone. The bed is found at each pixel's own height, so a contact is a line, not a blur.
+  - The soil takes some of its colour, and the boulders are the rock they lie on or fell from: slabs of the bedded rocks, rounded blocks of the crystalline ones, and a stranger here and there. A stone you pick up is named for its rock.
+  - `tools/rockview.mjs` photographs the best face of each in a world.
+
+### Under the ground (`src/world/underground.js`, `src/world/caverns.js`)
+
+Caves and coal workings are the same thing underneath: a net of passages laid out from the world's seed inside the hill as it really stands, never with less than about a metre and a half of rock overhead.
+
+- **One plan for everything.** The net is laid on a 40 cm grid: walls, floor, roof, distance from daylight, water. You walk on it, are stopped by it and wade in it; and the rock is meshed from the same grid (surface nets), so what you see is what stops you. Where there is no headroom you go on bent double.
+- **Caves** wander 40–80 m in along the beds, opening into rooms, with a squeeze here and there and two to four lesser ways off. Drip-stone grows in clumps where the roof drips, and joins into columns; flowstone comes down the walls, rimstone rings the pools, slabs lie under the roof they fell from. The find is at the far end of the longest side way.
+  - A **spring cave** climbs along its stream to the pool it wells up in.
+  - A **dry cave** goes down to standing water.
+- **Mines** are room and pillar: a heading straight in from the portal, others beside it, crosscuts between, some closed by falls. Every mine is its own maze of some 2000 m². Timber sets, lagging, track, a coal car, cribs. The coal shows black to the shoulder with a parting of clay through it, shale over it. The floor tilts with the seam, so one side stands in orange water. **Blackdamp** lies in some of the low dead ends: the flame goes blue, then out, and then it is you.
+- **Water rises in there.** A spring cave's stream backs up over a metre in a flood while it stands level with its creek at the mouth, and runs hard toward the daylight; a dry cave's pool comes up the passage as the hills fill. Where it meets the roof there is no air. The surface mirrors the walls and the torch.
+- **Light:** the day fades with the metres in from the mouth, and past that there is what you carry.
+- **Checks:** `tools/undergen.mjs` lays out a run of worlds with no browser (roof thickness, every way reachable, no hole in the rock, no hillside through the passage). `tools/undertest.mjs` walks every way in and out with the player's own legs, blunders into the walls, and tries the bad air, the flood and a save. `tools/underview.mjs` photographs them and draws their plans.
 
 ### Landslides (`src/world/slides.js`; sited in `terrainGen.js` siteSlides)
 
@@ -518,9 +534,10 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 - **The seam:** a metre-thick coal bed at the top of the upper shale, right under the sandstone that roofs it. Where the ground breaks to bare rock it shows as a black band at the foot of the rimrock.
 - **The mines:** near each coal camp a drift mine is driven into the hill where the seam outcrops.
   - The ground is cut level into a bench with a highwall at the portal.
-  - The portal is two sets of timbers under a lagging hood, a leg kicked out, roof fall in the mouth, rusted track out over the bench, a car tipped off the end and a grey warning board.
+  - The portal is two sets of timbers under a lagging hood, a leg kicked out, rusted track out over the bench, a car tipped off the end and a grey warning board.
   - The spoil was dumped off the end of the bench as a flat-topped gob pile at the angle of repose. It is dark slate and bony coal, burnt to red dog where it smouldered, with almost nothing growing on it.
   - These are shaped in the terrain (`sample()`), not set on it.
+  - The portal is open, and the workings behind it can be walked (see *Under the ground*).
 - **The water:** drainage still runs out of the hill, along a ditch at the side of the bench and down the fall of the ground to the nearest creek (following the drainage grid where the ground is flat). The runnel is stained orange.
 - **The stain downstream:** the creek it reaches runs iron-orange, its bed and stones coated. The stain carries on into the streams that creek joins, thinning as clean water comes in and as the iron settles out. Trout don't live in it.
 
@@ -556,7 +573,7 @@ Shacks are board-and-batten, tar-paper, small log cabins or half collapsed, with
 
 Coal camps are rows of identical company houses with a company store and a church.
 
-Caves open under a limestone bluff: a dark mouth beneath a rock lintel, fallen blocks in front, and a passage curving into the dark.
+Caves open under a limestone bluff: a dark mouth beneath a rock lintel, fallen blocks in front, and a passage going into the dark (see *Under the ground*).
 
 ### Weather (`src/render/environment.js`)
 
@@ -947,7 +964,7 @@ Everything is synthesised in WebAudio; there are no samples.
   - rivers never flow uphill
   - drainage density stays in the regional range
   - buildings stand dry and on level ground
-  - caves are in limestone, roofed, with walk-in mouths
+  - caves are in limestone, caves and mines are roofed, with walk-in mouths
   - crossings stand above the water
   - lake shores stay above lake level
   - road grades stay within 22% over 20 m, and roads stay dry away from fords

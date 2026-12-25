@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SLICK_GLSL } from '../world/slick.js';
+import { ROCK_GLSL } from './rockface.js';
 
 // Global shader uniforms shared by every patched material.
 export const G = {
@@ -439,32 +440,25 @@ export function makeTerrainMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nattribute vec4 aWay;\nvarying vec3 vWay;\nvarying float vTrail;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail; vWay = aWay.xyz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nattribute vec4 aWay, aGeo;\nvarying vec4 vWay, vGeo;\nvarying float vTrail;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail; vWay = aWay; vGeo = aGeo;');
     addSnowFrag(sh, true);
     sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uWash = G.uWash; sh.uniforms.uWorldInv = G.uWorldInv; sh.uniforms.uCrust = G.uCrust;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; uniform float uCrust; varying vec3 vWay; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; uniform float uCrust; varying vec4 vWay, vGeo; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
+      .replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + ROCK_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
         float leaf = smoothstep(0.62, 0.95, vn(vWPos.xz * 8.3 + 7.0)); // (a paler fleck here and there)
-        // a rock face (wherever the ground stands steeper than ~55°: the strata's ledges, a fall's
-        // amphitheatre, a gorge wall) shows its structure: bedding planes running level across it,
-        // wavering a little, and joints breaking it into blocks
+        // a rock face (wherever the ground stands steeper than ~55°: the strata's ledges, a fall's amphitheatre,
+        // a gorge wall) shows the rock it is made of, bed by bed at its own height (rockface.js)
         vec3 wn = normalize(vWN);
         float face = smoothstep(0.62, 0.4, wn.y);
         if (face > 0.0) {
           leaf *= 1.0 - face; ln = mix(ln, 0.75, face * 0.6);
-          // (massive sandstone: beds of uneven thickness, partings that fade in and out, joints irregularly spaced)
-          float by = vWPos.y + (vn(vWPos.xz * 0.045) - 0.5) * 2.6;
-          float bs = by / 2.3 + vn(vec2(by * 0.21, 1.7)) * 1.4;
-          float bed = fract(bs), plane = (1.0 - smoothstep(0.025, 0.08, min(bed, 1.0 - bed))) * smoothstep(0.25, 0.55, vn(vWPos.xz * 0.12 + floor(bs)));
-          vec2 hz = normalize(vec2(-wn.z, wn.x) + 1e-4); float u = dot(vWPos.xz, hz);
-          float row = floor(bs);
-          float ju = u / (3.0 + h21(vec2(row, 9.0)) * 3.5) + h21(vec2(row, 3.0)) * 7.0 + (vn(vec2(u * 0.5, vWPos.y * 0.7)) - 0.5) * 0.3;
-          float joint = 1.0 - smoothstep(0.03, 0.09, min(fract(ju), 1.0 - fract(ju)));
-          float blk = h21(vec2(floor(ju), row)) - 0.5;
-          diffuseColor.rgb *= 1.0 - face * (plane * 0.42 + joint * 0.38 - blk * 0.22);
+          float dk, bare = face * (1.0 - vWay.w); vec3 rc = rockFace(vWPos, vGeo, wn, distance(vWPos, uEye), dk);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rc, bare * 0.9);
+          diffuseColor.rgb *= 1.0 - face * dk;
         }
         diffuseColor.rgb *= 0.62 + ln * 0.55 + leaf * 0.18;
         // the litter, near enough to see it leaf by leaf: under the trees the ground is last year's leaves,
@@ -532,7 +526,7 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain9';
+  m.customProgramCacheKey = () => 'terrain10';
   return m;
 }
 
@@ -667,6 +661,119 @@ export function makeWaterMaterial() {
   return m;
 }
 
+// The rock under the ground, and what stands in it (world/underground.js). The daylight that finds its way in is
+// carried at the vertices (aIn.x): the sky's light and the sun's are taken down by it, so a passage goes dark with
+// the metres and not at a doorway, seen from inside or out. The torch is its own light. aIn.y is what a thing is
+// (0 limestone, 1 a mine's walls, 2 drip-stone, 3 wood, 4 iron, 5 loose limestone, 6 plain), z how high over the floor, w how damp.
+export function makeUnderMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aIn; varying vec4 vIn; varying vec3 vWPos, vWN; varying float vCover;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal); vIn = aIn; vCover = 1.0 - smoothstep(0.88, 1.0, aIn.x);');
+    addSnowFrag(sh, false, true);
+    sh.uniforms.uTorchP = G.uTorchP; sh.uniforms.uTime = G.uTime;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vIn; varying vec3 vWN; uniform vec4 uTorchP; uniform float uTime; float uShine;')
+      .replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + ROCK_GLSL + `
+        float knob(vec3 p){ return vn(p.xz * 1.3 + p.y * vec2(0.9, -1.1)) + vn(p.xz * 3.7 + p.y * vec2(-2.9, 3.3)) * 0.4 + vn(p.xy * 9.0 + p.z * 5.0) * 0.12; }`)
+      .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+        vec3 wn = normalize(vWN), P = vWPos; float dE = distance(P, uEye), fine = 1.0 - smoothstep(8.0, 26.0, dE), dk = 0.0, K = floor(vIn.y + 0.5), gr = vn(P.xz * 2.3 + P.y * 1.7);
+        vec2 hz = normalize(vec2(-wn.z, wn.x) + 1e-4); float u = dot(P.xz, hz), flr = smoothstep(0.45, 0.8, wn.y), roof = smoothstep(-0.4, -0.75, wn.y);
+        uShine = 0.0;
+        if (K < 0.5 || K > 4.5 && K < 5.5) {
+          vec3 c = limeFace(P, u, P.y, 0.0, fine, dk); dk *= 1.0 - max(flr, roof) * 0.8;
+          // the roof and the upper walls, dissolved smooth into shallow scoops; soot-grey, or the bare pale stone
+          float scoop = abs(vn(P.xz * 1.9 + P.y * 1.1) - 0.5) * 2.0; dk += (1.0 - smoothstep(0.05, 0.25, scoop)) * 0.22 * fine * (1.0 - flr) * (1.0 - dk);
+          c = mix(c, vec3(0.5, 0.47, 0.42), roof * 0.5);
+          // calcite come down the walls in curtains, cream and rust
+          float drape = smoothstep(0.56, 0.74, vn(vec2(u * 0.55 + vn(P.xz * 0.4) * 1.2, P.y * 0.13 + 3.0))) * (1.0 - flr) * (1.0 - step(4.5, K)) * vCover;
+          c = mix(c, mix(vec3(0.86, 0.79, 0.64), vec3(0.74, 0.5, 0.3), smoothstep(0.4, 0.8, vn(vec2(u * 2.6, P.y * 0.2)))), drape * 0.85); dk = mix(dk, rLine(u * 2.3 + vn(vec2(P.y, u) * 0.7) * 1.3, 0.16) * 0.3 * fine, drape);
+          // the floor: the clay the water left, over broken stone; and the same clay on the wall as high as floods have stood
+          float mud = max(flr * smoothstep(0.75, 0.35, vn(P.xz * 0.9) * 0.6 + vn(P.xz * 3.1) * 0.4), (1.0 - smoothstep(0.25, 0.75, vIn.z + (gr - 0.5) * 0.5)) * vIn.w * 0.75) * step(K, 0.5);
+          c = mix(c, vec3(0.42, 0.32, 0.22) * (0.8 + 0.4 * gr), mud * vCover); dk *= 1.0 - mud * 0.7;
+          c *= mix(1.0, 0.72 + 0.35 * vn(P.xz * 0.6 + P.y), vCover);
+          uShine = (drape * 0.8 + smoothstep(0.5, 0.8, vn(vec2(u * 0.8, P.y * 0.2) + 14.0)) * 0.45 + vIn.w * 0.3) * vCover;
+          diffuseColor.rgb = K > 4.5 ? c * vColor.rgb : c;
+          // (out in the weather: moss and lichen on what faces up)
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.32, 0.14) * (0.8 + 0.5 * gr), smoothstep(0.4, 0.75, wn.y + (gr - 0.5) * 0.5) * (1.0 - vCover) * 0.8);
+        } else if (K < 1.5) {
+          // the seam, floor to shoulder: coal, bright and in cubes, with a leaf of grey clay through it; the shale of the roof over it
+          float h = vIn.z + (vn(P.xz * 0.25) - 0.5) * 0.35, cube = max(rLine(u * 4.0 + vn(vec2(u, P.y)) * 0.6, 0.09), rLine(P.y * 4.6 + vn(P.xz) * 0.8, 0.08));
+          vec3 coal = vec3(0.085, 0.08, 0.078) * (0.65 + 0.9 * h21(floor(vec2(u * 4.0, P.y * 4.6)))); float ds = 0.0;
+          vec3 roofc = mix(vec3(0.33, 0.31, 0.285), vec3(0.44, 0.4, 0.34), smoothstep(0.5, 0.65, vn(P.xz * 0.21 + 4.0))) * (0.8 + 0.35 * gr);
+          float over = smoothstep(1.38, 1.5, h), part = 1.0 - smoothstep(0.05, 0.08, abs(h - 0.82));
+          vec3 c = mix(mix(coal, vec3(0.4, 0.375, 0.34), part), roofc, over); dk = mix(cube * 0.4 * fine, rLine(P.y * 5.0, 0.16) * 0.3 * fine * (1.0 - roof) + roof * rLine((P.x * 0.6 + P.z * 0.8) / 2.3 + vn(P.xz * 0.5) * 0.6, 0.03) * 0.4, over);
+          vec3 dirt = vec3(0.17, 0.15, 0.135) * (0.7 + 0.6 * gr); c = mix(c, dirt, flr); dk *= 1.0 - flr;
+          c = mix(c, vec3(0.5, 0.25, 0.09), vIn.w * (1.0 - smoothstep(0.05, 0.4, vIn.z)) * smoothstep(0.35, 0.6, gr) * 0.75); // (iron, along the wet)
+          diffuseColor.rgb = mix(roofc, c, vCover); uShine = (1.0 - over) * (1.0 - flr) * (1.0 - part) * 0.7 * step(0.55, h21(floor(vec2(u * 4.0, P.y * 4.6)) + 5.0)) * vCover;
+          if (vCover < 0.01) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.33, 0.24) * (0.8 + 0.4 * gr), smoothstep(0.5, 0.8, wn.y));
+        } else if (K < 2.5) { // drip-stone: rings and runs of calcite, wet
+          dk = (rLine(P.y * 5.0 + gr * 1.5, 0.14) * 0.14 + rLine(u * 9.0, 0.2) * 0.12) * fine; diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.8, 0.6), smoothstep(0.45, 0.75, vn(P.xz * 1.1 + P.y * 0.5))); uShine = 0.9;
+        } else if (K < 3.5) { dk = step(0.62, vn(vec2(u * 14.0, P.y * 1.1))) * 0.28 * fine; diffuseColor.rgb *= 0.8 + 0.4 * gr; }
+        else if (K < 4.5) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.2, 0.1), smoothstep(0.35, 0.7, vn(P.xz * 6.0 + P.y * 5.0)) * 0.6); }
+        diffuseColor.rgb *= 1.0 - dk;`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        if (floor(vIn.y + 0.5) < 1.5 && distance(vWPos, uEye) < 30.0) { float b0 = knob(vWPos); vec3 bg = vec3(knob(vWPos + vec3(0.15, 0.0, 0.0)), knob(vWPos + vec3(0.0, 0.15, 0.0)), knob(vWPos + vec3(0.0, 0.0, 0.15))) - b0;
+          normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 1.1); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uTorchP.w > 0.0 && uShine > 0.02) { // (wet stone in the torchlight)
+          vec3 L = uTorchP.xyz - vWPos; float d2 = dot(L, L); vec3 H = normalize(normalize(L) + normalize(uEye - vWPos)), wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * pow(max(0.0, dot(wN, H)), 48.0) * uShine * uTorchP.w * 1.5 / (1.0 + d2 * 0.12);
+        }`);
+    sunPatch(sh);
+    byDay(sh);
+  };
+  m.customProgramCacheKey = () => 'under2';
+  return m;
+}
+// the sun and the sky on a thing only as far as the day gets in to it (vIn.x)
+function byDay(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('directLight.color *= vSun.x;', 'directLight.color *= vSun.x * smoothstep(0.55, 1.0, vIn.x);')
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse *= vIn.x;
+      { float lm = max(reflectedLight.directDiffuse.r, max(reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b)); reflectedLight.directDiffuse /= 1.0 + max(0.0, lm - 0.4) * 1.5; } // (a torch held up under a low roof: bright, not burnt out)`);
+  if (!sh.fragmentShader.includes('smoothstep(0.55, 1.0, vIn.x)')) console.error('materials: the daylight patch for the caves did not apply');
+}
+// Water under the ground: clear, dark where it is deep, still but for the drips (a stream: lines drawn along it), a
+// mirror for the walls over it (as makeWaterMaterial's, by the picture's alpha). A mine's runs orange. rise: how far
+// it stands over its ordinary level just now.
+export function makeUnderWater(U) {
+  const m = new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x8a7a60, shininess: 90 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = G.uTime; sh.uniforms.uRise = U.uRise; sh.uniforms.uRise0 = U.uRise0; sh.uniforms.uIron = { value: U.kind === 'mine' ? 1 : 0 }; sh.uniforms.uRun = { value: U.stream ? 1 : 0 };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aIn; attribute vec2 aFlow; uniform float uRise, uRise0; varying vec3 vIn; varying vec2 vFl; varying vec3 vWPos; varying float vDeep;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += mix(uRise, uRise0, aIn.x); vIn = aIn; vFl = aFlow; vDeep = transformed.y - aIn.y;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = transformed;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vIn, vWPos; varying vec2 vFl; varying float vDeep; uniform float uTime, uRise, uIron, uRun; float wRefl = 0.0;\n' + NOISE_GLSL)
+      .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>
+        // (a drip here and there, each its own place and time, and the ring it sends out)
+        float drip(vec2 p){ float s = 0.0; for (int k = 0; k < 2; k++) { vec2 q = p / 2.6 + float(k) * 7.3, i = floor(q); float t = uTime * 0.23 + h21(i + float(k)) * 9.0, n = floor(t), a = fract(t) * 3.2; vec2 c = vec2(h21(i + n), h21(i + n + 31.0)) * 0.6 + 0.2; float r = length(fract(q) - c) * 2.6; s += sin((r - a) * 16.0) * (1.0 - smoothstep(0.0, 0.3, abs(r - a))) * (1.0 - a / 3.2) * step(0.35, h21(i + n + 3.0)); } return s; }
+        float swell(vec2 p){ vec2 q = p - vFl * uTime * (0.35 + max(uRise, 0.0)) * uRun; return vn(q * 2.6) + vn(q * 6.1 + 3.0) * 0.5; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float d = max(vDeep, 0.0), up = max(uRise, 0.0), thick = clamp(up * 0.8 * uRun + up * 0.35, 0.0, 0.85);
+        vec3 bed = mix(vec3(0.46, 0.39, 0.29), vec3(0.6, 0.27, 0.07), uIron) * (0.62 + 0.5 * vn(vWPos.xz * 3.1) + 0.2 * vn(vWPos.xz * 9.0));
+        vec3 deep = mix(vec3(0.035, 0.075, 0.075), vec3(0.2, 0.08, 0.02), uIron);
+        diffuseColor.rgb = mix(bed, deep, 1.0 - exp(-d * mix(1.5, 2.4, uIron)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.26, 0.17), thick); // (in flood it comes brown)
+        if (uRun > 0.5) { vec2 a = vec2(dot(vWPos.xz, vFl), dot(vWPos.xz, vec2(-vFl.y, vFl.x))); float s = smoothstep(0.62, 0.8, vn(vec2(a.x * 0.9 - uTime * (1.0 + up * 2.5), a.y * 4.5))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.78, 0.72), s * (0.35 + up * 0.4) * (1.0 - smoothstep(0.5 + up, 1.0 + up, d))); }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.58, 0.5), (1.0 - smoothstep(0.0, 0.05, d)) * 0.4);
+        diffuseColor.rgb *= 0.35 + 0.65 * exp(-d * 0.6);`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        { vec2 p = vWPos.xz; float e = 0.06, s0 = swell(p), r0 = drip(p), a = 0.05 + uRun * (0.16 + max(uRise, 0.0) * 0.4), b = 0.16 * (1.0 - uRun * 0.8);
+          vec3 wg = vec3((swell(p + vec2(e, 0.0)) - s0) * a + (drip(p + vec2(e, 0.0)) - r0) * b * 0.4, 0.0, (swell(p + vec2(0.0, e)) - s0) * a + (drip(p + vec2(0.0, e)) - r0) * b * 0.4) / e * 0.4;
+          normal = normalize(normal - (viewMatrix * vec4(wg, 0.0)).xyz);
+          wRefl = 0.3 + 0.6 * pow(1.0 - abs(dot(normalize(vViewPosition), normalize(vNormal))), 3.0); }`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);');
+    sunPatch(sh);
+    byDay(sh);
+  };
+  m.customProgramCacheKey = () => 'underwater2';
+  return m;
+}
+
 export const GLINT = /* glsl */`
   float gl = pow(max(0.0, sin(uTime * 2.2 + vIRand * 40.0)), 18.0);
   totalEmissiveRadiance += vec3(1.0, 0.85, 0.5) * gl * 0.9;
@@ -703,6 +810,7 @@ export function initMaterials(leafAtlas) {
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
   MATS.terrain = makeTerrainMaterial();
+  MATS.under = makeUnderMaterial();
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');

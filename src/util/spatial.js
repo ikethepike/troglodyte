@@ -51,11 +51,12 @@ const STEP = 0.5;
 // Resolve a circle (x,z,rad) against colliders. Returns {x,z,slow}.
 const out = { x: 0, z: 0, slow: 0 };
 // (noRock: leave the rocks' circles out - the player meets rocks by their drawn shape: chunks.js rockBlocked)
-export function resolveCircle(hash, x, z, rad, y = 0, noRock = false) {
+// (under: you are inside the hill: only what is in there with you, not the trees standing over it)
+export function resolveCircle(hash, x, z, rad, y = 0, noRock = false, under = false) {
   out.slow = 0;
   for (let iter = 0; iter < 2; iter++) {
     hash.query(x, z, rad + 3, (c) => {
-      if (c.kind === 2 || (noRock && c.rock)) return; // tree limbs: see resolveLimbs
+      if (c.kind === 2 || (noRock && c.rock) || (under && !c.under)) return; // tree limbs: see resolveLimbs
       // you step over anything under about knee height (small rocks, low logs, stumps)
       if (c.y0 !== undefined && (y + STEP > c.y1 || y + 1.6 < c.y0)) return;
       if (c.kind === 1) {

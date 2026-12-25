@@ -3,9 +3,9 @@
 // sample() then gives height + site conditions anywhere at full resolution.
 import { makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 import { GRID, WORLD, CELL, HALF } from './terrainGen.js';
-import { makeGeology, ROCK } from './geology.js';
+import { makeGeology, ROCK, KINDS, KIND } from './geology.js';
 import { prepSlide, slideShape, crackShape } from './slides.js';
-export { ROCK };
+export { ROCK, KINDS, KIND };
 
 export { GRID, WORLD, CELL, HALF };
 export const CHUNK = 80;
@@ -833,8 +833,10 @@ export function sample(x, z, out) {
     const M = mines[i], dx = x - M.x, dz = z - M.z;
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const u = dx * M.ux + dz * M.uz, v = -dx * M.uz + dz * M.ux, av = Math.abs(v);
-    if (u < -14 || u > M.L + 30 || av > 26) continue;
+    if (u < -16 || u > M.L + 30 || av > 26) continue;
     const y0 = M.y;
+    // (over the first of the entry the hill stands clear of its roof, as it does over a cave's mouth)
+    if (u < -1.7 && av < 6.5) h = Math.max(h, lerp(h, y0 + 4.2, (1 - smoothstep(4.2, 6.5, av)) * (1 - smoothstep(12.5, 15.5, -u))));
     // the cut: level at the portal, the highwall standing up behind it (steep, a little back from vertical)
     if (u < 7 && av < 20) h = Math.min(h, y0 + Math.max(0, -u) * 2.4 + Math.max(0, av - 3.2) * 1.3);
     // the bench and the dump: filled up to a level top that tips gently off the end, sides at 35°
@@ -1226,10 +1228,14 @@ const _field = { f: 0, age: 0, P: null, d: 0 };
 export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; forgetGround(); }
 
 export function rockAt(x, z, h) { return GEO.layerAt(x, z, h); }
+export function kindAt(x, z, h) { return GEO.kindAt(x, z, h); }
+export function rockName(x, z, h = height(x, z)) { return KINDS[GEO.kindAt(x, z, h)][0]; }
 // the opening of a cave: ground-mesh triangles here are left out so the passage can be seen into
 export function caveHole(x, z) {
   // a tunnel's mouth: the face of the hill is open over the portal's arch
   for (const P of portals) { const dx = x - P.x, dz = z - P.z, u = dx * P.ux + dz * P.uz, v = -dx * P.uz + dz * P.ux; if (u > -1.0 && u < 3.2 && Math.abs(v) < 2.7) return true; }
+  // a mine's portal, in the face its bench was cut back to
+  for (const M of mines) { const dx = x - M.x, dz = z - M.z, u = -dx * M.ux - dz * M.uz, v = -dx * M.uz + dz * M.ux; if (u > -1.6 && u < 2.9 && Math.abs(v) < 2.5) return true; }
   for (const C of caveCuts) {
     if (C.shelter) continue;
     const dx = x - C.x, dz = z - C.z, u = dx * C.ux + dz * C.uz, v = -dx * C.uz + dz * C.ux;
