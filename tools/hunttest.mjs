@@ -22,7 +22,7 @@ if (E.OUT) {
 } else {
   const r = await page.evaluate(async () => {
     game.newGame(); game.ui.hide(); game.godMode = true; game.state = 'paused';
-    const H = game.hunters, eco = game.eco, env = game.env, out = {}, P = game.player; env.nextWeather = 1e9;
+    game.hunters.ensure(true); const H = game.hunters, eco = game.eco, env = game.env, out = {}, P = game.player; env.nextWeather = 1e9;
     out.start = H.census(); out.apart = Math.min(...H.list.filter((h) => h.k === 'bobcat').flatMap((a, i, L) => L.slice(i + 1).map((b) => Math.hypot(a.hx - b.hx, a.hz - b.hz))));
     // eight years: the whole country's rabbits and what eats them, by the clock
     const S = ['spring', 'summer', 'autumn', 'winter'], T0 = performance.now(), hist = []; const ctx = eco.context; eco.context = () => {};

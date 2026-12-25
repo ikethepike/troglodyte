@@ -38,8 +38,15 @@ export class Hunters {
   }
   get eco() { return this.game.eco; }
 
-  init() {
-    const E = this.eco; if (!E.built) E.build(); E.hunters = true;
+  // (set down once the ecology is - it is built on its first step, out of the save if there is one: building it here,
+  // before a save is read, would lose the save's animals for a fresh world's)
+  init() { this.ready = false; this.saved = null; this.list = []; }
+  ensure(force = false) {
+    if (this.ready) return true;
+    const E = this.eco; if (!E.built) { if (!force) return false; E.build(); }
+    this.ready = true; E.hunters = true; const d = this.saved; this.saved = null; if (d) this.restore(d); else this.people(); return true;
+  }
+  people() {
     const rnd = mulberry32(((this.game.seed | 0) * 29 + 77) | 0); this.list = [];
     for (const k in K) for (let i = 0; i < K[k].n; i++) { const p = this.room(k, null, 0, rnd); if (p) this.add(k, p.x, p.z, 0.55 + rnd() * 0.3); }
   }
@@ -111,6 +118,7 @@ export class Hunters {
   }
 
   update(dt) {
+    if (!this.ensure()) return;
     if ((this.acc += dt) >= 10) { const s = this.acc; this.acc = 0; this.step(s / DAY_SECONDS); }
     if (this.game.sleeping) return;
     this.stepCat(this.cat, dt); this.stepFox(this.fox, dt); this.stepOwl(this.owl, dt); this.voices(dt);
@@ -238,9 +246,10 @@ export class Hunters {
   // a stone thrown, a shot: which it hit, or passed near
   spook(x, z, r = 25) { for (const A of [this.cat, this.fox]) if (A.state !== 'off' && A.state !== 'run' && hyp(A.pos.x, A.pos.z, x, z) < r) { A.state = 'run'; A.t = 0; A.goal = Math.atan2(A.pos.x - x, A.pos.z - z); } }
   census() { const o = {}; for (const k in K) { const L = this.list.filter((H) => H.k === k); o[k] = `${L.length} (${(L.reduce((a, H) => a + H.fat, 0) / (L.length || 1)).toFixed(2)})`; } return o; }
-  toJSON() { return { l: this.list.map((H) => [H.k, Math.round(H.x), Math.round(H.z), Math.round(H.hx), Math.round(H.hz), +H.fat.toFixed(2), H.cache ? H.cache.id : 0, H.cache ? +H.cache.until.toFixed(2) : 0]), yr: this.yr, cached: this.eco.carcasses.filter((c) => c.cached).map((c) => [Math.round(c.x), Math.round(c.z)]) }; }
-  fromJSON(d) {
-    if (!d) return; for (const A of [this.cat, this.fox, this.owl]) if (A.state !== 'off') this.off(A);
+  toJSON() { if (!this.ready) return this.saved; return { l: this.list.map((H) => [H.k, Math.round(H.x), Math.round(H.z), Math.round(H.hx), Math.round(H.hz), +H.fat.toFixed(2), H.cache ? H.cache.id : 0, H.cache ? +H.cache.until.toFixed(2) : 0]), yr: this.yr, cached: this.eco.carcasses.filter((c) => c.cached).map((c) => [Math.round(c.x), Math.round(c.z)]) }; }
+  fromJSON(d) { if (!d) return; if (this.ready) this.restore(d); else this.saved = d; }
+  restore(d) {
+    for (const A of [this.cat, this.fox, this.owl]) if (A.state !== 'off') this.off(A);
     this.list = []; this.yr = d.yr; for (const [x, z] of d.cached || []) { const c = this.eco.carcasses.find((q) => hyp(q.x, q.z, x, z) < 2); if (c) c.cached = c.told = true; }
     for (const [k, x, z, hx, hz, fat, id, until] of d.l) { const H = this.add(k, x, z, fat); H.hx = hx; H.hz = hz; if (id) { const c = this.eco.carcasses.filter((q) => q.cached).sort((a, b) => hyp(a.x, a.z, x, z) - hyp(b.x, b.z, x, z))[0]; if (c) H.cache = { c, id: c.id, until }; } }
   }
