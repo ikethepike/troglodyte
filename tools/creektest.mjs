@@ -14,7 +14,7 @@ const r = await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true;
   const C = game.creek, env = game.env, W = WG.W(), out = {}, R = C.reaches;
   const reset = () => { W.drought = 0; W.flood.fast = W.flood.slow = W.flood.bare = 0; env.front = 0; for (const q of R) { q.T = 12; q.n = q.base * 0.9; q.dead = 0; q.lost = 0; } C.kills = []; };
-  const pass = (days, season, front = 0, dr = 0) => { env.setSeason(season); game.season = season; env.front = front; W.drought = dr; env.dayFactor = 0.5; for (let d = 0; d < days; d += 0.02) C.step(0.02); };
+  const pass = (days, season, front = 0, dr = 0) => { env.setSeason(season); game.season = season; env.front = front; W.drought = dr; for (let d = 0; d < days; d += 0.02) C.step(0.02); };
   const sum = (f) => R.filter(f).reduce((a, q) => a + q.n, 0) / Math.max(1e-6, R.filter(f).reduce((a, q) => a + q.base, 0));
   const small = (q) => q.w < 1.4 && q.shade > 0.6 && q.base > 0.5, low = (q) => q.w > 2.5 && q.w < 8 && q.base > 0.5;
   out.start = C.census(); reset();

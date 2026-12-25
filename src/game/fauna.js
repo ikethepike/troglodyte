@@ -1506,6 +1506,7 @@ export class Fauna {
     }
     for (const D of this.deer) if (hit(D, 0.75, 0.6)) { out.kind = 'deer'; D.state = 'flee'; D.t = 0; D.from = null; D.up = false; g.audio?.snort(D.pos, P.pos); return out; }
     for (const C of this.coyotes) if (hit(C, 0.45, 0.45)) { out.kind = 'coyote'; g.audio?.yelp?.(C.pos, P.pos); this.scatter(); return out; }
+    for (const A of [g.hunters.cat, g.hunters.fox]) if (hit(A, 0.35, 0.35)) { out.kind = A === g.hunters.cat ? 'bobcat' : 'fox'; g.audio?.yelp?.(A.pos, P.pos); g.hunters.spook(P.pos.x, P.pos.z, 200); return out; }
     const B = this.bear;
     if (hit(B, 0.6, 0.8)) {
       out.kind = 'bear';

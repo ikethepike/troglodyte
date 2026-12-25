@@ -76,6 +76,7 @@ export const TELL = {
   carrion: 'vultures turning low showed you something dead.', alarm: 'jays scolding told you something was walking under them.', scent: 'a bear came on the wind toward what you carried.',
   slide: 'you came on the raw scar of a landslide.', blowdown: 'you came on a whole stand of timber laid flat by a storm.', slidesign: 'cracks across a soaked hollow told you it was about to go.', flint: 'you learned to strike a spark from chert.',
   heron: 'a heron went up off the shallows.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.',
+  bobcat: 'you saw a bobcat, for about a second.', cache: 'you found a deer raked over with leaves, somebody else\'s dinner.',
   ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.', hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
 };
 
@@ -163,6 +164,14 @@ export const NOTES = {
   sun: 'In winter, the sun on a south slope is worth a coat. A north cove never gets it.',
   weir: 'A stick trap in a riffle fishes all night while you sleep. High water takes it.',
   spring: 'Water that comes straight out of the hill, from a cave or a seep, is the cleanest there is.',
+  bobcat: 'A bobcat hunts alone, by ambush, over a country of its own a couple of kilometres across. It has generally seen you before you see it. It wants nothing to do with you.',
+  catprints: 'A cat walks with its claws in, and sets the hind foot in the print of the fore. Round prints, no claw marks, one straight line: a bobcat went by.',
+  catscream: 'That scream, like a woman a long way off, is a bobcat. You hear them at the end of the winter, when they are looking for each other.',
+  cache: 'A bobcat rakes leaves or snow over what it cannot finish, and comes back for a night or two. The meat is good while it is fresh. The cat will only watch.',
+  fox: 'A fox listens for mice under the grass or the snow, goes straight up, and comes down on them with both forepaws.',
+  foxprints: 'A line of small dog prints straight as a ruled line, the claws showing, is a fox. A dog wanders; a fox is going somewhere. They keep clear of the coyotes\' ground.',
+  owl: 'The deep one, five soft hoots, is the great horned owl. It nests in the dead of winter, and two will answer each other across a hollow. It flies without a sound.',
+  mobbing: 'Crows going round and round one tree in broad day have found the owl in it. Look close against the trunk.',
   beaverwork: 'Beavers stay while there is young hardwood in reach of the water. Then they go up or down the creek and build again. A dam with wet mud on it is lived in. A grey one will go out in the next high water, and the pond with it: do not camp below.',
   beaver: 'Never drink below beavers. Still water, and they foul it.',
   river: 'Big-river water has been past every farm upstream. Boil it.',

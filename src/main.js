@@ -43,6 +43,7 @@ import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
+import { Hunters } from './game/hunters.js';
 import { Beavers } from './game/beavers.js';
 import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
@@ -161,6 +162,7 @@ class Game {
     this.player = new Player(this);
     this.eco = new Ecology(this);
     this.fauna = new Fauna(this);
+    this.hunters = new Hunters(this); // the bobcat, the fox, the horned owl (game/hunters.js)
     this.aftermath = new Aftermath(this);
     this.structures = new Structures(this); // every building, member by member (world/structure/structure.js)
     this.debris = new Debris(this);         // what falls out of them (game/debris.js)
@@ -249,7 +251,7 @@ class Game {
     this.far.init();
     this.env.snow.init(this.env);
     this.creek.init();
-    this.beavers.init();
+    this.beavers.init(); this.hunters.init();
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -1216,6 +1218,7 @@ class Game {
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
         if ((woke = this.blowdown.update(dt))) break;
         if ((woke = this.beavers.update(dt))) break;
+        this.hunters.update(dt);
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -1378,7 +1381,7 @@ class Game {
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
-    d.eco = this.eco.toJSON();
+    d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
@@ -1418,7 +1421,7 @@ class Game {
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
-    this.eco.fromJSON(d.eco);
+    this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
@@ -1621,7 +1624,7 @@ class Game {
     this.eco.update(dt);
     this.birds.update(dt);
     this.snakes.update(dt);
-    this.fauna.update(dt);
+    this.fauna.update(dt); this.hunters.update(dt);
     this.aftermath.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt);
     this.structures.update(dt);
@@ -1679,7 +1682,6 @@ class Game {
     const day = this.env.dayFactor > 0.5;
     if (day && this.env.season !== 'winter') { if (Math.random() < 0.5) this.audio.crow(); else this.audio.woodpecker(); }
     else if (day) this.audio.crow();
-    else if (Math.random() < 0.15) this.audio.bobcat();
   }
 
   // how far to still water: ponds, millponds, beaver ponds, flooded quarries (frogs live there)

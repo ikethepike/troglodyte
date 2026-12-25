@@ -266,8 +266,8 @@ export class Web {
       this.acn[c] -= aD * this.acn[c] * days;
       const kr = this.capR(c), ks = this.capS(c);
       let r = this.rab[c], s = this.sqr[c];
-      // (hawks, owls, foxes, weasels take a steady share; a few always come in from the next hollow)
-      r += ((rR > 0 ? rR * (1 - r / kr) : rR) * r - 0.012 * r + 0.004 * kr) * days;
+      // (hawks, owls, foxes, weasels take a steady share - in the game the cats, foxes and big owls are out there one by one: hunters.js -; a few always come in from the next hollow)
+      r += ((rR > 0 ? rR * (1 - r / kr) : rR) * r - (this.hunters ? 0.005 : 0.012) * r + 0.004 * kr) * days;
       s += ((rS > 0 ? rS * (1 - s / ks) : rS) * s - 0.008 * s + 0.003 * ks) * days;
       if (this.hot[c]) { r *= 1 - Math.min(1, 4 * days); s *= 1 - Math.min(1, 4 * days); this.brw[c] *= 1 - Math.min(1, 4 * days); }
       if (flood && this.wat[c]) r *= 1 - Math.min(1, flood * days * 4);

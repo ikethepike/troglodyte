@@ -651,9 +651,22 @@ export class Audio {
     // a drum on a dead limb: quick knocks, the wood ringing, speeding and fading
     let a = 0; for (let i = 0; i < 16; i++) { this.burst(0.03, rnd(1100, 1400), 7, 0.8 * (1 - i / 22), 'bandpass', o, null, a, 0.0006); a += 0.05 - i * 0.0012; }
   }
-  bobcat() {
+  // a great horned owl, from its tree: hoo, h'HOO, hoo, hoo - deep, soft, and carrying a kilometre; its mate a little higher
+  hoot(pos, from, high = false) {
     if (!this.ready) return;
-    const o = this.out(0.15, rnd(-1, 1), 1.2, rnd(40, 120));
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.03 + 0.2 * Math.min(1, 40 / (d + 25)), p, 0.8 + Math.min(0.5, d / 700), d), f = high ? 300 : 235;
+    [[0, 0.32, 1], [0.55, 0.12, 0.7], [0.72, 0.4, 1.1], [1.45, 0.34, 0.9], [2.1, 0.36, 0.85]].forEach(([t, L, g]) => { this.chirp([[0, f * 0.94], [0.05, f], [L, f * 0.95]], g, o, t, 0.1); this.burst(L, f * 2, 1.5, 0.08 * g, 'bandpass', o, this.pink, t, 0.04); });
+  }
+  // a fox at night in the winter: a hoarse scream, or three dry barks
+  foxBark(pos, from, scream = false) {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.03 + 0.22 * Math.min(1, 40 / (d + 25)), p, 0.6, d);
+    if (scream) this.voice({ f0: 900, f1: 620, dur: 0.9, formants: [[1300, 3, 1], [2600, 4, 0.6]], gain: 0.6, dest: o, jitter: 0.12, breath: 0.9, attack: 0.05 });
+    else for (let i = 0; i < 3; i++) this.voice({ f0: 620, f1: 430, dur: 0.13, formants: [[1000, 3, 1], [2100, 4, 0.5]], gain: 0.6, dest: o, at: i * 0.38, jitter: 0.08, breath: 0.6, attack: 0.01 });
+  }
+  bobcat(pos = null, from = null) {
+    if (!this.ready) return;
+    const q = pos ? this.pan(pos, from, this.yaw || 0) : null, o = q ? this.out(0.03 + 0.25 * Math.min(1, 40 / (q.d + 25)), q.p, 1.2, q.d) : this.out(0.15, rnd(-1, 1), 1.2, rnd(40, 120));
     this.voice({ f0: 800, f1: 1300, dur: 0.9, formants: [[1100, 4, 1], [2400, 5, 0.5]], gain: 0.4, dest: o, jitter: 0.06, breath: 0.4, attack: 0.08 });
     this.voice({ f0: 1250, f1: 600, dur: 1.1, formants: [[1000, 4, 1], [2200, 5, 0.5]], gain: 0.35, dest: o, at: 0.9, jitter: 0.06, breath: 0.4, attack: 0.05 });
   }

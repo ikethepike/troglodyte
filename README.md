@@ -535,6 +535,15 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
+### The ones that hunt alone (`src/game/hunters.js`)
+A few bobcats, red foxes and great horned owls, each one animal with a country of its own, living there whether you know it or not.
+- **They live on the rabbits.** Each eats out of the same map the coyotes do, thins when it fails, starves in a crash, and sends its young off in autumn to country none of its kind holds. A fox finds the other half of its living in mice, and keeps clear of the pack's ground.
+- **The bobcat** has nearly always seen you first: it looks at you, and is gone. A big one takes a fawn, or a thin deer in deep snow, rakes leaves over what it can't finish and comes back to it.
+- **The fox** goes along at a trot, stops to listen, and comes down on a mouse with both forepaws.
+- **The owl** sits up against a trunk by day, with crows going round it, and leaves without a sound. Pairs answer each other at night, most in the dead of winter.
+- **What you mostly get is sign:** a line of round prints with no claws (or small neat ones with), a raked-over deer, a scream at the end of winter. Voices come from where the animal is.
+- `tools/hunttest.mjs` runs eight years of them against the rabbits, then stands each in front of you.
+
 ### The beavers (`src/game/beavers.js`)
 A colony lives by a small slow creek while there is young hardwood in reach of the water.
 - **They build.** A dam goes up over about three days and the pond rises behind it: the ground is surveyed and flooded just as it is behind a slide. You can walk the crest.
@@ -1055,6 +1064,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
