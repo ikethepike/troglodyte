@@ -724,9 +724,9 @@ export function sample(x, z, out) {
   // the railroad bed: a level ballast top five metres wide, cut slopes of 1:1 into the hill and fills
   // of 1.5:1 below it. Near a creek or the river the shaping gives way, so the water keeps its channel
   // and the line goes over on a trestle (landmarks.js).
-  let rail = 0, railD = 99;
+  let rail = 0, railD = 99, railH = 0;
   if (railHash) {
-    const q = railQuery(x, z); railD = q.d;
+    const q = railQuery(x, z); railD = q.d; railH = q.h;
     if (q.d < 40 && !q.beyond) { // (past a portal's plane the hill stands: the line is inside it)
       const e = Math.max(0, q.d - 2.6), bed = q.h - 0.05;
       // fills are built up to about ten metres; across anything deeper the line goes over on a trestle and
@@ -778,7 +778,7 @@ export function sample(x, z, out) {
   if (keepW > 0) for (let i = 0; i < pads.length; i++) {
     const P = pads[i]; if (!P.flat) continue;
     const dx = x - P.x, dz = z - P.z, d2 = dx * dx + dz * dz, R = P.r + 16;
-    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep; h = lerp(h, lerp(P.h, h, t), k); }
+    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep; const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
   }
   // a mill's wheel pit and its tailrace, cut into the bank: the wheel's foot turns in the water, and the race
   // carries it back to the creek (its own water is the stream terrainGen added; the ground is cut here,
