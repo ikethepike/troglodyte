@@ -714,8 +714,8 @@ export class Fauna {
   // a winter den at the back of a cave: the bear sleeps until something wakes it
   denBear(cave) {
     const B = this.bear, u = cave.len * 0.85;
-    const x = cave.x + cave.ux * u + cave.vx * cave.bend(u), z = cave.z + cave.uz * u + cave.vz * cave.bend(u);
-    B.pos.set(x, cave.floorAt(u), z); B.yaw = Math.atan2(-cave.ux, -cave.uz);
+    const p = cave.at(u), q = cave.at(u - 2);
+    B.pos.set(p.x, p.f, p.z); B.yaw = Math.atan2(q.x - p.x, q.z - p.z);
     B.state = 'den'; B.t = 0; B.m.visible = true; B.den = cave; B.disturb = 0;
   }
   scareBear() {

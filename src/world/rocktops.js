@@ -9,7 +9,7 @@
 import { CAP_CELL } from '../util/spatial.js';
 
 // the models that have tops (rocks first: their sides are the circles chunks.js also makes, for whatever else walks)
-export const TOPPED = ['rock', 'mrock', 'outcrop', 'stump', 'oldstump', 'bvstump', 'log', 'tornlog'];
+export const TOPPED = ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop', 'stump', 'oldstump', 'bvstump', 'log', 'tornlog'];
 export const WOODEN = new Set(['stump', 'oldstump', 'bvstump', 'log', 'tornlog']);
 
 let W = new Float32Array(0);

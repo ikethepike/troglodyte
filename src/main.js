@@ -33,6 +33,7 @@ import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks } from './world/landmarks.js';
+import { updateUnders } from './world/caverns.js';
 import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
 import { SpatialHash, rockTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
@@ -137,7 +138,7 @@ class Game {
     this.colliders = new SpatialHash(8);
     this.rockTops = new SpatialHash(8); // (rocks, stumps and fallen trunks as drawn: ground you stand on, flanks that stop you - world/rocktops.js)
     this.interactables = new SpatialHash(6);
-    this.floors = []; this.indoors = []; this.caves = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
+    this.floors = []; this.indoors = []; this.caves = []; this.unders = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
     this.fires = []; this.smokes = []; this.snares = []; this.trail = [];
     this.picked = new Set(); this.harvested = new Set(); this.looted = new Set(); this.discovered = new Set(); this.worn = new Set();
     this.inv = new Inventory();
@@ -218,7 +219,7 @@ class Game {
   }
 
   onWorld(world) {
-    initWorld(world);
+    initWorld(world); G.uStrike.value.set(Math.cos(WG.GEO.strike), Math.sin(WG.GEO.strike));
     this.seed = world.seed;
     this.chunks.init(world);
     this.nav.init();
@@ -423,11 +424,31 @@ class Game {
     this.applyQuality();
   }
 
+  // Under the ground: the first look at a mine, water on the rise round your feet, a roof the water has met, and the
+  // air that lies in a mine's low dead ends (blackdamp: a flame dies in it before you do)
+  underTick(dt) {
+    const I = this.inUnder, P = this.player, w = I ? I.cave.water(P.pos.x, P.pos.z) : null, S = (this.under ||= { bad: 0, warn: 0, rise: 0 });
+    if (!I) { S.bad = Math.max(0, S.bad - dt * 2); S.rise = 0; return; }
+    const U = I.cave;
+    if (U.kind === 'mine' && I.u > 1.5 && !U.seen) { U.seen = true; this.toast('An old drift mine. Timber and rust and dripping water. The rails run back to the daylight.'); }
+    if (w && U.stream && U.rise > 0.35 && !S.rise) { S.rise = 1; this.toast('The stream in here is up, and brown, and coming up yet. Get out while there is floor to walk on.'); }
+    else if (w && !U.stream && U.kind !== 'mine' && U.rise > 0.5 && !S.rise) { S.rise = 1; this.toast('The water has come up the passage since the rain. What was floor is under it.'); }
+    if (w && w.level > I.ceil - 0.35 && !this.godMode) { P.hurt(dt * 14, 'drown'); P.stats.stamina = Math.max(0, P.stats.stamina - dt * 20); } // (no air left between the water and the roof)
+    if (I.bad > 0.5) {
+      S.bad += dt;
+      if (S.bad > 2.5 && S.warn < 1) { S.warn = 1; this.toast(P.lightLevel ? 'The flame draws down to a blue bead. The air is bad in here.' : 'Your breath comes short. The air is dead in here.'); }
+      if (S.bad > 7) { if (P.torchLit) { P.torchLit = false; this.audio.hiss(); this.toast('The light goes out as if it had been pinched. Blackdamp. Get back the way you came.'); } if (P.lanternLit) { P.useLantern = false; this.toast('The lantern dies. Blackdamp. Get back the way you came.'); } }
+      if (S.bad > 14 && !this.godMode) { P.stats.stamina = Math.max(0, P.stats.stamina - dt * 14); P.hurt(dt * 3.5, 'blackdamp'); }
+    } else { S.bad = Math.max(0, S.bad - dt * 2); if (S.bad === 0) S.warn = 0; }
+    if (U.kind === 'mine' && Math.random() < dt * 0.05) this.audio.creak?.(); // (the timber, taking the weight)
+  }
   // ===================================================================== world queries
   groundY(x, z) { return groundAt(x, z); }
   // inside a cave passage (and at its height), the floor is the cave floor, not the hill above
   caveAt(x, z, y = 1e9) {
+    for (const U of this.unders) { const q = U.query(x, z, y); if (q) return q; }
     for (const C of this.caves) {
+      if (C.under) continue;
       const dx = x - C.x, dz = z - C.z, u = dx * C.ux + dz * C.uz;
       if (u < C.u0 - 0.5 || u > C.len) continue;
       const v = dx * C.vx + dz * C.vz - C.bend(u);
@@ -439,7 +460,7 @@ class Game {
   }
   surfaceInfo(x, z, y = 1e9) {
     if (this.boat?.aboard && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.boat.deckY, onFloor: true, boat: true }; // (you are sitting in it)
-    const cv = this.caves.length ? this.caveAt(x, z, y) : null;
+    const cv = this.caves.length || this.unders.length ? this.caveAt(x, z, y) : null;
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
     let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
     // ice thick enough to hold you is ground; where it has broken, it isn't
@@ -483,6 +504,8 @@ class Game {
     return { kind: 'salvage', x: p.x, y: p.y, z: p.z, r: 1, S: best.S, m: best.m, label: best.m.kind === 'floor' ? 'Pry up a floorboard' : best.m.kind === 'roofing' ? 'Pull off loose shakes' : 'Pry a board loose' };
   }
   waterAt(x, z) { return waterAt(x, z); }
+  // the water where you are: under the hill it is the cave's or the mine's own, not a creek's running over the top
+  waterHere(x, z, y) { const cv = this.unders.length ? this.caveAt(x, z, y) : null; return cv?.cave.water && cv.u > 0 ? cv.cave.water(x, z) : waterAt(x, z); }
   canopyAt(x, z) { return forestDensity(x, z); }
   nearRiver(x, z) { return nearestWaterDist(x, z); }
   safeRadiusAt(x, z) { for (const f of this.fires) if (f.burn > 0 && Math.hypot(x - f.x, z - f.z) < f.r) return f.r; return 0; }
@@ -514,7 +537,7 @@ class Game {
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
     this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
-    { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
+    { const dens = this.caves.filter((c) => c.under); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
     this.story = []; this.tell(`you woke by a dead fire, ${this.season === 'winter' ? 'in the snow' : 'in the ' + this.season}, deep in the mountains.`, 'begin');
     this.save(true);
@@ -737,20 +760,21 @@ class Game {
     this.waterFocus = null;
     if (!best && !P.swimming) {
       const ax = P.pos.x - Math.sin(P.yaw) * 1.8, az = P.pos.z - Math.cos(P.yaw) * 1.8;
-      const w = waterAt(ax, az);
-      if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
+      const cw = this.inUnder?.cave.water(ax, az), w = this.inUnder ? cw : waterAt(ax, az);
+      if (cw && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = cw.mine ? { kind: 'mine', risk: 0.5, stain: 1, text: 'Mine water, orange and sour as pennies.' } : cw.flood ? { kind: 'flood', risk: 0.2, text: 'Brown floodwater, down through the sinkholes from everything above.' } : { kind: 'spring', risk: 0, text: 'Water straight out of the rock: so cold it aches, and clean.' }; }
+      else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
       else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
     if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
-    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
   labelFor(o) {
     const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o); if (wl != null) return wl;
     switch (o.kind) {
-      case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
+      case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone (' + WG.rockName(o.x, o.z) + ')', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
       case 'bark': return 'Peel birch bark (tinder)';
       case 'deadwood': return 'Break off dry wood';
@@ -893,11 +917,11 @@ class Game {
   // a rock house. A fire kept up through a wet night is one somebody fed, or built where it was dry.
   weatherFire(f, dt) {
     if (f.burn <= 0 || f === this.titleFire) return;
-    const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = waterAt(f.x, f.z);
+    const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = this.waterHere(f.x, f.z, f.y);
     if (w && w.level > f.y + 0.1) { f.burn = 0; if (near && !f.folk) this.toast('Floodwater swamps your fire.'); return; }
     const rain = this.env.weather.rain;
     if (rain < 0.2 || f.folk) return; // (other people know where to build one)
-    if (this.work.covered(f.x, f.z)) return;
+    if (this.work.covered(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return;
     f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
     if (f.burn <= 0) { f.burn = 0; if (near) { this.toast(this.sleeping ? 'The rain has beaten your fire out while you slept.' : 'The rain has beaten your fire out.'); this.learn('rainfire'); } }
   }
@@ -947,8 +971,9 @@ class Game {
         if (room ? R2 === room && this.inside([{ ...room, hx: room.hx - 0.3, hz: room.hz - 0.3 }], fx, fz) : !R2) break;
       }
       const fy = this.surfaceInfo(fx, fz, P.pos.y + 0.3).ground; // (the floor it is built on, not the ground under the house)
-      const w = waterAt(fx, fz);
-      if (w && w.level > height(fx, fz) - 0.1) { this.toast('Not in the water.'); return; }
+      if (this.inUnder && !(this.caveAt(fx, fz, P.pos.y)?.wall > 0.4)) { this.toast('Not against the rock. Turn into the open.'); return; }
+      const w = this.waterHere(fx, fz, P.pos.y);
+      if (w && w.level > (this.inUnder ? fy : height(fx, fz)) - 0.1) { this.toast('Not in the water.'); return; }
       const how = id === 'bowdrill' ? 'drill' : this.ignition();
       if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') && this.inv.count('sticks') >= 6 ? ' You could try a bow drill (TAB), if the wood is dry.' : this.inv.has('chert') && !this.inv.has('charcloth') ? ' The chert wants char cloth to catch its spark: a rag baked in a can at a fire.' : '')); return; }
       const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
@@ -1394,6 +1419,13 @@ class Game {
     const openIds = Array.isArray(d.doors) ? new Set(d.doors) : null;
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = openIds ? openIds.has(D.id) : d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
+    // (under the ground when it was kept: set down in there, not on the hill over it; and if there is rock there now, a
+    // walk kept before the caves were dug as they are, at the nearest mouth)
+    if (d.pos[1] < this.groundY(d.pos[0], d.pos[2]) - 1.2) {
+      const q = this.caveAt(d.pos[0], d.pos[2], d.pos[1] + 0.2);
+      if (q) P.pos.y = q.floor + 0.02;
+      else { let U = null, b = 90; for (const u of this.unders) { const r = Math.hypot(u.x - d.pos[0], u.z - d.pos[2]); if (r < b) { b = r; U = u; } } if (U) { const [x, z] = U.P(-3); P.spawn(x, z, d.yaw); } }
+    }
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
@@ -1570,7 +1602,9 @@ class Game {
     }
     this.hotbar.update(dt);
 
-    const cv = this.caves.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
+    const cv = this.caves.length || this.unders.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
+    this.inUnder = cv && cv.cave.water && cv.u > -0.6 ? cv : null; this.env.dayIn = this.inUnder ? this.inUnder.cave.dayAt(cv.u) : cv && cv.u > 4 ? 0 : 1;
+    updateUnders(this.unders, P.pos); this.underTick(dt);
     this.inCave = cv && cv.u > 1.5 ? cv : null;
     this.env.underground = !!(cv && cv.u > 4);
     this.env.indoor = this.roofedAt(P.pos.x, P.pos.z) || !!this.inCave; // (in a room with its roof still over you: a hole lets the weather in)
@@ -1680,7 +1714,7 @@ class Game {
     return {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
-      riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
+      riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
       fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
@@ -1755,7 +1789,7 @@ class Game {
     else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
     else if (this.fire.nearest < 80 && Math.random() < dt * 0.15) this.audio.cough();
     if (P.swimming) {
-      const w = waterAt(P.pos.x, P.pos.z);
+      const w = this.waterHere(P.pos.x, P.pos.z, P.pos.y);
       if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
     }
 
@@ -1825,7 +1859,7 @@ class Game {
     // smoke from a wildfire drifts and settles into the hollows
     const smoke = this.fire.active ? clamp(1 - this.fire.nearest / 600, 0, 1) * clamp(this.fire.burning.size / 40, 0.2, 1) : 0;
     const target = clamp(0.12 + dawn * 0.6 + calmClear * nightish * 1.1 + humid * 0.35 + env.weather.fog * 2.2 + (env.isNight ? 0.15 : 0) + (env.season === 'autumn' ? 0.15 : 0) + smoke * 1.8, 0, 3.5);
-    u.uMist.value += (target - u.uMist.value) * 0.01;
+    u.uMist.value += (target - u.uMist.value) * 0.01; if (env.underground) u.uMist.value = 0; // (none of it gets in here; it gathers again as you come out)
     u.uMistY.value = W.lo + 22 + humid * 25 + env.weather.fog * 60 + smoke * 120 - calmClear * nightish * 6;
     // cloud on the ridges: moist air ahead of a front, in the rain, and for a while after it
     const ph = env.syn?.phase, wet = clamp(env.weather.cloud * 1.2 - 0.5, 0, 1) * (0.4 + 0.6 * Math.max(humid, env.weather.rain, ph === 'warmfront' || ph === 'prefront' ? 0.8 : 0));

@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -12,9 +12,22 @@ let GEO = null; // (the models whose tops are ground: chunks.js sends them)
 
 const info = {};
 
-// sandstone warm tan, shale dark and crumbly, limestone pale grey, crystalline gneiss mid grey
-const ROCK_COL = [[0.78, 0.68, 0.5], [0.34, 0.31, 0.28], [0.7, 0.69, 0.64], [0.56, 0.54, 0.51]];
-const ROCK_TINT = [[1.05, 0.95, 0.78], [0.72, 0.68, 0.64], [1.08, 1.08, 1.04], [0.95, 0.93, 0.92]];
+// the colour of each kind of rock (geology.js), and what it does to the grey a loose stone is modelled in
+const ROCK_COL = KINDS.map((k) => k[1]), ROCK_TINT = KINDS.map(([, c]) => c.map((v) => Math.min(1.35, v / 0.62 + 0.03)));
+// how a rock breaks is what its boulders look like: beds part into slabs; the old core, with no beds in it, weathers
+// round from its joints inward (corestones); sandstone and conglomerate come away in blocks
+const SLABBY = new Set([KIND.SHALE, KIND.MUDSTONE, KIND.LIMESTONE, KIND.DOLOMITE]), ROUND = new Set([KIND.GRANITE, KIND.GNEISS, KIND.GREENSTONE]);
+const stoneOf = (kind, mossy) => (ROUND.has(kind) ? 'roundrock' : SLABBY.has(kind) && !mossy ? 'slabrock' : mossy ? 'mrock' : 'rock');
+// (a creek carries down stones of everything it runs over: some of these are strangers here)
+const TOUGH = { [KIND.SHALE]: KIND.SANDSTONE, [KIND.MUDSTONE]: KIND.SANDSTONE, [KIND.COAL]: KIND.CONGLOMERATE };
+// (r, 0..1: from how far up the side of the valley. What is soft never gets this far as a boulder)
+const carried = (x, z, h, r) => { const k = kindAt(x, z, h + 6 + r * 80); return TOUGH[k] ?? k; };
+// A ledge is still part of the hill: it stands square to the joints, which run with the folds and across them. Its three
+// colours are not colours but where it is in the rock (materials.js bedrock draws it from that)
+const jointed = (r) => -STRATA.strike + Math.floor(r * 4) * Math.PI / 2 + ((r * 4) % 1 - 0.5) * 0.22;
+const ledge = (B, x, y, z, r, sx, sy, sz, h) => { const c = STRATA.contact(x, z, h); B.outcrop.push(x, y, z, jointed(r), sx, sy, sz, 0, 0, STRATA.fold(x, z), c, c > 0 ? STRATA.mudAt(x, z) : STRATA.coreAt(x, z, h)); };
+// (moss greens a round boulder by its tint: it has the one model)
+const greened = (tc, mossy) => (mossy ? [tc[0] * 0.72, tc[1] * 0.88, tc[2] * 0.6] : tc);
 function terrainColor(x, z, nx, ny, nz, inf, out) {
   const north = -nz;
   const m = moistureAt(inf, north);
@@ -26,7 +39,7 @@ function terrainColor(x, z, nx, ny, nz, inf, out) {
   // bare rock on steep ground, coloured by the bed it belongs to
   const steep = smoothstep(0.82, 0.6, ny);
   if (steep > 0) {
-    const rc = ROCK_COL[rockAt(x, z, inf.h)];
+    const rc = ROCK_COL[kindAt(x, z, inf.h)];
     r += (rc[0] - r) * steep; g += (rc[1] - g) * steep; b += (rc[2] - b) * steep;
   }
   // a fresh landslide: the raw subsoil the sheet slid off, the colour of what it weathered from (olive-brown
@@ -54,7 +67,7 @@ function terrainColor(x, z, nx, ny, nz, inf, out) {
   const w = inf.wet * (1 - (inf.bar || 0) * 0.8) * (1 - (inf.bedrock || 0) * 0.7);
   // a shoal's ledges standing out of the water: wet rock of the bed they belong to
   const bk = inf.bedrock || 0;
-  if (bk > 0) { const rc = ROCK_COL[rockAt(x, z, inf.h)]; r += (rc[0] * 0.62 - r) * bk; g += (rc[1] * 0.62 - g) * bk; b += (rc[2] * 0.62 - b) * bk; }
+  if (bk > 0) { const rc = ROCK_COL[kindAt(x, z, inf.h)]; r += (rc[0] * 0.62 - r) * bk; g += (rc[1] * 0.62 - g) * bk; b += (rc[2] * 0.62 - b) * bk; }
   r += (0.2 - r) * w; g += (0.16 - g) * w; b += (0.12 - b) * w;
   // point bars: washed gravel and sand on the inside of the bends, pale against the dark banks
   const bar = inf.bar || 0;
@@ -89,7 +102,7 @@ function buildTerrain(cx, cz) {
     sample(x0 + (i - 1) * step, z0 + (j - 1) * step, o);
     hs[j * Mx + i] = o.h; infos[j * Mx + i] = o;
   }
-  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N), way = new Int8Array(N * N * 4);
+  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N), way = new Int8Array(N * N * 4), geo = new Float32Array(N * N * 4);
   const c3 = [0, 0, 0];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const k = (j + 1) * Mx + (i + 1), o = (j * N + i) * 3;
@@ -104,13 +117,17 @@ function buildTerrain(cx, cz) {
     trl[j * N + i] = Math.max(infos[k].road || 0, 1 - smoothstep(0.3, 1.3, Math.abs(td)));
     // (for the tread and the wet: how far off the trail and on which side, 4 m full scale; the trees overhead)
     way[wo] = clamp(td / 4, -1, 1) * 127; way[wo + 1] = Math.min(1, Math.abs(td) / 4) * 127; way[wo + 2] = clamp(forestDensity(x, z), 0, 1) * 127;
+    // (what lies over the rock, so a bare face there is not drawn as clean stone: spray, raw slide, spoil, ballast, rust)
+    const f = infos[k]; way[wo + 3] = clamp(Math.max((f.spray || 0) * 0.75, f.slideBare || 0, f.gob || 0, f.rail || 0, f.road || 0, f.amd || 0, (f.wet || 0) * 0.6), 0, 1) * 127;
+    // (the beds under it, all of them broad: the shader finds the one at each pixel's own height, so a contact between two is a line)
+    geo[wo] = STRATA.fold(x, z); geo[wo + 1] = STRATA.contact(x, z, hs[k]); geo[wo + 2] = STRATA.mudAt(x, z); geo[wo + 3] = STRATA.coreAt(x, z, hs[k]);
   }
   // leave the ground open over cave mouths
   let hole = null;
   for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
     if (caveHole(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step)) { (hole ||= new Uint8Array(SEG * SEG))[j * SEG + i] = 1; }
   }
-  return { pos, nrm, col, hole, trl, way };
+  return { pos, nrm, col, hole, trl, way, geo };
 }
 
 class Bucket {
@@ -241,8 +258,8 @@ function buildChunk(cx, cz) {
     // (a slide's scarp is a cut bank in the soil, not a ledge: nothing juts from it)
     if (e.slope > 1.0 && (!e.cl || e.spray > 0.05) && e.riverD > 1 && !(e.slide > 0.1 && e.slideAge < 90) && rC < 0.06 + (e.slope - 1) * 0.07) {
       const sc = 1.3 + rnd() * 1.4;
-      const tc = ROCK_TINT[rockAt(x, z, e.h)], tv = (0.9 + rnd() * 0.2) * (1 - e.spray * 0.45); // (wet with spray near the fall)
-      B.outcrop.push(x, e.h - sc * 0.55, z, rnd() * 6.28, sc * 1.2, sc * (1.1 + rnd() * 0.6), sc, 0, 0, tc[0] * tv, tc[1] * tv, tc[2] * tv);
+      rnd(); // (kept: what comes after is drawn from the same run of numbers)
+      ledge(B, x, e.h - sc * 0.55, z, rnd(), sc * 1.2, sc * (1.1 + rnd() * 0.6), sc, e.h);
       occupy(x, z, sc * 2.2); // (solid where drawn: chunks.js rockColliders)
       continue;
     }
@@ -251,8 +268,8 @@ function buildChunk(cx, cz) {
       const gl = Math.hypot(e.gx, e.gz), up = sample(x + e.gx / gl * 5, z + e.gz / gl * 5, null) - e.h;
       if (up > 5.5) {
         const sc = 0.45 + rnd() * 1.1 * Math.min(1, (up - 5) / 4);
-        const tc = ROCK_TINT[rockAt(x, z, e.h + up)];
-        B[e.m > 0.5 ? 'mrock' : 'rock'].push(x, e.h - sc * 0.3, z, rnd() * 6.28, sc * (0.9 + rnd() * 0.4), sc * (0.6 + rnd() * 0.4), sc, 0, 0, tc[0], tc[1], tc[2]);
+        const rk = kindAt(x, z, e.h + up), wetHere = e.m > 0.5, tc = ROUND.has(rk) ? greened(ROCK_TINT[rk], wetHere) : ROCK_TINT[rk];
+        B[stoneOf(rk, wetHere)].push(x, e.h - sc * 0.3, z, rnd() * 6.28, sc * (0.9 + rnd() * 0.4), sc * (0.6 + rnd() * 0.4), sc, 0, 0, tc[0], tc[1], tc[2]);
         occupy(x, z, sc * 1.05);
         continue;
       }
@@ -261,7 +278,9 @@ function buildChunk(cx, cz) {
     if (e.riverD < -0.2 && e.lake < 0 && !blocked(x, z, 0.15) && (!e.cl || e.spray > 0.05) && (e.rw < 6 || e.rslope > 0.02 || e.spray > 0.3) && rA < 0.12 + Math.min(0.5, e.rslope * 18) + e.spray * 0.25) { // (a big river's shoals too; blocks fallen from a fall's ledge)
       const sc = 0.45 + rnd() * (0.6 + Math.min(1, e.rslope * 25));
       const st = Math.min(1, (info.amd || 0) * 1.3); // (coated orange below a mine)
-      B[rB < 0.5 && st < 0.3 ? 'mrock' : 'rock'].push(x, e.h - sc * 0.35, z, rnd() * 6.28, sc * (0.9 + rnd() * 0.4), sc * (0.55 + rnd() * 0.3), sc, 0, 0, 0.92 + st * 0.35, 0.9 - st * 0.25, 0.86 - st * 0.55);
+      // (rolled round on the way down, all but the biggest, which the creek has only uncovered)
+      const rk = rC < 0.45 ? carried(x, z, e.h, rC / 0.45) : kindAt(x, z, e.h), ms = rB < 0.5 && st < 0.3, tc = ROCK_TINT[rk], g0 = sc < 0.95 || ROUND.has(rk), gt = g0 ? greened(tc, ms) : tc;
+      B[g0 ? 'roundrock' : stoneOf(rk, ms)].push(x, e.h - sc * 0.35, z, rnd() * 6.28, sc * (0.9 + rnd() * 0.4), sc * (0.55 + rnd() * 0.3), sc, 0, 0, gt[0] * 0.9 * (1 - st) + st * 1.27, gt[1] * 0.9 * (1 - st) + st * 0.65, gt[2] * 0.9 * (1 - st) + st * 0.31);
       occupy(x, z, sc);
       continue;
     }
@@ -291,13 +310,13 @@ function buildChunk(cx, cz) {
       if (e.slope > 0.75 && rockiness > 0.05 && rC < 0.45 && !e.cl && !(e.slide > 0.1 && e.slideAge < 90)) {
         const sc = 1.1 + rnd() * 1.6;
         // (bedded in the slope across its own width, so the downhill side doesn't float: settle)
-        B.outcrop.push(x, e.h - sc * 0.35, z, rnd() * 6.28, sc, sc * (0.8 + rnd() * 0.5), sc, 0, 0, 0.9 + rnd() * 0.2, 0.88, 0.84);
+        ledge(B, x, e.h - sc * 0.35, z, rnd(), sc, sc * (0.8 + rnd() * 0.5), sc, e.h); rnd();
         occupy(x, z, sc * 2.3);
       } else {
         const big = !e.cl && rnd() < 0.18;
         const sc = big ? 1.5 + rnd() * 2 : 0.3 + rnd() * 0.65;
-        const mossy = e.m > 0.5 && e.riverD > 1.5 ? 'mrock' : 'rock';
-        B[mossy].push(x, e.h - sc * 0.25, z, rnd() * 6.28, sc, sc * (0.6 + rnd() * 0.5), sc * (0.8 + rnd() * 0.4), 0, 0, 0.9 + rnd() * 0.25, 0.88, 0.84);
+        const ms = e.m > 0.5 && e.riverD > 1.5, rk = kindAt(x, z, e.h), tc = ROUND.has(rk) ? greened(ROCK_TINT[rk], ms) : ROCK_TINT[rk];
+        B[stoneOf(rk, ms)].push(x, e.h - sc * 0.25, z, rnd() * 6.28, sc, sc * (0.6 + rnd() * 0.5), sc * (0.8 + rnd() * 0.4), 0, 0, tc[0] * (0.92 + rnd() * 0.18), tc[1] * 0.98, tc[2] * 0.98);
         occupy(x, z, sc * 1.05);
       }
     }
@@ -319,7 +338,7 @@ function buildChunk(cx, cz) {
       if ((info.slide || 0) < 0.4 || info.riverD < 1.5 || blocked(x, z, 0.6)) continue;
       // stone: what broke out of the ledge at the head
       if (ra < 0.35) {
-        const sc = 0.4 + rb * 0.9, tc = ROCK_TINT[rockAt(x, z, h + 4)];
+        const sc = 0.4 + rb * 0.9, tc = ROCK_TINT[kindAt(x, z, h + 4)];
         B[S.age > 15 ? 'mrock' : 'rock'].push(x, h - sc * 0.35, z, rc * 6.28, sc * (0.9 + rc * 0.4), sc * (0.6 + rb * 0.3), sc, 0, 0, tc[0], tc[1], tc[2]);
         occupy(x, z, sc * 1.05);
         continue;
@@ -934,7 +953,7 @@ function buildChunk(cx, cz) {
   for (const t in SETTLE) { const Bk = B[t]; if (!Bk) continue; for (let n = 0, N = Bk.m.length / 16; n < N; n++) settle(Bk, t, n, Gd); }
 
   const inst = {};
-  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer, terr.way.buffer];
+  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer, terr.way.buffer, terr.geo.buffer];
   // ---- the tops of rocks, stumps and fallen trunks, as they now lie: ground to stand on (rocktops.js)
   const caps = [];
   if (GEO) for (const t of TOPPED) {

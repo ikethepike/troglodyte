@@ -3,9 +3,9 @@
 // sample() then gives height + site conditions anywhere at full resolution.
 import { makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 import { GRID, WORLD, CELL, HALF } from './terrainGen.js';
-import { makeGeology, ROCK } from './geology.js';
+import { makeGeology, ROCK, KINDS, KIND } from './geology.js';
 import { prepSlide, slideShape, crackShape } from './slides.js';
-export { ROCK };
+export { ROCK, KINDS, KIND };
 
 export { GRID, WORLD, CELL, HALF };
 export const CHUNK = 80;
@@ -66,6 +66,11 @@ let lo = 0, hi = 1;
 export function initWorld(data) {
   W = data; forgetGround();
   GEO = makeGeology(W.seed); // functions: kept out of W, which is copied to the workers
+  { // the lie of the country, hills and hollows smoothed away: what the great contacts in the rock are measured against
+    const B = 24, n = Math.ceil(GRID / B), A = new Float32Array(n * n), H = W.H0 || W.H;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let b = j * B; b < Math.min(GRID, j * B + B); b += 2) for (let a = i * B; a < Math.min(GRID, i * B + B); a += 2) { s += H[b * GRID + a]; c++; } A[j * n + i] = s / c; }
+    const S = B * CELL; GEO.ref = (x, z) => { const u = clamp((x + HALF) / S - 0.5, 0, n - 1.001), v = clamp((z + HALF) / S - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, a = smoothstep(0, 1, u - i), b = smoothstep(0, 1, v - j), k = j * n + i; return lerp(lerp(A[k], A[k + 1], a), lerp(A[k + n], A[k + n + 1], a), b); };
+  }
   // the strata as the height grid weathered them, cell by cell (terrainGen weatherStrata): sample()
   // takes this coarse version out and puts the same weathering back at its own point, so a sandstone
   // ledge is a step in the ground a few metres wide, not a ramp the width of a grid cell
@@ -320,15 +325,19 @@ function coalMines() {
         if (W.rail && W.rail.some((p) => Math.abs(p.x - x) < 20 && Math.abs(p.z - z) < 20)) continue;
         // (not on an old slide, nor where one is waiting to go)
         if ([...baked, ...(W.slideSites || [])].some((S) => Math.hypot(S.x + S.ux * (S.Ls + S.Ld) * 0.5 - x, S.z + S.uz * (S.Ls + S.Ld) * 0.5 - z) < (S.Ls + S.Ld) * 0.5 + 45)) continue;
-        cand.push({ x, z, y: h, ux, uz, dc, score: dc * 0.6 + r / 500 + hashf(x, z) * 0.3 });
+        // (nor where the seam falls away into the hill: a drift there drowns at its first turn. They went in where it lay level or rose)
+        const down = GEO.fold(x - ux * 14, z - uz * 14) - GEO.fold(x, z);
+        cand.push({ x, z, y: h, ux, uz, dc, bad: down > 0.5 ? 6 + down : H(x - ux * 13, z - uz * 13) - h + down < 4.4 ? 6 : 0, score: dc * 0.6 + r / 500 + hashf(x, z) * 0.3 });
       }
     }
     // (the seam where it shows; failing that, the nearest good hillside: the seam may lie under cover there)
-    cand.sort((a, b) => (a.score + (a.dc > 0.8 ? 3 : 0)) - (b.score + (b.dc > 0.8 ? 3 : 0)));
+    cand.sort((a, b) => (a.score + a.bad + (a.dc > 0.8 ? 3 : 0)) - (b.score + b.bad + (b.dc > 0.8 ? 3 : 0)));
     let n = 0;
     for (const c of cand) {
-      if (n >= 2) break;
+      if (n >= 2 || (n && c.bad)) break; // (a poor place for one only where the camp has no better)
       if (mines.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < 90)) continue;
+      // (the bench is cut to the seam, not to wherever the hillside happened to be)
+      const sf = GEO.seamAt(c.x, c.z, c.y); if (c.y > sf + 0.5 || c.y < sf - 0.3) c.y = sf + 0.3;
       mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp: C.id, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
       n++;
     }
@@ -833,10 +842,14 @@ export function sample(x, z, out) {
     const M = mines[i], dx = x - M.x, dz = z - M.z;
     if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
     const u = dx * M.ux + dz * M.uz, v = -dx * M.uz + dz * M.ux, av = Math.abs(v);
-    if (u < -14 || u > M.L + 30 || av > 26) continue;
+    if (u < -16 || u > M.L + 30 || av > 26) continue;
     const y0 = M.y;
+    // (over the first of the entry the hill stands clear of its roof, as it does over a cave's mouth)
+    if (u < -1.7 && av < 6.5) h = Math.max(h, lerp(h, y0 + 4.2, (1 - smoothstep(4.2, 6.5, av)) * (1 - smoothstep(12.5, 15.5, -u))));
     // the cut: level at the portal, the highwall standing up behind it (steep, a little back from vertical)
-    if (u < 7 && av < 20) h = Math.min(h, y0 + Math.max(0, -u) * 2.4 + Math.max(0, av - 3.2) * 1.3);
+    // (blasted and picked back along the joints: the sides stand steep, in buttresses and slots, with a set-back where the
+    // sandstone over the seam starts)
+    if (u < 7 && av < 20) { const q = smoothstep(3.2, 4.6, av), jt = q * (nC(x * 0.33 + 7, z * 0.33) * 0.9 + nC(x * 0.9, z * 0.9 + 3) * 0.35), a = Math.max(0, av - 3.2 + jt), up = a * 2.3; h = Math.min(h, y0 + Math.max(0, -u) * 2.4 + (up < 2.6 ? up : Math.max(2.6, up - 1.9))); }
     // the bench and the dump: filled up to a level top that tips gently off the end, sides at 35°
     const top = y0 - 0.12 - Math.max(0, u - 6) * 0.03, half = u < 6 ? 3.4 : 3.4 + (u - 6) * 0.32, far = 6 + M.L;
     const out2 = Math.max(0, av - half) + Math.max(0, u - far) + Math.max(0, -u);
@@ -1226,10 +1239,14 @@ const _field = { f: 0, age: 0, P: null, d: 0 };
 export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; forgetGround(); }
 
 export function rockAt(x, z, h) { return GEO.layerAt(x, z, h); }
+export function kindAt(x, z, h) { return GEO.kindAt(x, z, h); }
+export function rockName(x, z, h = height(x, z)) { return KINDS[GEO.kindAt(x, z, h)][0]; }
 // the opening of a cave: ground-mesh triangles here are left out so the passage can be seen into
 export function caveHole(x, z) {
   // a tunnel's mouth: the face of the hill is open over the portal's arch
   for (const P of portals) { const dx = x - P.x, dz = z - P.z, u = dx * P.ux + dz * P.uz, v = -dx * P.uz + dz * P.ux; if (u > -1.0 && u < 3.2 && Math.abs(v) < 2.7) return true; }
+  // a mine's portal, in the face its bench was cut back to
+  for (const M of mines) { const dx = x - M.x, dz = z - M.z, u = -dx * M.ux - dz * M.uz, v = -dx * M.uz + dz * M.ux; if (u > -1.6 && u < 2.9 && Math.abs(v) < 2.5) return true; }
   for (const C of caveCuts) {
     if (C.shelter) continue;
     const dx = x - C.x, dz = z - C.z, u = dx * C.ux + dz * C.uz, v = -dx * C.uz + dz * C.ux;
