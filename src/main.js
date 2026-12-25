@@ -43,6 +43,7 @@ import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
+import { Runoff } from './game/runoff.js';
 import { Wildfire } from './game/wildfire.js';
 import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
@@ -168,6 +169,7 @@ class Game {
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
+    this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
     this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
     this.far = new FarLand(this);
     this.beacons = new Beacons(this);
@@ -214,12 +216,12 @@ class Game {
     w.addEventListener('error', (e) => console.error('worker failed:', e.message || e.type, e.filename || '', e.lineno || '')); // (a module worker that fails to load says nothing otherwise)
     w.onmessage = (e) => {
       if (e.data.type === 'progress') ld.textContent = `${e.data.label}… ${Math.round(e.data.p * 100)}%`;
-      else if (e.data.type === 'done') { w.terminate(); this.onWorld(e.data.world); }
+      else if (e.data.type === 'done') { w.terminate(); this.onWorld(e.data.world, e.data.recv); }
     };
     w.postMessage({ seed });
   }
 
-  onWorld(world) {
+  onWorld(world, recv) {
     initWorld(world);
     this.seed = world.seed;
     this.chunks.init(world);
@@ -239,6 +241,7 @@ class Game {
     this.env.sunField.init();
     this.fire.buildFuels(); // (now, while the world is being made: the first time anything burns is no time to work out the whole range's fuels)
     this.blowdown.old();
+    this.runoff.init(recv);
     this.far.init();
     this.beacons.init();
     this.work.init();
@@ -1196,7 +1199,7 @@ class Game {
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
         for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); }
-        this.fire.update(dt);
+        this.fire.update(dt); this.runoff.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
@@ -1294,11 +1297,15 @@ class Game {
   // are down by a small creek in a hollow, you hear it coming (not before it is so)
   watchFlood() {
     const F = W.flood, P = this.player.pos, D = this.dir;
-    const rise = F.fast - (D.lastFast ?? F.fast); D.lastFast = F.fast;
-    if (rise > 0.08 && F.fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
+    // (the creek nearest you: under a burn it answers sooner, and harder)
+    const r = WG.riverRaw(P.x, P.z), Q = r.d < 60 ? this.runoff.at(r.ri, r.i) : { fast: F.fast, b: 0, ash: 0 }, fast = Q.fast;
+    const rise = D.lastRi === r.ri ? fast - (D.lastFast ?? fast) : 0; D.lastFast = fast; D.lastRi = r.ri;
+    if (rise > 0.08 && fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
       D.floodT = this.time; this.audio.roar(); this.moment('flood');
-      this.toast('A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
-      this.tell('the creek came down the hollow in a brown flood.', 'flood');
+      const black = Q.b > 0.3 && Q.ash > 0.2;
+      this.toast(black ? 'A roar comes down off the burn, and the creek is rising black with ash. Get up out of the bottom!' : 'A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
+      this.tell(black ? 'the creek came down off the burn in a black flood.' : 'the creek came down the hollow in a brown flood.', 'flood');
+      if (black) this.learn('burnflood');
     }
   }
   fireEvent(ev) {
@@ -1618,7 +1625,7 @@ class Game {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
-    this.fire.update(dt);
+    this.fire.update(dt); this.runoff.update(dt);
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
@@ -1685,7 +1692,7 @@ class Game {
     return {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
-      riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
+      riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),

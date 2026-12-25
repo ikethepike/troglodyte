@@ -506,11 +506,14 @@ export class Environment {
     const F = W.flood;
     const runoff = Math.max(0, (snowing ? 0.15 : 1) * W_.rain + melt) * smoothstep(0.6, 3.5, this.rainAccum);
     F.fast += (runoff * 1.1 - F.fast) * dt / 110 + (F.surge || 0) * dt;
+    // (and off ground a fire has baked, or a slide has skinned: nearly all of it, almost at once; game/runoff.js)
+    const offBare = Math.max(0, (snowing ? 0.15 : 1) * W_.rain + melt * 1.5) * smoothstep(0.05, 0.9, this.rainAccum) * 1.9;
+    F.bare = clamp(Math.max(F.fast, (F.bare || 0) + (offBare - (F.bare || 0)) * dt / (offBare > (F.bare || 0) ? 55 : 110) + (F.surge || 0) * dt), 0, 1.4);
     F.surge = Math.max(0, (F.surge || 0) - dt * 0.02);
     F.slow += (F.fast * 0.9 - F.slow) * dt / 1100;
     F.fast = clamp(F.fast, 0, 1.4); F.slow = clamp(F.slow, 0, 1.2);
     G.uFlood.value = F.slow;
-    G.uFlash.value = F.fast;
+    G.uFlash.value = F.fast; F.bare = Math.max(F.bare, F.fast); G.uFlashB.value = F.bare;
     this.dryness = clamp(S_DRY(this) - this.rainAccum * 0.18 - this.snowCover, 0.05, 1);
     // a dry spell in the warm months: the small creeks shrink back to their stones
     const drought = (this.season === 'summer' || this.season === 'autumn') ? clamp((this.dryness - 0.65) * 3, 0, 1) * (1 - clamp(this.rainAccum, 0, 1)) : 0;

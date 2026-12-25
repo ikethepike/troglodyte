@@ -558,7 +558,7 @@ export class Slides {
     if (D.dead) return null;
     if (D.job) { if (D.job.next().done) D.job = null; return null; }
     if (D.rec.dam.state === 'breaking') return null;
-    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0));
+    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0, W.flood, q.bg || 0));
     // the creek's water: its catchment (ha) at its flow now, in game seconds (72 to each of yours)
     const Q = (q.area || 30) * 1.2e-3 * (1 + 12 * wetK), A = this.areaAt(D, D.level);
     if (D.level < D.spill - 0.04) { this.setLevel(D, Math.min(D.spill - 0.04, D.level + Q * 72 * dt / Math.max(A, 40))); if (D.level >= D.spill - 0.05) D.rec.dam.state = 'full'; return null; }

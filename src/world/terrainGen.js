@@ -787,7 +787,7 @@ export function generateWorld(seed, progress) {
   const sites = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
   const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId, D);
   progress?.('drawing the map', 0.96);
-  return { seed, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
+  return { seed, recv, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
 }
 
 // Meanders. A river on a gentle gradient with room on its floodplain swings from side to side:

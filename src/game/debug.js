@@ -65,7 +65,7 @@ export class Debug {
       `── WATER  river d ${f(rq.d, 1)}  half-w ${f(rq.w)}  depth ${f(rq.depth)}  lvl ${f(rq.lvl, 1)}`,
       `  order ${rq.ord}  resp ${f(rq.resp)}  slope ${f(rq.slope, 3)}`,
       `  here: ${w ? `level ${f(w.level, 2)} speed ${f(w.speed)} ice ${f(w.ice, 1)}cm${w.lake ? ' (still)' : ''}` : 'dry ground'}`,
-      `  flood fast ${f(F.fast)} slow ${f(F.slow)}  drought ${f(W.drought)}  rainAccum ${f(env.rainAccum)}`,
+      `  flood fast ${f(F.fast)} bare ${f(F.bare)} slow ${f(F.slow)}  drought ${f(W.drought)}  rainAccum ${f(env.rainAccum)}`,
       `── AIR  ${env.kind}  phase ${sy.phase ?? 'event'} ${f(sy.t, 0)}/${f(sy.dur, 0)}s  front ${f(env.front, 1)}°`,
       `  T here ${f(env.tempAt(p.y), 1)}°C  valley ${f(env.valleyTemp, 1)}°C  dryness ${f(env.dryness)}`,
       `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  terrain×${f(g.terrainWind)}`,
@@ -318,8 +318,8 @@ export class Debug {
     const C = 2, NX = Math.ceil(HALF * 2 / C), top = new Float32Array(NX * NX).fill(-1e4);
     try {
       for (const m of this.game.water) {
-        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, I = m.geometry.index.array;
-        const sy = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array, I = m.geometry.index.array;
+        const sy = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
@@ -354,8 +354,8 @@ export class Debug {
         const P = m.geometry.attributes.position.array, FL = m.geometry.attributes.aFlow.array, F2 = m.geometry.attributes.aFlow2.array, I = m.geometry.index.array;
         const B = m.geometry.attributes.aBank.array;
         // exactly as the water shader places the vertex
-        const K = m.geometry.attributes.aRise.array;
-        const surf = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array;
+        const surf = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]]) {

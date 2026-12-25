@@ -62,10 +62,10 @@ export class Aftermath {
     this.anim = this.anim.filter((A) => !A.done);
     if (this.driftQ?.length) { const c = this.driftQ.pop(); if (c.state === 'ready' && g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) === c) { c.floodsDone = null; this.applyChunk(c); } }
     // ---- floods: the stage at its crest; once it has fallen back by half, the flood has left its mark
-    const F = W.flood, stage = (F.fast || 0) + (F.slow || 0) * 0.8;
-    if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0 };
+    const F = W.flood, stage = Math.max(F.fast || 0, (W.burnMax || 0) > 0.2 ? (F.bare || 0) * W.burnMax : 0) + (F.slow || 0) * 0.8;
+    if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0, bare: F.bare || 0 };
     if (this.peak && stage < this.peak.stage * 0.5) {
-      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, day: env.day });
+      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, bare: this.peak.bare, day: env.day });
       if (this.floods.length > 3) this.floods.shift(); // (later floods wash the older drift away)
       this.peak = null;
       // (the drift laid chunk by chunk over the next frames, the nearest first: each is a good deal of searching
@@ -284,7 +284,7 @@ export class Aftermath {
     const save = W.flood;
     for (const f of todo) {
       done.add(f.id);
-      W.flood = { fast: f.fast, slow: f.slow };
+      W.flood = { fast: f.fast, slow: f.slow, bare: f.bare };
       W.rivers.forEach((r, ri) => {
         for (let i = 2; i < r.length - 2; i += 3) {
           const p = r[i];

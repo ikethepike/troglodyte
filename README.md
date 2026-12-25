@@ -535,6 +535,13 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
+### Bare ground and the creeks (`src/game/runoff.js`)
+Each stream answers the land above it. The world's own drainage (which 8 m cell drains to which) is kept, and the ground a fire has blackened or a slide has skinned is summed down it, so every point of every stream knows how much of its catchment is bare.
+- **The rain** has two fast stores (`environment.js`): the woods' own, which needs soaked ground before anything runs, and the one off bare ground, which fills in under a minute on dry ground. A stream takes from each by how bare its catchment is. A burned hollow comes down in a shower its neighbour doesn't notice.
+- **The water:** a narrow hollow's banks hold the stage down, so most of it goes by in speed (1.4 to 2.7 m/s in the test creek). It runs black with ash, in the drawn water and in what you drink, and that carries down into the streams it joins until clean water thins it.
+- **It mends:** the summer the scar greens, the ash is nearly gone and the creek is about halfway back.
+- `tools/runofftest.mjs` burns one hollow, leaves its neighbour, and puts the same shower on both.
+
 ### Blowdown (`src/game/blowdown.js`)
 A big storm also lays over whole stands at once, 80 to 160 m long, all one way, anywhere on the map: on slopes that face the wind, the shoulders of ridges and soaked flats where the roots are shallow. A world begins with a few old ones.
 - **As you find it:** root plates on edge upwind, trunks lying downwind, snapped stems and their logs, a tree left standing here and there, and tops to push through. The trees are the chunk's own, laid over the same way each time it loads.
@@ -1021,6 +1028,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)
 - `blowtest.mjs`: a stand laid over by a storm: how many went down, the same fire run into it bare, green and cured, the rabbits it holds, and the save
 - `landview.mjs`: photographs landforms at eye height (KIND=cliff: the tallest faces, square on from across the hollow; gorge: from the gorge floor looking upstream; shoal: from the bank) and reports how steep the drawn ground stands
 - `fallaudit.mjs`: every waterfall as drawn against the water and ground around it, at normal flow, in flood and in drought (veil top against the creek at the lip, foam against the pool, the veil's foot, the wet width beside the veil, the ledge's height in the ground, the pool's depth, veil inside the drawn ground), and photographs from downstream, the side and above the lip

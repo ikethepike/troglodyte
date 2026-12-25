@@ -6,5 +6,6 @@ self.onmessage = (e) => {
   const t0 = performance.now();
   const w = generateWorld(seed, (label, p) => self.postMessage({ type: 'progress', label, p }));
   const ms = performance.now() - t0;
-  self.postMessage({ type: 'done', world: w, ms }, [w.H.buffer, w.H0.buffer, w.D.buffer, w.moist.buffer, w.tpi.buffer, w.lakeId.buffer]);
+  const recv = w.recv; delete w.recv; // (which cell drains to which: the main thread's alone, game/runoff.js)
+  self.postMessage({ type: 'done', world: w, recv, ms }, [recv.buffer, w.H.buffer, w.H0.buffer, w.D.buffer, w.moist.buffer, w.tpi.buffer, w.lakeId.buffer]);
 };
