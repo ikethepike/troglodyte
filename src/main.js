@@ -1425,7 +1425,7 @@ class Game {
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
     this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
-    this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters);
+    this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);

@@ -1073,6 +1073,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `reloadtest.mjs`: thins the animals, flags the train, saves and reloads the page, and checks that what comes back is what was left and not a fresh world
 - `traintest.mjs`: the trains, stepped by the clock: two days against the timetable, the flag, climbing on, asleep at the stop, a slide on the line, standing on the track, the save (`OUT=` photographs one by day and by night)
 - `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
