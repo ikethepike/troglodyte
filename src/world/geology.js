@@ -83,12 +83,15 @@ export function makeGeology(seed) {
   // is tilted too: granite, come up from below, under gneiss, under greenstone that was poured out on top.
   // Heights are taken against the lie of the country round about (G.ref: worldgen.js, the height grid smoothed out), and not
   // without limit, so the line on the map stays within some 65 m of where the land was shaped by it (sed).
-  const G = { ref: null }, rel = (x, z, h) => (G.ref ? 45 * Math.tanh((h - G.ref(x, z)) / 45) : 0), SD = Math.sin(THRUST), CD = Math.cos(THRUST);
+  const G = { ref: null, keep: [] }, rel = (x, z, h) => (G.ref ? 45 * Math.tanh((h - G.ref(x, z)) / 45) : 0), SD = Math.sin(THRUST), CD = Math.cos(THRUST);
   // how far (m, square to it) a point is from the thrust: > 0 in the beds under it, < 0 in the core over it
   const raw = (x, z) => nS(x / 1800, z / 1800) + 0.15;
   const contact = (x, z, h) => {
     const v = raw(x, z), e = 9, g = Math.max(4e-4, Math.hypot(raw(x + e, z) - raw(x - e, z), raw(x, z + e) - raw(x, z - e)) / (2 * e));
-    return clamp(v / g, -400, 400) * SD - rel(x, z, h) * CD;
+    let c = clamp(v / g, -400, 400) * SD - rel(x, z, h) * CD;
+    // (a cave's mouth or a mine's is in the beds, and so is the hill it is seen in: the thrust passes over behind it)
+    if (c < 18) for (const p of G.keep) { const d = Math.hypot(x - p.x, z - p.z); if (d < 90) c += Math.max(0, 18 - c) * smoothstep(90, 35, d); }
+    return c;
   };
   const coreAt = (x, z, h) => nK(x / 950 + 60, z / 950 - 40) + (h === undefined ? 0 : rel(x, z, h) * 0.0025);
   // the beds just under the thrust are dragged up with it
@@ -100,7 +103,9 @@ export function makeGeology(seed) {
     if (t < B.lime) return mudAt(x, z) > 0.05 ? KIND.MUDSTONE : KIND.SHALE;
     return t < B.chert ? KIND.LIMESTONE : t < B.dolomite ? KIND.CHERT : t < B.upper ? KIND.DOLOMITE : t < B.coal ? KIND.SHALE : t < B.cong ? KIND.COAL : t < B.sand ? KIND.CONGLOMERATE : KIND.SANDSTONE;
   };
+  // which of the four that shape the land a rock belongs to, as it is seen and named (layerAt: as the land was shaped by it)
+  const classAt = (x, z, h) => { const k = kindAt(x, z, h), K = KIND; return k === K.GRANITE || k === K.GNEISS || k === K.GREENSTONE ? ROCK.CRYSTALLINE : k === K.LIMESTONE || k === K.CHERT || k === K.DOLOMITE ? ROCK.LIMESTONE : k === K.SANDSTONE || k === K.CONGLOMERATE ? ROCK.SANDSTONE : ROCK.SHALE; };
   // the seam's floor (m above the sea) at a place, the one nearest a height there: what a mine is driven along
   const seamAt = (x, z, h) => { const f = fold(x, z), k = Math.round((h + f - BEDS.coal) / PERIOD); return k * PERIOD + BEDS.coal - f; };
-  return Object.assign(G, { fold, sed, mudAt, coreAt, contact, bedAt, seamAt, kindAt, layerAt, layerIn, terrace, strike, PERIOD, coal });
+  return Object.assign(G, { fold, sed, mudAt, coreAt, contact, bedAt, seamAt, kindAt, classAt, layerAt, layerIn, terrace, strike, PERIOD, coal });
 }

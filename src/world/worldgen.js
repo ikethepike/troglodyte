@@ -62,6 +62,24 @@ function roadQuery(x, z) {
   return roadQ;
 }
 let lo = 0, hi = 1;
+// A creek's line runs on into the water it joins, out toward the middle of it. Inside that water it stands at that
+// water's level: left at its own, falling at its own grade from the top of the bank, it hung in the air over a lake or a
+// river. What is left between the bank and there is a last steep run down to it, in a notch of its own.
+function meetWaters() {
+  const C = 32, big = new Map(), key = (x, z) => Math.floor(x / C) * 4099 + Math.floor(z / C);
+  W.rivers.forEach((r, ri) => { for (const p of r) if (p.w > 0.8 && !p.fall) { const k = key(p.x, p.z), a = big.get(k); if (a) a.push(ri, p); else big.set(k, [ri, p]); } });
+  const over = (p, ri) => { // the level of the water a point is inside of, if that is another's and lower
+    const lid = W.lakeId[cellIndex(p.x, p.z)]; if (lid >= 0 && W.lakes[lid].level < p.lvl - 0.3) return W.lakes[lid].level;
+    let bd = 0, L = Infinity;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const a = big.get(key(p.x + dx * C, p.z + dz * C)); if (a) for (let i = 0; i < a.length; i += 2) { const q = a[i + 1]; if (a[i] === ri || q.w < p.w * 1.2 || q.lvl > p.lvl - 0.3) continue; const d = Math.hypot(q.x - p.x, q.z - p.z) - q.w * 0.95; if (d < bd) { bd = d; L = q.lvl; } } }
+    return L;
+  };
+  W.rivers.forEach((r, ri) => {
+    let i = Math.max(1, r.length - 20), cur = Infinity;
+    for (let j = i; j < r.length; j++) if (r[j].fall || r[j].dam || r[j].ford) i = j + 2; // (never what a fall, a dam or a ford was built to)
+    for (; i < r.length; i++) { const p = r[i]; cur = Math.min(cur, over(p, ri) + 0.02); if (p.lvl > cur) p.lvl = cur; }
+  });
+}
 
 export function initWorld(data) {
   W = data; forgetGround();
@@ -71,6 +89,7 @@ export function initWorld(data) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let b = j * B; b < Math.min(GRID, j * B + B); b += 2) for (let a = i * B; a < Math.min(GRID, i * B + B); a += 2) { s += H[b * GRID + a]; c++; } A[j * n + i] = s / c; }
     const S = B * CELL; GEO.ref = (x, z) => { const u = clamp((x + HALF) / S - 0.5, 0, n - 1.001), v = clamp((z + HALF) / S - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, a = smoothstep(0, 1, u - i), b = smoothstep(0, 1, v - j), k = j * n + i; return lerp(lerp(A[k], A[k + 1], a), lerp(A[k + n], A[k + n + 1], a), b); };
   }
+  meetWaters();
   // the strata as the height grid weathered them, cell by cell (terrainGen weatherStrata): sample()
   // takes this coarse version out and puts the same weathering back at its own point, so a sandstone
   // ledge is a step in the ground a few metres wide, not a ramp the width of a grid cell
@@ -296,7 +315,7 @@ export function initWorld(data) {
   });
   W.quarries = quarries;
   if (!W.flood) W.flood = { fast: 0, slow: 0 };
-  coalMines();
+  coalMines(); GEO.keep = [...(W.caves || []), ...mines];
 }
 
 // ------------------------------------------------------------------ the coal
@@ -1268,7 +1287,7 @@ export function fieldAt(x, z) {
 const _field = { f: 0, age: 0, P: null, d: 0 };
 export function setSiteAges(ages) { for (let i = 0; i < pads.length; i++) pads[i].age = ages[i] ?? 0.6; forgetGround(); }
 
-export function rockAt(x, z, h) { return GEO.layerAt(x, z, h); }
+export function rockAt(x, z, h) { return GEO.classAt(x, z, h); }
 export function kindAt(x, z, h) { return GEO.kindAt(x, z, h); }
 export function rockName(x, z, h = height(x, z)) { return KINDS[GEO.kindAt(x, z, h)][0]; }
 // the opening of a cave: ground-mesh triangles here are left out so the passage can be seen into

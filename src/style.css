@@ -16,7 +16,7 @@ canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: bloc
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #clock { position: absolute; left: 22px; top: 16px; font-family: 'IM Fell English SC', serif; font-size: 20px; letter-spacing: 1px; filter: url(#wobble); }
 #clock small { display: block; font-family: 'IM Fell English', serif; font-style: italic; font-size: 15px; color: var(--dim); color: #c76a1d; }
-#compass { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: 560px; height: 44px; }
+#compass { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(560px, 92vw, max(300px, 100vw - 720px)); height: auto; }
 #objective { position: absolute; right: 22px; top: 16px; width: 340px; text-align: right; font-size: 17px; line-height: 1.3; filter: url(#wobble); }
 #objective b { font-family: 'IM Fell English SC', serif; font-weight: normal; color: var(--ink2); display: block; font-size: 14px; letter-spacing: 2px; }
 #bars { position: absolute; left: 22px; bottom: 20px; width: 260px; filter: url(#wobble); }
@@ -29,9 +29,9 @@ canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: bloc
 .bar.dread { color: #9fdcff; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--ink); opacity: 0.7; box-shadow: 0 0 3px #000; }
-#prompt { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 21px; white-space: nowrap; filter: url(#wobble); }
+#prompt { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 21px; width: max-content; max-width: min(640px, 92vw); text-align: center; filter: url(#wobble); }
 #prompt kbd { font-family: 'IM Fell English SC', serif; border: 1.5px solid var(--ink); padding: 0 7px; margin-right: 8px; border-radius: 3px 6px 4px 5px; }
-#toasts { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); width: 760px; text-align: center; filter: url(#wobble); }
+#toasts { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); width: min(760px, 92vw); text-align: center; filter: url(#wobble); }
 .toast { font-size: 21px; font-style: italic; margin: 6px 0; animation: toastIn 0.35s ease-out; transition: opacity 1.2s; text-shadow: 0 0 8px #000, 0 0 3px #000; }
 .toast.big { font-size: 30px; font-style: normal; font-family: 'IM Fell English SC', serif; color: var(--ink2); letter-spacing: 2px; }
 @keyframes toastIn { from { transform: scale(0.6) rotate(-2deg); opacity: 0; } 60% { transform: scale(1.08) rotate(1deg); } to { transform: scale(1); opacity: 1; } }
@@ -53,32 +53,15 @@ button:disabled { opacity: 0.35; cursor: default; }
 .footnote { position: fixed; bottom: 18px; width: 100%; text-align: center; font-style: italic; color: #8e4512; font-size: 15px; }
 
 #panel { background: rgba(0,0,0,0.72); pointer-events: auto; }
-.paper { background: #070302; border: 2px solid var(--ink); border-radius: 4px 12px 6px 10px; box-shadow: 0 0 0 5px #000, 0 0 0 6.5px #6d2a07, 0 0 60px rgba(0,0,0,0.9); padding: 26px 34px; color: var(--ink); max-height: 86vh; overflow: auto; }
-#panelInner { width: min(980px, 92vw); }
+.paper { background: #070302; border: 2px solid var(--ink); border-radius: 4px 12px 6px 10px; box-shadow: 0 0 0 5px #000, 0 0 0 6.5px #6d2a07, 0 0 60px rgba(0,0,0,0.9); padding: 26px 34px; color: var(--ink); max-height: 86vh; overflow: auto; overflow-wrap: break-word; }
+#panelInner.paper { width: min(780px, 92vw); }
 .paper h3 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 30px; margin: 0 0 4px; letter-spacing: 2px; color: var(--ink2); }
 .paper h4 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 20px; margin: 18px 0 8px; letter-spacing: 2px; border-bottom: 1.5px solid #6d2a07; padding-bottom: 4px; }
 .paper .sub { font-style: italic; color: #c06a1e; margin-bottom: 10px; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; }
-.item { display: grid; grid-template-columns: 30px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 6px; border-radius: 3px; cursor: default; }
-.item .g { font-size: 22px; text-align: center; color: var(--ink2); }
-.item .n { font-size: 19px; }
-.item .c { font-family: 'IM Fell English SC', serif; font-size: 18px; color: var(--ink2); }
-.item.usable { cursor: pointer; } .item.usable:hover { background: #2a0e03; }
-.item.relic .n { color: #9fdcff; }
-.desc { font-style: italic; font-size: 15px; color: #c46d22; grid-column: 2 / 4; }
-.recipe { padding: 7px 8px; border: 1.5px dashed #6d2a07; border-radius: 4px 8px 5px 7px; margin-bottom: 8px; cursor: pointer; }
-.recipe:hover:not(.no) { border-color: var(--ink); background: #2a0e03; }
-.recipe.no { opacity: 0.38; cursor: default; }
-.recipe .rn { font-family: 'IM Fell English SC', serif; font-size: 19px; color: var(--ink2); }
-.recipe .rq { font-size: 15px; } .recipe .rd { font-size: 14px; font-style: italic; color: #c46d22; }
-.note { font-family: 'Special Elite', 'Courier New', monospace; white-space: pre-wrap; font-size: 17px; line-height: 1.55; color: #f0b56a; max-width: 640px; }
-.controls { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 18px; }
+.controls { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); gap: 6px 18px; font-size: 18px; }
 .controls kbd { font-family: 'IM Fell English SC', serif; color: var(--ink2); text-align: right; }
-.close { margin-top: 18px; text-align: center; }
+.close { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
 .intro { font-size: 22px; line-height: 1.55; white-space: pre-wrap; max-width: 660px; }
-.journal .ent { margin: 4px 0 10px; cursor: pointer; } .journal .ent:hover { color: var(--ink2); }
-.journal .done { text-decoration: line-through; opacity: 0.55; }
-.row { display: flex; gap: 14px; align-items: center; margin: 8px 0; font-size: 18px; }
 input[type=range] { accent-color: #f39a2c; width: 220px; pointer-events: auto; }
 select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); font-family: inherit; font-size: 17px; pointer-events: auto; }
 
@@ -89,12 +72,12 @@ select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); fo
 #dlgChoices button { font-family: 'IM Fell English', serif; font-size: 20px; letter-spacing: 0; padding: 3px 10px; text-align: left; }
 #dlgChoices button span { font-family: 'IM Fell English SC', serif; color: var(--dim); margin-right: 10px; color: #b5561a; }
 
-#mapScreen { background: rgba(0,0,0,0.88); flex-direction: column; pointer-events: auto; }
-#map { width: min(86vh, 92vw); height: min(86vh, 92vw); filter: url(#wobble); }
-.maphint { font-style: italic; color: #9a4c14; margin-top: 6px; }
+#mapScreen { background: rgba(0,0,0,0.96); flex-direction: column; justify-content: center; gap: 10px; pointer-events: auto; }
+#mapNav.book { height: auto; background: none; border: 0; box-shadow: none; padding: 0; }
+#map { width: min(100vh - 90px, 92vw); height: min(100vh - 90px, 92vw); filter: url(#wobble); }
 #clickToPlay { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); font-size: 24px; font-style: italic; color: var(--ink2); pointer-events: none; animation: pulse 1.6s infinite; text-shadow: 0 0 8px #000; }
 
-#perf { position: absolute; right: 22px; bottom: 18px; font-family: 'Special Elite', monospace; font-size: 13px; color: #f39a2c; background: rgba(0,0,0,0.6); padding: 3px 8px; }
+#perf { position: absolute; right: 22px; bottom: 48px; font-family: 'Special Elite', monospace; font-size: 13px; color: #f39a2c; background: rgba(0,0,0,0.6); padding: 3px 8px; }
 
 #worldline { font-style: italic; color: #c06a1e; margin: -12px 0 18px; min-height: 22px; }
 .status { font-style: italic; font-size: 15px; color: #ffd37a; margin-top: 6px; min-height: 18px; }
@@ -115,7 +98,7 @@ select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); fo
 #flyMenu { display: none; position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 30; width: 46px; height: 46px; font-size: 24px; line-height: 1; color: var(--ink); background: rgba(0,0,0,0.45); border: 1px solid rgba(243,154,44,0.5); border-radius: 6px; }
 body.touch.playing #flyMenu { display: block; }
 /* in flight the survival HUD stands down: only the clock, compass and messages stay */
-body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #lanternbar, body.flying #hotbar { display: none !important; }
+body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #lanternbar, body.flying #hotbar, body.flying #keys { display: none !important; }
 /* in flight the hotbar's place is taken by the powers (game/powers.js); the crosshair is where they land */
 #powers { display: none; position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 8px; filter: url(#wobble); }
 body.flying #powers { display: flex; }
@@ -145,3 +128,120 @@ body.touch .paper { padding: 18px 20px; }
 
 /* the glance: a ring of ink drawn round what taught the note, while the view holds on it (main.js updateGlance) */
 #glanceRing { position: absolute; left: 0; top: 0; border: 2.5px solid var(--ink); border-radius: 50%; opacity: 0; pointer-events: none; box-shadow: 0 0 0 1.5px rgba(0,0,0,0.55), inset 0 0 0 1.5px rgba(0,0,0,0.4); transition: opacity 0.35s; }
+
+/* which keys open which page of the book */
+#keys { position: absolute; right: 22px; bottom: 20px; display: flex; gap: 14px; font-size: 15px; font-style: italic; color: var(--ink); }
+#keys kbd { font-family: 'IM Fell English SC', serif; font-style: normal; color: var(--ink); border: 1px solid #8a3a0c; background: rgba(0,0,0,0.5); border-radius: 3px 5px 4px 4px; padding: 0 5px; margin-right: 5px; }
+#keys .new { color: var(--ink2); }
+@media (max-width: 1180px) { #keys { display: none; } #objective { width: 240px; font-size: 15px; } }
+@media (max-width: 760px) { #compass { top: 64px; } #objective { width: 44vw; } #clock { max-width: 46vw; font-size: 17px; } }
+
+/* the book: satchel, bench, journal (game/book.js), and the pause menu in the same frame. The frame has a fixed
+   size; whatever is long scrolls in its own column (.scroll), and nothing in it is allowed to be wider than it. */
+.book { --line: #6d2a07; --soft: #d07a2a; width: min(1160px, 96vw); height: min(740px, 94vh); display: flex; flex-direction: column; gap: 12px; position: relative; padding: 16px 22px 12px; color: var(--ink); background: #070302; border: 2px solid var(--ink); border-radius: 4px 12px 6px 10px; box-shadow: 0 0 0 5px #000, 0 0 0 6.5px var(--line), 0 0 60px rgba(0,0,0,0.9); font-size: 17px; line-height: 1.4; overflow-wrap: break-word; }
+.book.short { width: min(940px, 94vw); height: min(620px, 92vh); }
+.book button { font-family: inherit; font-size: inherit; letter-spacing: 0; padding: 0; color: inherit; text-align: left; }
+.book button::before, .book button::after { content: none !important; }
+.book button:focus-visible { outline: 1.5px solid var(--ink2); outline-offset: 2px; }
+.book h3 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 27px; line-height: 1.15; letter-spacing: 1px; color: var(--ink2); margin: 0 0 8px; }
+.book h4 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 17px; letter-spacing: 1px; color: var(--soft); margin: 16px 0 8px; }
+.book h4:first-child { margin-top: 0; }
+.book p { margin: 0 0 10px; }
+.book .quiet { color: var(--soft); font-style: italic; } .book .quiet b { font-weight: normal; color: var(--ink2); } .book .warn { color: #ff8a4a; }
+.book kbd { font-family: 'IM Fell English SC', serif; font-size: 13px; line-height: 1.3; color: var(--soft); border: 1px solid var(--line); border-radius: 3px 5px 4px 4px; padding: 0 5px; }
+.book .fresh { font-style: normal; font-size: 13px; line-height: 1.35; color: #140700; background: var(--ink2); border-radius: 8px; padding: 0 7px; }
+.pen { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.scroll { min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #8a3a0c transparent; padding-right: 10px; }
+
+.tabs { flex: none; display: flex; flex-wrap: wrap; gap: 4px 6px; border-bottom: 1.5px solid var(--line); }
+.tabs .tab { display: flex; align-items: center; gap: 8px; padding: 5px 12px 7px; font-family: 'IM Fell English SC', serif; font-size: 19px; color: var(--soft); border-bottom: 3px solid transparent; margin-bottom: -1.5px; }
+.tabs .tab .pen { width: 24px; height: 24px; }
+.tabs .tab:hover { color: var(--ink2); } .tabs .tab.on { color: var(--ink2); border-bottom-color: var(--ink2); }
+.tabs .shut { margin-left: auto; }
+
+.page { flex: 1; min-height: 0; display: grid; gap: 24px; }
+.page > * { min-width: 0; min-height: 0; }
+.page.satchel { grid-template-columns: 210px minmax(0, 1fr) 290px; }
+.page.make { grid-template-columns: minmax(0, 1fr) 380px; }
+.page.journal { grid-template-columns: 250px minmax(0, 1fr); }
+.page.single { grid-template-columns: minmax(0, 1fr); }
+.page .list { display: flex; flex-direction: column; } .page .list .scroll { flex: 1; }
+.card { display: flex; flex-direction: column; border-left: 1.5px solid var(--line); padding-left: 24px; }
+.card .scroll { flex: 1; }
+.say { flex: none; min-height: 25px; font-style: italic; color: var(--ink2); text-align: center; }
+
+.chips { flex: none; display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chips .chip { padding: 2px 11px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; color: var(--soft); }
+.chips .chip:hover { color: var(--ink2); border-color: var(--ink); } .chips .chip.on { color: #140700; background: var(--ink); border-color: var(--ink); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.grid .slot { position: relative; min-width: 0; height: 104px; padding: 8px 5px 5px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1.5px solid var(--line); border-radius: 4px 8px 5px 7px; }
+.grid .slot .pen { width: 50px; height: 50px; flex: none; }
+.grid .slot .nm { flex: 1; display: flex; align-items: center; width: 100%; justify-content: center; text-align: center; font-size: 14px; line-height: 1.1; }
+.grid .slot b { position: absolute; right: 7px; top: 4px; font-weight: normal; font-size: 17px; line-height: 1; color: var(--ink2); }
+.grid .slot i { position: absolute; left: 6px; top: 4px; font-size: 13px; line-height: 1; color: #9fdcff; }
+.slot:hover, .rec:hover { background: #1d0a02; } .slot.on, .rec.on { border-color: var(--ink2) !important; background: #2a0e03; color: var(--ink2); }
+
+.you { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #8a3a0c transparent; }
+.stand { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 8px; margin: 3px 0; font-size: 15px; }
+.stand div { height: 9px; border: 1.2px solid var(--ink); border-radius: 2px 5px 3px 4px; overflow: hidden; }
+.stand i { display: block; height: 100%; background: repeating-linear-gradient(-55deg, var(--ink) 0 3px, #b24f0c 3px 5px); }
+.stand.low { color: #ff6a4a; } .stand.low i { background: repeating-linear-gradient(-55deg, var(--blood) 0 3px, #6e0d06 3px 5px); }
+.you .quiet { margin: 8px 0; font-size: 15px; }
+.wear { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wear .peg { display: flex; flex-direction: column; align-items: center; padding: 6px 2px 4px; border: 1.5px dashed var(--line); border-radius: 4px 8px 5px 7px; color: #7d3b10; font-size: 13px; line-height: 1.2; }
+.wear .peg .pen { width: 34px; height: 34px; }
+.wear .peg:not(:disabled) { color: var(--soft); } .wear .peg:disabled { opacity: 0.7; }
+.wear .peg.on { border-style: solid; border-color: var(--ink); color: var(--ink2); }
+
+.big { position: relative; width: 108px; height: 108px; margin: 2px auto 12px; color: var(--ink2); }
+.big { padding: 0 22px; box-sizing: content-box; }
+.big b { position: absolute; right: 0; bottom: 0; font-weight: normal; font-size: 22px; line-height: 1; } .big b::before { content: '×'; }
+.card h3 { text-align: center; }
+.facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; margin-bottom: 10px; color: var(--ink2); font-size: 16px; text-align: center; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; }
+.links .link { font-size: 15px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 4px 7px 5px 6px; color: var(--soft); }
+.links .link.ready { color: var(--ink2); border-color: var(--ink); } .links .link:hover { background: #2a0e03; color: var(--ink2); }
+.do { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; padding-top: 12px; }
+.do .act { display: flex; align-items: center; gap: 12px; padding: 7px 22px; font-family: 'IM Fell English SC', serif; font-size: 21px; color: #140700; background: var(--ink); border-radius: 4px 9px 5px 8px; }
+.do .act:hover { background: var(--ink2); color: #140700; } .do .act kbd { color: #4a1c04; border-color: #8a3a0c; }
+.do .act:disabled { opacity: 1; background: none; color: var(--soft); box-shadow: inset 0 0 0 1.5px var(--line); }
+.do small { color: var(--soft); font-size: 15px; font-style: italic; }
+
+.recs { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 7px; }
+.recs .rec { min-width: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border: 1.5px dashed var(--line); border-radius: 4px 8px 5px 7px; color: #b5621b; line-height: 1.15; }
+.rec .pen { width: 34px; height: 34px; } .rec small { font-size: 14px; font-style: italic; }
+.rec.ready { border-style: solid; color: var(--ink); } .rec.ready small { color: var(--ink2); }
+.needs { display: grid; gap: 6px; }
+.need { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; line-height: 1.2; }
+.need .pen { width: 34px; height: 34px; } .need b { font-weight: normal; color: var(--ink2); }
+.need em { font-size: 14px; color: var(--soft); } .need small { display: block; font-size: 14px; font-style: italic; color: var(--soft); }
+.need.short b { color: #ff7a4a; } .need.short .pen { opacity: 0.5; } button.need:hover { background: #2a0e03; }
+.conds { list-style: none; margin: 12px 0 0; padding: 0; } .conds li { padding-left: 24px; position: relative; margin: 3px 0; }
+.conds li::before { content: ''; position: absolute; left: 4px; top: 7px; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 50%; }
+.conds .yes::before { background: currentColor; } .conds .no { color: #ff8a4a; }
+
+.index { display: flex; flex-direction: column; gap: 2px; border-right: 1.5px solid var(--line); }
+.index .leaf { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 3px 6px 4px 5px; color: var(--ink); font-size: 18px; line-height: 1.2; }
+.index .leaf span { flex: 1; min-width: 0; } .index .leaf small { flex: none; font-size: 14px; font-style: italic; color: var(--soft); }
+.index .leaf:hover { background: #1d0a02; } .index .leaf.on { background: #2a0e03; color: var(--ink2); }
+.pause .leaf { font-family: 'IM Fell English SC', serif; font-size: 21px; padding: 8px 12px; } .pause .go { color: var(--ink2); }
+.leafpage { font-size: 18px; line-height: 1.5; } .leafpage > * { max-width: 660px; }
+.leafpage article { margin: 0 0 18px; } .leafpage h5 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 20px; letter-spacing: 0.5px; color: var(--ink2); margin: 0 0 2px; }
+.aim { margin: 0 0 12px; } .aim b { display: block; font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 17px; color: var(--soft); } .aim i { color: var(--soft); }
+.signs { margin: 0; padding-left: 20px; } .signs li { margin: 5px 0; } .signs li::marker { color: #8a3a0c; }
+.walk { list-style: none; margin: 0; padding: 0; } .walk li { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; margin: 5px 0; } .walk small { font-size: 15px; line-height: 1.8; font-style: italic; color: var(--soft); } .walk .bad span { color: #ff8a4a; }
+.places { list-style: none; margin: 0 0 14px; padding: 0; } .places li { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0; border-bottom: 1px solid #35150a; } .places small { flex: none; font-size: 16px; font-style: italic; color: var(--soft); }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 220px); align-items: center; gap: 16px; margin: 7px 0; } .set input { width: 100%; margin: 0; } .set select { justify-self: start; }
+
+@media (max-width: 1080px) { .page.satchel { grid-template-columns: minmax(0, 1fr) 270px; } .you { display: none; } .page.make { grid-template-columns: minmax(0, 1fr) 320px; } }
+@media (max-width: 760px) {
+  .book, .book.short { height: 94dvh; width: 96vw; padding: 10px 14px; }
+  .page { gap: 12px; }
+  .page.satchel, .page.make { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .page.journal { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 34%) minmax(0, 1fr); } .page.pause { grid-template-rows: auto minmax(0, 1fr); }
+  .card { border-left: 0; border-top: 1.5px solid var(--line); padding: 10px 0 0; } .index { border-right: 0; border-bottom: 1.5px solid var(--line); }
+  .tabs .tab { padding: 4px 6px 6px; font-size: 16px; } .tabs kbd { display: none; } .big { width: 64px; height: 64px; margin-bottom: 6px; }
+  .set { grid-template-columns: minmax(0, 1fr) minmax(100px, 42%); } .walk li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-height: 620px) { .book { font-size: 16px; padding-top: 10px; gap: 8px; } .big { width: 72px; height: 72px; margin-bottom: 6px; } .leafpage { font-size: 16px; } }

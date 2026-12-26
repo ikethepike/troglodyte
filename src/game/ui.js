@@ -1,4 +1,6 @@
-import { NOTES, ITEMS, RECIPES, CONTROLS, INTRO } from './data.js';
+import { CONTROLS, INTRO } from './data.js';
+import { SITE_NAME } from './sitenames.js';
+import { Book } from './book.js';
 import { W, GRID, HALF } from '../world/worldgen.js';
 import { G } from '../render/materials.js';
 
@@ -6,7 +8,6 @@ const $ = (id) => document.getElementById(id);
 
 const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['stamina', 'Wind'], ['fuel', 'Torch']]; // (wind: your breath, spent running, climbing, swimming)
 const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈' };
-export const SITE_NAME = { town: 'Tolliver\'s Gap (railroad)', start: 'Where you woke', homestead: 'Abandoned homestead', ghosttown: 'Abandoned coal camp', lookout: 'Fire lookout', still: 'Moonshine still', camp: 'Hunter\'s lean-to', shack: 'A tumbledown shack', quarry: 'Old stone quarry', overlook: 'Rock overlook', spring: 'A spring', falls: 'A waterfall', cave: 'A cave', shelter: 'A rock shelter', ford: 'A ford', bridge: 'A swinging bridge', mill: 'An old gristmill', beaver: 'A beaver pond' };
 
 export class UI {
   constructor(game) {
@@ -32,7 +33,13 @@ export class UI {
     this.seed = 1; this.wobT = 0;
     this.mapImg = null;
     this.mode = null;
+    this.book = new Book(this);
+    this.page = 'pause'; // (which page of the pause menu)
     $('panel').addEventListener('click', (e) => this.onPanelClick(e));
+    $('mapNav').addEventListener('click', (e) => this.onPanelClick(e));
+    $('panel').addEventListener('contextmenu', (e) => { const t = e.target.closest('[data-item]'); if (t && this.book.page) this.book.click(t, true); }); // (right click: use it straight off)
+    $('panel').addEventListener('input', (e) => { const d = e.target.dataset; if (d.set) this.game.setSetting(d.set, e.target.value); });
+    this.keysHint();
     // the pencil: a mark where you click on the map (where you reckon you are, or anything else), rubbed out
     // with a right click
     const toW = (e) => { const r = $('map').getBoundingClientRect(); return { x: -HALF + (e.clientX - r.left) / r.width * HALF * 2, z: -HALF + (e.clientY - r.top) / r.height * HALF * 2 }; };
@@ -53,13 +60,7 @@ export class UI {
       if (v !== b.last) { b.last = v; b.fill.style.transform = `scaleX(${Math.max(0, v) / 100})`; b.el.classList.toggle('low', v < 22); }
     }
     this.bars.fuel.el.style.opacity = P.lightLevel ? 1 : 0.45;
-    const flags = [];
-    if (P.wet > 0.25) flags.push(P.wet > 0.7 ? 'soaked' : 'damp');
-    if (P.sprain > 0) flags.push('sprained ankle');
-    if (P.bleeding > 0.05) flags.push('bleeding');
-    if (g.sick > 0) flags.push('sick');
-    if (g.hatch?.bite > 0.25) flags.push(g.hatch.biter);
-    if (st.warmth < 25) flags.push('hypothermic');
+    const flags = this.flags();
     const sh = flags.join(' · ');
     if (sh !== this.lastStatus) { this.status.textContent = sh; this.lastStatus = sh; }
     const env = g.env;
@@ -85,6 +86,19 @@ export class UI {
     this.drawCompass();
   }
 
+  // what ails you, in words
+  flags() {
+    const g = this.game, P = g.player, st = P.stats;
+    const flags = [];
+    if (P.wet > 0.25) flags.push(P.wet > 0.7 ? 'soaked' : 'damp');
+    if (P.sprain > 0) flags.push('sprained ankle');
+    if (P.bleeding > 0.05) flags.push('bleeding');
+    if (g.sick > 0) flags.push('sick');
+    if (g.hatch?.bite > 0.25) flags.push(g.hatch.biter);
+    if (st.warmth < 25) flags.push('hypothermic');
+    return flags;
+  }
+
   prompt(text, key = 'E') {
     if (text + key === this.lastPrompt) return;
     this.lastPrompt = text + key;
@@ -92,6 +106,7 @@ export class UI {
   }
 
   toast(msg, big = false) {
+    if (this.mode === 'panel' && this.book.page) { this.book.say(msg); return; } // (the book is open over the HUD: it says it itself)
     if (this.toastList.length && this.toastList[this.toastList.length - 1].msg === msg) return;
     const el = document.createElement('div');
     el.className = 'toast' + (big ? ' big' : '');
@@ -144,33 +159,20 @@ export class UI {
     c.fillStyle = '#ffd37a'; c.beginPath(); c.moveTo(Wd / 2, 32); c.lineTo(Wd / 2 - 4, 39); c.lineTo(Wd / 2 + 4, 39); c.fill();
   }
 
-  show(html) { $('panelInner').innerHTML = html; $('panel').classList.remove('hidden'); this.mode = 'panel'; }
-  hide() { $('panel').classList.add('hidden'); $('dialog').classList.add('hidden'); $('mapScreen').classList.add('hidden'); this.mode = null; this.panelKind = null; }
+  show(html, cls = 'paper wob') { const e = $('panelInner'); if (e.className !== cls) e.className = cls; e.innerHTML = html; $('mapScreen').classList.add('hidden'); $('panel').classList.remove('hidden'); this.mode = 'panel'; }
+  hide() { this.shutBook(); $('panel').classList.add('hidden'); $('dialog').classList.add('hidden'); $('mapScreen').classList.add('hidden'); this.mode = null; this.panelKind = null; }
+  shutBook() { this.book.markRead(); this.book.page = null; }
 
-  openInventory() {
-    const g = this.game;
-    this.panelKind = 'inv';
-    const keys = Object.keys(ITEMS).filter((k) => g.inv.count(k) > 0);
-    let items = keys.length ? '' : '<div class="sub">Your satchel is empty. Look for sticks and stones on the forest floor.</div>';
-    for (const k of keys) {
-      const it = ITEMS[k];
-      const worn = it.wear && g.worn.has(k);
-      const act = it.wear ? (worn ? 'take off' : 'wear') : it.use;
-      items += `<div class="item ${act ? 'usable' : ''} ${worn ? 'relic' : ''}" data-use="${act ? k : ''}">
-        <span class="g">${it.glyph}</span><span class="n">${it.name}${worn ? ' (worn)' : ''}</span><span class="c">×${g.inv.count(k)}</span>
-        <span class="desc">${it.desc}${act ? ' <b>(click to ' + act + ')</b>' : ''}</span></div>`;
-    }
-    let rec = '';
-    for (const r of RECIPES) {
-      const ok = g.canCraft(r);
-      const need = Object.entries(r.needs).map(([k, n]) => `${ITEMS[k].name} ${g.inv.count(k)}/${n}`).join(' · ');
-      rec += `<div class="recipe ${ok ? '' : 'no'}" data-craft="${r.id}"><div class="rn">${r.name}</div><div class="rq">${need}${r.fire ? ' · near fire' : ''}${r.water ? ' · at running water' : ''}</div><div class="rd">${r.desc}</div></div>`;
-    }
-    this.show(`<h3>Satchel</h3><div class="sub">Day ${g.env.day} · ${(g.distanceWalked / 1000).toFixed(1)} km walked · clothing warmth ${g.insulation()}</div>
-      ${this.almanac()}
-      <div class="cols"><div><h4>Carried</h4>${items}</div><div><h4>Make &amp; Mend</h4>${rec}</div></div>
-      ${g.notes && g.notes.size ? `<h4>Field notes</h4>${[...g.notes].map((n) => `<div class="sub">· ${NOTES[n]}</div>`).join('')}` : ''}
-      <div class="close"><button data-act="close">Close (Tab)</button></div>`);
+  openBook(page) {
+    this.shutBook();
+    if (page === 'map') { $('panel').classList.add('hidden'); this.panelKind = null; this.openMap(); return; }
+    this.panelKind = page; this.book.open(page);
+  }
+  openInventory() { this.openBook('satchel'); }
+  // which keys open what, in the corner of the HUD, and how many notes you have not read
+  keysHint() {
+    const n = this.book.fresh.size, html = `<span><kbd>Tab</kbd>satchel</span><span><kbd>B</kbd>make</span><span class="${n ? 'new' : ''}"><kbd>J</kbd>journal${n ? ` (${n} new)` : ''}</span><span><kbd>M</kbd>map</span>`;
+    if (html !== this.lastKeys) { $('keys').innerHTML = html; this.lastKeys = html; }
   }
 
   // The almanac: where the year stands, and what you know how to read in it today. Every line past the
@@ -204,36 +206,33 @@ export class UI {
     if (has('rattler') && g.snakes) out.push(g.snakes.outlook());
     if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
     if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
-    return `<h4>Almanac</h4><div class="sub">${head}</div>${out.map((l) => `<div class="sub">· ${l}</div>`).join('')}`;
+    return { head, out };
   }
 
-  openPause() {
-    this.panelKind = 'pause';
-    const s = this.game.settings;
-    this.show(`<h3>Paused</h3><div class="sub">World ${this.game.seed} · the mountains wait.</div>
-      <div class="row">Mouse sensitivity <input type="range" min="0.3" max="2.5" step="0.05" value="${s.sens}" data-set="sens"></div>
-      <div class="row">Volume <input type="range" min="0" max="1" step="0.05" value="${s.vol}" data-set="vol"></div>
-      <div class="row">Quality <select data-set="quality">${['low', 'medium', 'high'].map((q) => `<option ${q === s.quality ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
-      <div class="row">Ink strength <input type="range" min="0" max="1" step="0.05" value="${s.ink}" data-set="ink"></div>
-      <div class="row">Colour <input type="range" min="0" max="1" step="0.05" value="${s.color ?? 0.65}" data-set="color"></div>
-      <div class="row">Contrast <input type="range" min="0" max="1" step="0.05" value="${s.contrast ?? 0.5}" data-set="contrast"></div>
-      <div class="row">Hatching <input type="range" min="0" max="1" step="0.05" value="${s.hatch ?? 0.5}" data-set="hatch"></div>
-      <div class="row">Lightning flash <input type="range" min="0" max="1" step="0.05" value="${s.flash ?? 1}" data-set="flash"></div>
-      <div class="row">Turn to what you learn from <select data-set="glance">${['on', 'off'].map((q) => `<option ${(q === 'on') === (s.glance !== false) ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
-      <div class="row">Other people in the hills <select data-set="folk">${['off', 'on'].map((q) => `<option ${(q === 'on') === !!s.folk ? 'selected' : ''}>${q}</option>`).join('')}</select></div>
-      <div class="sub">The walk is kept when you sleep, and at a dawn by your fire. Quit, and you pick up here once.</div>
-      <h4>How to survive</h4><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
-      <div class="close"><button data-act="resume">Resume</button><button data-act="title">Save &amp; quit</button></div>`);
-    $('panelInner').querySelectorAll('[data-set]').forEach((el) => el.addEventListener('input', () => this.game.setSetting(el.dataset.set, el.value)));
+  // Esc: a short list on the left, what it opens on the right. Esc again and you are walking.
+  openPause(page = 'pause') {
+    this.shutBook();
+    this.panelKind = 'pause'; this.page = page;
+    const g = this.game, s = g.settings;
+    const range = (k, name, v, min = 0, max = 1) => `<label class="set"><span>${name}</span><input type="range" min="${min}" max="${max}" step="0.05" value="${v}" data-set="${k}"></label>`;
+    const pick = (k, name, opts, on) => `<label class="set"><span>${name}</span><select data-set="${k}">${opts.map((q) => `<option ${q === on ? 'selected' : ''}>${q}</option>`).join('')}</select></label>`;
+    const body = page === 'settings' ? `<h3>Settings</h3>
+        <h4>Play</h4>${range('sens', 'Mouse sensitivity', s.sens, 0.3, 2.5)}${range('vol', 'Volume', s.vol)}${pick('glance', 'Turn to what you learn from', ['on', 'off'], s.glance !== false ? 'on' : 'off')}${pick('folk', 'Other people in the hills', ['off', 'on'], s.folk ? 'on' : 'off')}
+        <h4>Picture</h4>${pick('quality', 'Quality', ['low', 'medium', 'high'], s.quality)}${range('ink', 'Ink strength', s.ink)}${range('color', 'Colour', s.color ?? 0.65)}${range('contrast', 'Contrast', s.contrast ?? 0.5)}${range('hatch', 'Hatching', s.hatch ?? 0.5)}${range('flash', 'Lightning flash', s.flash ?? 1)}`
+      : page === 'controls' ? `<h3>How to survive</h3>${this.controls()}`
+      : `<h3>Paused</h3><p>Day ${g.env.day}, ${g.env.season}. ${(g.distanceWalked / 1000).toFixed(1)} km walked.</p><div class="aim">${g.objectiveText()}</div><p class="quiet">The walk is kept when you sleep, and at a dawn by your fire. Save and quit, and you pick up here once.</p><p class="quiet">World ${g.seed}</p>`;
+    const tab = (id, name) => `<button class="leaf ${page === id ? 'on' : ''}" data-pause="${id}"><span>${name}</span></button>`;
+    this.show(`<div class="page journal pause"><section class="index scroll"><button class="leaf go" data-act="resume"><span>Resume</span><small>Esc</small></button>${tab('pause', 'The walk')}${tab('settings', 'Settings')}${tab('controls', 'How to survive')}<button class="leaf" data-act="title"><span>Save &amp; quit</span></button></section><section class="leafpage scroll">${body}</section></div>`, 'book short');
   }
+  controls() { return `<div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>`; }
 
   openControls() {
     this.panelKind = 'controls';
-    this.show(`<h3>How to Survive</h3><div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
-      <h4>The ways of the backcountry</h4><div class="sub">Cold kills faster than hunger. Wet clothes kill faster than cold.<br>
+    this.show(`<div class="page single"><section class="leafpage scroll"><h3>How to survive</h3>${this.controls()}
+      <h4>The ways of the backcountry</h4><p>Cold kills faster than hunger. Wet clothes kill faster than cold.<br>
       Fire answers most things — tinder, sticks, stones and a dry match.<br>Creeks rise in rain; a hollow can flood in minutes. Climb out of it.<br>
-      Dry lightning and wind spread wildfire. Rivers and bare rock stop it.<br>Black bears mostly leave you be. Don't run. Don't corner one.</div>
-      <div class="close"><button data-act="closeTitle">Back</button></div>`);
+      Dry lightning and wind spread wildfire. Rivers and bare rock stop it.<br>Black bears mostly leave you be. Don't run. Don't corner one.</p></section></div>
+      <div class="close"><button data-act="closeTitle">Back</button></div>`, 'book short');
   }
 
   openIntro(cb) {
@@ -279,11 +278,17 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
 
   onPanelClick(e) {
     const g = this.game;
-    const t = e.target.closest('[data-act],[data-use],[data-craft],[data-sleep]');
-    if (!t) return;
+    const t = e.target.closest('button');
+    if (!t || t.disabled) return;
     g.audio.ui();
-    if (t.dataset.use) { g.useItem(t.dataset.use); if (this.panelKind === 'inv') this.openInventory(); return; }
-    if (t.dataset.craft) { g.craft(t.dataset.craft); if (this.panelKind === 'inv') this.openInventory(); return; }
+    if (t.dataset.page) { g.openBook(t.dataset.page); return; }
+    if (t.dataset.pause) { this.openPause(t.dataset.pause); return; }
+    if (this.book.page) {
+      // (a second click on the same thing soon after the first uses it; the page is drawn afresh between, so the browser sees no double click)
+      const now = performance.now(), again = t.dataset.item && this.lastPick === t.dataset.item && now - this.lastPickT < 400;
+      this.lastPick = again ? null : t.dataset.item; this.lastPickT = now;
+      if (this.book.click(t, again)) return;
+    }
     if (t.dataset.sleep) { const v = t.dataset.sleep; this.hide(); this.sleepCb?.(v === 'dawn' ? 'dawn' : +v); return; }
     const a = t.dataset.act;
     if (a === 'close' || a === 'resume' || a === 'freeplay') g.closeMenus();
@@ -350,6 +355,7 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
   openMap() {
     const g = this.game;
     this.mode = 'map';
+    $('mapNav').innerHTML = this.book.nav('map');
     $('mapScreen').classList.remove('hidden');
     const c = $('map').getContext('2d');
     const S = 900;
@@ -381,7 +387,7 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
       c.fillText(GLYPH[s.kind] || '•', sx, sy + 8);
       if (s.kind === 'town' || s.kind === 'ghosttown' || s.kind === 'lookout' || s.kind === 'quarry' || s.kind === 'falls' || s.kind === 'ford' || s.kind === 'mill') {
         c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#f39a2c'; c.strokeStyle = '#000'; c.lineWidth = 4;
-        const n = SITE_NAME[s.kind]; c.strokeText(n, sx, sy - 14); c.fillText(n, sx, sy - 14);
+        const n = SITE_NAME[s.kind], hw = c.measureText(n).width / 2 + 6, lx = Math.max(hw, Math.min(S - hw, sx)), ly = sy < 34 ? sy + 28 : sy - 14; c.strokeText(n, lx, ly); c.fillText(n, lx, ly); // (kept on the sheet)
       }
     }
     for (const f of g.fires) if (f.burn > 0 && (!f.folk || f.folk.met)) { const [sx, sy] = toS(f.x, f.z); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill(); }
