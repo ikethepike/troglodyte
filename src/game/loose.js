@@ -79,14 +79,15 @@ export class Loose {
     }
   }
   // the drawn ground moved with what it digs and leaves, square and the edges it shares, and turned to raw gravel
-  move(T) {
+  move(T, back = false) {
     const at = (cx, cz, i, j, y, d) => { const c = this.chunk(cx, cz); if (!c) return; const G = c.terrain.geometry, q = j * NV + i, P = G.attributes.position, C = G.attributes.color; P.array[q * 3 + 1] = y; const o = c._raw || (c._raw = Float32Array.from(C.array)), k = clamp(Math.abs(d) * 2.2, 0, 0.8), G3 = d > 0 ? [0.5, 0.46, 0.39] : [0.33, 0.27, 0.2]; for (let n = 0; n < 3; n++) C.array[q * 3 + n] = o[q * 3 + n] * (1 - k) + G3[n] * k; P.needsUpdate = C.needsUpdate = true; };
-    for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) { const k = (j + 1) * SM + i + 1, d = T.z[k]; if (Math.abs(d) < 0.01) continue; const y = T.g[k] + d; at(T.cx, T.cz, i, j, y, d); if (!i) at(T.cx - 1, T.cz, SN, j, y, d); if (!j) at(T.cx, T.cz - 1, i, SN, y, d); if (!i && !j) at(T.cx - 1, T.cz - 1, SN, SN, y, d); }
+    for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) { const k = (j + 1) * SM + i + 1, d = T.z[k]; if (Math.abs(d) < 0.01 && !back) continue; const y = T.g[k] + d; at(T.cx, T.cz, i, j, y, d); if (!i) at(T.cx - 1, T.cz, SN, j, y, d); if (!j) at(T.cx, T.cz - 1, i, SN, y, d); if (!i && !j) at(T.cx - 1, T.cz - 1, SN, SN, y, d); }
   }
   // ---- what it did to the ground, once it has gone
   settle(T) {
     let top = 0; const z = new Float32Array(SN * SN); for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) { const v = T.z[(j + 1) * SM + i + 1]; z[j * SN + i] = Math.abs(v) < 0.02 ? 0 : v; top = Math.max(top, Math.abs(v)); }
     if (top > 0.05) { addScour(T.cx, T.cz, z); this.todo.set(T.k, [T.cx, T.cz]); this.dirty = true; }
+    else if (T.z.some((v) => v)) { T.z.fill(0); this.move(T, true); } // (too little to keep: the drawn ground back as it was, or it stands a hand off what is walked on, and off the square beside it)
   }
   // the bed as a flood has left it (jams.js)
   dig(L) { for (const [cx, cz, z] of L) { addScour(cx, cz, z); this.todo.set(this.S.key(cx, cz), [cx, cz]); } }

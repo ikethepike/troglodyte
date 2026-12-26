@@ -149,9 +149,10 @@ export class Under {
     this.level = y - 0.1;
     const seam = GEO.seamAt(at.x, at.z, y + 0.6), off = GEO.fold(at.x, at.z);
     const F = (x, z) => lerp(y, seam - 0.25 + off - GEO.fold(x, z), smoothstep(1.5, IN, Math.hypot(x - at.x, z - at.z)));
+    const Fi = (x, z) => Math.max(F(x, z), this.level - 1.2); // (the way in, where the seam dips from the portal: held up off it, or the water would stand to the roof there and shut the whole mine)
     let ca = 1, sa = 0; // (which way the heading turns)
     const Q = (u, v) => (u <= IN && !v ? this.P(u) : this.P(IN + (u - IN) * ca - v * sa, (u - IN) * sa + v * ca));
-    const node = (i, j) => { const u = i * DU + IN, v = j * DV, [x, z] = Q(u, v); return { i, j, u, v, x, z, f: F(x, z), w, h, al: Math.abs(u) + Math.abs(v), lv: this.level }; };
+    const node = (i, j) => { const u = i * DU + IN, v = j * DV, [x, z] = Q(u, v); return { i, j, u, v, x, z, f: i || j ? F(x, z) : Fi(x, z), w, h, al: Math.abs(u) + Math.abs(v), lv: this.level }; };
     const ok = (a, b) => {
       if (b.f < this.level - (a.j || b.j ? 2.2 : 1.2)) return false; // (drowned: they would have had to pump it. The main way is never under to the roof)
       for (let t = 0; t <= 1.001; t += 0.2) {
@@ -171,7 +172,7 @@ export class Under {
     [last.x, last.z] = this.P(0); last.f = y; last.al = 0;
     const out0 = [-4.5, -1.5].map((u) => { const [x, z] = this.P(u); return { x, z, f: Math.min(groundAt(x, z), y + 0.1) - 0.05, w: 1.5, h: u < -3 ? 5 : 2.3, al: u, lv: NaN }; });
     const head = [...out0, last];
-    for (let i = 0; i < 8; i++) { const n = node(i, 0); n.w = i === 1 ? 2.3 : 1.6; /* (the first crossing is the parting, where one car waited for another: room to get by) */ if (i && !ok(N[i - 1], n)) break; if (!i) for (const u of [4.5, 8.5]) { const [x, z] = this.P(u); head.push({ ...n, x, z, f: F(x, z), al: u, lv: this.level }); } N.push(n); head.push(n); }
+    for (let i = 0; i < 8; i++) { const n = node(i, 0); n.w = i === 1 ? 2.3 : 1.6; /* (the first crossing is the parting, where one car waited for another: room to get by) */ if (i && !ok(N[i - 1], n)) break; if (!i) for (const u of [4.5, 8.5]) { const [x, z] = this.P(u); head.push({ ...n, x, z, f: Fi(x, z), al: u, lv: this.level }); } N.push(n); head.push(n); }
     this.len = N[N.length - 1].u; this.main = head; this.parting = N[1] ? N[1].u : 0;
     this.lay(head, { main: true });
     // the net each side of it: every link that has the roof, thinned out, and only what can still be reached
