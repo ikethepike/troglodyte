@@ -309,7 +309,7 @@ export class Web {
     const cost = { spring: 0.03, summer: 0.032 + (G.young ? 0.01 : 0), autumn: 0.026, winter: 0.04 + this.sn(this.ci(G.x, G.z)) * 0.04 }[se];
     const gain = 0.085 * I * (se === 'winter' ? 0.6 : se === 'autumn' ? 1.1 : 1);
     G.fat = clamp(G.fat + (gain - cost) * days, 0, 1);
-    if (G.young) this.deaths(G, 0.05, days, 'bobcat, fox, dogs and sickness', true);
+    if (G.young) this.deaths(G, 0.05 * this.pressure(G), days, 'bobcat, fox, dogs and sickness', true);
     this.deaths(G, 0.005 + (G.fat < 0.35 ? (0.35 - G.fat) * 0.5 : 0), days, G.fat >= 0.35 ? 'age, accident and the hunters' : se === 'winter' || this.sn(this.ci(G.x, G.z)) > 0.4 ? 'winter' : 'starved');
   }
   lifeTurkey(G, days) {
@@ -320,7 +320,7 @@ export class Web {
     G.I = G.I === undefined ? I : G.I + (I - G.I) * Math.min(1, days * 4);
     const cost = { spring: 0.035, summer: 0.03, autumn: 0.025, winter: 0.035 + this.sn(c) * 0.06 }[se];
     G.fat = clamp(G.fat + (0.08 * I - cost) * days, 0, 1);
-    if (G.young) this.deaths(G, 0.13, days, 'weather, foxes and owls', true);
+    if (G.young) this.deaths(G, 0.13 * this.pressure(G), days, 'weather, foxes and owls', true);
     this.deaths(G, 0.012 + (G.fat < 0.3 ? (0.3 - G.fat) * 0.6 : 0), days, se === 'winter' ? 'winter' : 'starved');
   }
   lifeBear(G, days) {
@@ -447,6 +447,7 @@ export class Web {
     const d = hyp(tx, tz, G.x, G.z), step = Math.min(d, sp * dt);
     if (d > 1) { G.x = clamp(G.x + (tx - G.x) / d * step, -H + 60, H - 60); G.z = clamp(G.z + (tz - G.z) / d * step, -H + 60, H - 60); }
   }
+  pressure() { return 1; }   // (ecology.js: the cats, foxes and owls really about, on a herd's fawns or a flock's poults)
   reach() { return null; }   // (ecology.js: your scent, your hung bag)
   lured() { return false; }  // (ecology.js: the director's nudge)
   // where the pack is bound tonight (G.tx, G.tz); unseen, it may make its kill. A fed pack keeps to its
@@ -527,7 +528,7 @@ export class Web {
   carrion(x, z, r, birds = false) {
     let best = null, bd = r;
     for (const c of this.carcasses) {
-      if (c.meat < 0.3 || (birds ? c.rot < 0.03 || c.rot > 6 : c.rot > 5)) continue;
+      if (c.meat < 0.3 || (birds ? c.cached || c.rot < 0.03 || c.rot > 6 : c.rot > 5)) continue;   // (what a cat has raked over, no bird sees)
       const d = hyp(c.x, c.z, x, z);
       if (d < bd) { bd = d; best = c; }
     }

@@ -224,7 +224,11 @@ vBand = vec2(0.0, 1.0);
     if (iMode > 0.25) vBand = vec2(a2, 1.0); else if (iMode > 0.15) vBand = vec2(a1, a2); else if (iMode > 0.05) vBand = vec2(0.0, a1);
     vBand.y = min(vBand.y, pp);
   } else if (iMode > 999.0) { // (a rock: let go at a distance of its own)
-    vBand.y = min(clamp((uTime - iSpawn) / 1.1, 0.0, 1.0), clamp((iMode - 1000.0 - dEye) / 14.0, 0.0, 1.0));
+    vBand.y = min(clamp((uTime - iSpawn) / 1.1, 0.0, 1.0), clamp((mod(iMode, 1000.0) - dEye) / 14.0, 0.0, 1.0));
+    if (iMode > 1999.0) { // (one with two models, 2000 the full and 3000 the light: they meet where a shrub's do)
+      float a = clamp((uLod.x * 0.5 - dEye) / 5.0 + 0.5, 0.0, 1.0);
+      if (iMode < 2999.0) vBand.y = min(vBand.y, a); else vBand.x = a;
+    }
   } else {
     float R = uPopDist * (iMode > 1.5 ? 2.6 : 1.0);
     pp = clamp((R * (0.75 + iRand * 0.5) - dEye) / (iMode > 1.5 ? 9.0 : 6.0), 0.0, 1.0);

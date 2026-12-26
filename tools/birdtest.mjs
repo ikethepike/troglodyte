@@ -113,8 +113,12 @@ if (process.env.PROGS) console.log('   programs:', await page.evaluate(() => gam
 const hr = await page.evaluate(() => {
   cond('summer', 0.5, 0.45);
   const B = game.birds, P = game.player.pos, R = B.hr, out = {};
-  // somewhere with slow shallow water about
-  const p = find((x, z) => { const w = game.waterAt(x, z); return w && (w.lake ? 0 : w.vel ?? w.speed - 0.5) < 0.4 && w.level - WG.groundAt(x, z) < 0.5; }, 2000);
+  // where there is the most slow shallow water about (the first there is may be one pool in a brook, that a heron finds once in an hour)
+  const fit = (x, z) => { const w = game.waterAt(x, z), d = w ? w.level - WG.groundAt(x, z) : 0; return d > 0.08 && d < 0.4 && (w.lake ? 0 : w.vel ?? w.speed - 0.5) < 0.6; };
+  const slow = (x, z) => { const w = game.waterAt(x, z); return w && (w.lake ? 0 : w.vel ?? w.speed - 0.5) < 0.4 && w.level - WG.groundAt(x, z) < 0.5; };
+  const seen = []; let p = null, most = 0;
+  find((x, z) => { if (!slow(x, z) || seen.some((q) => Math.hypot(q[0] - x, q[1] - z) < 200)) return false; seen.push([x, z]); let n = 0; for (let i = 0; i < 2500; i++) { const a = i * 2.39996, r = 80 + 160 * ((i * 0.41421) % 1); if (fit(x + 100 + Math.cos(a) * r, z + Math.sin(a) * r)) n++; } if (n > most) { most = n; p = [x, z]; } return false; }, 4000);
+  if (!p) return { state: 'no slow shallow water within 4 km' };
   go([p[0] + 100, p[1]]);
   R.state = 'none'; R.t = 0; for (let i = 0; i < 200 && R.state === 'none'; i++) { R.t = 0; B.decide(); }
   out.state = R.state; if (R.state !== 'stand') return out;
@@ -129,7 +133,7 @@ const hr = await page.evaluate(() => {
   cond('winter', 0.5, 0.45); R.t = 0; for (let i = 0; i < 80; i++) { R.t = 0; B.decide(); } out.winter = R.state;
   return out;
 });
-check('a heron stands in slow shallow water', hr.state === 'stand' && hr.standing && hr.depth > 0.05 && hr.depth < 0.45 && hr.speed < 0.7, `depth ${hr.depth} m, current ${hr.speed} m/s, ${hr.d0} m off`);
+check('a heron stands in slow shallow water', hr.state === 'stand' && hr.standing && hr.depth > 0.05 && hr.depth < 0.45 && hr.speed < 0.7, `${hr.state}, depth ${hr.depth} m, current ${hr.speed} m/s, ${hr.d0} m off`);
 check('it goes up before you are near', hr.state2 === 'fly' && hr.flushAt > 30 && !hr.mesh, `at ${hr.flushAt} m`);
 check('  away from you, climbing', hr.gone > 25 && hr.fromYou > hr.flushAt && hr.up > 3, `${hr.gone} m from its stand after 6 s, ${hr.up} m up`);
 check('  and is gone', hr.state3 === 'none', hr.state3);

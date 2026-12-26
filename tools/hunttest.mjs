@@ -41,9 +41,9 @@ if (E.OUT) {
     P.noise = 0.5; const near = (A, d) => { for (let a = 0; a < 6.3; a += 0.2) { const x = P.pos.x + Math.sin(a) * d, z = P.pos.z + Math.cos(a) * d; if (!WG.waterAt(x, z)) { A.pos.set(x, game.groundY(x, z), z); return; } } };
     out.cat = act(H.cat, 'bobcat', (A) => { near(A, 20); A.state = 'watch'; A.t = 0; }); out.fox = act(H.fox, 'fox', (A) => { near(A, 24); A.state = 'trot'; A.goal = 0; A.t = 0; });
     P.noise = 0; const px = P.pos.x; out.pounce = act(H.fox, 'fox', (A) => { near(A, 75); A.state = 'listen'; A.goal = 1; A.t = 2.5; }); P.noise = 0.5;
-    out.owl = act(H.owl, 'owl', (A) => { near(A, 10); A.from.copy(A.pos); H.sit(A, { x: A.pos.x, z: A.pos.z, sc: 1 }); A.state = 'perch'; A.t = 0; });
+    out.owl = act(H.owl, 'owl', (A) => { A.pos.set(P.pos.x + 10, 0, P.pos.z); /* (in its tree: it does not matter if you are stood in a creek) */ A.from.copy(A.pos); H.sit(A, { x: A.pos.x, z: A.pos.z, sc: 1 }); A.state = 'perch'; A.t = 0; });
     // the voices
-    const n = {}; for (const f of ['hoot', 'foxBark', 'bobcat']) game.audio[f] = () => { n[f] = (n[f] || 0) + 1; }; env.time = 0.97; env.season = 'winter'; env.year = 3.6; Object.assign(env.weather, { rain: 0, wind: 0.1 }); for (const k of ['owl', 'fox', 'bobcat']) { const h = H.list.find((q) => q.k === k); h.x = P.pos.x + 200; h.z = P.pos.z; } for (let i = 0; i < 400; i++) H.voices(5); out.voices = n;
+    const n = {}; for (const f of ['hoot', 'foxBark', 'bobcat']) game.audio[f] = () => { n[f] = (n[f] || 0) + 1; }; env.time = 0.97; env.season = 'winter'; env.year = 3.6; Object.assign(env.weather, { rain: 0, wind: 0.1 }); for (const k of ['owl', 'fox', 'bobcat']) { const h = H.list.find((q) => q.k === k); h.x = P.pos.x + 200; h.z = P.pos.z; } for (let i = 0; i < 4000; i++) H.voices(5); out.voices = n;   // (long enough that luck does not come into it: about 510 hoots, 60 barks, 44 screams)
     return out;
   });
   console.log(JSON.stringify(r));
@@ -52,7 +52,7 @@ if (E.OUT) {
   ok('no rabbits, few hunters', r.crash[1] < r.crash[0] * 0.55, r.crash.join(' → '));
   ok('a deer raked over, and you find it', r.cache.every(Boolean)); ok('a line of prints, read', r.prints[0] > 30 && r.print, r.prints.join(' '));
   ok('the cat looks, and goes', /watch>run/.test(r.cat[2]) && r.cat[1] > 40, r.cat.join(' ')); ok('the fox runs', /run/.test(r.fox[2]) && r.fox[1] > 50, r.fox.join(' ')); ok('the fox mouses', /listen>pounce/.test(r.pounce[2]) && r.pounce[3] > 0.7, r.pounce.join(' ')); ok('the owl goes off through the trees', /fly/.test(r.owl[2]) && r.owl[1] > 40, r.owl.join(' '));
-  ok('heard', r.voices.hoot > 20 && r.voices.foxBark > 2 && r.voices.bobcat > 1, JSON.stringify(r.voices)); ok('saved', r.save[0] && r.save[2], `${r.save[1]} characters`);
+  ok('heard', r.voices.hoot > 250 && r.voices.foxBark > 25 && r.voices.bobcat > 15, JSON.stringify(r.voices)); ok('saved', r.save[0] && r.save[2], `${r.save[1]} characters`);
 }
 ok('no errors', !logs.length, logs.slice(0, 4).join('\n'));
 await browser.close(); process.exit(bad ? 1 : 0);

@@ -104,17 +104,22 @@ export class ChunkManager {
   // so shaders compile and buffers upload during loading instead of as you walk
   warmGroup(at) {
     const F = this.flora, g = new THREE.Group();
-    const one = (geo, mat) => {
+    const cast = new Set();
+    const one = (geo, mat, plain = false) => {
       const m = new THREE.InstancedMesh(geo, mat, 1);
       m.instanceMatrix.array.set(new THREE.Matrix4().makeTranslation(at.x, at.y - 30, at.z).elements);
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
+      if (!plain) m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
       m.frustumCulled = false;
       // (what throws a shadow is drawn into the map too, as the pool's casters are)
       if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; }
       g.add(m);
+      // (and once with no colour of its own, which is how the pool's casters go into the map, and another program: else
+      // the first cane or cattail to throw a shadow stops you, if none stood where you began)
+      if (m.castShadow && !plain && !cast.has(mat)) { cast.add(mat); one(geo, mat, true); }
     };
     for (const set of [F.near, F.lod1, F.bare0, F.bare1]) for (const t in set) one(set[t], PICKUP_TYPES[t] ? MATS.pickup : MATS[MAT_OF[t]] || MATS.static);
     one(this.pool.imp.geo, this.pool.imp.mat);
+    for (const { g: geo, m } of this.game.overgrowth?.warm() || []) one(geo, m);
     return g;
   }
 

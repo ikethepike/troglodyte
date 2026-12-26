@@ -159,10 +159,12 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - Who you meet goes by the season. In summer, does have spotted fawns at heel and bucks carry velvet. In autumn and winter the coats turn grey-brown and the bucks' antlers are hard, with two to four points a side. By spring the antlers are cast. An alert deer stares, stamps a forefoot and half-raises its tail; when it bolts, the tail goes up as the white flag. Wild turkeys are gobblers strutting with their fans up in spring, and hens with poults in summer.
   - Animals steer around ledges, deep water, trunks and boulders, and away from fire.
   - Black bears follow the season: berry patches and heath in summer, under the oaks in autumn, denned in a cave in winter. Don't wake one.
-  - Wild turkeys feed in open woods, then run and burst into the trees.
+  - Wild turkeys feed in open woods, then run and burst up to a limb, and sit there till you have gone. At sundown the flock flies up to roost, and comes down again at first light; in spring the toms gobble from the limb, and will answer an owl.
+  - They mind each other as well as you (`src/game/wary.js`): see *Each other*, under the food web.
   - Bats stream out of the caves at dusk.
   - Overhead: turkey vultures teetering in a kettle with their wings in a shallow V, crows rowing past, and small birds whirring and dipping. A flock of crows down in a field walks and pecks with its wings folded, and goes up all at once if you come near.
   - How they're built (`src/game/creatures.js`). Each animal is one skinned mesh: bodies swept through shaped rings (a deer's deep chest and tucked belly, a bear's heavy round barrel), jointed legs, and markings coloured facet by facet. A deer has its white throat, eye ring, muzzle band, belly and flag; a bear its tan muzzle; a turkey its bronze rows, barred wings, beard and bare red-white-and-blue head.
+  - Necks bend. A neck's skin is shared between its joints and the chest (`Rig.flex`, `Rig.supple`), so a deer grazing, a fox at a carcass or a hen pecking is one unbroken line from shoulder to nose, and each frame the neck gives or takes until the mouth is on the ground, on any slope.
   - How they move. Legs walk, trot and bound in proper footfall order, with the hip's sweep set by the stride length so the feet don't skate. Bodies pitch and lean to the slope. Each frame the body settles so the planted feet meet the ground, and a leg over higher ground bends to its footing (checked by `tools/faunafeet.mjs`).
   - Deer and bears smell you twice as far off if the wind carries your scent to them; come at them from downwind. The HUD shows where the wind is from.
 - **Night and sound:**
@@ -959,6 +961,20 @@ What that makes on the walk:
 
 `tools/popsim.mjs` runs the years in node for decades on a world's habitat map (`tools/ecodump.mjs` writes one): a census every season, deaths and births by cause, and over several seeds whether anything runs away or dies out. `tools/popchart.mjs` draws its census. `tools/cycleview.mjs` photographs it live: a summer herd with the fawns it raised, a hungry pack running down a rabbit.
 
+#### Each other (`src/game/wary.js`, `fauna.js`, `hunters.js`)
+
+Every animal with a body asks the same question every frame: what is near me that would eat me, rob me or kill me for being there? One table says how far off each notices each other, and how near before it goes; one coming at a run counts for more, one flat to the ground for less than half.
+
+- **Fawns** in their first weeks do not run: they drop and lie still, and so can be walked past at three metres. The doe goes, unless it is a fox or a bobcat, which she will charge. A bear quarters the early-summer grass looking for them.
+- **The rut:** late in autumn a buck follows a doe with his neck stretched out; two bucks in one herd lock antlers and shove until one gives. You can hear it.
+- **A bear takes a kill.** It walks in on the pack's deer and eats; they ring it, and nip in behind when its head is down, and it rounds on them. A sow with cubs drives them off altogether, and the cubs go up a tree.
+- **Coyotes** run foxes, bobcats and raccoons off their ground. A fox gives them the road; a bobcat goes up a trunk and waits. On the map, foxes and cats keep to ground the packs are not on.
+- **Bobcats, foxes and owls hunt** where you can see it: the cat flat to the ground a few steps at a time and then all at once, the fox in a flat run, the owl off its limb after dark. Rabbits are out at night; in thick cover they are gone before they are caught. A fox cleans up what a pack has left.
+- **A beaver** slaps at a coyote on the bank as it does at you, and everything within 110 m looks up.
+- **Crows** walk about a little way off a carcass until the bear or the pack has finished.
+
+`tools/wildtest.mjs` sets up each of these meetings and steps it by the clock.
+
 `tools/ecotest.mjs` measures all of this with the clock stepped by hand (where the animals stand against what the map offers, hunts won and lost, a carcass through ten days, nights slept with and without a fire or a bag, stones, the alarm, a fire front through a herd, the save). `tools/ecoview.mjs` photographs what lies dead; the coyote and raccoon are in `tools/faunaview.mjs`.
 
 **What you leave about is found.** Meat on a drying rack with no fire under it, fish in a trap: while you are off somewhere, or asleep, a bear pulls the rack's hanging down, a raccoon works along it strip by strip in the night, and a trap is a larder to whatever fishes the creek. You come back to the sign of who it was. A fire kept burning by the rack keeps them off it. The oaks' mast goes by the turning year: each autumn is its own.
@@ -1174,6 +1190,9 @@ Everything is synthesised in WebAudio; there are no samples.
 - `reloadtest.mjs`: thins the animals, flags the train, saves and reloads the page, and checks that what comes back is what was left and not a fresh world
 - `traintest.mjs`: the trains, stepped by the clock: two days against the timetable, the flag, climbing on, asleep at the stop, a slide on the line, standing on the track, the save (`OUT=` photographs one by day and by night)
 - `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
+- `wildtest.mjs`: the animals and each other, each meeting set up by hand and stepped by the clock: the roost, a fox and a pack, a cat after a rabbit, a bear on the pack's kill, a fawn lying still, a doe and a fox, the rut, the beaver's warning, the den; then all of them at once in every season (`ONLY=roost,rob,..`)
+- `warmtest.mjs`: that no shader is compiled as you walk: the houses most grown over, by water, the top, each season, and any program there was not at the title
+- `bestiary.mjs`: every animal in every pose on contact sheets, in a bare studio with no world to load, in a few seconds (`ONLY=graze,feeding,deer,bear,turkey,dogs,small`, `OUT=`; the poses are in `bestiary.sheets.js`)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
