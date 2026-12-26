@@ -1461,7 +1461,7 @@ class Game {
     if (d.pos[1] < this.groundY(d.pos[0], d.pos[2]) - 1.2) {
       const q = this.caveAt(d.pos[0], d.pos[2], d.pos[1] + 0.2);
       if (q) P.pos.y = q.floor + 0.02;
-      else { let U = null, b = 90; for (const u of this.unders) { const r = Math.hypot(u.x - d.pos[0], u.z - d.pos[2]); if (r < b) { b = r; U = u; } } if (U) { const [x, z] = U.P(-3); P.spawn(x, z, d.yaw); } }
+      else { let U = null, b = 160; for (const u of this.unders) { const r = Math.hypot(u.x - d.pos[0], u.z - d.pos[2]); if (r < b) { b = r; U = u; } } if (U) { const [x, z] = U.P(-3); P.spawn(x, z, d.yaw); } }
     }
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
