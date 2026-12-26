@@ -12,7 +12,7 @@ if (PART === 'bed') {
   ok('a flood changes the beds', n > 20 && cut > 200 && bar > 200, `${n} streams, ${cut} places dug, ${bar} built up, most ${big.toFixed(2)} m; ${ms.toFixed(0)} ms for the longest`);
   ok('bars inside the bends, pools outside', ins[0] / ins[1] > 0.02 && outs[0] / outs[1] < 0 && ins[0] / ins[1] - outs[0] / outs[1] > 0.035, `${(ins[0] / ins[1]).toFixed(3)} against ${(outs[0] / outs[1]).toFixed(3)} m`); done();
 }
-const { open, ok, failed } = await import('./_page.mjs'), { browser, page, logs } = await open(`seed=${SEED}&season=summer`, SHOT ? { w: 560, h: 350 } : {});
+const { open, ok, failed } = await import('./_page.mjs'), { browser, page, logs } = await open(`seed=${SEED}&season=summer`, SHOT ? { w: 560, h: 350 } : { w: 240, h: 150 });
 const frames = (n) => page.evaluate(async (n) => { for (let i = 0; i < n; i++) { game.last = 0; game.frame(performance.now()); await new Promise((r) => setTimeout(r, 30)); } }, n), shot = async (n) => { if (SHOT) { await frames(2); await page.screenshot({ path: `${SHOT}/${PART}${n}.png` }); } };
 const settle = async (x, z) => { for (let k = 0; k < 50; k++) { await frames(3); if (await page.evaluate(([x, z]) => { for (const u of [-80, 0, 80]) for (const v of [-80, 0, 80]) { const c = game.loose.chunk(Math.floor((x + u) / 80), Math.floor((z + v) / 80)); if (!c || c.next) return false; } return true; }, [x, z])) return true; } return false; };
 if (PART === 'bridge') {

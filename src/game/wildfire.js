@@ -219,8 +219,7 @@ export class Wildfire {
     this.tick += dt;
     if (this.tick >= 0.5 && this.burning.size) {
       const step = this.tick; this.tick = 0;
-      const wind = this.game.windVec || { x: 0, z: 0 };
-      const U = Math.hypot(wind.x, wind.z);
+      const all = this.game.windVec || { x: 0, z: 0 }, air = env.air, own = { x: 0, z: 0, k: 1 };
       const rain = env.precipSnow ? env.weather.rain * 0.6 : env.weather.rain;
       const toBurnt = [];
       for (const [k, b] of this.burning) {
@@ -230,8 +229,8 @@ export class Wildfire {
         if (this.burning.size > 3500) continue;
         const x = k % GRID, y = (k / GRID) | 0;
         const dens = forestDensity(b.x, b.z) * (1 - (this.game.blowdown?.left(k) || 0) * 0.8); // (a blowdown is a hole in the canopy)
-        // wind at flame height: stronger over ridges, sheltered in coves, slowed by the canopy
-        const Umid = U * (1 - dens * 0.55) * (0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
+        // the wind where it burns (terrainwind.js: over the ridges, along the hollows, in to the fire itself), slowed by the canopy
+        const wind = air ? air.at(b.x, b.z, own) : all, U = Math.hypot(wind.x, wind.z), Umid = U * (1 - dens * 0.55) * (air ? 1 : 0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
         let maxR = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dy) continue;
@@ -267,7 +266,7 @@ export class Wildfire {
         }
       }
       for (const k of toBurnt) {
-        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k);
+        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k); this.game.woods?.burnt(k);
         this.game.chunks.charCell(k);
       }
     }

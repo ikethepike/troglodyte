@@ -3,7 +3,8 @@ import { G, CLOUD_GLSL } from './materials.js';
 import { SnowField } from './snowfield.js';
 import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
-import { W, HALF } from '../world/worldgen.js';
+import { W, HALF, GRID, CELL } from '../world/worldgen.js';
+import { TerrainWind } from '../game/terrainwind.js';
 import { RainField } from '../game/rainfield.js';
 import { MASK_LAYER } from './post.js';
 
@@ -481,7 +482,16 @@ export class Environment {
     // a hard gust in the woods: somewhere a limb lets go, or a dead tree goes over
     if (ws > 2.5 && this.gust > 0.6 && !this.underground && Math.random() < dt * 0.03) this.game.audio?.crash?.();
     // windAngle is the bearing the wind blows FROM (0 = north); uWind points where it blows to
-    G.uWind.value.set(-Math.sin(this.windAngle) * ws, Math.cos(this.windAngle) * ws);
+    // what the country makes of it (game/terrainwind.js): squeezed over the ridges, turned along the hollows, the valley's own
+    // breath on a still day, a fire's draught. What moves the leaves and carries your scent is the wind where you are
+    const wx = -Math.sin(this.windAngle), wz = Math.cos(this.windAngle); (this.airWind ||= new THREE.Vector2()).set(wx * ws, wz * ws);
+    if (W.H && this.airOf !== W.H) { this.airOf = W.H; this.air = new TerrainWind(W.H, GRID, CELL); this.rainField.lift = this.air.lift; }
+    if (this.air) {
+      const el = this.sunY ?? 0, still = (1 - smoothstep(0.15, 0.6, W_.wind)) * (1 - W_.cloud * 0.7) * (1 - Math.min(1, W_.rain * 3));
+      this.sunLag = (this.sunLag ?? el) + (el - (this.sunLag ?? el)) * Math.min(1, dt / 45); // (the slopes take an hour or so to warm, and to cool)
+      this.air.update(dt, wx, wz, ws, clamp(this.sunLag * 1.6, 0, 1), clamp(-this.sunLag * 3 + 0.1, 0, 1), still, g.fire?.burning);
+      const L = this.air.at(player.pos.x, player.pos.z), q = Math.min(1, dt * 1.5) || 1; G.uWind.value.x += (L.x - G.uWind.value.x) * q; G.uWind.value.y += (L.z - G.uWind.value.y) * q; this.airK = clamp(L.k, 0.3, 2.2);
+    } else G.uWind.value.copy(this.airWind);
     G.uWindOff.value.addScaledVector(G.uWind.value, dt);
     if (G.uWindOff.value.lengthSq() > 1e8) G.uWindOff.value.set(0, 0);
 
@@ -687,7 +697,7 @@ export class Environment {
 
     // sun arc
     const sa = ((t - this.sunrise) / (this.sunset - this.sunrise)) * Math.PI;
-    const sunDir = new THREE.Vector3(Math.cos(sa) * 0.8, Math.sin(sa), 0.35).normalize();
+    const sunDir = new THREE.Vector3(Math.cos(sa) * 0.8, Math.sin(sa), 0.35).normalize(); this.sunY = sunDir.y;
     this.skyU.uSunDir.value.copy(sunDir);
     this.skyU.uSun.value = day * (1 - W.cloud * 0.8);
     const night = 1 - day;
@@ -717,7 +727,7 @@ export class Environment {
     this.skyU.uBow.value += (this.rainbow - this.skyU.uBow.value) * Math.min(1, (this._ldt || 0) * 0.5);
     this.skyU.uHalo.value = smoothstep(0.55, 0.95, this.cirrus) * (1 - smoothstep(0.45, 0.8, W.cloud));
     // the clouds drift with the wind, at the pace of the day (a game day is twenty minutes)
-    G.uCloudK.value.x -= G.uWind.value.x * 9 * (this._ldt || 0); G.uCloudK.value.y -= G.uWind.value.y * 9 * (this._ldt || 0);
+    const cw = this.airWind || G.uWind.value; G.uCloudK.value.x -= cw.x * 9 * (this._ldt || 0); G.uCloudK.value.y -= cw.y * 9 * (this._ldt || 0);
     if (Math.abs(G.uCloudK.value.x) > 4e5 || Math.abs(G.uCloudK.value.y) > 4e5) G.uCloudK.value.x = G.uCloudK.value.y = 0;
     G.uCloudK.value.z = W.cloud; G.uCloudK.value.w = 0.85;
     G.uCloudAlt.value = (WORLD_LO() + 1500) + 500 * (1 - W.cloud);

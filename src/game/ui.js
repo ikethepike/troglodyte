@@ -75,8 +75,9 @@ export class UI {
     const tC = Math.round(g.inCave ? 12 : env.tempAt(P.pos.y));
     // which way the wind is from: it carries your scent, your fire, and the weather
     const WD = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-    const wa = (((env.windAngle ?? 0) % 6.2832) + 6.2832) % 6.2832;
-    const wword = env.weather.wind < 0.12 ? 'calm' : (env.weather.wind > 0.7 ? 'strong wind from the ' : 'wind from the ') + WD[Math.round(wa / (Math.PI / 4)) % 8];
+    // (the wind where you are: game/terrainwind.js)
+    const lw = g.windVec, lv = Math.hypot(lw.x, lw.z), wa = ((Math.atan2(-lw.x, lw.z) % 6.2832) + 6.2832) % 6.2832;
+    const wword = lv < 0.22 ? 'calm' : (lv > 1.6 ? 'strong wind from the ' : lv < 0.45 ? 'a light air from the ' : 'wind from the ') + WD[Math.round(wa / (Math.PI / 4)) % 8];
     const html = `Day ${env.day} · ${env.season}<small>${env.clock} · ${wname} · ${tC}°C · ${g.inCave ? 'still air' : wword}</small>`;
     if (html !== this.lastClock) { $('clock').innerHTML = html; this.lastClock = html; }
     const obj = g.objectiveText();

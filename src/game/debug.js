@@ -69,7 +69,7 @@ export class Debug {
       `  this creek: ${((q) => `fast ${f(q.fast)} slow ${f(q.slow)} let go +${f(q.e)}m`)(floodAt(rq.ri, rq.i))}  rain over the range ${f(env.region.rain)} (${env.rainField.cells.length} cells), here ×${f(env.here.rain)}`,
       `── AIR  ${env.kind}  phase ${sy.phase ?? 'event'} ${f(sy.t, 0)}/${f(sy.dur, 0)}s  front ${f(env.front, 1)}°`,
       `  T here ${f(env.tempAt(p.y), 1)}°C  valley ${f(env.valleyTemp, 1)}°C  dryness ${f(env.dryness)}`,
-      `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  terrain×${f(g.terrainWind)}`,
+      `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  here ${f(g.windVec.x)},${f(g.windVec.z)} ×${f(g.terrainWind)}`,
       `  cloud ${f(env.weather.cloud)} rain ${f(env.weather.rain)} storm ${f(env.weather.storm)} fog ${f(env.weather.fog)}`,
       `  snow ${f(env.snowCover)} ice ${f(env.ice, 1)}cm glaze ${f(env.glaze)} frost ${f(env.frost)} moon ${f(env.moonLight)}`,
       `── FIRE  fuel ${FUELN[ft] ?? ft}  moisture ${fire.north ? f(fire.moisture(k)) : '?'}  burning ${fire.burning.size}  nearest ${f(fire.nearest, 0)}m`,

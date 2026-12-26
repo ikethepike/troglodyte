@@ -2,7 +2,7 @@
 // rules say; it leaves by the creek; the ground it dug stays dug, in the drawn ground, the rules', the workers' and the save.
 //   SEED=7 node tools/loosetest.mjs      (SHOT=dir: pictures of it)
 import { open, ok, failed } from './_page.mjs';
-const t0 = Date.now(), SHOT = process.env.SHOT, { browser, page, logs } = await open(`seed=${process.env.SEED || 7}&season=summer`, SHOT ? { w: 560, h: 350 } : {});
+const t0 = Date.now(), SHOT = process.env.SHOT, { browser, page, logs } = await open(`seed=${process.env.SEED || 7}&season=summer`, SHOT ? { w: 560, h: 350 } : { w: 240, h: 150 });
 await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true; const W = WG.W(), H = game.runoff.hydro;
   const p = H.nodes.filter((q) => q.q.w > 1.4 && q.q.w < 3 && !q.ext && !q.q.pool && q.q.ix > 30 && W.rivers[q.q.ri].length > q.q.ix + 40).sort((a, b) => b.q.reach - a.q.reach)[0].q, r = W.rivers[p.ri], a = r[p.ix + 8];
