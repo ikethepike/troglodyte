@@ -46,34 +46,24 @@ function part(P, f) {
 
 export class TreeCut {
   // geo: the tree's model; inst: its matrix (16 numbers, an instance's: the last row is not a matrix's); col: its tint;
-  // y: the height of the cut; r: about how thick it is
+  // y: the height it is struck at; r: about how thick it is
   constructor(scene, geo, mat, inst, col, y, r, dead = false) {
     this.scene = scene; this.geo = geo; this.mat = mat; this.y = y; this.dead = dead; this.inst = Float32Array.from(inst);
     const M = this.M = new THREE.Matrix4().fromArray(inst), e = M.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; this.Mi = M.clone().invert();
     const p = geo.attributes.position, ix = geo.index, n = ix ? ix.count : p.count, at = ix ? (i) => ix.getX(i) : (i) => i;
     const V = new Float32Array(p.count * 3), v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(M).toArray(V, i * 3);
     this.V = V;
-    // each tube of the model is an unbroken run of triangles: the trunk is the stoutest one crossing this height near the foot
-    const runs = []; let last = -99;
-    for (let i = 0; i < n; i += 3) {
-      const a = at(i) * 3, b = at(i + 1) * 3, c = at(i + 2) * 3, y0 = Math.min(V[a + 1], V[b + 1], V[c + 1]), y1 = Math.max(V[a + 1], V[b + 1], V[c + 1]);
-      if (y0 > y || y1 < y) continue;
-      if (i - last > 30) runs.push({ q: [], sx: 0, sz: 0, l: 0 }); last = i;
-      const R = runs[runs.length - 1], s = [];
-      for (const [f, g] of [[a, b], [b, c], [c, a]]) if (V[f + 1] > y !== V[g + 1] > y) { const t = (y - V[f + 1]) / (V[g + 1] - V[f + 1]); s.push([V[f] + (V[g] - V[f]) * t, V[f + 2] + (V[g + 2] - V[f + 2]) * t]); }
-      if (s.length === 2) { const l = Math.hypot(s[0][0] - s[1][0], s[0][1] - s[1][1]); R.sx += (s[0][0] + s[1][0]) / 2 * l; R.sz += (s[0][1] + s[1][1]) / 2 * l; R.l += l; R.q.push(s[0], s[1]); }
-    }
-    let B = null; for (const R of runs) if (R.l && (!B || R.l > B.l) && Math.hypot(R.sx / R.l - inst[12], R.sz / R.l - inst[14]) < r * 1.5 + 0.1) B = R;
+    // where it was struck, or as near below as there is one plain stem to cut: not across a fork, or two stems side by side
+    let B = null; for (let h = y; h > inst[13] + 0.12 && !B?.plain; h -= 0.07) { const q = this.section(at, n, h, r); if (q?.plain && !this.section(at, n, h + 0.12 + 0.45 * q.r, r)?.plain) q.plain = false; if (q) B = q; } // (and as far up as the cut will open)
     this.ok = !!B; if (!B) return;
-    const X = this.x = B.sx / B.l, Z = this.z = B.sz / B.l; this.ring = B.q;
-    const R = this.r = B.q.reduce((s, q) => s + Math.hypot(q[0] - X, q[1] - Z), 0) / B.q.length;
+    y = this.y = B.y; const X = this.x = B.x, Z = this.z = B.z, R = this.r = B.r; this.ring = B.q;
     // how far up a cut can open, and what lies within its reach
     this.gape = 0.16 + 0.5 * R; const lo = y - 0.12 * 2 * R - 0.03, hi = y + this.gape + 0.12;
     const stump = [], log = []; this.band = [];
     for (let i = 0; i < n; i += 3) {
       const I = [at(i), at(i + 1), at(i + 2)], a = I[0] * 3, b = I[1] * 3, c = I[2] * 3, d = (q) => Math.hypot(V[q] - X, V[q + 2] - Z), y0 = Math.min(V[a + 1], V[b + 1], V[c + 1]), y1 = Math.max(V[a + 1], V[b + 1], V[c + 1]);
       const far = Math.max(d(a), d(b), d(c)), near = Math.min(d(a), d(b), d(c));
-      if (y1 > lo && y0 < hi && near < 1.6 * R) this.band.push(I[0], I[1], I[2], far < 2.4 * R ? 1 : 0);
+      if (y1 > lo && y0 < hi && near < 1.6 * R) this.band.push(I[0], I[1], I[2], far < 2.4 * R + 0.15 ? 1 : 0);
       else (y1 <= lo && far < 3.5 * R ? stump : log).push(I[0], I[1], I[2]);
     }
     const rest = (idx) => { const g = new THREE.BufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setIndex(idx); g.userData.shared = true; return g; };
@@ -84,6 +74,25 @@ export class TreeCut {
     const side = (idx) => { const S = new THREE.Group(), w = new THREE.Mesh(new THREE.BufferGeometry(), wood()); w.matrixAutoUpdate = false; w.frustumCulled = false; w.castShadow = w.receiveShadow = true; S.add(mk(rest(idx)), mk(new THREE.BufferGeometry()), w); scene.add(S); return S; };
     this.stump = side(stump); this.log = side(log);
     this.pose(this.stump, M); this.pose(this.log, M);
+  }
+  // the trunk across at height y: { x, z, r, q: its outline in pairs of points, plain: one stem and near enough round }
+  section(at, n, y, r) {
+    const { V, inst } = this;
+    // each tube of the model is an unbroken run of triangles: the trunk is the stoutest one crossing this height near the foot
+    const runs = []; let last = -99;
+    for (let i = 0; i < n; i += 3) {
+      const a = at(i) * 3, b = at(i + 1) * 3, c = at(i + 2) * 3, y0 = Math.min(V[a + 1], V[b + 1], V[c + 1]), y1 = Math.max(V[a + 1], V[b + 1], V[c + 1]);
+      if (y0 > y || y1 < y) continue;
+      if (i - last > 30) runs.push({ q: [], sx: 0, sz: 0, l: 0 }); last = i;
+      const R = runs[runs.length - 1], s = [];
+      for (const [f, g] of [[a, b], [b, c], [c, a]]) if (V[f + 1] > y !== V[g + 1] > y) { const t = (y - V[f + 1]) / (V[g + 1] - V[f + 1]); s.push([V[f] + (V[g] - V[f]) * t, V[f + 2] + (V[g + 2] - V[f + 2]) * t]); }
+      if (s.length === 2) { const l = Math.hypot(s[0][0] - s[1][0], s[0][1] - s[1][1]); R.sx += (s[0][0] + s[1][0]) / 2 * l; R.sz += (s[0][1] + s[1][1]) / 2 * l; R.l += l; R.q.push(s[0], s[1]); }
+    }
+    let B = null; for (const R of runs) if (R.l) { R.x = R.sx / R.l; R.z = R.sz / R.l; if ((!B || R.l > B.l) && Math.hypot(R.x - inst[12], R.z - inst[14]) < r * 1.5 + 0.1) B = R; }
+    if (!B) return null;
+    const d = B.q.map((q) => Math.hypot(q[0] - B.x, q[1] - B.z)); B.r = d.reduce((a, b) => a + b, 0) / d.length; B.y = y;
+    B.plain = B.r < r * 1.4 + 0.04 && B.r > r * 0.3 && Math.max(...d) < B.r * 1.45 && Math.min(...d) > B.r * 0.6 && !runs.some((R) => R !== B && R.l > B.l * 0.3 && Math.hypot(R.x - B.x, R.z - B.z) < B.r * 2.2);
+    return B;
   }
   // stand one side of it, the stump or the log, by a matrix from the model to the world
   pose(S, M) {

@@ -288,11 +288,11 @@ export class Tools {
       g.toast('It has the woods now.'); g.tell?.('you put a torch to the woods.', 'fire');
       return false;
     });
-    // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has gone out
-    // of memory: its cut goes with it, not left hanging in the air)
+    // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has been laid
+    // again or gone out of memory: its cut goes with it, not left hanging in the air)
     if ((this.pollT -= dt) <= 0) {
       this.pollT = 0.5;
-      for (const [k, c] of this.cuts) if ((c.T.m[c.T.o + 15] === 0 || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) this.heal(k);
+      for (const [k, c] of this.cuts) if ((c.T.m[c.T.o + 15] === 0 || c.T.c.data?.inst[c.T.t]?.m !== c.T.m || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) this.heal(k);
     }
     if (!this.chipMesh.visible && !this.chips.some((c) => c.on)) return;
     let any = false;
