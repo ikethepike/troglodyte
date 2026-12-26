@@ -40,7 +40,7 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 - **Phone or tablet:** put a finger down and hold it to fly. Where it lands is the centre of a floating stick (a ring shows it); slide from there to steer, gently near the centre and harder further out, eased so the view never jerks. Speed builds while you hold, slower near the ground and quicker high up. A second finger brings you to a hover to look about. The ☰ button opens the menu with its settings.
 - **Limits:** the camera never goes into the ground (the highest ground around it, so a steep bank doesn't clip the view) or under water. It stays inside the map and below 450 m over the ground.
 - **While you fly** hunger, cold and the random events wait, and the survival HUD steps aside.
-- **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–9 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down); aimed at the company dam, it breaks it. **Time** runs the clock while held, **Season** turns the year, and **Years** runs the woods on ten years at a click. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
+- **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–8 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down); aimed at the company dam, it breaks it. **Time** runs the clock while held, and **Season** turns the year. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
 - **On a touch screen** the game starts on light settings. Walking needs a keyboard, so the title offers flying only.
 
 ### The satchel, the bench and the journal
@@ -878,14 +878,6 @@ What a slide dam, a beaver dam, a jam or the company dam lets go within about 60
 - **Bars and pools:** as a flood near you goes down, the bed is worked over once: bars on the insides of bends and where the creek slackens, the outsides and the steeps dug out, by up to about a third of a metre. A stream's course does not move.
 - **The company dam** weeps, then fails, if a big flood goes into it for several minutes. The lake drains down the valley and most of its bed is dry ground after. In flight, the Flood power aimed at the dam brings it down.
 - Tools: `jamtest.mjs` (`PART=bridge|dam|bed`).
-
-### The woods over the years (`src/world/forest.js`, `src/game/succession.js`)
-What tree stands where comes from what the ground suits and what has happened there. The range is in stands of 32 m, each with its ten kinds of tree in four sizes, competing for light year by year (a gap model, after JABOWA).
-- **Before you came:** the old woods, then eighty years of it: tracts cut over, slash fires, ground fires on the dry ridges, blowdowns. The steep coves nobody cut still hold the biggest timber.
-- **While you are here:** each spring a year is run. A burn stands dead, then greens, then closes over in ten or fifteen years with poplar, birch and pine among the oaks that sprout again. When it has closed it is woods again to the fire model too.
-- **Years**, in flight, runs ten at a click and says what the stand under the mark is.
-- **The save** keeps only what happened and when; the years are run again on loading.
-- Tools: `foresttest.mjs` (no browser), `woodstest.mjs`.
 
 ### Forest (`src/world/chunkWorker.js`, `src/world/flora.js`)
 

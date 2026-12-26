@@ -27,7 +27,6 @@ export const POWERS = [
   { id: 'time', name: 'Time' },
   { id: 'season', name: 'Season' },
   { id: 'reveal', name: 'Reveal' },
-  { id: 'years', name: 'Years' },
 ];
 // the weathers, in the order a click steps through them
 const SKIES = [
@@ -223,8 +222,6 @@ export class Powers {
       if (R && M && !g.jams.dam?.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) hint = 'Click: the company dam goes, and the lake with it.'; else hint = (st > 1.3 ? 'The rivers are as high as they go.' : st > 0.7 ? 'The rivers are in flood. Click: higher.' : st > 0.25 ? 'The water is up. Click: higher.' : 'The rivers at their ordinary stage. Click: send them up.') + ' Right-click: let them down.';
     } else if (id === 'time') {
       hint = `${env.clock}, day ${env.day}. Hold to run the clock (right button: faster).`;
-    } else if (id === 'years') {
-      const S = M && g.woods.F?.at(M.x, M.z); hint = S ? `${S.dead > 60 ? 'Standing dead' : S.cover < 0.3 ? 'Open ground coming back' : S.big > 0.5 ? 'Old timber' : S.big > 0.2 ? 'Grown woods' : S.stems > 350 ? 'A crowded pole stand' : 'Young woods'}, mostly ${S.kind}. Click: ten years go by.` : 'Click: ten years go by.';
     } else if (id === 'season') {
       const s = SEASONS.indexOf(g.season);
       hint = `${g.season[0].toUpperCase() + g.season.slice(1)}. Click: ${SEASONS[(s + 1) % 4]}. Right-click: ${SEASONS[(s + 3) % 4]}.`;
@@ -290,7 +287,6 @@ export class Powers {
     else if (id === 'flood') { const R = W.reservoir, D = g.jams.dam; if (!alt && M && D && !D.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) D.fail(); else this.flood(alt ? -1 : 1); }
     else if (id === 'season') this.turnSeason(alt ? -1 : 1);
     else if (id === 'reveal') this.revealAll();
-    else if (id === 'years') g.woods.decade();
   }
 
   // every cell on the map, every place on it known (the sightings and the way out with them)

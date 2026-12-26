@@ -71,7 +71,6 @@ export class ChunkManager {
   // the landslides that have gone while you were here (game/slides.js): every worker builds with them
   slides(list) { for (const w of this.workers) w.postMessage({ type: 'slides', list }); }
   lake(L) { for (const w of this.workers) w.postMessage({ type: 'lake', ...L }); }
-  forest(stands) { for (const w of this.workers) w.postMessage({ type: 'forest', stands }); }
   // (what loose water has dug and laid down: game/loose.js)
   scour(list) { for (const w of this.workers) w.postMessage({ type: 'scour', list }); }
   cracks(list) { for (const w of this.workers) w.postMessage({ type: 'cracks', list }); }
@@ -465,7 +464,6 @@ export class ChunkManager {
   }
 
   // the scars have turned (wildfire.greenUp): the loaded ground that holds any is fetched again and made as it now is
-  replant() { for (const c of this.chunks.values()) if (c.state === 'ready') this.refresh(c); else if (c.state === 'pending') c.stale = true; }
   regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c).some((q) => st[q] === 3)) this.unload(k, c); }
 
   hidePickup(o) {

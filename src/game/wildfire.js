@@ -266,7 +266,7 @@ export class Wildfire {
         }
       }
       for (const k of toBurnt) {
-        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k); this.game.woods?.burnt(k);
+        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k);
         this.game.chunks.charCell(k);
       }
     }

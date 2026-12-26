@@ -7,7 +7,6 @@ import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
 import { SETTLE, settle } from './settle.js';
-import { weights, tree } from './forest.js';
 import { TOPPED, WOODEN, rockTop } from './rocktops.js';
 let GEO = null; // (the models whose tops are ground: chunks.js sends them)
 
@@ -141,7 +140,40 @@ class Bucket {
 }
 
 const TREES_SET = new Set(TREES), ROCKS_SET = new Set(ROCKS);
-let STANDS = null; const TR = {}; // (the woods as they stand: forest.js, sent by chunks.js)
+const SPECIES = CANOPY;
+
+// site conditions -> relative suitability of each canopy species.
+// Southern Appalachian zonation: cove hardwoods (poplar, beech, hemlock) in sheltered moist hollows,
+// oak and pine on dry ridges and south faces, northern hardwoods (birch, beech, maple) up high,
+// and red spruce on the highest summits.
+function weights(e, x, z, W) {
+  const m = e.m, r = e.r, n = e.north, rd = e.riverD, el = e.elev;
+  const high = smoothstep(0.68, 0.86, el), north = smoothstep(0.45, 0.75, el) * (1 - high);
+  const low = 1 - high;
+  W.hemlock = Math.max(0, m * 1.3 + n * 0.6 - r * 0.4 - 0.2) * low;
+  W.whitepine = (0.35 + 0.35 * (1 - Math.abs(r - 0.45) * 2)) * (1 - high * 0.8) * (1 - north * 0.5);
+  W.pitchpine = (Math.max(0, (r - 0.5) * 3.2) * (1 - m) + (e.slope > 0.8 ? 0.3 : 0)) * low;
+  W.poplar = Math.max(0, m * (1 - r) * 1.6 - 0.1) * (1 - smoothstep(0.5, 0.75, el));
+  W.oak = (0.45 + 0.7 * (1 - m) * (1 - Math.abs(r - 0.5))) * (1 - high * 0.85);
+  W.maple = (0.25 + 0.5 * m * (1 - r * 0.5)) * (1 + north * 0.8);
+  W.beech = (Math.max(0, m - 0.3) * 0.9 + Math.max(0, n) * 0.4) * (0.5 + north * 1.5) * (1 - high * 0.6);
+  W.birch = (Math.max(0, n) * r * 0.9 + 0.06 + north * 0.7 + high * 0.5);
+  W.spruce = high * 3.2 + north * Math.max(0, n) * 0.6;
+  W.sycamore = rd < 22 ? 2.2 * (1 - rd / 22) * low : 0;
+  // floodplain forest on the flat bottoms of the bigger streams: sycamore, river birch and silver
+  // maple; oak and pine give way, hemlock keeps to the ravines
+  const fp = e.fp;
+  if (fp > 0) {
+    W.sycamore += 1.6 * fp; W.birch += 1.0 * fp; W.maple += 0.8 * fp;
+    W.oak *= 1 - fp * 0.8; W.pitchpine *= 1 - fp; W.whitepine *= 1 - fp * 0.6; W.hemlock *= 1 - fp * 0.5; W.spruce *= 1 - fp;
+  }
+  let k = 0;
+  for (const s of SPECIES) {
+    // groves: each species clumps in its own noise patches
+    const g = 0.3 + 1.4 * smoothstep(-0.35, 0.55, noiseD(x * 0.011 + k * 37.1, z * 0.011 - k * 19.3));
+    W[s] *= g; k++;
+  }
+}
 
 function buildChunk(cx, cz) { useScour(false); try { return layChunk(cx, cz); } finally { useScour(true); } } // (laid out as it stood before loose water had been over it, so nothing else moves)
 function layChunk(cx, cz) {
@@ -347,9 +379,8 @@ function layChunk(cx, cz) {
 
   // ---- canopy trees
   const TS = 4.5;
-  const tn = Math.floor(CHUNK / TS), all = rnd;
+  const tn = Math.floor(CHUNK / TS);
   for (let j = 0; j < tn; j++) for (let i = 0; i < tn; i++) {
-    const rnd = mulberry32((all() * 4294967296) >>> 0); // (each spot its own draws: a tree that has changed since changes nothing after it)
     const x = x0 + (i + rnd()) * TS, z = z0 + (j + rnd()) * TS;
     const rA = rnd(), rB = rnd(), rC = rnd(), rD = rnd(), rE = rnd();
     if (!inBounds(x, z)) continue;
@@ -369,10 +400,8 @@ function layChunk(cx, cz) {
     // nothing roots in a bare rock face; ledges and benches above and below it are wooded as usual
     const rocky = e.slope > 1.25 ? 1 : e.slope > 0.95 ? 0.65 : 0;
     // stand age: young pole stands are crowded, old woods are big trees with room between them
-    // (how many, of what kind and how big: the stand's own history, forest.js; its edges ragged)
-    const st = STANDS && weights(e, x, z, W) !== 0 ? tree(STANDS, x + (rC - 0.5) * 26, z + (rE - 0.5) * 26, W, rB, TR) : null;
-    const age = st ? (st.size - 1) / 2 : smoothstep(-0.45, 0.45, noiseD(x * 0.007 + 3.3, z * 0.007 + 9.1));
-    if (rA > e.dens * (1 - gap) * (1 - rocky) * (st ? st.p : 1.0 - age * 0.3)) continue;
+    const age = smoothstep(-0.45, 0.45, noiseD(x * 0.007 + 3.3, z * 0.007 + 9.1));
+    if (rA > e.dens * (1 - gap) * (1 - rocky) * (1.0 - age * 0.3)) continue;
     let type;
     // an old field: nothing yet in one let go within memory; then pine and young poplar seed in; long
     // abandoned, a crowded pole stand of tulip poplar, every tree the same age
@@ -388,20 +417,18 @@ function layChunk(cx, cz) {
       continue;
     }
     // dead spruce-fir snags stand thick on the highest summits
-    if (rD < 0.02 + smoothstep(0.75, 0.9, e.elev) * 0.12 + (st ? st.dead * 0.9 : 0.015)) type = 'snag';
-    else if (st) type = st.kind;
+    if (rD < 0.035 + smoothstep(0.75, 0.9, e.elev) * 0.12) type = 'snag';
     else {
       weights(e, x, z, W);
-      let tot = 0; for (const s of CANOPY) tot += W[s];
+      let tot = 0; for (const s of SPECIES) tot += W[s];
       let pick = rB * tot;
       type = 'oak';
-      for (const s of CANOPY) { pick -= W[s]; if (pick <= 0) { type = s; break; } }
+      for (const s of SPECIES) { pick -= W[s]; if (pick <= 0) { type = s; break; } }
     }
     // the grey ghosts: American chestnut was a quarter of these oak woods till the blight, ninety years
     // gone. A few of the dead stems still stand, silvered, and the roots still send up sprouts
     if (type === 'oak' && rD > 0.975 && e.elev < 0.8 && e.m < 0.6) type = 'chestnut';
     let sc = (rC < 0.13 ? 0.42 + rE * 0.2 : rC > 0.95 - age * 0.15 ? 1.2 + rE * 0.28 : 0.66 + rE * 0.4) * (0.78 + age * 0.34);
-    if (st) sc = [0, 0.42 + rD * 0.22, 0.7 + rD * 0.3, 0.96 + rD * rD * 0.52][st.size];
     if (type === 'snag') sc = 0.7 + rE * 0.5;
     if (type === 'chestnut') sc = 0.8 + rE * 0.35;
     // wind and thin soil keep trees short on high, exposed ridges
@@ -977,7 +1004,6 @@ self.onmessage = (ev) => {
   if (d.type === 'slides') { setSlides(d.list); return; }
   if (d.type === 'scour') { setScour(d.list); return; }
   if (d.type === 'lake') { const L = WORLD.lakes[d.lid]; L.full = d.full; L.level = d.level; return; } // (the company's, gone: game/jams.js)
-  if (d.type === 'forest') { STANDS = d.stands; return; }
   if (d.type === 'cracks') { setCracks(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);
