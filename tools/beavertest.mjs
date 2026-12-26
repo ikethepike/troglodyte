@@ -24,10 +24,13 @@ if (E.OUT) {
     game.newGame(); game.ui.hide(); game.godMode = true;
     const B = game.beavers, env = game.env, W = WG.W(), out = {}; env.nextWeather = 1e9; game.state = 'paused';
     const calm = () => { W.flood.fast = W.flood.slow = W.flood.bare = 0; }; calm(); W.ice = 0; env.season = 'summer';
-    out.start = B.census(); out.d0 = B.dams.map((D) => { const a = [D.x - D.dx * 6, D.z - D.dz * 6], w = WG.waterAt(...a); return { h: +(D.top - D.lvl).toFixed(2), area: game.slides.areaAt(D.S, D.top), w: w && +w.level.toFixed(2), top: +D.top.toFixed(2), wide: +(D.e[0] + D.e[1]).toFixed(0) }; });
+    // (m metres up the creek from a dam, along its own course: straight back from one, where the creek bends, is up the bank)
+    const upCreek = (D, m) => { const r = W.rivers[D.ri]; for (let i = D.i; i > 0; i--) { const a = r[i], b = r[i - 1], L = Math.hypot(b.x - a.x, b.z - a.z); if (m <= L) return [a.x + (b.x - a.x) * m / L, a.z + (b.z - a.z) * m / L]; m -= L; } return [r[0].x, r[0].z]; };
+    out.start = B.census(); out.d0 = B.dams.map((D) => { const w = [3, 4.5, 6, 7.5, 9].map((m) => WG.waterAt(...upCreek(D, m))?.level ?? null), lo = w.includes(null) ? null : Math.min(...w); return { h: +(D.top - D.lvl).toFixed(2), area: game.slides.areaAt(D.S, D.top), w: lo === null ? null : +lo.toFixed(2), top: +D.top.toFixed(2), wide: +(D.e[0] + D.e[1]).toFixed(0) }; });
     // one going up from nothing
-    const t0 = performance.now(), S = B.site(null, 0), ms1 = performance.now() - t0, C = B.colony(S.p.x, S.p.z, { n: 4 }); let D = null, t1 = performance.now(); for (let i = 0; i < 8 && !D; i++) { const s = i ? B.site(null, 0) : S; D = s && B.lay(C, s, false); } out.ms = [ms1, performance.now() - t1];
-    const at = [D.x - D.dx * 5, D.z - D.dz * 5], wl = () => WG.waterAt(...at)?.level ?? null, days = []; const w0 = wl();
+    const t0 = performance.now(), S = B.site(null, 0), ms1 = performance.now() - t0, C = B.colony(S.p.x, S.p.z, { n: 4 }); let D = null, t1 = performance.now(); for (let i = 0; i < 40 && !D; i++) { const s = i ? B.site(null, 0) : S; D = s && B.lay(C, s, false); } if (!D) throw new Error('no creek would hold a new dam, in 40 tries'); // (in some worlds half the sites won't)
+    out.ms = [ms1, performance.now() - t1];
+    const at = upCreek(D, 5), wl = () => WG.waterAt(...at)?.level ?? null, days = []; const w0 = wl();
     for (let d = 0; d <= 5; d += 0.25) { if (d % 1 === 0) days.push([d, +D.up.toFixed(2), wl() && +(wl() - D.lvl).toFixed(2)]); B.step(0.25); } out.rise = days; out.src = WG.waterSource(...at, WG.waterAt(...at))?.kind;
     const v = 0, s = game.surface ? null : null; out.floor = D.floors.length && +(D.floors[D.floors.length >> 1].y - D.top).toFixed(2);
     // the wood runs out
