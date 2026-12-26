@@ -36,9 +36,9 @@ export class Aftermath {
     this.cleared = [];  // [cx, cz, type, index]: brush cut out of the way (game/tools.js)
     this.live = new Map(); // key -> { mesh, plate, cols } for the fallen trees in loaded chunks
     this.anim = [];     // trees falling right now
-    this.stormT = 20; this.crest = new Map(); this.ebb = []; this.ebbT = 0; this.pollT = 0; this.crestT = 0;
+    this.stormT = 20; this.crest = new Map(); this.low = new Map(); this.ebb = []; this.ebbT = 0; this.pollT = 0; this.crestT = 0;
   }
-  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.crest.clear(); this.ebb = []; }
+  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.crest.clear(); this.low.clear(); this.ebb = []; }
   toJSON() { return { fallen: this.fallen, floods: this.floods, cleared: this.cleared }; }
   fromJSON(d) { this.reset(); if (!d) return; this.fallen = d.fallen || []; this.floods = d.floods || []; this.cleared = d.cleared || []; }
 
@@ -320,11 +320,14 @@ export class Aftermath {
   crests() {
     const g = this.game, H = g.runoff?.hydro; if (!H) return; const C = this.crest;
     for (const A of H.nodes) {
-      const F = g.runoff.at(A.ri, A.m), st = F.fast + F.slow * 0.8 + F.e; let L = C.get(A.ri); if (st < 0.6 && !L?.has(A.m)) continue;
+      const F = g.runoff.at(A.ri, A.m), st = F.fast + F.slow * 0.8 + F.e, lk = A.ri * 65536 + A.m; let L = C.get(A.ri);
+      // (still going down from the last one: not another till it has come up again)
+      const lo = this.low.get(lk); if (lo !== undefined) { if (st < 0.3 || st > lo + 0.2) this.low.delete(lk); else { if (st < lo) this.low.set(lk, st); continue; } }
+      if (st < 0.6 && !L?.has(A.m)) continue;
       if (!L) C.set(A.ri, L = new Map()); const q = L.get(A.m); if (!q) L.set(A.m, { top: st, now: st, v: [A.m, F.fast, F.slow, F.e] }); else { q.now = st; if (st > q.top) { q.top = st; q.v = [A.m, F.fast, F.slow, F.e]; } }
     }
     for (const [ri, L] of C) {
-      let down = true; for (const q of L.values()) if (q.now > q.top * 0.5) { down = false; break; } if (!down) continue; C.delete(ri);
+      let down = true; for (const q of L.values()) if (q.now > q.top * 0.5) { down = false; break; } if (!down) continue; C.delete(ri); for (const [m, q] of L) this.low.set(ri * 65536 + m, q.now);
       // (only the reaches it takes to tell it)
       const all = [...L.values()].map((q) => q.v.map((v, k) => (k ? Math.round(v * 100) / 100 : v))).sort((a, b) => a[0] - b[0]), keep = all.filter((v, k) => { const u = all[k - 1], w = all[k + 1]; return !u || !w || k % 4 === 0 || [1, 2, 3].some((c) => Math.abs(v[c] - u[c]) + Math.abs(v[c] - w[c]) > 0.06); });
       if (!this.ebb.length) this.ebbT = 8; this.ebb.push([ri, keep]);

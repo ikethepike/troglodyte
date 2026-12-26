@@ -22,7 +22,7 @@ if (!E.OUT) {
     env.snowCover = 0; run(120, { rain: 0.6, storm: 0, wind: 0.1, cloud: 1, fog: 0 }, 2.5, 0.5); out.border = by();        // a cold rain in the valley: snow on the tops
     env.snowCover = 0; run(140, { rain: 0.8, storm: 0, wind: 0.1, cloud: 1, fog: 0 }, -5, 0.5); out.fell = by();
     const before = S.d.slice(), sum = (a) => a.reduce((x, y) => x + y, 0); run(200, { rain: 0, storm: 0, wind: 0.95, cloud: 0.9, fog: 0 }, -10, 0.1); let up = 0, dn = 0; for (let k = 0; k < n; k++) { const f = S.d[k] - before[k]; up = Math.max(up, f); dn = Math.min(dn, f); } out.blow = [up, dn, sum(S.d) / sum(before)];
-    W.flood.fast = W.flood.slow = W.flood.bare = 0; env.rainAccum = 1;
+    W.flood.fast = W.flood.slow = W.flood.bare = 0; env.rainAccum = 1; env.snowCover = 0.8; // (an even cover: a storm lies deeper on the side it came from)
     run(180, { rain: 0, storm: 0, wind: 0.1, cloud: 0.1, fog: 0 }, 5, 0.52); out.thaw = by(); const wash = (v) => { env.snowCover = v; W.flood.fast = W.flood.slow = W.flood.bare = 0; env.rainAccum = 1.2; run(150, { rain: 0.45, storm: 0, wind: 0.2, cloud: 1, fog: 0 }, 7, 0.5); return +W.flood.fast.toFixed(2); }; out.flood = [wash(1), wash(0)];
     env.snowCover = 0.5; const t0 = performance.now(); for (let i = 0; i < 20; i++) S.step(0.001); out.ms = +((performance.now() - t0) / 20).toFixed(2);
     const s = S.toJSON(), d0 = S.d.slice(); S.fromJSON(s); let e = 0; for (let k = 0; k < n; k++) e = Math.max(e, Math.abs(S.d[k] - d0[k])); out.save = [s.length, e];
