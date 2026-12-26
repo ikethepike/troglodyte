@@ -29,10 +29,10 @@ if (E.SOLO) await page.evaluate(() => { game.chunks.pool.without = /^(?!wrack|lo
 for (let k = 0; k < 6; k++) { await page.screenshot({ path: `${E.OUT}/fall_${k}.png` }); await page.waitForTimeout(420); }
 await page.waitForTimeout(1500); await page.screenshot({ path: `${E.OUT}/fall_9.png` });
 // ---- a flood up and down, then the drift found on a bank nearby
-await page.evaluate(() => { game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); const W = WG.W(); W.flood.fast = 1.4; W.flood.slow = 1.1; for (let k = 0; k < 4; k++) { game.runoff.route(0.5); game.aftermath.crests(); } });
+await page.evaluate(() => { game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); const W = WG.W(); game.env.moved = { fast: 1.4 - W.flood.fast, slow: 1.1 - W.flood.slow, bare: 0 }; W.flood.fast = 1.4; W.flood.slow = 1.1; for (let k = 0; k < 4; k++) { game.runoff.route(0.5); game.aftermath.crests(); } });
 await page.waitForTimeout(600);
 const fl = await page.evaluate(async () => {
-  const W = WG.W(); W.flood.fast = 0; W.flood.slow = 0.1; const A0 = game.aftermath; for (let k = 0; k < 400 && !A0.ebb.length || k < 60; k++) { W.flood.fast = 0; W.flood.slow = 0.1; game.runoff.route(1); A0.crests(); } A0.ebbT = 0; A0.update(0.01); while (A0.driftQ?.length) A0.update(0.01);
+  const W = WG.W(); game.env.moved = { fast: -W.flood.fast, slow: 0.1 - W.flood.slow, bare: 0 }; W.flood.fast = 0; W.flood.slow = 0.1; const A0 = game.aftermath; for (let k = 0; k < 400 && !A0.ebb.length || k < 60; k++) { W.flood.fast = 0; W.flood.slow = 0.1; game.runoff.route(1); A0.crests(); } A0.ebbT = 0; A0.update(0.01); while (A0.driftQ?.length) A0.update(0.01);
   await new Promise((r) => setTimeout(r, 400));
   const A = game.aftermath, P = game.player.pos;
   let best = null;

@@ -26,7 +26,7 @@ const r = await page.evaluate((shots) => {
   // a shower on dry ground
   const env = game.env; env.nextWeather = 1e9; env.rainAccum = 0; W.flood.fast = W.flood.slow = W.flood.bare = 0; Object.assign(env.weather, { rain: 0.55, storm: 0, wind: 0.2 }); Object.assign(env.target, env.weather);
   const vel = (q) => +(WG.waterAt(q.p.x, q.p.z)?.vel || 0).toFixed(2); out.v0 = [vel(A), vel(B)]; const lvl = (q) => WG.riseK(q.p.kf, q.p.ks, q.p.kd, W.flood, q.p.bg);
-  out.t = []; for (let t = 0; t <= 240; t++) { if (t % 60 === 0) out.t.push([t, +lvl(A).toFixed(2), +lvl(B).toFixed(2)]); if (t === 120) { Object.assign(env.weather, { rain: 0 }); Object.assign(env.target, { rain: 0 }); } env.update(1, game.player); if (t === 110) out.peak = [lvl(A), lvl(B), R.at(A.ri, A.i).ash, W.flood.bare, W.flood.fast, vel(A), vel(B)]; }
+  out.kf = A.p.kf; out.t = []; for (let t = 0; t <= 240; t++) { if (t % 60 === 0) out.t.push([t, +lvl(A).toFixed(2), +lvl(B).toFixed(2)]); if (t === 120) { Object.assign(env.weather, { rain: 0 }); Object.assign(env.target, { rain: 0 }); } env.update(1, game.player); if (t === 110) out.peak = [lvl(A), lvl(B), R.at(A.ri, A.i).ash, W.flood.bare, W.flood.fast, vel(A), vel(B)]; }
   const g = game.waterAt; const FL = { fast: 0.15, slow: 0.1, bare: 1.3 };
   out.mis0 = game.debug.waterMismatch({ fast: 1, slow: 1 }); out.mis = game.debug.waterMismatch(FL); out.inv0 = game.debug.waterInvisible({ fast: 1, slow: 1 }); out.inv = game.debug.waterInvisible(FL);
   for (let k = 0; k < into.length; k++) if (F.state[k] === 2) F.state[k] = 3; R.work(); out.green = [A.p.bg, A.p.ash];
@@ -36,7 +36,7 @@ const r = await page.evaluate((shots) => {
 console.log(JSON.stringify(r)); if (!r.g) { console.log('no creek to burn on this seed'); process.exit(1); }
 ok('the burn is on its own creek and no other', r.g[0] > 0.6 && r.g[1] < 0.05, `answers ${r.g.map((v) => v.toFixed(2))}, worked out in ${r.ms} ms`);
 if (!E.OUT) {
-ok('a shower brings the burned one up, not its neighbour', r.peak[0] > 0.06 && r.peak[0] > r.peak[1] * 3, `${(r.peak[0] * 100).toFixed(0)} cm against ${(r.peak[1] * 100).toFixed(0)} cm`);
+ok('a shower brings the burned one up, not its neighbour', r.peak[0] - r.t[0][1] > r.kf * 0.4 && r.peak[0] > r.peak[1] * 3, `of ${(r.kf * 100).toFixed(1)} cm it can come up in a flash, ${(r.peak[0] * 100).toFixed(0)} cm against ${(r.peak[1] * 100).toFixed(0)} cm`);
 ok('and running hard', r.peak[5] > r.v0[0] * 1.6 && r.peak[6] < r.v0[1] * 1.3, `${r.v0[0]} → ${r.peak[5]} m/s against ${r.v0[1]} → ${r.peak[6]}`);
 ok('black with ash', r.peak[2] > 0.4);
 ok('the drawn water agrees with the water you wade in', r.mis.bad <= r.mis0.bad + 60 && r.inv.bad <= r.inv0.bad + 10, `${r.mis.bad} float (a full flood: ${r.mis0.bad}), ${r.inv.bad} undrawn (${r.inv0.bad})`);

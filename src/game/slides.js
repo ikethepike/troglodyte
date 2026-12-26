@@ -14,7 +14,7 @@
 // nothing else changes.
 import * as THREE from 'three';
 import { setCracks, crackList } from '../world/worldgen.js';
-import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, riseOf, riverRaw } from '../world/worldgen.js';
+import { W, setSlides, liveSlides, setSlideProgress, setBreach, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, riseOf, riverRaw } from '../world/worldgen.js';
 import { slideShape, slideDist } from '../world/slides.js';
 import { TREES, MAT_OF } from '../world/floraDefs.js';
 import { MATS, G } from '../render/materials.js';
@@ -591,7 +591,7 @@ export class Slides {
     const near = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready' && c.terrain && !(S.x1 < c.cx * CHUNK || S.x0 > (c.cx + 1) * CHUNK || S.z1 < c.cz * CHUNK || S.z0 > (c.cz + 1) * CHUNK));
     g.audio?.slide?.({ x: q0.x, z: q0.z }, P, d, 7);
     if (g.sleeping || !near.length) {
-      S.breach = 1; for (const c of near) g.chunks.refresh(c);
+      setBreach(S, 1); for (const c of near) g.chunks.refresh(c);
       g.runoff.pour(D.ri, D.iDam, this.volume(D, D.lvl0, D.level)); // (seen or not, its water goes down the creek)
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D);
       if (g.sleeping) return d < 900 ? 'You wake to a roar of water down the hollow. The slide dam has given way.' : null;
@@ -617,7 +617,7 @@ export class Slides {
     B.t += dt;
     const p = clamp(B.t / B.T, 0, 1), b = smoothstep(0, 0.7, p);
     if (!B.done) {
-      S.breach = b;
+      setBreach(S, b);
       // the ground: only what the cut changes is moved, from the ground itself
       for (const R of B.chunks) {
         const c = R.c; if (!c.terrain || g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) !== c) continue;
@@ -631,7 +631,7 @@ export class Slides {
       const q = this.foot(D); g.loose.release(D.ri, D.iDam, q.x, q.z, q.w + 3, this.volume(D, D.level, L0));
     }
     if (p >= 1 && !B.done) {
-      B.done = true; S.breach = 1;
+      B.done = true; setBreach(S, 1);
       for (const R of B.chunks) g.chunks.swap(R.c);
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D); D.rec.dam.state = 'broken';
     }

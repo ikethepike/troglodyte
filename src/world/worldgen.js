@@ -984,6 +984,8 @@ export function crackList() { return cracks; }
 export function setSlides(list) { live = (list || []).map((S) => prepSlide({ ...S })); slideList = baked.concat(live); forgetGround(); }
 export function liveSlides() { return live; }
 // set how far a slide going right now has got (the main thread animates it; the workers only ever see 1)
+// (how far the creek has cut back down through a heap: the ground under it is asked for afresh)
+export function setBreach(S, b) { if (S.breach !== b) { S.breach = b; forgetGround(S); } }
 export function setSlideProgress(i, p) { if (live[i] && live[i].p !== p) { live[i].p = p; forgetGround(live[i]); } }
 export function slidesAll() { return slideList; }
 // (the chunk workers lay a chunk's plants out as they stood before the slides that went while you were here,
