@@ -16,6 +16,7 @@ await page.waitForFunction(() => window.game && window.game.state === 'title' &&
 const res = await page.evaluate(async ([RES, SHOTS]) => {
   game.newGame(); game.ui.hide(); game.godMode = true;
   const r = game.renderer, sc = game.scene;
+  for (const S of game.structures.list) { S.build(); S.mesh.visible = true; } // (what is too far to see has no mesh till you near it)
   // the doors to
   for (const D of game.doors || []) { D.open = false; D.angle = 0; D.mesh.rotation.y = D.yaw; D.mesh.updateMatrix?.(); }
   // what is a building: the meshes drawn in the building materials, the doors, and anything the structure

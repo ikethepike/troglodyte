@@ -551,6 +551,8 @@ Whatever rots through gives way and brings down what it held. What fell lies whe
 
 What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumble, float and drift. They come to rest on the ground or on what still stands, and the big ones lie in your way. A save keeps only what has changed since the world was made (`Structures.toJSON`).
 
+- **What it holds in memory.** A world has some ninety thousand members. Each structure keeps their corners and colours packed end to end (`structure.js` Member: `m.view` is a member's own corners and colours in place, `m.geo` a whole geometry made on the spot), and what rotted away is dropped. The drawn mesh of a building, and of its wreck, is made when it comes near enough to be seen and let go when it is not (`farland.js` sight, `debris.js` flush), nearest first, a few milliseconds a frame. `tools/memtest.mjs` measures it.
+
 Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|slide`), `housefiretest.mjs`, `buildperf.mjs`, `destructionfilm.mjs`.
 
 ### Ruins (`src/world/ruinsites.js`, `src/world/ruins.js`, `src/game/footfall.js`, `src/game/cablecar.js`)
@@ -1144,6 +1146,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `clipaudit.mjs`: things passing through things around homeplaces, the railroad and steep ground: inside buildings, on the track or a road, out of a rock face, logs through trunks or rocks, rocks through rocks
 - `wateroverlap.mjs`: every water surface rasterised as drawn, measuring where two stand within 30 cm of each other above the ground (a folded ribbon, a confluence, a lake), with the worst spots photographed
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
+- `memtest.mjs`: what the page holds, as a phone: at the title, on Fly Through and after flying to three far places (script objects, arrays, buffers on the graphics card). Fails over `LIMIT` MB: a phone's browser kills a page that holds too much and loads it again
 - `flytest.mjs`: free flight as a phone (390×844, touch events): the title, Fly Through, a finger held off-centre (the view must turn toward it), a finger held low to dive at the ground (reports the lowest clearance), and the menu button. Then as a desktop: V, W with Shift, C straight down, Space, and V to land
 - `flowaudit.mjs`: does the water run continuously? Along every stream it checks the drawn water sheet the way the shader draws it: stretches where the ground stands over the water on the centre line, and sections pinched to a point. Shoals, and spots under a bigger stream's or a lake's water, don't count. Reports by stream size with the worst spots, and photographs them from above (`OUT=`)
 - `ecotest.mjs`: the food web, measured with the clock stepped by hand: where deer, turkeys and bears stand against what the map offers (by season, drought and mast year), coyote hunts won and lost on bare ground and in snow, a carcass through ten summer and winter days, a hundred nights slept with meat (no fire, a fire, a bag hung near and far), stones on a rabbit, a coyote and a bear, what the alarm does to a herd, a fire front walked through a herd, and the size of it all in a save. `ONLY=map,hunt,carcass,camp,stone,alarm,fire,save`.
