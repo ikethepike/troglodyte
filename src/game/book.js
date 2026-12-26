@@ -7,7 +7,7 @@ import { NOTES, ITEMS, RECIPES } from './data.js';
 import { POCKETS, WEAR, HAND, BENCH, MAKES, WHERE, CHAPTERS } from './bookdata.js';
 import { drawing } from './icons.js';
 import { W } from '../world/worldgen.js';
-import { SITE_NAME } from './sitenames.js';
+import { siteName } from './sitenames.js';
 
 export const PAGES = [['satchel', 'Satchel', 'Tab'], ['make', 'Make & Mend', 'B'], ['journal', 'Journal', 'J'], ['map', 'Map', 'M']];
 const STANDING = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy']];
@@ -185,7 +185,7 @@ export class Book {
     const g = this.game, R = g.reck, x = R?.ex ?? g.player.pos.x, z = R?.ez ?? g.player.pos.z;
     const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
     const L = W.sites.filter((s) => g.discovered.has(s.id) || s.kind === 'start').map((s) => ({ s, d: Math.hypot(s.x - x, s.z - z), w: names[((Math.round(Math.atan2(s.x - x, -(s.z - z)) / (Math.PI / 4)) % 8) + 8) % 8] })).sort((a, b) => a.d - b.d);
-    return `<h3>Places found</h3><p class="quiet">Nearest first, by your own reckoning of where you are.</p><ul class="places">${L.map(({ s, d, w }) => `<li><span>${SITE_NAME[s.kind] || 'A place'}</span><small>${d < 60 ? 'here' : `${d < 1000 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1) + ' km'} ${w}`}</small></li>`).join('')}</ul><div class="links"><button class="link" data-page="map">Open the map</button></div>`;
+    return `<h3>Places found</h3><p class="quiet">Nearest first, by your own reckoning of where you are.</p><ul class="places">${L.map(({ s, d, w }) => `<li><span>${siteName(s) || 'A place'}</span><small>${d < 60 ? 'here' : `${d < 1000 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1) + ' km'} ${w}`}</small></li>`).join('')}</ul><div class="links"><button class="link" data-page="map">Open the map</button></div>`;
   }
   chapter([, name, ns]) {
     const g = this.game, ids = Object.keys(ns), got = ids.filter((n) => g.notes.has(n)), left = ids.length - got.length;

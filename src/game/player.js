@@ -169,13 +169,13 @@ export class Player {
     if (input.key('KeyS') || input.key('ArrowDown')) fz += 1;
     if (input.key('KeyA') || input.key('ArrowLeft')) fx -= 1;
     if (input.key('KeyD') || input.key('ArrowRight')) fx += 1;
-    if (g.boat?.aboard || g.look) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
+    if (g.riding || g.look) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
     const len = Math.hypot(fx, fz) || 1;
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
     const low = g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
-    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
+    this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
     if (sprint) speed = 6.6;
@@ -294,7 +294,7 @@ export class Player {
     if (this.wedged && this.wedgeAt && Math.hypot(this.pos.x - this.wedgeAt.x, this.pos.z - this.wedgeAt.z) > 0.8) this.wedged = 0; // (held up against something: until you move off it)
     // - but not at once: your heels go first, and a bank you are over in a stride or two is only a bank
     let going = false;
-    if (!this.slide && natural && this.onGround && slope > 1.0 && !this.wedged && !(this.getupT > 0) && !g.godMode && !g.boat?.aboard) {
+    if (!this.slide && natural && this.onGround && slope > 1.0 && !this.wedged && !(this.getupT > 0) && !g.godMode && !g.riding) {
       const dx = -gx / slope, dz = -gz / slope;
       // (a face over 50° holds nobody; between 45° and 50° it is going down it that takes you: climbing, you scramble)
       const down = moving ? (ahead.x * dx + ahead.z * dz) : 1;

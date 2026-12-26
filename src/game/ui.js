@@ -1,5 +1,5 @@
 import { CONTROLS, INTRO } from './data.js';
-import { SITE_NAME } from './sitenames.js';
+import { siteName } from './sitenames.js';
 import { Book } from './book.js';
 import { W, GRID, HALF } from '../world/worldgen.js';
 import { G } from '../render/materials.js';
@@ -7,7 +7,7 @@ import { G } from '../render/materials.js';
 const $ = (id) => document.getElementById(id);
 
 const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['stamina', 'Wind'], ['fuel', 'Torch']]; // (wind: your breath, spent running, climbing, swimming)
-const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈' };
+const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈', reservoir: '▤', splashdam: '▥', cokeovens: '∩∩', schoolhouse: '⌂', tobaccobarn: '⌂', carbank: '▭', fallenbridge: '⌇', cablecar: '⌁' };
 
 export class UI {
   constructor(game) {
@@ -385,9 +385,9 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
       const [sx, sy] = toS(s.x, s.z);
       c.fillStyle = s.kind === 'town' ? '#fff3c0' : '#ffd37a'; c.font = s.kind === 'town' ? '30px serif' : '22px serif';
       c.fillText(GLYPH[s.kind] || '•', sx, sy + 8);
-      if (s.kind === 'town' || s.kind === 'ghosttown' || s.kind === 'lookout' || s.kind === 'quarry' || s.kind === 'falls' || s.kind === 'ford' || s.kind === 'mill') {
+      if (s.kind === 'town' || s.kind === 'ghosttown' || s.kind === 'lookout' || s.kind === 'quarry' || s.kind === 'falls' || s.kind === 'ford' || s.kind === 'mill' || s.kind === 'reservoir') {
         c.font = 'italic 17px "IM Fell English", serif'; c.fillStyle = '#f39a2c'; c.strokeStyle = '#000'; c.lineWidth = 4;
-        const n = SITE_NAME[s.kind], hw = c.measureText(n).width / 2 + 6, lx = Math.max(hw, Math.min(S - hw, sx)), ly = sy < 34 ? sy + 28 : sy - 14; c.strokeText(n, lx, ly); c.fillText(n, lx, ly); // (kept on the sheet)
+        const n = siteName(s), hw = c.measureText(n).width / 2 + 6, lx = Math.max(hw, Math.min(S - hw, sx)), ly = sy < 34 ? sy + 28 : sy - 14; c.strokeText(n, lx, ly); c.fillText(n, lx, ly); // (kept on the sheet)
       }
     }
     for (const f of g.fires) if (f.burn > 0 && (!f.folk || f.folk.met)) { const [sx, sy] = toS(f.x, f.z); c.fillStyle = '#ffb347'; c.beginPath(); c.arc(sx, sy, 4, 0, 7); c.fill(); }

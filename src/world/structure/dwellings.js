@@ -19,7 +19,7 @@ const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
 export const PAINT = { white: [0.8, 0.78, 0.72], cream: [0.76, 0.7, 0.56], grey: [0.55, 0.54, 0.5], red: [0.55, 0.23, 0.17], green: [0.36, 0.45, 0.36], ochre: [0.66, 0.53, 0.32], brown: [0.48, 0.36, 0.26], blue: [0.4, 0.48, 0.55] };
 
 // walls of a box (centre lines x0..x1, z0..z1) as frames, with their openings
-function boxWalls(x0, x1, z0, z1, ops) {
+export function boxWalls(x0, x1, z0, z1, ops) {
   return [
     { k: 'front', f: wallFrame('x', z1, x0, x1, 1), ops: ops.front || [] },
     { k: 'back', f: wallFrame('x', z0, x0, x1, -1), ops: ops.back || [] },
@@ -28,7 +28,7 @@ function boxWalls(x0, x1, z0, z1, ops) {
   ];
 }
 // what you bump into: each wall a box with gaps at its doorways
-function wallColliders(b, walls, T, yLo, yHi) {
+export function wallColliders(b, walls, T, yLo, yHi) {
   for (const { f, ops } of walls) {
     const doors = ops.filter((o) => o.door || o.gap).map((o) => [o.c - o.w / 2 + 0.06, o.c + o.w / 2 - 0.06]);
     for (const [s0, s1] of spans(f.a0 - T / 2, f.a1 + T / 2, doors)) {
