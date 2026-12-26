@@ -781,6 +781,7 @@ The patterns are laid out in metres along and across the stream.
 
 - Each stream point has a reach: how far its water may spread, from a few hand-widths for a headwater rill to the whole bottomland for the big river.
 - Inside that reach, water stands on a spot only if it can rise over every bit of ground between that spot and the channel (the bank crest). A levee holds a flood back from the low ground behind it until the flood tops it.
+- A creek that ends above the water it joins cuts down to it over its last stretch: the whole drop at the mouth, less and less going up, so no part of it is cut deeper than that drop. (Held to a fixed gentle grade instead, on a steep hill it ran in a trench to its very head.)
 - Water never spreads over ground that belongs to lower water: the next meander loop down, the plunge pool below a fall, the trunk river at a confluence.
 - Above a fall or a dam, the water ends at the lip's line, so a millpond stops at its dam.
 - A river that comes in across the map edge, or out of a lake, starts square at its first point.

@@ -651,7 +651,7 @@ export function generateWorld(seed, progress) {
 
   // Mouths: a stream meets what it runs into at that water's level. Where its own fall would leave
   // it hanging above (a reach of the trunk graded lower, a lake), it cuts down to it over its last
-  // stretch, at most a steep creek's grade. Biggest first, so every receiver is already final.
+  // stretch (comeDown). Biggest first, so every receiver is already final.
   {
     const ph = new Map(), key = (x, z) => Math.floor(x / 24) * 100003 + Math.floor(z / 24);
     out.forEach((r, ri) => r.forEach((p, i) => { const k = key(p.x, p.z); let a = ph.get(k); if (!a) ph.set(k, (a = [])); a.push(ri, i); }));
@@ -673,13 +673,7 @@ export function generateWorld(seed, progress) {
         }
       }
       if (recv === null || e.lvl <= recv + 0.25) continue;
-      let sAlong = 0;
-      for (let i = r.length - 1; i >= 0; i--) {
-        if (i < r.length - 1) sAlong += Math.hypot(r[i].x - r[i + 1].x, r[i].z - r[i + 1].z);
-        const lim = recv + 0.05 + 0.06 * sAlong;
-        if (r[i].lvl <= lim) break;
-        r[i].lvl = lim;
-      }
+      comeDown(r, recv + 0.05, 0.06);
     }
   }
   // Confluences: a tributary swings downstream to meet the bigger river at an acute angle (the D8
@@ -760,8 +754,8 @@ export function generateWorld(seed, progress) {
       const reach = best.w * 0.45; // (into the receiver as far as this from its centre line)
       if (e.lvl < best.lvl) backUp(best.lvl, 30);
       // and never hanging over it: a creek that comes to the edge well above the water it joins (no fall
-      // there) has cut its last stretch down toward it, at a steep creek's grade at most
-      const cutDown = () => { if (r[r.length - 1].fall || r.slice(-12).some((p) => p.fall)) return; for (let i = r.length - 1, s2 = 0; i >= 0; i--) { const lim = best.lvl + 0.02 + 0.09 * s2; if (r[i].lvl <= lim) break; r[i].lvl = lim; if (i) s2 += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z); } };
+      // there) has cut its last stretch down toward it
+      const cutDown = () => { if (r[r.length - 1].fall || r.slice(-12).some((p) => p.fall)) return; comeDown(r, best.lvl + 0.02, 0.09); };
       if (bdd <= reach + 0.5) { cutDown(); return; }
       // on toward the centre line, swinging a little downstream with the current
       const ox = (e.x - best.x) / (bdd || 1), oz = (e.z - best.z) / (bdd || 1), sh = Math.min(best.w * 0.4, (bdd - reach) * 0.5); // (not so far it runs inside the other)
@@ -818,6 +812,15 @@ export function generateWorld(seed, progress) {
   const feat = features(H, acc, chan, flat, headCells, out, sites, settle, tpi, seed, geo, lakeId, D);
   progress?.('drawing the map', 0.96);
   return { seed, recv, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
+}
+
+// A creek that ends above the water it joins cuts down to it: the whole of the drop at its mouth, less and less going up,
+// nothing once it has gained `grade` on its own fall. (It keeps its own fall under that. Held to a grade of its own
+// instead, on a hill steeper than that it never came up to its bed again, and ran in a trench to its very head,
+// a hundred metres down.) So no part of it is cut deeper than the drop it had to make.
+function comeDown(r, lvl, grade) {
+  const n = r.length, D = r[n - 1].lvl - lvl; if (D <= 0) return;
+  for (let i = n - 1, s = 0; i >= 0 && s * grade < D; i--) { r[i].lvl -= D - s * grade; if (i) s += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z); }
 }
 
 // Meanders. A river on a gentle gradient with room on its floodplain swings from side to side:
@@ -1244,7 +1247,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   // at the mouth of a cave. So the caves are where the hydrology says they should be — at channel
   // heads in limestone, with the hill rising behind them and the creek running away from the mouth.
   {
-    const hc = headCells.slice().sort(() => rnd() - 0.5);
+    // (shuffled by a number drawn for each: a comparator that draws its own is called a different number of times
+    // by every engine, and the same seed made a different world in another browser)
+    const hc = headCells.slice().map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
     for (const k of hc) {
       if (caves.length >= 2) break;
       const x = k % N, y = (k / N) | 0; if (x < 10 || y < 10 || x > N - 11 || y > N - 11) continue;
@@ -1291,7 +1296,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
 
   // springs at the channel heads: where the groundwater first comes to the surface
   const springs = [];
-  for (const k of headCells.sort(() => rnd() - 0.5)) {
+  for (const k of headCells.map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1])) {
     if (springs.length >= 9) break;
     const p = pos(k);
     if (slopeAt(k) > 0.45 || !clearOf(p, 60) || !clearOf(p, 400, springs)) continue;
@@ -1382,7 +1387,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     };
     const slopeOf = (r, i) => { const a = r[Math.max(0, i - 15)], b = r[Math.min(r.length - 1, i + 15)]; return (a.lvl - b.lvl) / (Math.hypot(b.x - a.x, b.z - a.z) || 1); };
     // mills: below a settlement, on a creek big enough to turn a wheel and small enough to dam
-    const towns = sites.filter((q) => q.kind === 'homestead' || q.kind === 'ghosttown').sort(() => rnd() - 0.5);
+    const towns = sites.filter((q) => q.kind === 'homestead' || q.kind === 'ghosttown').map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
     // (the mill stands on the bank just below its dam: not where another creek comes in, through its floor)
     const joined = (r, p) => rivers.some((o) => o !== r && o.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < p.w + q.w + 15));
     for (const t of towns) {
