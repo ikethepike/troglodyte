@@ -109,6 +109,16 @@ export class Structures {
       S.derive(); S.remesh(); S.ageRnd = null;
     }
   }
+  // before a frame is drawn: whatever is in sight has its mesh (what is too far to see has none: render/farland.js)
+  sync() { for (const S of this.list) if (!S.built && S.mesh?.visible) S.build(); }
+  // the graphics card has lost everything (a phone does this to a page left in the background), and the meshes keep
+  // no copy of what they sent it: made again
+  restored() {
+    for (const S of this.list) {
+      if (S.built) { S.unbuild(); S.build(); }
+      if (S.stayMesh) { S.stayMesh.geometry.dispose(); S.stayMesh.geometry = S.mergedOf(S.members.filter((m) => m.stays)); } // (the stone the flood left: game/floodwreck.js)
+    }
+  }
   update(dt) {
     for (const S of this.list) if (S.pend?.length) S.flush(); // (anything let go outside a settle)
     // the buildings that have changed are drawn again: as many as fit in a millisecond and a half a frame

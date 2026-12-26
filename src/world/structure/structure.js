@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { merge } from '../geometries.js';
 import { groundAt } from '../worldgen.js';
 import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners, obbDist } from './obb.js';
 
@@ -41,9 +40,16 @@ export function guessMat(g) {
   return 'board';
 }
 
+// A world has some ninety thousand members. A geometry each (four arrays, their buffers, the objects round them) came
+// to the better part of a gigabyte, more than a phone will give a page: it was killed and loaded again. So a structure keeps
+// its members' corners end to end in one array and their colours in another (16 bits a channel), and a member only
+// where its own begin (o) and how many there are (n). A member's normals follow from its corners and its uv is the one
+// plain texel, so neither is kept. What is asked for is made on the spot:
+//   m.view   its corners and colours where they lie: written to, they change (read colours with getX, not the array)
+//   m.geo    a geometry of its own, whole, to clone, merge or draw: a copy, but for its corners
 export class Member {
   constructor(i, geo, o = {}) {
-    this.i = i; this.geo = geo;
+    this.i = i; this.raw = geo; this.pack = null; this.o = 0; this.n = geo.attributes.position.count; this.uv = null;
     this.mat = o.mat || guessMat(geo);
     this.kind = o.kind || 'part';
     this.obb = o.obb || obbOfGeometry(geo);
@@ -62,10 +68,61 @@ export class Member {
     this.salvage = !!o.salvage;
     this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
   }
+  // (its corners: an array, and from where to where in it)
+  get span() { return this.raw ? [this.raw.attributes.position.array, 0, this.n * 3] : [this.pack.pos, this.o * 3, (this.o + this.n) * 3]; }
+  get view() {
+    if (this.raw) return this.raw;
+    const g = new THREE.BufferGeometry(), a = this.o * 3, b = a + this.n * 3;
+    g.setAttribute('position', new THREE.BufferAttribute(this.pack.pos.subarray(a, b), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.pack.col.subarray(a, b), 3, true));
+    return g;
+  }
+  get geo() {
+    if (this.raw) return this.raw;
+    const g = this.view, q = g.attributes.color.array, c = new Float32Array(q.length), uv = new Float32Array(this.n * 2);
+    for (let i = 0; i < c.length; i++) c[i] = q[i] / 65535;
+    for (let i = 0; i < uv.length; i += 2) { uv[i] = this.uv[0]; uv[i + 1] = this.uv[1]; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.computeVertexNormals(); return g;
+  }
   get standing() { return this.state === STANDING; }
   get long() { return 2 * Math.max(this.obb.h[0], this.obb.h[1], this.obb.h[2]); }
 }
 
+// a colour attribute's values, 0..1, copied out
+export function colours(c) { const a = new Float32Array(c.count * 3); for (let i = 0; i < c.count; i++) { a[i * 3] = c.getX(i); a[i * 3 + 1] = c.getY(i); a[i * 3 + 2] = c.getZ(i); } return a; }
+function letGo() { this.array = null; }
+// Pieces ({ g: a geometry, uv: its one uv if g has none, cov: under a roof?, m: where it lies }) as one geometry, 28 bytes
+// a corner: flat normals in bytes, colours in 16 bits with, in their fourth place, whether the face is under the roof: no
+// snow, rain or frost on it (render/materials.js patchSnow). The arrays are let go once the graphics card has them (after
+// a lost context they are made again: game/structures.js restored).
+export function compact(parts) {
+  let n = 0; for (const p of parts) { if (p.g.index) p.g = p.g.toNonIndexed(); n += p.g.attributes.position.count; }
+  const N = Math.max(3, n), pos = new Float32Array(N * 3), nrm = new Int8Array(N * 4), col = new Uint16Array(N * 4), uv = new Uint16Array(N * 2); let o = 0;
+  for (const p of parts) {
+    const A = p.g.attributes, P = A.position.array, C = A.color.array, U = A.uv?.array, q = C instanceof Uint16Array ? 1 : 65535, L = A.position.count, cov = p.cov ? 65535 : 0, e = p.m?.elements;
+    if (e) for (let k = 0, a = o * 3; k < L * 3; k += 3, a += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; pos[a] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[a + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[a + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
+    else pos.set(P, o * 3);
+    for (let k = 0; k < L; k++) {
+      const c = (o + k) * 4, t = (o + k) * 2;
+      for (let i = 0; i < 3; i++) col[c + i] = Math.min(65535, C[k * 3 + i] * q);
+      col[c + 3] = cov; uv[t] = (U ? U[k * 2] : p.uv[0]) * 65535; uv[t + 1] = (U ? U[k * 2 + 1] : p.uv[1]) * 65535;
+    }
+    o += L;
+  }
+  for (let k = 0; k < n; k += 3) {
+    const a = k * 3, ux = pos[a + 3] - pos[a], uy = pos[a + 4] - pos[a + 1], uz = pos[a + 5] - pos[a + 2], vx = pos[a + 6] - pos[a], vy = pos[a + 7] - pos[a + 1], vz = pos[a + 8] - pos[a + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = 127 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    for (let q = k * 4; q < k * 4 + 12; q += 4) { nrm[q] = Math.round(x * l); nrm[q + 1] = Math.round(y * l); nrm[q + 2] = Math.round(z * l); }
+  }
+  const g = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(col, 4);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3).onUpload(letGo)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 4, true).onUpload(letGo));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true).onUpload(letGo)); ib.onUpload(letGo);
+  g.setAttribute('color', new THREE.InterleavedBufferAttribute(ib, 3, 0, true)); g.setAttribute('aCover', new THREE.InterleavedBufferAttribute(ib, 1, 3, true));
+  return g;
+}
+// (every part is painted from one plain texel of the atlas; one that ever isn't keeps its own geometry)
+function flatUv(g) { const u = g.attributes.uv?.array; if (!u || g.index || !g.attributes.color) return false; for (let k = 2; k < u.length; k++) if (u[k] !== u[k & 1]) return false; return true; }
 const _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 let SID = 0;
 export class Structure {
@@ -78,8 +135,8 @@ export class Structure {
   add(geo, o) { const m = new Member(this.members.length, geo, o); this.members.push(m); return m; }
   // the members as one mesh, placed in the world
   finish(mat) {
-    this.mat = mat;
-    const m = new THREE.Mesh(this.merged(), mat);
+    this.mat = mat; this.repack(); this.built = false;
+    const m = new THREE.Mesh(this.bounds(), mat);
     m.position.set(this.x, this.y, this.z); m.rotation.set(0, this.yaw, 0);
     m.updateMatrix(); m.matrixAutoUpdate = false;
     m.userData.structure = this;
@@ -88,16 +145,48 @@ export class Structure {
     this.game.structures?.add(this);
     return m;
   }
-  merged() { return this.mergedOf(this.members.filter((m) => m.state === STANDING)); }
-  mergedOf(list) {
-    const parts = list.map((m) => m.geo);
-    if (!parts.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(9), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2)); return g; }
-    const g = merge(parts);
-    // under the roof: no snow, rain or frost on these faces (render/materials.js patchSnow)
-    const cov = new Float32Array(g.attributes.position.count); let o = 0;
-    for (const m of list) { const n = m.geo.attributes.position.count, c = this.covered(m) ? 1 : 0; if (c) cov.fill(1, o, o + n); o += n; }
-    g.setAttribute('aCover', new THREE.BufferAttribute(cov, 1));
+  // The members' corners and colours into one array each (Member, above). Done again once the years have been lived
+  // through (age.js), to let go of what rotted away to nothing in them.
+  repack() {
+    const keep = this.members.filter((m) => m.state !== GONE && (!m.raw || flatUv(m.raw)));
+    let n = 0; for (const m of keep) n += m.n;
+    const pack = { pos: new Float32Array(n * 3), col: new Uint16Array(n * 3) }; let o = 0;
+    for (const m of keep) {
+      if (m.raw) {
+        const c = m.raw.attributes.color.array, u = m.raw.attributes.uv.array;
+        pack.pos.set(m.raw.attributes.position.array, o * 3);
+        for (let k = 0; k < c.length; k++) pack.col[o * 3 + k] = Math.round(Math.min(1, Math.max(0, c[k])) * 65535);
+        if (!this.uv || this.uv[0] !== u[0] || this.uv[1] !== u[1]) this.uv = [u[0], u[1]];
+        m.uv = this.uv; m.raw = null;
+      } else { const a = m.o * 3, b = a + m.n * 3; pack.pos.set(m.pack.pos.subarray(a, b), o * 3); pack.col.set(m.pack.col.subarray(a, b), o * 3); }
+      m.pack = pack; m.o = o; o += m.n;
+    }
+    for (const m of this.members) if (m.state === GONE) { m.raw = null; m.pack = pack; m.o = m.n = 0; m.uv ||= [0, 0]; }
+  }
+  get up() { return this.members.filter((m) => m.state === STANDING && m.n); }
+  // Where a structure is too far off to be seen (render/farland.js) its mesh is only its bounds, with nothing to draw:
+  // build() makes the rest as you come near it, and unbuild() lets it go again.
+  bounds(list = this.up) {
+    const g = new THREE.BufferGeometry(), s = g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
+    let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9, r = 0;
+    if (!list.length) return g;
+    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const d = (P[k] - cx) ** 2 + (P[k + 1] - cy) ** 2 + (P[k + 2] - cz) ** 2; if (d > r) r = d; } }
+    s.center.set(cx, cy, cz); s.radius = Math.sqrt(r);
     return g;
+  }
+  build() {
+    if (this.built || !this.mesh) return; this.built = true;
+    const old = this.mesh.geometry; this.mesh.geometry = this.mergedOf(this.up, old.boundingSphere); old.dispose();
+  }
+  unbuild() {
+    if (!this.built) return; this.built = false;
+    const old = this.mesh.geometry, g = new THREE.BufferGeometry(); g.boundingSphere = old.boundingSphere; this.mesh.geometry = g; old.dispose();
+  }
+  mergedOf(list, sphere = null) {
+    const g = compact(list.map((m) => ({ g: m.view, uv: m.uv, cov: (m.cov ??= this.covered(m)) })));
+    g.boundingSphere = sphere || this.bounds(list).boundingSphere; return g;
   }
   // is there roof over a point (structure space) above height top?
   coveredAt(lp, top) {
@@ -113,7 +202,9 @@ export class Structure {
   }
   remesh() {
     if (!this.mesh) return;
-    const old = this.mesh.geometry; this.mesh.geometry = this.merged(); old.dispose();
+    for (const m of this.members) m.cov = undefined; // (what is under the roof may have changed with it)
+    const old = this.mesh.geometry, was = this.built; this.mesh.geometry = this.bounds(); old.dispose();
+    this.built = false; if (was) this.build();
     this.dirty = false; this.rev++;
   }
   // structure space <-> the world (the mesh's own matrix: some builders move their mesh after finishing it)
@@ -316,8 +407,8 @@ export class Structure {
   }
   // burnt: the char in its colours
   charMember(m) {
-    const c = m.geo.attributes.color, k = Math.min(1, m.char) * 0.6; if (!c) return;
-    if (!m.col0) m.col0 = c.array.slice();
+    const c = m.view.attributes.color, k = Math.min(1, m.char) * 0.6; if (!c) return;
+    m.col0 ||= colours(c);
     for (let i = 0; i < c.count; i++) c.setXYZ(i, m.col0[i * 3] + (0.07 - m.col0[i * 3]) * k, m.col0[i * 3 + 1] + (0.065 - m.col0[i * 3 + 1]) * k, m.col0[i * 3 + 2] + (0.06 - m.col0[i * 3 + 2]) * k);
     c.needsUpdate = true; this.dirty = true;
   }

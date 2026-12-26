@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { groundAt, waterNear } from '../world/worldgen.js';
 import { boxCollider } from '../util/spatial.js';
 import { merge } from '../world/geometries.js';
-import { MATS as SMATS, STANDING } from '../world/structure/structure.js';
+import { MATS as SMATS, STANDING, compact } from '../world/structure/structure.js';
 import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../world/structure/obb.js';
 
 // What comes down: every member that falls out of a building (a rafter, a course of shakes, a door, a stone
@@ -13,7 +13,7 @@ import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../w
 // the corners and a lot of friction make wreckage that settles the way wreckage does. At rest the pieces of
 // one building are merged into its wreck, and the big ones lie in your way (low ones you step over).
 const MAXLIVE = 90, G = 9.8;
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _r = new THREE.Vector3(), _n = new THREE.Vector3(), _c = [], _a = new THREE.Vector3(), _b = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _r = new THREE.Vector3(), _n = new THREE.Vector3(), _c = [], _a = new THREE.Vector3(), _b = new THREE.Vector3();
 
 export class Debris {
   constructor(game) {
@@ -259,7 +259,8 @@ export class Debris {
     p.mesh.updateMatrix();
     // (under what is left of its roof: no snow on it)
     let cov = 0; if (p.S?.coveredAt) { const lp = p.S.toLocal(p.pos.clone()); cov = p.S.coveredAt(lp, lp.y + Math.max(...p.h)) ? 1 : 0; }
-    W.pieces.push({ g: p.g, m: p.mesh.matrix.clone(), mi: p.m ? p.m.i : -1, burn: p.burn, cov });
+    W.pieces.push({ g: p.m ? null : p.g, k: p.m, // (a member's own shape is its structure's to keep)
+      m: p.mesh.matrix.clone(), mi: p.m ? p.m.i : -1, burn: p.burn, cov });
     g.scene.remove(p.mesh);
     if (p.m) p.m.rest = { p: p.pos.toArray().map((v) => +v.toFixed(3)), q: p.q.toArray().map((v) => +v.toFixed(4)) };
     // (a body of many: each part where it lies in it, for a save)
@@ -275,14 +276,30 @@ export class Debris {
       g.colliders.insert(col); (W.cols ||= []).push(col);
     }
   }
-  // rebuild a building's wreck mesh when pieces have come to rest in it
+  // A building's wreck is one mesh, made again when pieces have come to rest in it: while it is near enough to see, as
+  // the buildings are (render/farland.js). Every wreck in the world made in the first frame of play was memory a phone
+  // hadn't got. The nearest go first, a few milliseconds' worth a frame.
   flush() {
+    const E = this.game.camera.position, S = this.game.far.sight, todo = [];
     for (const W of this.wrecks.values()) {
-      if (!W.dirty) continue; W.dirty = false;
-      const parts = W.pieces.map((k) => { const g = k.g.clone(); g.applyMatrix4(k.m); g.translate(-W.o.x, -W.o.y, -W.o.z); g.deleteAttribute('aCover'); g.setAttribute('aCover', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k.cov || 0), 1)); return g; });
-      const geo = merge(parts);
-      if (!W.mesh) { W.mesh = new THREE.Mesh(geo, W.mat); W.mesh.position.copy(W.o); W.mesh.castShadow = W.mesh.receiveShadow = true; W.mesh.userData.wreck = true; this.game.scene.add(W.mesh); }
-      else { W.mesh.geometry.dispose(); W.mesh.geometry = geo; }
+      if (W.n !== W.pieces.length) { W.n = W.pieces.length; W.r = 1; for (const k of W.pieces) { const e = k.m.elements; W.r = Math.max(W.r, Math.hypot(e[12] - W.o.x, e[13] - W.o.y, e[14] - W.o.z) + 2); } }
+      const d = Math.hypot(W.o.x - E.x, W.o.z - E.z), lim = S(W.r);
+      if (d > lim * 1.08) this.drop(W); else if (d < lim && (W.dirty || !W.mesh)) todo.push([d, W]);
     }
+    if (!todo.length) return;
+    todo.sort((a, b) => a[0] - b[0]); const t0 = performance.now(), most = Math.max(3, this.game.frameEma * 0.1);
+    for (const [, W] of todo) { this.mesh(W); if (performance.now() - t0 > most) break; }
+  }
+  restored() { for (const W of this.wrecks.values()) this.drop(W); } // (made again from their pieces: game/structures.js)
+  drop(W) { if (!W.mesh) return; this.game.scene.remove(W.mesh); W.mesh.geometry.dispose(); W.mesh = null; }
+  mesh(W) {
+    W.dirty = false;
+    const geo = compact(W.pieces.map((k) => {
+      const m = k.m.clone(); if (k.k) m.multiply(_m.makeTranslation(-k.k.obb.c.x, -k.k.obb.c.y, -k.k.obb.c.z));
+      return { g: k.k ? k.k.view : k.g, uv: k.k?.uv, cov: k.cov, m: m.premultiply(_m.makeTranslation(-W.o.x, -W.o.y, -W.o.z)) };
+    }));
+    geo.computeBoundingSphere();
+    if (!W.mesh) { W.mesh = new THREE.Mesh(geo, W.mat); W.mesh.position.copy(W.o); W.mesh.castShadow = W.mesh.receiveShadow = true; W.mesh.userData.wreck = true; this.game.scene.add(W.mesh); }
+    else { W.mesh.geometry.dispose(); W.mesh.geometry = geo; }
   }
 }

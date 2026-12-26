@@ -531,10 +531,7 @@ export class InkPost {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    { // (drawn once, by the same hash the shaders use: COMMON h21 at each lattice point)
-      const gen = full(COMMON + 'void main(){ gl_FragColor = vec4(h21(floor(gl_FragCoord.xy)), 0.0, 0.0, 1.0); }', {});
-      const rt = renderer.getRenderTarget(); this.pass(gen, this.noiseRT); renderer.setRenderTarget(rt); gen.dispose();
-    }
+    this.lattice();
     this.snap = true;            // next frame: adapt at once (a new game, a teleport)
     this.lastCam = new THREE.Vector3(1e9, 0, 0);
     this._p = new THREE.Vector3();
@@ -549,6 +546,17 @@ export class InkPost {
     this.smoke = new VolSmoke(this);
     this.uniforms.tSmoke.value = this.smoke.texture;
     this.resize();
+  }
+  // the noise lattice: drawn once, by the same hash the shaders use (COMMON h21 at each lattice point)
+  lattice() {
+    const gen = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: COMMON + 'void main(){ gl_FragColor = vec4(h21(floor(gl_FragCoord.xy)), 0.0, 0.0, 1.0); }', depthTest: false, depthWrite: false });
+    const rt = this.renderer.getRenderTarget(); this.pass(gen, this.noiseRT); this.renderer.setRenderTarget(rt); gen.dispose();
+  }
+  // the graphics card has lost everything and has been given back (a phone, a page left in the background): what was
+  // drawn once is drawn again, the eye adapts afresh, and the timer asks for its extension and its query anew
+  restored() {
+    this.lattice(); this.snap = true;
+    this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.query = null; this.gpuMs = -1;
   }
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
