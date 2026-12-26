@@ -88,7 +88,7 @@ export function ageStructure(game, S, A) {
   for (const m of ms) if (m.state !== GONE) colour(m, S, rnd, d);
   for (const m of S.quietFell) if (m.state !== GONE) { m.state = FALLEN; game.debris?.lay(S, m, rnd); }
   S.quietFell = null;
-  S.derive(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
+  S.derive(); S.repack(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
   // the doors: off their hinges, some; the rest grey
   for (const D of game.doors || []) if (D.S === S) {
     const c = D.mesh.geometry.attributes.color; if (c) { for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) + (GREY[0] - c.getX(k)) * d * 0.6, c.getY(k) + (GREY[1] - c.getY(k)) * d * 0.6, c.getZ(k) + (GREY[2] - c.getZ(k)) * d * 0.6); c.needsUpdate = true; }
@@ -121,7 +121,7 @@ function deform(S, rnd, d) {
   if (sag < 0.01 && Math.abs(lean) < 0.004 && Math.abs(leanX) < 0.004) return;
   for (const m of ms) {
     if (m.state !== STANDING || m.anchor || m.mat === 'stone' || m.mat === 'brick') continue;
-    const P = m.geo.attributes.position;
+    const P = m.view.attributes.position;
     for (let k = 0; k < P.count; k++) {
       const x = P.getX(k), y = P.getY(k), h = Math.max(0, y - 0.3);
       let dy = 0;
@@ -133,8 +133,8 @@ function deform(S, rnd, d) {
 }
 
 function colour(m, S, rnd, d) {
-  const c = m.geo.attributes.color; if (!c) return;
-  const P = m.geo.attributes.position, mat = m.mat, wx = m.wx, rot = 1 - Math.max(0, m.cond);
+  const c = m.view.attributes.color; if (!c) return;
+  const P = m.view.attributes.position, mat = m.mat, wx = m.wx, rot = 1 - Math.max(0, m.cond);
   const wood = mat === 'board' || mat === 'hewn' || mat === 'log' || mat === 'shake', paint = mat === 'paint', metal = mat === 'tin' || mat === 'iron';
   const peel = paint && rnd() < wx * 0.9, mossy = (wood || mat === 'stone' || mat === 'brick' || mat === 'tin') && m.layer !== 'content';
   const dark = 1 - rot * (wood || paint ? 0.35 : 0.1);

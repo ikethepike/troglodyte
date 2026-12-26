@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { groundAt } from '../world/worldgen.js';
-import { STANDING, FALLEN, GONE, MATS as SMATS } from '../world/structure/structure.js';
+import { STANDING, FALLEN, GONE, colours, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb, obbContainsXZ, obbDist } from '../world/structure/obb.js';
 import { makeFlame, Smoke } from '../render/fx.js';
 import { G } from '../render/materials.js';
@@ -146,8 +146,8 @@ export class HouseFire {
   xz(S, m) { const p = S.toWorld(_v.copy(m.obb.c)); return [p.x, p.z]; }
   charColours(S, B) {
     for (const m of B.set) {
-      const c = m.geo.attributes.color, k = Math.min(1, m.char) * 0.6;
-      if (!m.col0) m.col0 = c.array.slice();
+      const c = m.view.attributes.color, k = Math.min(1, m.char) * 0.6;
+      m.col0 ||= colours(c);
       for (let i = 0; i < c.count; i++) c.setXYZ(i, m.col0[i * 3] + (CHAR[0] - m.col0[i * 3]) * k, m.col0[i * 3 + 1] + (CHAR[1] - m.col0[i * 3 + 1]) * k, m.col0[i * 3 + 2] + (CHAR[2] - m.col0[i * 3 + 2]) * k);
       c.needsUpdate = true;
     }
