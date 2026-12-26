@@ -10,7 +10,7 @@ const ready = () => page.waitForFunction(() => window.game && window.game.state 
 const playing = () => page.waitForFunction(() => window.game?.state === 'playing', null, { timeout: 120000 });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 await page.goto(`http://localhost:5199/?seed=${seed}`);
-await page.evaluate(() => { localStorage.removeItem('holler-notes-v1'); localStorage.removeItem('backcountry-save-v3'); localStorage.removeItem('backcountry-suspend-v3'); });
+await page.evaluate(() => { localStorage.removeItem('holler-notes-v1'); localStorage.removeItem('backcountry-save-v4'); localStorage.removeItem('backcountry-suspend-v4'); });
 await page.reload(); await ready();
 await page.evaluate(() => window.game.newGame()); await page.waitForTimeout(800);
 const rest = await page.evaluate(() => { const g = window.game; g.learn('ford'); return [g.player.pos.x, g.player.pos.z]; });
@@ -18,11 +18,11 @@ ok(await page.evaluate(() => JSON.parse(localStorage.getItem('holler-notes-v1'))
 // walk off a way and quit: a one-time place
 await page.evaluate(() => { const g = window.game; g.player.spawn(g.player.pos.x + 60, g.player.pos.z + 60, 0); g.toTitle(); });
 await ready();
-ok(await page.evaluate(() => !!localStorage.getItem('backcountry-suspend-v3')), 'quitting keeps a place to come back to');
+ok(await page.evaluate(() => !!localStorage.getItem('backcountry-suspend-v4')), 'quitting keeps a place to come back to');
 await page.evaluate(() => window.game.loadGame()); await playing();
 const back = await page.evaluate(() => [window.game.player.pos.x, window.game.player.pos.z]);
 ok(Math.hypot(back[0] - rest[0] - 60, back[1] - rest[1] - 60) < 3, 'Continue picks up where you quit');
-ok(await page.evaluate(() => !localStorage.getItem('backcountry-suspend-v3')), '…once');
+ok(await page.evaluate(() => !localStorage.getItem('backcountry-suspend-v4')), '…once');
 ok(await page.evaluate(() => window.game.notes.has('ford')), 'the note is known after the reload');
 // die: wake at the last rest, not where you quit
 await page.evaluate(() => { const g = window.game; g.player.hurt(500, 'tree'); });
