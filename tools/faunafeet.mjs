@@ -9,10 +9,10 @@ for (const season of (E.SEASONS || 'summer,autumn,winter,spring').split(',')) {
   const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' | ')));
   page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text().slice(0, 200)); });
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=${season}`);
+  await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${SEED}&season=${season}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   const R = await page.evaluate(async () => {
-    game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.3;
+    game.post.render = () => {}; game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.3;   // (the feet are measured, not the picture: without the drawing it is minutes, not an hour)
     const F = game.fauna, V = new (game.camera.position.constructor)(), stats = {};
     const add = (k, v, grade, x, z) => { const s = stats[k] || (stats[k] = { n: 0, float: 0, sink: 0, sum: 0, steep: 0, big: 0 }); s.n++; s.sum += v; if (Math.abs(v) > 0.15) s.big++; if (v > s.float) { s.float = v; s.fAt = `${x | 0},${z | 0}`; } if (v < s.sink) { s.sink = v; s.sAt = `${x | 0},${z | 0}`; } if (grade > s.steep) s.steep = grade; };
     const SOLE = { doe: 0.04, buck: 0.044, fawn: 0.022, yearling: 0.034, bear: 0.05, turkey: 0, squirrel: 0, rabbit: 0 };

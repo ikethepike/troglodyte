@@ -665,6 +665,24 @@ export class Audio {
     // a drum on a dead limb: quick knocks, the wood ringing, speeding and fading
     let a = 0; for (let i = 0; i < 16; i++) { this.burst(0.03, rnd(1100, 1400), 7, 0.8 * (1 - i / 22), 'bandpass', o, null, a, 0.0006); a += 0.05 - i * 0.0012; }
   }
+  // a tom turkey's gobble: a fast falling rattle, all throat, that carries half a kilometre at dawn
+  gobble(pos, from) {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.03 + 0.24 * Math.min(1, 40 / (d + 25)), p, 0.6 + Math.min(0.5, d / 700), d);
+    for (let i = 0, t = 0; i < 12; i++) { const f = (i < 3 ? 620 + i * 90 : 820 - (i - 3) * 38) * rnd(0.96, 1.04); this.chirp([[0, f], [0.02, f * 1.35], [0.055, f * 0.8]], 0.9 * (1 - i * 0.05), o, t, 0.12); this.burst(0.03, f * 1.8, 2, 0.25, 'bandpass', o, null, t, 0.002); t += 0.062 + i * 0.002; }
+  }
+  // antlers: a dry hard rattle of bone on bone
+  antlers(pos, from) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.35 * g + 0.02, p, 0.4, d);
+    let t = 0; for (let i = 0; i < 3 + Math.floor(rnd(0, 4)); i++) { this.burst(0.035, rnd(1300, 2300), 6, rnd(0.4, 0.9), 'bandpass', o, null, t, 0.0008); this.burst(0.05, rnd(500, 700), 5, 0.4, 'bandpass', o, null, t, 0.001); t += rnd(0.03, 0.16); }
+  }
+  // a beaver's tail flat on the water: a crack, the boom under it, and the splash falling back
+  slap(pos, from) {
+    if (!this.ready) return;
+    const { p, d } = this.pan(pos, from, this.yaw || 0), o = this.out(0.08 + 0.92 * Math.min(1, 18 / (d + 1)), p, 0.35 + Math.min(0.4, d / 300), d);
+    this.burst(0.05, 1500, 0.9, 0.7, 'bandpass', o, null, 0, 0.0008); this.burst(0.3, 130, 0.7, 0.8, 'lowpass', o, this.brown, 0, 0.003); this.burst(0.5, 900, 0.6, 0.35, 'bandpass', o, this.pink, 0.03, 0.01);
+  }
   // a great horned owl, from its tree: hoo, h'HOO, hoo, hoo - deep, soft, and carrying a kilometre; its mate a little higher
   hoot(pos, from, high = false) {
     if (!this.ready) return;

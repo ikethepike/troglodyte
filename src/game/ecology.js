@@ -17,7 +17,7 @@ const ci = (x, z) => clamp(Math.floor((z + HALF) / ECELL), 0, EN - 1) * EN + cla
 const RANGE = { deer: 520, turkey: 420, bear: 1400, coyote: 1100 };
 const SPIN_YEARS = 4;   // the years run before you arrive (population.js spinUp)
 const WHY = {
-  coyote: ' The throat is torn and a haunch opened: coyotes.', winter: ' Thin as a rail under the hide. The snow did this.',
+  coyote: ' The throat is torn and a haunch opened: coyotes.', bear: ' Opened from the belly and half of it gone, the grass flattened all round: a bear.', bobcat: ' Two small deep holes at the throat, and claw marks along the shoulder: a cat.', winter: ' Thin as a rail under the hide. The snow did this.',
   starved: ' Thin as a rail under the hide, the hip bones standing up. There was not enough to eat.',
   flood: ' Drowned, and left on the bank when the water went down.', fire: ' Singed black along one side. The fire ran it down.',
 };
@@ -67,7 +67,7 @@ export class Ecology extends Web {
       }
       if (!this.unpackFields(d.f)) this.seedFields();   // (a save from before the maps were kept)
       this.lastY = d.y ?? null;
-      for (const a of d.c || []) { const c = this.addCarcass(a[0], a[1], a[2], a[6]); c.rot = a[3]; c.meat = a[4]; c.hide = a[5]; c.cut = a[7] || 0; this.relabel(c); }
+      for (const a of d.c || []) { const c = this.addCarcass(a[0], a[1], a[2], a[6]); c.fawn = a[8] || 0; c.rot = a[3]; c.meat = a[4]; c.hide = a[5]; c.cut = a[7] || 0; this.relabel(c); }
       this.taint = d.taint || 0; this.cook = d.cook || 0; this.blood = d.blood || 0;
       if (d.bag) this.raiseBag(d.bag.x, d.bag.z, d.bag.items);
     } else {
@@ -104,6 +104,15 @@ export class Ecology extends Web {
     S.drought = W.drought || 0;
     S.flood = Math.max(F.fast || 0, F.slow || 0, (F.surge || 0) * 4);
     S.hr = hr; S.feed = hr < 9.5 || hr > 16.5 ? 1 : 0; S.night = env.dayFactor < 0.35 ? 1 : 0;
+  }
+  // how hard the young of a herd or a flock are hunted: by the cats, foxes and owls that really have this ground (hunters.js).
+  // Where there are none it is weather, sickness and other people's dogs; what they take, they live on
+  pressure(G) {
+    const L = !this.spinning && this.game.hunters?.ready ? this.game.hunters.list : null; if (!L) return 1;
+    let p = G.k === 'deer' ? 0.5 : 0.6, eat = null, bd = 700;
+    for (const H of L) { const w = G.k === 'deer' ? (H.k === 'bobcat' ? 0.9 : H.k === 'fox' ? 0.2 : 0) : H.k === 'bobcat' ? 0.35 : 0.4; if (!w) continue; const d = hyp(H.x, H.z, G.x, G.z); if (d < 700) { p += w * (1 - d / 900); if (d < bd) { bd = d; eat = H; } } }
+    if (eat) eat.fat = Math.min(1, eat.fat + G.young * (p - 0.5) * 0.00002);
+    return Math.min(p, 2.2);
   }
   now() { return this.spinning ? this._t : this.game.absTime(); }
   dry(x, z) { return !waterAt(x, z); }
@@ -223,7 +232,7 @@ export class Ecology extends Web {
     if (st === c.st) return;
     c.st = st;
     const how = ['fresh', 'a day gone', 'turning', 'foul'][st];
-    c.o.label = st === 9 ? (c.k === 'deer' ? (c.hide && c.rot < 2.5 ? 'Take the hide (hatchet)' : 'Bones, picked clean') : '') : c.k === 'deer' ? `Butcher the deer with the hatchet (${how})` : `Pick up the ${c.k} (${how})`;
+    c.o.label = st === 9 ? (c.k === 'deer' ? (c.hide && c.rot < 2.5 ? 'Take the hide (hatchet)' : 'Bones, picked clean') : '') : c.k === 'deer' ? `Butcher the ${c.fawn ? 'fawn' : 'deer'} with the hatchet (${how})` : `Pick up the ${c.k} (${how})`;
   }
   decay(el) {
     const g = this.game, env = g.env;
@@ -404,7 +413,7 @@ export class Ecology extends Web {
     return {
       g: this.groups.map((G) => [G.k, r(G.x), r(G.z), r(G.hx), r(G.hz), G.n, +G.fed.toFixed(2), +G.back.toFixed(2), +G.fat.toFixed(2), G.young, G.pups, G.cubs, G.cubAge, G.sow ? 1 : 0, +G.denFat.toFixed(2)]),
       f: this.packFields(), y: this.lastY,
-      c: this.carcasses.map((c) => [c.k, r(c.x), r(c.z), +c.rot.toFixed(2), +c.meat.toFixed(2), c.hide, c.by, c.cut]),
+      c: this.carcasses.map((c) => [c.k, r(c.x), r(c.z), +c.rot.toFixed(2), +c.meat.toFixed(2), c.hide, c.by, c.cut, c.fawn ? 1 : 0]),
       bag: this.bag ? { x: this.bag.x, z: this.bag.z, items: this.bag.items } : null,
       taint: +this.taint.toFixed(2), cook: +this.cook.toFixed(2), blood: +this.blood.toFixed(2),
     };
