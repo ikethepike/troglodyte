@@ -24,5 +24,5 @@ export class Succession {
   // (powers.js)
   decade() { const g = this.game; g.env.yearN = this.last = this.yr + 10; g.env.day += SEASON * 40; this.run(10); g.toast?.('Ten years go over the woods.'); }
   toJSON() { return { ...this.F?.toJSON(), fire: this.fire, fell: [...this.fell], last: this.last }; }
-  fromJSON(d) { this.fire = d?.fire || []; this.fell = new Set(d?.fell || []); this.last = d?.last ?? this.yr; if (d?.y) { this.F = Forest.fromJSON(this.game.seed, d); this.tell(); } }
+  fromJSON(d) { this.fire = d?.fire || []; this.fell = new Set(d?.fell || []); this.last = d?.last ?? this.yr; if (d?.y) { this.F = Forest.fromJSON(this.game.seed, d); this.tell(); this.game.chunks.replant(); } } // (replant: what is loaded behind the title was planted as the world began)
 }
