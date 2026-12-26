@@ -1703,7 +1703,8 @@ class Game {
       if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
       if (inp.pressed('KeyZ')) this.quickEat();
       if (inp.pressed('KeyX')) this.quickDrink();
-      if ((inp.mouseHit[0] || inp.mouse[0] && (this.hotbar.held === 'hatchet' || this.firefight.target && this.hotbar.held === 'hands' && !this.inv.has('bucketful'))) && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping, and you on beating at a fire)
+      if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping)
+      else if (inp.mouse[0] && this.locked && this.hotbar.held === 'hands' && this.firefight.target && !this.inv.has('bucketful')) this.firefight.strike(); // (and you on beating at a fire: only that, or the last flame out would be followed by a stone)
     }
     this.firefight.update(dt); this.hotbar.update(dt); this.tools.update(dt);
 

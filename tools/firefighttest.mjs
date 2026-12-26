@@ -18,7 +18,7 @@ await page.evaluate(async () => {
   // leaf litter, gently sloped, with fuel all round it, near where you stand (so its ground is loaded)
   const here = WG.cellIndex(P.pos.x, P.pos.z); let best = null;
   for (let a = -9; a <= 9; a++) for (let c = -9; c <= 9; c++) { const k = here + a * N + c; if (F.fuel(k) !== 2 && F.fuel(k) !== 3) continue; let n = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) n += F.fuel(k + i * N + j) > 0; const q = pos(k), s = Math.abs(WG.height(q[0] + 8, q[1]) - WG.height(q[0] - 8, q[1])) + Math.abs(WG.height(q[0], q[1] + 8) - WG.height(q[0], q[1] - 8)); if (!best || n - 6 * s > best.v) best = { k, v: n - 6 * s, n }; }
-  window.site = best.k; window.real = Math.random; window.seeded = () => { let a = 7; Math.random = () => (a = (a * 16807) % 2147483647) / 2147483647; };
+  window.site = best.k; window.area = () => F.state.reduce((n, v) => n + (v === 1 || v === 2), 0); window.real = Math.random; window.seeded = () => { let a = 7; Math.random = () => (a = (a * 16807) % 2147483647) / 2147483647; };
   window.burn = (s) => { for (let t = 0; t < s; t += 0.5) F.update(0.5); };
   window.fit = () => { Object.assign(P.stats, { health: 100, stamina: 100, warmth: 90, hunger: 90, thirst: 90 }); P.dead = false; P.bleeding = 0; P.wet = 0; P.crouch = false; g.worn.delete('kerchief'); g.firefight.reset(); g.sick = 0; g.env.indoor = null; };
   // stand off a cell and look at a point on the ground
@@ -27,13 +27,19 @@ await page.evaluate(async () => {
   window.said = []; g.toast = (s) => said.push(s);
 });
 const S = await page.evaluate(() => {
-  const g = game, F = g.fire, Q = g.firefight, was = wv.clone(); F.reset(); fit(); wv.set(1, 0);
+  const g = game, F = g.fire, Q = g.firefight; F.reset(); fit(); g.env.air.at = (x, z, o = {}) => Object.assign(o, { x: 1, z: 0, k: 1, fx: 0, fz: 0 });
   const [x, z] = pos(site); for (let j = -3; j <= 3; j++) F.kindle(site + j * 512, 2);
   const y = WG.height(x, z); for (const b of F.burning.values()) b.y = y; const at = (dx, dz, dy = 1.6) => +Q.smokeAt(x + dx, z + dz, y + dy).toFixed(2), r = { near: at(15, 0), down: at(100, 0), far: at(350, 0), up: at(-40, 0), side: at(60, 90), under: at(60, 0, -25), over: at(60, 0, 15) };
-  F.reset(); F.kindle(site, 2).y = y; r.one = at(30, 0); F.reset(); r.none = at(15, 0); wv.copy(was); return r;
+  F.reset(); F.kindle(site, 2).y = y; r.one = at(30, 0); F.reset(); r.none = at(15, 0); delete g.env.air.at; return r;
 });
 ok(S.near > 0.5 && S.down > 0.2 && S.down < S.near && S.far < 0.15 && S.up < 0.03 && S.side < 0.05, `smoke goes down the wind (56 m of fire: ${S.near} at 15 m, ${S.down} at 100, ${S.far} at 350; upwind ${S.up}, to the side ${S.side})`);
 ok(S.under < S.down && S.over >= S.under * 2 && S.one < 0.3 && S.none === 0, `and up the hill, not down it (${S.over} above, ${S.under} below; one cell's ${S.one} at 30 m; no fire ${S.none})`);
+const D = await page.evaluate(() => { // (a big fire on a quiet day draws the wind on the ground in toward it: the smoke still goes the way the range's wind does)
+  const g = game, F = g.fire, e = g.env, P = g.player, x = P.pos.x, z = P.pos.z, k = WG.cellIndex(x, z), up = F.update; F.reset(); dry(0.5); Object.assign(e.target, { rain: 0, storm: 0, wind: 0.5 });
+  for (let i = 0; i < 400; i++) F.kindle(k + i % 20 - 10 + ((i / 20 | 0) - 10) * 512, 2); F.update = () => {}; for (let i = 0; i < 40; i++) e.update(0.5, P); F.update = up;
+  const a = e.airWind, U = a.length(), at = (d) => { const X = x + a.x / U * d, Z = z + a.y / U * d, L = e.air.at(X, Z); return { s: +g.firefight.smokeAt(X, Z, WG.height(x, z) + 6).toFixed(2), in: +((L.fx * a.x + L.fz * a.y) / U).toFixed(2) }; }, r = { down: at(140), up: at(-140) }; F.reset(); return r;
+});
+ok(D.down.s > 0.5 && D.up.s < 0.1 && D.down.in < -0.3, `the draught of a big fire does not turn its smoke round (${D.down.s} 140 m down the wind, ${D.up.s} up it; it draws ${-D.down.in} against)`);
 const B = await page.evaluate(() => {
   const g = game, Q = g.firefight, P = g.player, go = (lv, set) => { fit(); set?.(); Q.smokeAt = () => lv; g.fire.reset(); g.fire.kindle(site, 2); let t = 0, wind = null; for (; t < 600 && !P.dead; t += 0.25) { P.stats.stamina = Math.min(100, P.stats.stamina + 4); Q.breathe(0.25, false); if (wind === null && P.stats.stamina < 60) wind = t; } const r = { t, wind, why: window.why, hp: Math.round(P.stats.health) }; window.why = null; return r; };
   const r = { thick: go(0.8), low: go(0.8, () => { P.crouch = true; }), rag: go(0.8, () => { g.worn.add('kerchief'); }), thin: go(0.1) };
@@ -64,7 +70,7 @@ const fight = (n, tool, wind, dryness) => page.evaluate(([n, tool, wind, dryness
   delete Q.strike; delete g.env.air.at; const r = { from, t: Math.round(t), left: F.burning.size, black: F.state.reduce((a, v) => a + (v === 2), 0), hits, lungs: +lungs.toFixed(2), mid: +flames[flames.length >> 1].toFixed(2), top, hp: Math.round(P.stats.health), boughs: inv.count('boughs') }; F.reset(); Math.random = real; return r;
 }, [n, tool, wind, dryness]);
 const f0 = await fight(4, 'none', 0.3, 0.7), f1 = await fight(4, 'boughs', 0.3, 0.7), f2 = await fight(9, 'boughs', 0.3, 1);
-ok(f1.left === 0 && f1.hp > 50 && f1.boughs < 20 && f0.left > 15, `one person with boughs puts out four cells on a dry day in a light wind (in ${f1.t} s, ${f1.black} black, health ${f1.hp}; let alone, ${f0.left} are alight after ${f0.t} s)`);
+ok(f1.left === 0 && f1.hp > 50 && f1.boughs < 20 && f0.left + f0.black > 25, `one person with boughs puts out four cells on a dry day in a light wind (in ${f1.t} s, ${f1.black} black, health ${f1.hp}; let alone, ${f0.left + f0.black} are burnt or burning after ${f0.t} s)`);
 ok(f2.left > 20, `and can't put out nine in a drought (${f2.left} alight after ${f2.t} s)`);
 const T = await page.evaluate(() => {
   const g = game, F = g.fire, Q = g.firefight; F.reset(); fit(); dry(); g.inv.remove('boughs', 99); g.inv.add('boughs', 3); const [x, z] = pos(site), b = F.kindle(site, 2); stand(x - 5, z, x - 3, z);
@@ -85,21 +91,22 @@ const R = await page.evaluate(() => {
   const g = game, F = g.fire, Q = g.firefight, N = 512; F.reset(); fit(); dry(); const [x, z] = pos(site); stand(x - 1.5, z, x, z); g.hotbar.held = 'hatchet'; let n = 0; while (!F.bare[site] && n < 60 && Q.rake()) { n++; g.player.stats.stamina = 100; }
   const c = [...g.chunks.chunks.values()].find((q) => q.state === 'ready' && g.chunks.cellsOf(q).includes(site)), tp = c?.terrain.geometry.attributes.position, tc = c?.terrain.geometry.attributes.color; let brown = 0, tot = 0; if (c) for (let v = 0; v < tp.count; v++) if (Math.abs(tp.getX(v) - x) < 3 && Math.abs(tp.getZ(v) - z) < 3) { tot++; brown += tc.getX(v) > tc.getY(v) * 1.5; }
   const r = { n, fuel: F.fuel(site), lit: F.ignite(x, z), brown, tot };
+  g.env.air.at = (x, z, o = {}) => Object.assign(o, { x: 0.3, z: 0, k: 1, fx: 0, fz: 0 }); // (a light wind: no embers over it)
   // rings of break round a fire, square and cornerwise (a diamond), and one with a gap
-  const fuel = F.fuelType; F.fuelType = fuel.slice().fill(2); const ring = (on, gap) => { F.reset(); dry(0.3); seeded(); let m = 0; for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (on(a, b) && !(gap && a > 0 && Math.abs(b) < 2)) { F.clear(site + a * N + b); m++; } F.ignite(...pos(site)); burn(500); let out = 0; F.state.forEach((v, k) => { if (v === 1 || v === 2) { const b = k % N - site % N, a = (k / N | 0) - (site / N | 0); if (Math.max(Math.abs(a), Math.abs(b)) > 6 || Math.abs(a) + Math.abs(b) > 6 && on(6, 0) && !on(6, 6)) out++; } }); return [m, out]; };
+  const fuel = F.fuelType; F.fuelType = fuel.slice().fill(2); const ring = (on, gap) => { F.reset(); dry(0.3); seeded(); let m = 0; for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (on(a, b) && !(gap && b > 0 && Math.abs(a) < 2)) { F.clear(site + a * N + b); m++; } for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) F.kindle(site + a * N + b, 2); burn(500); const all = area(); let out = 0; F.state.forEach((v, k) => { if (v === 1 || v === 2) { const b = k % N - site % N, a = (k / N | 0) - (site / N | 0); if (Math.max(Math.abs(a), Math.abs(b)) > 6 || Math.abs(a) + Math.abs(b) > 6 && on(6, 0) && !on(6, 6)) out++; } }); return [m, out, all - out]; };
   const sq = (a, b) => Math.max(Math.abs(a), Math.abs(b)) === 5, di = (a, b) => Math.abs(a) + Math.abs(b) === 6;
-  r.square = ring(sq); r.diamond = ring(di); r.gap = ring(sq, true); F.fuelType = fuel;
+  r.square = ring(sq); r.diamond = ring(di); r.gap = ring(sq, true); F.fuelType = fuel; delete g.env.air.at;
   F.reset(); F.clear(site); const J = JSON.parse(JSON.stringify(F.toJSON())); F.reset(); F.fromJSON(J); r.kept = F.bare[site]; r.fall = F.leafFall(); r.again = F.fuel(site) > 0; F.reset(); Math.random = real; return r;
 });
 ok(R.n > 4 && R.n < 15 && R.fuel === 0 && !R.lit && R.tot > 0 && R.brown === R.tot, `${R.n} strokes rake a cell to bare earth, and it won't burn (${R.brown} of ${R.tot} points of ground gone brown)`);
-ok(R.square[1] === 0 && R.diamond[1] === 0 && R.gap[1] > 10, `a ring of break holds a ground fire, square (${R.square[1]} cells over it) or cornerwise (${R.diamond[1]}); with a gap it doesn't (${R.gap[1]})`);
+ok(R.square[1] === 0 && R.diamond[1] === 0 && R.gap[1] > 10 && R.square[2] > 60 && R.diamond[2] > 45, `a ring of break holds a ground fire, square (${R.square[1]} cells over it, ${R.square[2]} of 81 burnt inside) or cornerwise (${R.diamond[1]}, ${R.diamond[2]} of 61); with a gap it doesn't (${R.gap[1]})`);
 ok(R.kept === 1 && R.fall === 1 && R.again, 'it is in the save, and the next leaf fall covers it');
 
 const A = await page.evaluate(() => {
   const g = game, F = g.fire, Q = g.firefight, inv = g.inv, H = g.houseFire; F.reset(); fit(); dry(0.3); seeded(); const r = {}, [x, z] = pos(site); inv.remove('sapbucket', 9);
   inv.add('sapbucket'); const run = g.forage.atRunningWater; g.forage.atRunningWater = () => true; g.craft('bucketful'); g.forage.atRunningWater = run; r.filled = [inv.count('bucketful'), inv.count('sapbucket')];
   F.kindle(site, 2).flame = 2.5; stand(x - 5, z, x - 2, z); Q.cool = 0; Q.strike(); r.out = !F.burning.has(site); r.empty = [inv.count('bucketful'), inv.count('sapbucket')];
-  F.kindle(site + 2, 2); burn(30); r.wetHeld = F.state[site + 1]; F.reset();
+  F.kindle(site + 2, 2); burn(30); r.wetHeld = F.state[site + 1]; const [ax, az] = pos(site + 1); r.ember = F.ignite(ax, az, true); F.burning.clear(); F.warm.clear(); burn(130); r.dries = F.damp.size; r.takes = F.ignite(ax, az, true); F.reset();
   // your own fire
   const f = { x, z, y: WG.height(x, z), burn: 100 }; g.fires.push(f); inv.add('bucketful'); Q.cool = 0; stand(x - 2, z, x, z); Q.strike(); r.camp = f.burn; g.fires.splice(g.fires.indexOf(f), 1);
   // boards
@@ -108,7 +115,15 @@ const A = await page.evaluate(() => {
   inv.add('bucketful'); Q.cool = 0; { const t = Q.aim(); if (t?.m) t.m.burn > 0 && (r.hit = Q.strike()); } r.board = m.burn; r.left = H.burning.get(S)?.set.size; H.step(0.5); r.over = !H.burning.has(S); Math.random = real; return r;
 });
 ok(String(A.filled) === '1,0' && A.out && String(A.empty) === '0,1', 'a bucket filled at a creek puts out a 2.5 m flame, and you have the bucket back');
-ok(A.wetHeld === 0, 'the leaves it wetted do not take from the fire beside them');
+ok(A.wetHeld === 0 && !A.ember, 'the leaves it wetted do not take from the fire beside them, or from an ember');
+ok(A.dries === 0 && A.takes, 'and are dry again in two minutes, fire or no fire');
+const hold = await page.evaluate(() => { // (the button held down through the game's own frames, on the last flame: no stone goes after it)
+  const g = game, F = g.fire, Q = g.firefight, I = g.input, P = g.player; F.reset(); fit(); dry(); g.inv.add('stone', 3); g.inv.add('boughs', 3); g.hotbar.held = 'hands'; const [x, z] = pos(site);
+  P.spawn(x - 5, z, -Math.PI / 2); P.pitch = -0.5; F.kindle(site, 2); const n = g.inv.count('stone'), locked = g.locked; let had = false, t = 0; g.ui.mode = null; g.state = 'playing'; g.locked = true;
+  for (; t < 40 && !(had && !F.burning.size && (t > 39 || !Q.target)); t += 0.05) { if (t > 0.5) I.mouse[0] = true; I.mouseHit[0] = false; g.time += 0.05; const b = F.burning.get(site); if (b) { b.t = 1; b.flame = 0.6; } g.updatePlaying(0.05); had ||= !!Q.target; }
+  for (let i = 0; i < 40; i++) { g.time += 0.05; g.updatePlaying(0.05); } I.mouse[0] = false; g.state = 'paused'; g.locked = locked; return { had, out: F.state[site] === 2, kept: g.inv.count('stone') === n, t: +t.toFixed(1) };
+});
+ok(hold.had && hold.out && hold.kept, `the button held beats it out, and does not throw a stone after it (${JSON.stringify(hold)})`);
 ok(A.camp === 0 && A.hit && A.board === 0 && A.over, `it drowns a campfire, and a burning board (${JSON.stringify([A.camp, A.hit, A.board, A.left, A.over])})`);
 if (E.OUT) {
   const shot = async (name, fn) => { await page.evaluate(fn); await page.evaluate(() => { window.requestAnimationFrame = raf; raf((t) => game.frame(t)); }).catch(() => {}); await page.waitForTimeout(+E.WAIT || 6000); await page.screenshot({ path: `${E.OUT}/${name}.png`, timeout: 120000 }); };

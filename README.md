@@ -1035,6 +1035,7 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
 - **Smoke you breathe** (`src/game/firefight.js`): every burning cell and house trails a plume down the wind, thick close in, wider and thinner out to about 400 m, and up the hill rather than down it.
   - It takes your wind first, then your health: in thick smoke about a minute. Out of it, your breath comes back in under a minute.
   - Crouching halves it. A **kerchief** (one rag) helps a little dry and a good deal wet: drinking at a creek soaks it, for about five minutes.
+  - It follows the range's wind as the hills turn it, not the draught a big fire pulls in along the ground.
   - It wakes you if it comes down on you asleep.
 - **Fighting it:**
   - **Bare hands (5)**, click or hold: stamp out a low flame (up to 1.5 m), or beat it out with evergreen boughs if you carry any (up to 2.8 m). One person can put out a small fire on an ordinary dry day, not one in a drought. In thick smoke you lose your wind and then the fight: work from the side the wind comes from. Left half beaten, it comes up again.

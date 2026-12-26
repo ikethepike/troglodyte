@@ -210,7 +210,7 @@ export class Wildfire {
   }
   ignite(x, z, force = false) {
     const k = cellIndex(x, z);
-    if (this.bare[k] || (this.state[k] !== 0 && this.state[k] !== 3)) return false;
+    if (this.bare[k] || this.damp.has(k) || (this.state[k] !== 0 && this.state[k] !== 3)) return false;
     const t = this.fuel(k);
     if (!t && !force) return false;
     if (!force && this.moisture(k) > this.model(k, t).Mx * 1.05) return false;
@@ -259,7 +259,7 @@ export class Wildfire {
 
   update(dt) {
     // (with nothing alight or warm the clock stands: a fire that starts now is not as old as the quiet before it)
-    if (this.burning.size || this.warm.size || this.pass) this.tick += dt; else this.tick = 0;
+    if (this.burning.size || this.warm.size || this.damp.size || this.pass) this.tick += dt; else this.tick = 0;
     while (this.tick >= STEP) { this.tick -= STEP; if (this.pass) this.work(Infinity); this.begin(); }
     if (this.pass) this.work(this.tick / STEP);
     this.renderT -= dt;

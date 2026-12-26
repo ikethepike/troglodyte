@@ -797,7 +797,7 @@ export class Environment {
     C.fog.r += flash * 0.3; C.fog.g += flash * 0.27; C.fog.b += flash * 0.22;
     this.game.scene.fog.color.copy(C.fog);
     // (the smoke you stand in, by where the wind takes it; and a little for the haze any near fire makes)
-    const smoke = this.game.fire ? Math.max(this.game.firefight?.level || 0, 0.35 * Math.max(0, 1 - this.game.fire.nearest / 260)) : 0;
+    const smoke = this.game.fire ? Math.max(this.game.firefight?.haze || 0, 0.35 * Math.max(0, 1 - this.game.fire.nearest / 260)) : 0;
     const snowFog = this.precipSnow ? W.rain * 0.022 : 0;
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
     // summer afternoon's haze takes the far ones away)

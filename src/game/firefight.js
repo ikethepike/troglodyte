@@ -19,14 +19,15 @@ const TIRES = 13, RAKE = 10;         // wind a stroke takes: beating; raking, ov
 
 export class Firefight {
   constructor(game) { this.game = game; this.reset(); }
-  reset() { this.level = 0; this.breath = 0; this.lungs = 0; this.rag = 0; this.cough = 0; this.cool = 0; this.beats = 0; this.pollT = 0; this.target = null; this.raked = new Map(); }
+  reset() { this.level = 0; this.haze = 0; this.breath = 0; this.lungs = 0; this.rag = 0; this.cough = 0; this.cool = 0; this.beats = 0; this.pollT = 0; this.target = null; this.raked = new Map(); }
   toJSON() { return { lungs: +this.lungs.toFixed(2), rag: +this.rag.toFixed(2) }; }
   fromJSON(d) { this.reset(); if (d) { this.lungs = d.lungs || 0; this.rag = d.rag || 0; } }
 
   // ------------------------------------------------------------------ the smoke
   // how thick it is at a point, 0..1 (y: the height of your head)
   smokeAt(x, z, y) {
-    const g = this.game, all = g.windVec || { x: 0, z: 0 }, U = Math.hypot(all.x, all.z), ux = U > 0.01 ? all.x / U : 0, uz = U > 0.01 ? all.z / U : 0, blow = smoothstep(0.08, 0.4, U);
+    const g = this.game, L = g.env.air?.at(x, z, (this.o ||= {})), all = L ? { x: L.x - (L.fx || 0), z: L.z - (L.fz || 0) } : g.windVec; // (less what a fire draws in along the ground: its smoke goes over that)
+    const U = Math.hypot(all.x, all.z), ux = U > 0.01 ? all.x / U : 0, uz = U > 0.01 ? all.z / U : 0, blow = smoothstep(0.08, 0.4, U);
     let sum = 0;
     const from = (sx, sz, sy, q) => {
       const dx = x - sx, dz = z - sz; if (Math.abs(dx) > FAR || Math.abs(dz) > FAR) return;
@@ -53,6 +54,7 @@ export class Firefight {
     const g = this.game, P = g.player, st = P.stats;
     if (P.wet > 0.5) this.rag = 1; else this.rag = Math.max(0, this.rag - dt / 300);
     if ((this.pollT -= dt) <= 0) { this.pollT = 0.25; this.level = g.fire.active || g.houseFire.burning.size ? this.smokeAt(P.pos.x, P.pos.z, P.pos.y + 1.6) : 0; }
+    this.haze += (this.level - this.haze) * Math.min(1, dt); // (what the eye sees of it, coming and going: environment.js)
     const b = this.breath = g.godMode ? 0 : this.level * this.strain();
     this.lungs = clamp(this.lungs + dt * (b > 0.12 ? b / 25 : -1 / 45), 0, 1);
     if (this.lungs > 0) st.stamina = Math.min(st.stamina, 100 - this.lungs * 75); // (no breath to run on)
