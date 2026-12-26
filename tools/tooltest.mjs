@@ -34,18 +34,23 @@ const A = await page.evaluate(() => {
   const r = g.tools.trunkR(T); window.__T = { x: T.x, y: T.y, z: T.z, t: T.t, i: T.i, cx: T.c.cx, cz: T.c.cz, r };
   __look(T.x, T.y + 0.8, T.z, r + 1.3);
   const h = g.tools.aim(), need = g.tools.need(T, r);
+  const hint = (g.tools.hintT = 0, g.tools.hint()); window.__A = Math.atan2(P.pos.z - T.z, P.pos.x - T.x); // (the side it is notched on)
   for (let i = 0; i < Math.floor(need / 2); i++) __swing();
-  return { t: T.t, r, need, aim: h?.kind, hint: (g.tools.hintT = 0, g.tools.hint()), notch: !!g.tools.cuts.size };
+  // how much wood is gone, felt through the drawn trunk at the height of the cut: from the side notched, and from behind
+  const c = [...g.tools.cuts.values()][0], K = c?.K; let open = null;
+  if (K) { const ms = [K.log.children[1], K.stump.children[1]]; const depth = (s) => { const v = new THREE.Vector3(); let u = -1e9; for (const m of ms) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(K.M); if (Math.abs(v.y - K.y) < 0.01) u = Math.max(u, ((v.x - K.x) * c.dx + (v.z - K.z) * c.dz) * s); } } return u; }; open = { front: +depth(1).toFixed(2), back: +depth(-1).toFixed(2), want: +K.uF.toFixed(2) }; }
+  return { t: T.t, r, need, aim: h?.kind, hint, notch: !!K, open, aside: g.chunks.pool.aside.get(T.m)?.has(T.o) };
 });
-check('the hatchet knows a trunk under the crosshair', A.aim === 'trunk', A); check('a cut is opened in it', A.notch);
+check('the hatchet knows a trunk under the crosshair', A.aim === 'trunk', A); check('a cut is opened in it: the wood is gone on that side and not the other', A.notch && A.aside && A.open.front < A.open.want + 0.03 && A.open.back > 0.8 * A.open.want, A.open); check('the prompt says which way it will go', /toward you/.test(A.hint));
 await shot('cut');
 const B = await page.evaluate(() => {
-  const g = game, n0 = g.aftermath.fallen.length; __look(__T.x, __T.y + 0.8, __T.z, __T.r + 1.3); let s = 0; while (g.aftermath.fallen.length === n0 && s < 40) { __swing(); s++; }
+  const g = game, n0 = g.aftermath.fallen.length; __look(__T.x, __T.y + 0.8, __T.z, __T.r + 1.3, __A + Math.PI); g.tools.hintT = 0; const hint = g.tools.hint(); let s = 0; while (g.aftermath.fallen.length === n0 && s < 40) { __swing(); s++; }
   const ev = g.aftermath.fallen.at(-1), P = g.player.pos, a0 = g.aftermath.anim.length; __run(1.2); const mid = g.aftermath.anim[0]?.th; __run(8);
   const L = [...g.aftermath.live.values()].find((l) => l.ev === ev);
-  return { s, cut: ev?.cut, anim: a0, mid, away: ev && (ev.x - P.x) * ev.fx + (ev.z - P.z) * ev.fz > 0, cols: L?.cols.length, still: [...g.tools.things([__T.t], 6)].some((q) => Math.hypot(q.x - __T.x, q.z - __T.z) < 0.1) };
+  const v = new THREE.Vector3(0, 8, 0).applyMatrix4(new THREE.Matrix4().multiplyMatrices(L.cut.log.children[2].matrix, L.cut.M)); // (8 m up its trunk, where that lies now)
+  return { s, hint, off: +Math.abs(Math.atan2(Math.sin(Math.atan2(v.z - __T.z, v.x - __T.x) - __A), Math.cos(Math.atan2(v.z - __T.z, v.x - __T.x) - __A))).toFixed(2), low: +(v.y - WG.groundAt(v.x, v.z)).toFixed(2), stump: L.foot && g.colliders ? 1 : 0, freed: g.chunks.pool.aside.size, cut: ev?.cut, anim: a0, mid, away: ev && (ev.x - P.x) * ev.fx + (ev.z - P.z) * ev.fz > 0, cols: L?.cols.length, still: [...g.tools.things([__T.t], 6)].some((q) => Math.hypot(q.x - __T.x, q.z - __T.z) < 0.1) };
 });
-check('and enough strokes bring it down, away from you', B.cut > 0 && B.away && B.anim > 0, B); check('it lies there to climb over, and no longer stands', B.cols > 0 && !B.still);
+check('cut from behind, it falls to the side that was notched', B.cut > 0 && B.away && B.anim > 0 && B.off < 0.3 && /away from you/.test(B.hint), B); check('its stump stands, and it is drawn once', B.stump === 1 && B.freed === 0); check('it lies there to climb over, and no longer stands', B.cols > 0 && !B.still);
 await page.evaluate(() => { const ev = game.aftermath.fallen.at(-1); __look(ev.x + ev.fx * 1.5, ev.y + 0.2, ev.z + ev.fz * 1.5, 4.5); }); await shot('felled');
 const C = await page.evaluate(() => {
   const g = game, ev = g.aftermath.fallen.at(-1), s0 = g.inv.count('sticks'); __look(ev.x + ev.fx * 3, WG.groundAt(ev.x + ev.fx * 3, ev.z + ev.fz * 3) + 0.3, ev.z + ev.fz * 3, 1.5, Math.atan2(ev.fx, -ev.fz));
@@ -67,7 +72,7 @@ const D2 = await page.evaluate(() => {
   for (const c of g.chunks.chunks.values()) for (const col of c.limbCols || []) {
     if (!col.r || col.mat[col.mo + 15] === 0) continue;
     __look(col.x, WG.groundAt(col.x, col.z) + 1.7, col.z, 2.2); g.tools.aim(); if (!col.cap) continue;
-    for (let k = 0; k < col.cap.length; k += 7) { const x = (col.cap[k] + col.cap[k + 3]) / 2, y = (col.cap[k + 1] + col.cap[k + 4]) / 2, z = (col.cap[k + 2] + col.cap[k + 5]) / 2; const gy = WG.groundAt(x, z); if (y - gy < 0.8 || y - gy > 2.3) continue; __look(x, y, z, 1.4); if (++tried > 60) return { tried }; const h = g.tools.aim(); if (h?.kind === 'limb') { const c2 = h.col; for (let i = 0; i < 4; i++) __swing(); return { t: c2.t, got: g.inv.count('sticks') + g.inv.count('boughs') - s0, tried }; } }
+    for (let k = 0; k < col.cap.length; k += 7) { const x = (col.cap[k] + col.cap[k + 3]) / 2, y = (col.cap[k + 1] + col.cap[k + 4]) / 2, z = (col.cap[k + 2] + col.cap[k + 5]) / 2; const gy = WG.groundAt(x, z); if (y - gy < 0.8 || y - gy > 2.3) continue; __look(x, y, z, 1.4); if (++tried > 400) return { tried }; const h = g.tools.aim(); if (h?.kind === 'limb') { const c2 = h.col; for (let i = 0; i < 4; i++) __swing(); return { t: c2.t, got: g.inv.count('sticks') + g.inv.count('boughs') - s0, tried }; } }
   }
   return { tried };
 });
@@ -85,12 +90,24 @@ const N = await page.evaluate(() => {
   const g = game, P = g.player; P.swimming = true; P.torchLit = false; P.useLantern = true; P.stats.oil = 80; P.stats.fuel = 60; g.hotbar.held = 'torch'; g.toggleTorch(); const wetLit = P.torchLit;
   g.hotbar.held = 'hatchet'; g.hotbar.chopT = 0; g.hotbar.use(); const swung = g.hotbar.chopT > 0; P.swimming = false; P.useLantern = false;
   __look(__T.x, __T.y + 1, __T.z, 3); let cut = 0, left = -1; for (const q of [...g.tools.things(['oak', 'maple', 'birch', 'poplar', 'beech', 'hemlock', 'whitepine', 'oak_o', 'maple_o', 'pitchpine'], 40)]) {
-    g.tools.cuts.clear(); __look(q.x, q.y + 0.8, q.z, g.tools.trunkR(q) + 1.3); if (g.tools.aim()?.T?.i !== q.i) continue; __swing(); cut = [...g.tools.cuts.values()].filter((c) => c.notch).length; if (!cut) continue;
-    const n = [...g.tools.cuts.values()][0].notch, was = q.m.slice(q.o, q.o + 16); q.m.fill(0, q.o, q.o + 16); __run(1); left = g.tools.cuts.size + (n.parent ? 1 : 0); q.m.set(was, q.o); break;
+    for (const k of [...g.tools.cuts.keys()]) g.tools.heal(k); __look(q.x, q.y + 0.8, q.z, g.tools.trunkR(q) + 1.3); if (g.tools.aim()?.T?.i !== q.i) continue; __swing(); cut = [...g.tools.cuts.values()].filter((c) => c.K).length; if (!cut) continue;
+    const n = [...g.tools.cuts.values()][0].K.log, was = q.m.slice(q.o, q.o + 16); q.m.fill(0, q.o, q.o + 16); __run(1); left = g.tools.cuts.size + g.chunks.pool.aside.size + (n.parent ? 1 : 0); q.m.set(was, q.o); break;
   }
   return { wetLit, swung, cut, left };
 });
 check('swimming, you neither chop nor light the torch', !N.wetLit && !N.swung, N); check('a cut goes when its tree does', N.cut === 1 && N.left === 0);
+// ---- cut from one side only, it comes down on that side, and on you if you stay there
+const O = await page.evaluate(() => {
+  const g = game, P = g.player; g.hotbar.held = 'hatchet'; __look(__T.x, __T.y + 1, __T.z, 3);
+  for (const q of [...g.tools.things(['oak', 'maple', 'birch', 'poplar', 'beech', 'hemlock', 'whitepine', 'oak_o', 'maple_o', 'pitchpine'], 60)]) {
+    if (q.m[q.o + 15] === 0) continue; const r = g.tools.trunkR(q); __look(q.x, q.y + 0.8, q.z, r + 1.3); if (g.tools.aim()?.T?.i !== q.i || g.tools.aim().T.t !== q.t || g.structures.list.some((S) => Math.hypot(S.x - q.x, S.z - q.z) < 40)) continue;
+    const at = P.pos.clone(), n0 = g.aftermath.fallen.length; let s = 0; while (g.aftermath.fallen.length === n0 && s < 40) { __swing(); s++; } const ev = g.aftermath.fallen.at(-1);
+    P.pos.copy(at); P.stats.health = 100; g.godMode = false; __run(6); g.godMode = true; const health = P.stats.health, dead = P.dead; P.dead = false; P.stats.health = 100;
+    return { t: q.t, s, toward: +(((at.x - q.x) * ev.fx + (at.z - q.z) * ev.fz) / Math.hypot(at.x - q.x, at.z - q.z)).toFixed(2), health, dead };
+  }
+  return null;
+});
+check('cut from one side only, it comes down on that side, and on you', O && O.toward > 0.95 && O.health < 70 && !O.dead, O);
 // ---- the torch
 const F = await page.evaluate(() => {
   const g = game, P = g.player, W = g.fire; g.hotbar.select('torch', true); P.torchLit = true; P.stats.fuel = 100;
@@ -125,7 +142,7 @@ check('a lit lantern lights a fire, and the torch', Q.ign === 'torch' && Q.lit, 
 await page.evaluate(() => { __look(__T.x, __T.y + 1, __T.z, 3); game.state = 'playing'; game.save(true); window.__old = 1; sessionStorage.setItem('tt', JSON.stringify([__T, __B])); game.state = 'paused'; game.loadGame(); });
 await page.waitForFunction(() => !window.__old && window.game && game.state === 'playing', null, { timeout: 200000 }).catch(() => errs.push('the save never loaded'));
 await page.waitForFunction(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, c = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.state === 'ready'; return c(T) && c(B); }, null, { timeout: 200000 }).catch(() => errs.push('the country never loaded'));
-const R = await page.evaluate(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, at = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.data?.inst[q.t]?.m[q.i * 16 + 15]; return { tree: at(T), brush: at(B), fallen: g.aftermath.fallen.length, gone: g.aftermath.fallen[0]?.gone }; });
-check('a save and a fresh page keep the felled tree and the cut brush', R.tree === 0 && R.brush === 0 && R.gone === 1, R);
+const R = await page.evaluate(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, at = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.data?.inst[q.t]?.m[q.i * 16 + 15]; return { tree: at(T), brush: at(B), fallen: g.aftermath.fallen.length, gone: g.aftermath.fallen[0]?.gone, stump: [...g.aftermath.live.values()].some((l) => l.cut && l.ev.gone && l.cut.stump.visible) }; });
+check('a save and a fresh page keep the felled tree and the cut brush', R.tree === 0 && R.brush === 0 && R.gone === 1 && R.stump, R);
 if (errs.length) { fails++; console.log('ERRORS\n' + [...new Set(errs)].slice(0, 6).join('\n')); }
 console.log(fails ? `${fails} failed` : 'all passed'); await browser.close(); process.exit(fails ? 1 : 0);
