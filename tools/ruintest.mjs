@@ -17,8 +17,9 @@ for (const part of PARTS) { const t0 = Date.now(), R = await page.evaluate((part
   if (part === 'walk') {
   // how it is to walk across each: planks lost, by gait
   const cross = (S, v, crouch) => { // along the longest line of its floors
-    const fl = (S.floorL || []).map((L) => L.f).filter(Boolean); if (fl.length < 2) return null;
+    const fl = (S.floorL || []).map((L) => L.f).filter(Boolean); if (!fl.length) return null;
     let a = fl[0], b = fl[0], bd = 0; for (const p of fl) for (const q of fl) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d > bd) { bd = d; a = p; b = q; } }
+    if (fl.length === 1) { const f = fl[0], X = f.hx > f.hz, h = (X ? f.hx : f.hz) * 0.95, ux = X ? f.ca : -f.sa, uz = X ? f.sa : f.ca; a = { x: f.x - ux * h, z: f.z - uz * h }; b = { x: f.x + ux * h, z: f.z + uz * h }; bd = h * 2; } // (one deck all in a piece: the length of it)
     const n0 = S.members.filter((m) => m.state).length, len = bd, dt = 1 / 30; P.crouch = crouch; let through = 0;
     for (let s = 0; s < len; s += v * dt) { const x = a.x + (b.x - a.x) * s / len, z = a.z + (b.z - a.z) * s / len, y = fl.reduce((m, f) => (Math.hypot(f.x - x, f.z - z) < f.br + 0.3 ? Math.max(m, f.y) : m), -1e9); if (y < -1e8) continue; const sf = g.surfaceInfo(x, z, y + 0.05); if (sf.ground < y - 0.4) { through++; continue; } P.pos.set(x, sf.ground, z); P.vel.set(v, 0, 0); P.onGround = true; P.swimming = false; F.update(dt); }
     for (let k = 0; k < 30; k++) { P.pos.set(0, 900, 0); F.update(0.1); }
