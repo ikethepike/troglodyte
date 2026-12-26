@@ -684,8 +684,8 @@ export class Fauna {
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
         else if (B.defend && dist < (B.cubs > 0 ? 24 : 9) && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast(B.cubs > 0 ? 'She comes for you, low and fast!' : 'It will not give up its meat. It comes for you!', true); }
-        else if (B.defend && B.cubs > 0 && dist > 40 && B.t > 2.5) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go)
-        else if (B.t > 3 + Math.random() * 2 && !(B.defend && B.cubs > 0 && dist < 38)) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
+        else if (B.defend && B.cubs > 0 && dist > 40 && B.t > 2.5) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go, and till then she stands)
+        else if (B.t > 3 + Math.random() * 2 && !(B.defend && B.cubs > 0)) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
         break;
       case 'bluff':
         want = toP; spd = 8;
