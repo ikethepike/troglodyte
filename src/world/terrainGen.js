@@ -1117,7 +1117,6 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
 
   // a company's dam, in some worlds, and the lake behind it (ruinsites.js): before anything is laid out along the creeks
   const reservoir = placeReservoir({ H, rivers, trunk, lakeId, lakes, sites, rail, seed });
-  if (reservoir) headCells = headCells.filter((k) => !byReservoir(reservoir, lakeId, k));
 
   // waterfalls: where an established creek crosses a caprock ledge the drop concentrates at the lip
   // (the hard layer holds up the stream above it; the soft rock below is undercut into a plunge pool)
@@ -1221,6 +1220,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
     const hc = headCells.slice().sort(() => rnd() - 0.5);
     for (const k of hc) {
       if (caves.length >= 2) break;
+      if (byReservoir(reservoir, lakeId, k)) continue; // (passed over here and not before: the shuffle, and so the caves, stay as they would be with no dam)
       const x = k % N, y = (k / N) | 0; if (x < 10 || y < 10 || x > N - 11 || y > N - 11) continue;
       const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz); if (gl < 0.12) continue;
       const ux = gx / gl, uz = gz / gl, p = pos(k);
@@ -1232,7 +1232,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
       if (!awayFromStart(p, 500) || !clearOf(p, 120) || !clearOf(p, 600, caves)) continue;
       // the creek that starts here: bring its head down to the cave floor, so it runs out of the mouth
       const r = rivers.find((q) => Math.hypot(q[0].x - p.x, q[0].z - p.z) < 10);
-      if (!r) continue;
+      if (!r || r[0].lvl < floor - 3) continue; // (nor where the creek is cut far below the hill it is said to rise on: the mouth would hang over it)
       for (let i = 0; i < r.length; i++) { const lim = i ? r[i - 1].lvl : floor + 0.05; if (r[i].lvl > lim) r[i].lvl = lim; else break; }
       r[0].spring = true;
       // a karst spring comes out full-grown: the water gathered from the whole upland behind it
@@ -1267,6 +1267,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
   const springs = [];
   for (const k of headCells.sort(() => rnd() - 0.5)) {
     if (springs.length >= 9) break;
+    if (byReservoir(reservoir, lakeId, k)) continue;
     const p = pos(k);
     if (slopeAt(k) > 0.45 || !clearOf(p, 60) || !clearOf(p, 400, springs)) continue;
     springs.push(p);
