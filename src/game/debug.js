@@ -170,7 +170,7 @@ export class Debug {
       let j = i, d = 0; while (j < r.length - 1 && d < 20) { d += Math.hypot(r[j + 1].x - r[j].x, r[j + 1].z - r[j].z); j++; }
       if (d > 15) { const gr = Math.abs(height(r[j].x, r[j].z) - height(r[i].x, r[i].z)) / d; if (gr > maxG) { maxG = gr; const rq = riverAt(r[i].x, r[i].z), ns = W.sites.map((s) => [Math.hypot(s.x - r[i].x, s.z - r[i].z), s.kind]).sort((a, b) => a[0] - b[0])[0]; gAt = `@${r[i].x | 0},${r[i].z | 0} bed${(r[i].h - height(r[i].x, r[i].z)).toFixed(1)}m river ${rq.d.toFixed(0)}m ${ns[1]} ${ns[0] | 0}m`; } }
       const w = waterAt(r[i].x, r[i].z);
-      if (w && w.level > height(r[i].x, r[i].z) + 0.5 && !(W.fords || []).some((f) => Math.hypot(f.x - r[i].x, f.z - r[i].z) < 25) && !(W.bridge && Math.hypot(W.bridge.x - r[i].x, W.bridge.z - r[i].z) < 40) && !bridgeAt(r[i].x, r[i].z)) wetRoad++; // (over a road bridge the road is on its deck)
+      if (w && w.level > height(r[i].x, r[i].z) + 0.5 && !(r.drowned && w.lake) && !(W.fords || []).some((f) => Math.hypot(f.x - r[i].x, f.z - r[i].z) < 25) && !(W.bridge && Math.hypot(W.bridge.x - r[i].x, W.bridge.z - r[i].z) < 40) && !bridgeAt(r[i].x, r[i].z)) wetRoad++; // (over a road bridge the road is on its deck; the old road the company's lake drowned is meant to be under it)
     }
     add('roads ≤ 22% grade (20 m spans)', maxG < 0.22, `max ${(maxG * 100).toFixed(0)}% ${gAt} (${(W.roads || []).length} roads)`, 'warn');
     add('roads dry except at fords', wetRoad < 4, `${wetRoad} road points >0.5 m under water away from fords`, 'warn');
