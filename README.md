@@ -545,7 +545,7 @@ Whatever rots through gives way and brings down what it held. What fell lies whe
 - **Trees** (`aftermath.js`): a falling trunk is swept against the members it passes through, breaks what it can, and lies on what holds it. Storms favour the trees over a roof, and homeplaces keep their old yard trees.
 - **Floodwater** (`floodwreck.js`): the drag and the lift under the wood work members loose, the current scours piers, and floors and contents float off. A house light enough lifts off whole and drifts until it grounds and breaks up. A slide dam's outburst can take a bridge.
 - **Landslides** (`slides.js`): what the toe comes up over is buried, what it strikes is shoved down the slope, and what stood over the chute goes with it.
-- **Fire** (`housefire.js`): a fire built on a floor first fills the room with smoke from the ceiling down (`render/roomsmoke.js`), unless the roof over it is open. Then it heats the boards under it until they catch. Fire climbs what touches what, chars it and brings it down. Bad chimneys smoke and throw sparks, and wildfire and lightning take houses.
+- **Fire** (`housefire.js`): a fire built on a floor first fills the room with smoke from the ceiling down (`render/roomsmoke.js`), unless the roof over it is open. Then it heats the boards under it until they catch. Fire climbs what touches what, chars it and brings it down, still burning, onto what is under it. Bad chimneys smoke and throw sparks, and wildfire and lightning take houses.
 - **The weather** (`weathering.js`): gales strip loose shakes and tin, snow brings in a soft roof, a rotten porch drops. There is a little more rot each dawn.
 - **You:** loose boards pried off for the fire, and what they held may come with them.
 
@@ -1024,7 +1024,9 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
   - wind at flame height under the canopy drives fire downwind into an elongated ellipse
   - fire backs slowly against the wind
   - upslope spread follows Rothermel's tan² slope factor
-  - each cell accumulates ignition until it catches
+  - each cell accumulates ignition until it catches, and cools again (half in a minute) when the fire leaves off heating it
+  - it is worked out in half-second steps, awake or asleep, so it runs no faster while you sleep; each step is worked through over the frames before the next, so there is no limit on how much can be alight
+- **Kept with the walk:** what is burning, woods and houses alike, is in the save. A house fire goes on while you sleep, and wakes you when the room fills with smoke or the boards catch. `tools/firekepttest.mjs` checks all of this, and that a fire takes hold however long the woods have been quiet.
 - **Intensity:** fireline intensity sets flame length (Byram). Hot runs in conifers and thickets torch into the crowns and throw embers far downwind.
 - **The fire's surroundings:**
   - Flames are ragged, forked tongues of different heights that flicker and lick upward, turned to whoever is looking and leaning with the wind. They thin to soft, broken edges and sink into the litter at the base.

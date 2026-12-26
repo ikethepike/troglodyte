@@ -15,6 +15,8 @@ const TALL_PICK = Object.fromEntries(FORAGE.map((t) => [t, t === 'blackberry' ||
 const CLIMB = new Set(['whitepine', 'whitepine_o', 'hemlock', 'hemlock_o', 'spruce', 'spruce_o', 'pitchpine_o']);
 export const PICKUP_TYPES = Object.fromEntries(PICKUPS.map((p) => [p, 'pickup']));
 
+const SCORCH = CELL * 1.25; // how far from its middle a burnt cell blackens the ground
+
 export class ChunkManager {
   constructor(game) {
     this.game = game;
@@ -406,28 +408,35 @@ export class ChunkManager {
   }
 
   // ---- wildfire scars
-  cellsOf(c) {
+  // (ring: and those round it, whose scorch runs over its edge)
+  cellsOf(c, ring = 0) {
     const out = [];
     const i0 = Math.floor((c.cx * CHUNK + HALF) / CELL), j0 = Math.floor((c.cz * CHUNK + HALF) / CELL);
     const n = CHUNK / CELL;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i0 + i, y = j0 + j; if (x >= 0 && y >= 0 && x < GRID && y < GRID) out.push(y * GRID + x); }
+    for (let j = -ring; j < n + ring; j++) for (let i = -ring; i < n + ring; i++) { const x = i0 + i, y = j0 + j; if (x >= 0 && y >= 0 && x < GRID && y < GRID) out.push(y * GRID + x); }
     return out;
   }
   applyBurns(c) {
     const st = this.game.fire?.state;
     if (!st) return;
-    for (const k of this.cellsOf(c)) if (st[k] === 2) this.charInChunk(c, k, false); else if (st[k] === 3) this.charInChunk(c, k, false, true);
+    const own = new Set(this.cellsOf(c));
+    for (const k of this.cellsOf(c, 1)) if (st[k] >= 2) { if (own.has(k)) this.charInChunk(c, k, false, st[k] === 3); this.scorch(c, k, st[k] === 3); }
   }
   charCell(k) {
     const x = -HALF + ((k % GRID) + 0.5) * CELL, z = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
     const c = this.chunks.get(this.key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
     if (c && c.state === 'ready') this.charInChunk(c, k, true);
+    // (and the ground of every chunk it reaches into: a scar doesn't stop at a chunk's edge)
+    const done = new Set();
+    for (const ox of [-SCORCH, SCORCH]) for (const oz of [-SCORCH, SCORCH]) {
+      const q = this.chunks.get(this.key(Math.floor((x + ox) / CHUNK), Math.floor((z + oz) / CHUNK)));
+      if (q && q.state === 'ready' && !done.has(q)) { done.add(q); this.scorch(q, k); }
+    }
   }
   // green: the scar a summer on. The timber stands dead and grey, but the floor has come back brighter than it was
   charInChunk(c, k, live, green = false) {
     const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL;
     const inCell = (x, z) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL;
-    const touched = new Set();
     for (const t in c.data.inst) {
       const it = c.data.inst[t], m = it.m;
       const ground = !(TREES.includes(t) || ROCKS.includes(t));
@@ -437,17 +446,20 @@ export class ChunkManager {
         if (green) { if (TREES.includes(t)) { const g = (it.c[i * 3] + it.c[i * 3 + 1] + it.c[i * 3 + 2]) * 0.14; it.c[i * 3] = g * 1.05; it.c[i * 3 + 1] = g; it.c[i * 3 + 2] = g * 0.95; } }
         else if (ground && t !== 'log' && t !== 'stump') m.fill(0, o, o + 16);
         else if (!ROCKS.includes(t)) { it.c[i * 3] *= 0.16; it.c[i * 3 + 1] *= 0.14; it.c[i * 3 + 2] *= 0.13; }
-        touched.add(t);
       }
     }
-    // the scorch: darkest at the cell's heart, fading out past its edges in a ragged line (burnt cells
-    // overlap, so a burn reads as one irregular scar, not a quilt of squares)
+    if (live) this.dirty(c);
+  }
+  // the scorch: darkest at the cell's heart, fading out past its edges in a ragged line (burnt cells
+  // overlap, so a burn reads as one irregular scar, not a quilt of squares)
+  scorch(c, k, green = false) {
+    const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL;
     const tc = c.terrain.geometry.attributes.color, tp = c.terrain.geometry.attributes.position;
     if (!c.charred) c.charred = new Float32Array(tp.count);
     const cx = x0 + CELL / 2, cz = z0 + CELL / 2;
     for (let v = 0; v < tp.count; v++) {
       const vx = tp.getX(v), vz = tp.getZ(v), dd = Math.hypot(vx - cx, vz - cz);
-      if (dd > CELL * 1.25) continue;
+      if (dd > SCORCH) continue;
       const rag = (Math.sin(vx * 1.7 + vz * 0.9) + Math.sin(vx * 0.53 - vz * 1.31) + Math.sin(vz * 2.3 + 1.1)) * 0.8;
       const f = 1 - Math.max(0, Math.min(1, (dd + rag - CELL * 0.55) / (CELL * 0.6)));
       if (green) {
@@ -464,12 +476,10 @@ export class ChunkManager {
       c.charred[v] = f;
     }
     tc.needsUpdate = true;
-    if (!live) return;
-    this.dirty(c);
   }
 
   // the scars have turned (wildfire.greenUp): the loaded ground that holds any is fetched again and made as it now is
-  regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c).some((q) => st[q] === 3)) this.unload(k, c); }
+  regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c, 1).some((q) => st[q] === 3)) this.unload(k, c); }
 
   hidePickup(o) {
     o.src.fill(0, o.index * 16, o.index * 16 + 16); this.pool.touch();

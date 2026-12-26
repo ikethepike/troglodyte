@@ -15,7 +15,6 @@ import { CHUNK, cellIndex, groundAt, waterAt } from '../world/worldgen.js';
 import { segObb } from '../world/structure/obb.js';
 import { MATS as SMATS } from '../world/structure/structure.js';
 import { worldCaps } from '../util/spatial.js';
-import { Wildfire } from './wildfire.js';
 import { clamp } from '../util/noise.js';
 
 const RESINOUS = /^(whitepine|pitchpine|spruce)/, HEMLOCK = /^hemlock/, BIRCH = /^birch/, DEAD = new Set(['snag', 'chestnut']);
@@ -274,7 +273,7 @@ export class Tools {
     if (st === 1) return true;
     if (st === 2) { g.toast('Black ground. It has burned already.'); return true; }
     if (!fuel) { g.toast('Bare ground, nothing here to carry a flame.'); return true; }
-    const damp = W.moisture(k) > Wildfire.MODELS[fuel].Mx * 1.05 || g.env.weather.rain > 0.5;
+    const damp = W.moisture(k) > W.model(k, fuel).Mx * 1.05 || g.env.weather.rain > 0.5;
     const mesh = W.spot(b.x, b.y, b.z);
     this.spots.push({ x: b.x, z: b.z, t: 0, damp, mesh, light: { pos: new THREE.Vector3(b.x, b.y + 0.5, b.z), color: new THREE.Color(1, 0.5, 0.18), intensity: 6, flicker: 0.4, range: 12 } });
     g.audio?.ignite?.();
