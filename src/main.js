@@ -303,7 +303,7 @@ class Game {
   }
 
   bindEvents() {
-    this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.structures.restored(); this.debris.restored(); });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.post.restored(); this.chunks.pool.imp.redraw(); this.structures.restored(); this.debris.restored(); });
     addEventListener('resize', () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.post.resize(); });
     const canvas = this.renderer.domElement;
     canvas.addEventListener('click', () => { if (this.state === 'playing' && !this.ui.mode) this.lock(); });

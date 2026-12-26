@@ -23,7 +23,9 @@ export class Impostors {
       return rt;
     };
     this.leafed = sheet(); this.bare = sheet();
-    this.draw(renderer, flora, leafAtlas, dims, W, H);
+    // (drawn once, and again when a lost graphics context has taken them)
+    this.redraw = () => this.draw(renderer, flora, leafAtlas, dims, W, H);
+    this.redraw();
     const g = this.geo = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
