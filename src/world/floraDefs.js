@@ -48,3 +48,5 @@ export const MAT_OF = {
 };
 
 export const ALL_TYPES = [...TREES, ...UNDER, ...GROUND, ...ROCKS, ...PICKUPS];
+// how thick each kind of tree is at the butt, m from its middle to its bark, at its natural size
+export const TRUNK_R = { chestnut: 0.6, oak: 0.6, maple: 0.45, poplar: 0.55, sycamore: 0.55, beech: 0.5, birch: 0.2, hemlock: 0.55, whitepine: 0.6, pitchpine: 0.42, spruce: 0.4, snag: 0.45, dogwood: 0.12 };

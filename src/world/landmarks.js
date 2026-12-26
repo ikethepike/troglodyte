@@ -12,6 +12,7 @@ import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
 import * as RU from './ruins.js';
+import { rootPlate } from './roots.js';
 import { buildCave, buildWorkings } from './caverns.js';
 
 
@@ -1262,8 +1263,7 @@ function buildCrossings(game) {
         cg.translate(a.x, a.y, a.z);
         b.geom(cg, [0.4, 0.32, 0.25], null, 0.15);
       }
-      const rp = new THREE.CylinderGeometry(1.4, 1.2, 0.4, 9); jitter(rp, 0.3, 5);
-      b.geom(rp, [0.34, 0.26, 0.18], M(pA[0] - c.x - ax * 0.4, yA + 0.6, pA[1] - c.z - az * 0.4, 0, Math.atan2(ax, az), Math.PI / 2), 0.15);
+      { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(ax, 0, az).normalize()); b.push(rootPlate(1.25, 5, true).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(pA[0] - c.x, yA + 0.3, pA[1] - c.z), q, new THREE.Vector3(1, 1, 1)))); }
       for (let k = 0; k <= 24; k++) { const t = 0.03 + k / 24 * 0.94; addFloor(game, lerp(pA[0], pB[0], t), lerp(pA[1], pB[1], t), yAt(t) + 0.26, 0.45); }
     }
     b.y = 0;

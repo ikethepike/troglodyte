@@ -32,6 +32,7 @@ export class FloraPool {
     this.casts = new Map(); // what throws a shadow
     this.lod = { near: 48, mid: 120 };
     this.moved = true; this.at = new THREE.Vector3(1e9, 0, 0); this.look = new THREE.Vector3(); this.pv = 0; this.shown = true;
+    this.aside = new Map(); // (an instance array -> the offsets in it drawn by something else just now: a tree being cut, treecut.js)
     this.without = null; // (tools: kinds to leave out, a pattern)
     this.kinds = [
       ...TREES.map((t) => ({ t, k: 0 })), ...UNDER.map((t) => ({ t, k: 1 })), ...ROCKS.map((t) => ({ t, k: 2 })),
@@ -140,9 +141,9 @@ export class FloraPool {
         if (c._d - 57 > far + STEP) break; // (nearest first: none further on either)
         if (k >= 3 && !c.detail) continue;
         const it = k === 4 ? c.picks?.[t] : c.data.inst[t]; if (!it) continue;
-        const m = it.m, col = it.c;
+        const m = it.m, col = it.c, aside = k === 0 && this.aside.size ? this.aside.get(m) : null;
         for (let o = 0, q = 0; o < m.length; o += 16, q += 3) {
-          if (m[o + 15] === 0) continue; // (gone: picked, blown down, burnt)
+          if (m[o + 15] === 0 || aside?.has(o)) continue; // (gone: picked, blown down, burnt)
           const dx = m[o + 12] - ex, dy = m[o + 13] - ey, dz = m[o + 14] - ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (CL && d < cr) this.put(CL, m, o, col, q, k === 1 ? 2 : 0);
           if (d > far + STEP || !c._seen) continue;

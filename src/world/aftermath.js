@@ -10,14 +10,15 @@ import * as THREE from 'three';
 import { segObb } from './structure/obb.js';
 import { W, waterAt, groundAt, nearestWaterDist } from './worldgen.js';
 import { settle } from './settle.js';
-import { TREES, MAT_OF } from './floraDefs.js';
-import { MATS, G } from '../render/materials.js';
+import { TREES, MAT_OF, TRUNK_R } from './floraDefs.js';
+import { MATS, DEPTH, G } from '../render/materials.js';
+import { TreeCut } from './treecut.js';
 import { CHUNK } from './worldgen.js';
 import { mulberry32, clamp, smoothstep } from '../util/noise.js';
 
 const DEAD = new Set(['snag', 'chestnut']);
 const hashf = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
-const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _ti = new THREE.Matrix4(), _ax = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _ti = new THREE.Matrix4(), _ax = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
 // a standing tree taken out of its chunk: the instance hidden, and what stood with it (its trunk's collider, its limbs)
 export function unstand(g, c, it, o, x, z) {
@@ -36,17 +37,6 @@ export class Aftermath {
     this.live = new Map(); // key -> { mesh, plate, cols } for the fallen trees in loaded chunks
     this.anim = [];     // trees falling right now
     this.stormT = 20; this.peak = null; this.pollT = 0;
-    // a root plate: a disc of soil and roots torn out of the ground, in the tree's own frame
-    const g = new THREE.CylinderGeometry(1.3, 1.1, 0.45, 10, 1);
-    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + (hashf(p.getX(i) * 3, p.getZ(i) * 3) - 0.5) * 0.35; p.setXYZ(i, p.getX(i) * k, p.getY(i) - 0.1, p.getZ(i) * k); }
-    const n = p.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { col[i * 3] = 0.34; col[i * 3 + 1] = 0.26; col[i * 3 + 2] = 0.18; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
-    this.plateGeo = g;
-    // and what an axe leaves: a stump, bark-sided, its top pale and a little splintered where the hinge tore
-    const s = new THREE.CylinderGeometry(1, 1.18, 1, 12, 1).toNonIndexed(), q = s.attributes.position, sc = new Float32Array(q.count * 3);
-    for (let i = 0; i < q.count; i++) { const top = i >= 72 && q.getY(i - i % 3) > 0 && q.getY(i - i % 3 + 1) > 0 && q.getY(i - i % 3 + 2) > 0, c = top ? [0.82, 0.66, 0.44] : [0.3, 0.23, 0.17]; sc.set(c, i * 3); }
-    for (let i = 0; i < q.count; i++) { const up = q.getY(i) > 0; q.setY(i, up ? 1 + 0.12 * q.getX(i) + (hashf(Math.round(q.getX(i) * 9), Math.round(q.getZ(i) * 9)) - 0.5) * 0.12 : 0); }
-    s.setAttribute('color', new THREE.BufferAttribute(sc, 3)); s.computeVertexNormals(); this.stumpGeo = s;
   }
   reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.peak = null; }
   toJSON() { return { fallen: this.fallen, floods: this.floods, cleared: this.cleared }; }
@@ -121,9 +111,11 @@ export class Aftermath {
     if (L) this.anim.push({ L, ev, t: 0, th: 0.04 });
     g.audio?.creak?.();
   }
-  // felled: cut through at the foot, going over toward (fx, fz); r is how thick it is there
-  fell(T, fx, fz, r) {
-    const ev = { cx: T.c.cx, cz: T.c.cz, t: T.t, i: T.i, x: T.x, z: T.z, y: T.y, fx, fz, th: this.restAngle(T, fx, fz), day: this.game.env.day + this.game.env.time, cut: +r.toFixed(3) };
+  // felled: cut through, going over toward (fx, fz); r is how thick it is there, hew the cuts: [height off its foot, the way
+  // the face opens x, z, how deep the face, how deep the back] (world/treecut.js)
+  fell(T, fx, fz, r, hew) {
+    const ev = { cx: T.c.cx, cz: T.c.cz, t: T.t, i: T.i, x: T.x, z: T.z, y: T.y, fx, fz, th: this.restAngle(T, fx, fz), day: this.game.env.day + this.game.env.time, cut: +r.toFixed(3), hew: hew.map((v) => +v.toFixed(3)) };
+    ev.tg = ev.th; // (where it would lie on the ground, whatever stops it short)
     this.fallen.push(ev);
     const L = this.place(T.c, ev, 0.04); if (L) this.anim.push({ L, ev, t: 0, th: 0.04 });
     this.game.audio?.crash?.();
@@ -148,7 +140,7 @@ export class Aftermath {
     const ev = A.ev;
     // over a building it falls as a body (game/structures.js takes the blows); in the open, slow to start
     // and then fast, as it always has
-    if (A.dyn === undefined) { A.dyn = this.overBuilding(A); A.thGround = ev.th; }
+    if (A.dyn === undefined) { A.dyn = this.overBuilding(A); A.thGround = ev.th; if (A.dyn && !ev.cut) ev.prop = 1; }
     if (!A.rest) {
       if (A.dyn) {
         const H = this.height(A), al = 1.5 * 9.8 / H * Math.sin(Math.max(0.04, A.th)); // (a pole toppling about its foot)
@@ -161,13 +153,19 @@ export class Aftermath {
         const T = 2.4 + (ev.th - 1.5) * 0.6;
         if (A.t < T) A.th = 0.04 + (ev.th - 0.04) * (A.t / T) ** 2.2; else { A.rest = true; A.k = 0; }
       }
-      if (A.rest) this.game.audio?.thud?.();
+      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); }
     } else {
       // a small rebound where it lands, then still
       A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);
       if (A.k > 1.2) { A.th = ev.th; A.done = true; if (A.stopped && A.heldBy) (this.leaning ||= []).push(A); }
     }
     this.pose(A.L, A.ev, A.th);
+  }
+  // it has come down: were you under it?
+  under(A) {
+    const g = this.game, P = g.player, ev = A.ev, a = (P.pos.x - ev.x) * ev.fx + (P.pos.z - ev.z) * ev.fz, b = Math.abs((P.pos.x - ev.x) * ev.fz - (P.pos.z - ev.z) * ev.fx), H = this.height(A), sc = Math.hypot(A.L.orig[0], A.L.orig[2]);
+    if (a < 0.5 || a > H || A.th < 1 || g.inUnder || g.inCave || Math.abs(P.pos.y - groundAt(P.pos.x, P.pos.z)) > 3) return;
+    if (a < H * 0.8 && b < ev.cut + 0.45) { P.hurt(40 + 50 * Math.min(1, ev.cut), 'felled'); g.toast('The trunk comes down on you.'); } else if (a > H * 0.4 && b < 2 * sc) { P.hurt(12, 'felled'); g.toast('The crown comes down round you, limbs and all.'); }
   }
   // how tall the tree is: its model's height by its instance's scale
   height(A) {
@@ -248,17 +246,26 @@ export class Aftermath {
     const F = g.chunks.flora, winter = g.season === 'winter', geo = winter && F.bare0[ev.t] ? F.bare0[ev.t] : F.near[ev.t];
     if (!geo) return null;
     if (it.m[o + 15] === 0) return null; // (gone already)
-    const orig = it.m.slice(o, o + 16);
+    const orig = it.m.slice(o, o + 16), col = it.c ? it.c.slice(ev.i * 3, ev.i * 3 + 3) : new Float32Array([1, 1, 1]), mat = MATS[MAT_OF[ev.t]] || MATS.tree;
     unstand(g, c, it, o, ev.x, ev.z);
-    const mk = (gm, mat) => {
+    const mk = (gm, mat, tint) => {
       const m = new THREE.InstancedMesh(gm, mat, 1);
       m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(16), 16);
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3);
+      m.instanceColor = new THREE.InstancedBufferAttribute(Float32Array.from(tint), 3);
       m.frustumCulled = false; m.matrixAutoUpdate = false;
       g.scene.add(m);
       return m;
     };
-    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, mesh: mk(geo, MATS[MAT_OF[ev.t]] || MATS.tree), plate: mk(ev.cut ? this.stumpGeo : this.plateGeo, MATS.static), cols: [] };
+    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, cols: [] };
+    if (ev.cut) { // the log, and the stump it was cut from (felled before the cuts were kept: as a tree is felled)
+      const [hy, dx, dz, face, back] = ev.hew || [0.6, ev.fx, ev.fz, 0.45, 0.45], K = new TreeCut(g.scene, geo, mat, orig, col, ev.y + hy, ev.cut, DEAD.has(ev.t));
+      if (K.ok) {
+        K.cut({ dx, dz, face, back }, true); L.cut = K; L.mesh = K.log; L.toward = dx * ev.fx + dz * ev.fz > 0 ? K.uF : -K.uB;
+        L.foot = { x: K.x, z: K.z, r: K.r, kind: 0, y0: ev.y - 1, y1: K.y, nat: true }; g.colliders.insert(L.foot);
+      }
+    }
+    if (!L.cut) { L.mesh = mk(geo, mat, col); L.plate = mk(F.near.rootplate, MATS.static, [1, 1, 1]); L.plate.castShadow = L.plate.receiveShadow = L.mesh.castShadow = L.mesh.receiveShadow = true; L.mesh.customDepthMaterial = DEPTH[L.mesh.material.userData.depth]; L.plate.customDepthMaterial = DEPTH.static; // (roots to its thickness, world/roots.js)
+      L.wide = clamp((TRUNK_R[ev.t.replace('_o', '')] || 0.45) / 0.45, 0.4, 1.35); L.spin = hashf(ev.x, ev.z) * 6.28; }
     if (ev.gone) L.mesh.visible = false;
     this.live.set(key, L);
     this.pose(L, ev, th);
@@ -266,22 +273,30 @@ export class Aftermath {
   }
   pose(L, ev, th) {
     // pivot at the foot of the trunk; turning about the horizontal axis square to the fall
-    const o = L.orig, y0 = groundAt(ev.x, ev.z);
+    const o = L.orig, y0 = groundAt(ev.x, ev.z), K = L.cut;
     _ax.set(ev.fz, 0, -ev.fx); // (right-handed: turning by +th about it tips +y over toward (fx, fz))
-    _r.makeRotationAxis(_ax, th);
-    _t.makeTranslation(ev.x, y0, ev.z); _ti.makeTranslation(-ev.x, -y0, -ev.z);
+    // (gone over by the roots: it turns on the lee rim of its plate, which stands up clear of the ground with the butt on it, and
+    // the trunk slants down from there to its crown; not against a house, whose blows are reckoned from the foot)
+    const lift = K || ev.prop ? 0 : 0.6 * L.wide * Math.hypot(o[0], o[2]) * Math.sin(Math.min(th, Math.PI / 2)) ** 2;
+    _r.makeRotationAxis(_ax, th + lift / Math.max(6, 9 * Math.hypot(o[0], o[2])));
+    if (K) { // off its stump: it turns on the hinge, and as it lands the butt slides off and drops in front of it
+      const h = L.toward, q = th / (ev.tg || ev.th), s = smoothstep(0.62, 1, q), n = K.r * 1.25 + 0.15, X = K.x + ev.fx * n, Z = K.z + ev.fz * n;
+      _v.set(-ev.fx * h, 0, -ev.fz * h).applyMatrix4(_r); _v.x += K.x + ev.fx * h; _v.y += K.y; _v.z += K.z + ev.fz * h;
+      _v.lerp(_w.set(X, groundAt(X, Z) + K.r * 0.85, Z), s);
+      _t.makeTranslation(_v.x, _v.y, _v.z); _ti.makeTranslation(-K.x, -K.y, -K.z);
+    } else { _t.makeTranslation(ev.x, y0 + lift, ev.z); _ti.makeTranslation(-ev.x, -y0, -ev.z); }
     _m.fromArray(o); _m.elements[3] = _m.elements[7] = _m.elements[11] = 0; _m.elements[15] = 1;
     _m.premultiply(_ti).premultiply(_r).premultiply(_t);
-    // (off its stump: the butt kicks forward as it goes, and comes down beside it)
-    if (ev.cut) { const k = Math.min(1, th / ev.th) ** 2; _m.elements[12] += ev.fx * 0.8 * k; _m.elements[13] += ev.cut * 0.5 * k; _m.elements[14] += ev.fz * 0.8 * k; }
-    const a = L.mesh.instanceMatrix.array; _m.toArray(a);
-    a[3] = G.uTime.value - 10; a[7] = o[7]; a[11] = 0; // (fully drawn: no pop-in)
-    L.mesh.instanceMatrix.needsUpdate = true;
-    // the root plate: torn up on edge at the foot, rising with the fall
     const sc = Math.hypot(o[0], o[2]);
-    if (ev.cut) _m.makeScale(ev.cut * 1.04, 0.55, ev.cut * 1.04).setPosition(ev.x, y0 - 0.08, ev.z); else { _m.makeScale(sc, sc, sc); _m.premultiply(_r); _m.premultiply(_t); }
-    const b = L.plate.instanceMatrix.array; _m.toArray(b); b[3] = G.uTime.value - 10; b[7] = 0.5; b[11] = 0;
-    L.plate.instanceMatrix.needsUpdate = true;
+    if (K) K.pose(K.log, _m); else {
+      const a = L.mesh.instanceMatrix.array; _m.toArray(a);
+      a[3] = G.uTime.value - 10; a[7] = o[7]; a[11] = 0; // (fully drawn: no pop-in)
+      L.mesh.instanceMatrix.needsUpdate = true;
+      // the root plate: torn up on edge at the foot, rising with the fall
+      { const k = sc * L.wide; _m.makeRotationY(L.spin).scale(_w.set(k, k, k)); } _m.premultiply(_r); _m.premultiply(_t);
+      const b = L.plate.instanceMatrix.array; _m.toArray(b); b[3] = G.uTime.value - 10; b[7] = 0.5; b[11] = 0;
+      L.plate.instanceMatrix.needsUpdate = true;
+    }
     // lying down: you climb over the trunk (colliders along it, low)
     if (th >= ev.th - 0.01 && !L.cols.length && !ev.gone) {
       const len = 9 * sc;
@@ -290,7 +305,7 @@ export class Aftermath {
   }
   drop(key) {
     const L = this.live.get(key); if (!L) return;
-    for (const m of [L.mesh, L.plate]) { this.game.scene.remove(m); m.dispose(); }
+    if (L.cut) { L.cut.drop(); this.game.colliders.remove(L.foot); } else for (const m of [L.mesh, L.plate]) { this.game.scene.remove(m); m.dispose(); }
     for (const c of L.cols) this.game.colliders.remove(c);
     this.live.delete(key);
   }
