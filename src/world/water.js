@@ -28,6 +28,14 @@ export function buildWater(scene) {
   W.rivers.forEach((r, ri) => {
     let along = 0;
     const cs = [];
+    // a pond's last sections turn to face its dam, so the sheet ends along it (over the pool's own width: a
+    // quicker turn would fold them over one another on the inside of the bend)
+    const face = new Map();
+    for (let j = 1; j < r.length; j++) if (r[j].damDir) for (let i = j, back = 0; i >= 0 && r[i].lvl > r[j].lvl - 0.01 && r[i].lvl < r[j].lvl + 0.01; i--) {
+      if (i < j) back += Math.hypot(r[i + 1].x - r[i].x, r[i + 1].z - r[i].z);
+      const f = 1 - smoothstep(0, r[j].reach * 1.3, back); if (f <= 0) break;
+      face.set(i, [r[j].damDir, f]);
+    }
     for (let i = 0; i < r.length; i++) {
       const p = r[i];
       if (i > 0) along += Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z);
@@ -39,6 +47,11 @@ export function buildWater(scene) {
       // fighting in the depth buffer). Near the channel it stays square to the water it belongs to.
       const a6 = r[Math.max(0, i - 6)], b6 = p.fall && i > 0 ? p : r[Math.min(r.length - 1, i + 6)];
       let ux = b6.x - a6.x, uz = b6.z - a6.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+      const fd = face.get(i);
+      if (fd) {
+        const [[ex, ez], f] = fd, turn = (x, z) => { const vx = x + (ex - x) * f, vz = z + (ez - z) * f, l = Math.hypot(vx, vz); return l > 0.2 ? [vx / l, vz / l] : [x, z]; };
+        [tx, tz] = turn(tx, tz); [ux, uz] = turn(ux, uz);
+      }
       const dirAt = (o) => { const f = p.fall ? 0 : smoothstep(0, p.w, o), nx = -tz * (1 - f) - uz * f, nz = tx * (1 - f) + ux * f, l = Math.hypot(nx, nz) || 1; return [nx / l, nz / l]; };
       const ff = p.resp ?? 0.5, steep = p.steep, halfW = p.reach; // (worldgen initWorld: shared with waterAt)
       const nx = -tz, nz = tx;

@@ -179,13 +179,17 @@ export function initWorld(data) {
     const L = Math.hypot(sg.bx - sg.ax, sg.bz - sg.az) || 1;
     sg.cut0 = [sg.ax, sg.az, -(sg.bx - sg.ax) / L, -(sg.bz - sg.az) / L];
   }
-  // the lip of each fall (and dam): the reach above it, as far back as its width, stops at the lip's line
+  // the lip of each fall (and dam): the reach above it, as far back as its width, stops at the lip's line.
+  // A fall's line is square to the water coming in; a dam's is the dam's own, which is built square to the
+  // creek going out: where the creek bends at the lip the pond still ends all along the dam, not askew of it
   {
     const segOf = new Map(); for (const sg of W.segs) segOf.set(sg.ri * 100000 + sg.i, sg);
     W.rivers.forEach((r, ri) => {
       for (let j = 1; j < r.length; j++) {
         if (!r[j].fall) continue;
-        const q = r[j], pr = r[j - 1], L = Math.hypot(q.x - pr.x, q.z - pr.z) || 1, cut = [q.x, q.z, (q.x - pr.x) / L, (q.z - pr.z) / L];
+        const q = r[j], pr = r[j - 1], L = Math.hypot(q.x - pr.x, q.z - pr.z) || 1, D = (W.dams || []).find((d) => d.x === q.x && d.z === q.z);
+        const cut = D ? [q.x, q.z, D.dx, D.dz] : [q.x, q.z, (q.x - pr.x) / L, (q.z - pr.z) / L];
+        if (D) q.damDir = [D.dx, D.dz]; // (water.js faces the pond's last sections to it)
         for (let i = j - 1, back = 0; i >= 0 && back < q.w * 1.3 + 3 + Math.max(...[r[i].w, 0]); i--) {
           const sg = segOf.get(ri * 100000 + i); if (sg && !sg.cut) sg.cut = cut;
           if (i > 0) back += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z);
