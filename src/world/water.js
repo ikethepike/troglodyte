@@ -140,8 +140,23 @@ export function buildWater(scene) {
       const cs = [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]];
       if (R) { let over = 0; for (const c2 of cs) { const u = (c2[0] - R.x) * R.dx + (c2[1] - R.z) * R.dz - 0.6; if (u > 0) { over++; c2[0] -= R.dx * u; c2[1] -= R.dz * u; } } if (over === 4) continue; }
       const t = tile(x0 + CELL / 2, z0 + CELL / 2);
+      // (a cell past the lake's edge, only there to run its sheet in under the bank: where the ground falls away again behind
+      // the bank the sheet stops, or it would hang out over the hollow)
+      let quads = [cs];
+      if (W.lakeId[c] < 0 && !R) {
+        const over = (x2, z2) => [[0, 0], [-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]].some(([u, v]) => lakeAt(x2 + u, z2 + v) < 0 && height(x2 + u, z2 + v) < L.level - 0.3);
+        const n = 4, d = CELL / n, keep = []; let any = false, up = [];
+        for (let j = 0; j < n; j++) {
+          // (in strips along each row; a strip the same as one in the row above runs on down from it)
+          const row = [];
+          for (let i = 0; i < n; i++) { if (over(x0 + (i + 0.5) * d, z0 + (j + 0.5) * d)) any = true; else if (row.length && row[row.length - 1].b === i) row[row.length - 1].b++; else row.push({ a: i, b: i + 1, j0: j, j1: j + 1 }); }
+          up = row.map((q) => { const o = up.find((p) => p.a === q.a && p.b === q.b); if (o) { o.j1 = j + 1; return o; } keep.push(q); return q; });
+        }
+        if (any) quads = keep.map((q) => { const xa = x0 + q.a * d, xb = x0 + q.b * d, za = z0 + q.j0 * d, zb = z0 + q.j1 * d; return [[xa, za], [xb, za], [xa, zb], [xb, zb]]; });
+      }
+      for (const quad of quads) {
       const b = t.n;
-      for (const [px, pz] of cs) {
+      for (const [px, pz] of quad) {
         t.pos.push(px, L.level, pz);
         t.flow.push(px * 0.3, 0.5, 0.7);
         // (along x, 'across' z: still water's ripples need two axes, or they draw as stripes)
@@ -149,6 +164,7 @@ export function buildWater(scene) {
       }
       t.idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       t.n += 4;
+      }
     }
   }
   // flooded quarries: still, dark, deep
