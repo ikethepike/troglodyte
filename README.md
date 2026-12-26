@@ -23,8 +23,11 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 | 1–6 / mouse wheel | what's in your hand: torch · lantern · hatchet · field glasses · bare hands · pole & line |
 | Left click | use it: swing the torch, light the lantern, chop, raise the glasses to your eyes, cast a line |
 | F / L | torch on/off / lantern on/off |
-| Tab | satchel, clothing and crafting |
+| Tab (or I) | satchel: what you carry and wear |
+| B | make & mend: the bench |
+| J | journal: the almanac, the walk so far, places found, field notes |
 | M | map (with the map open, 1–7 show debug data layers, 0 turns them off) |
+| Esc | pause; again to resume (it also shuts the satchel, bench, journal or map) |
 | Z / X | eat / drink |
 | C | crouch (quiet, low; eat snow from here) |
 | F3 / F4 | performance overlay / debug inspector |
@@ -39,6 +42,17 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 - **While you fly** hunger, cold and the random events wait, and the survival HUD steps aside.
 - **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–7 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down). **Time** runs the clock while held, and **Season** turns the year. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
 - **On a touch screen** the game starts on light settings. Walking needs a keyboard, so the title offers flying only.
+
+### The satchel, the bench and the journal
+
+Three pages of one book (`src/game/book.js`), each on its own key, with the map as the fourth tab. The world stands still while any of them is open.
+- **Satchel:** everything you carry as drawings, sorted into pockets, with how you are and what you are wearing beside it. Pick a thing to read about it, see what it goes into, and eat, wear, set or take it in hand (Enter, a double click or a right click does it straight off).
+- **Make & Mend:** every recipe by kind, what you can make now first. The card shows what it takes against what you have, whether you are by a fire or a creek, what it makes, and for what you lack, where to look or how to make it. Things built in the world shut the book as you build them.
+- **Journal:** today's almanac and the signs you know how to read, the walk so far by day, the places you have found, and the field notes in chapters.
+
+Arrows pick, Enter does it, Q and E turn the page. The frame is a fixed size and long lists scroll inside their own columns. The drawings are pen strokes in `src/game/icons.js`; pockets, recipe results and note headings are in `src/game/bookdata.js`. `tools/menutest.mjs` checks that nothing spills at five window sizes, that nothing lacks a place or a drawing, that every recipe yields what the bench says, and that Esc pauses and resumes.
+
+**Esc and the mouse.** A browser will not hand the mouse back on an Esc press, nor for about a second after one. So the walk resumes at once, the view follows the loose pointer, and the next key or click takes the mouse again.
 
 ### What's in your hands
 
@@ -78,7 +92,7 @@ The country teaches you, and you write it down the first time:
 - vultures turning low mean something dead; crows on the ground mean meat still on it
 - meat, blood and cooking carry downwind, and food is hung in a tree away from your bed
 
-Notes appear as a toast when you learn them and are kept in the satchel (Tab). **Your view turns to what taught it**: the kettle of vultures, the jay scolding over the bear, the heron on the shallows, the rattlesnake on its stone, the fresh slide scar, the ford, the big pine. It eases round to it, holds while the note is written, and gives the view back; never through a ridge, never for a thing at your feet, not while you are running, swimming, sliding or hurt, and a move of the mouse ends it (Settings: *Turn to what you learn from*). `tools/glancetest.mjs` runs it. **They outlive you.** They are kept apart from any one walk, so what the country taught you in one life you know in the next, in these mountains or new ones; the death screen tells you how many you carry. Only the first walk has everything to learn.
+The first line of a note appears as a toast when you learn it, and the whole of it is written in the journal (J), marked new until you have read it. **Your view turns to what taught it**: the kettle of vultures, the jay scolding over the bear, the heron on the shallows, the rattlesnake on its stone, the fresh slide scar, the ford, the big pine. It eases round to it, holds while the note is written, and gives the view back; never through a ridge, never for a thing at your feet, not while you are running, swimming, sliding or hurt, and a move of the mouse ends it (Settings: *Turn to what you learn from*). `tools/glancetest.mjs` runs it. **They outlive you.** They are kept apart from any one walk, so what the country taught you in one life you know in the next, in these mountains or new ones; the death screen tells you how many you carry. Only the first walk has everything to learn.
 
 ### The telling
 The walk keeps its own story as it goes (`main.js` tell): where you woke, the first time the country taught you each thing that matters (a ford, a rattlesnake on its stone, the cracks across a soaked hollow), hard knocks, a hillside coming down, a creek in flood, a fire made in the rain or struck from chert, a hearth lit, a big pine climbed, the depot first seen and how, and how you came over the big river (waded at a ford, on a bridge, in the boat, or swimming). On the map your trail is drawn pale by day, blue in the dark and broken grey in the rain, with a mark wherever something happened. When the walk ends, the train or the mountains, the screen tells it back, a line to each of the things that mattered most, in order and by the time of day. It is kept in the save. `tools/tellingtest.mjs`.
@@ -86,7 +100,7 @@ The walk keeps its own story as it goes (`main.js` tell): where you woke, the fi
 ### The walk is kept at rest
 There is no saving anywhere. The walk is kept when you sleep, at a dawn you meet by your fire or under a roof, and when a new one starts. **Save & quit** (Esc) keeps where you stand, once: Continue picks it up and it is gone. Die, and **Wake at your last rest** takes you back to the last sleep or fireside dawn, never to where you quit, and as you were then: a rest that left you weak leaves you weak. `tools/staketest.mjs` runs it through: a note learned, a quit, a Continue, a death, a new world.
 
-**The almanac** heads the satchel: where the year stands, the moon, and what you know how to read in the day. Each line past the first is a field note put to work, so the page grows as you learn: the sap is running, the oaks are loaded or have failed, weather is coming, there will be a hatch at dusk, the down wood is soaked, who is likely camped in the hills this season. It tells you nothing the signs would not tell a person who knew them.
+**The almanac** heads the journal (J): where the year stands, the moon, and what you know how to read in the day. Each line past the first is a field note put to work, so the page grows as you learn: the sap is running, the oaks are loaded or have failed, weather is coming, there will be a hatch at dusk, the down wood is soaked, who is likely camped in the hills this season. It tells you nothing the signs would not tell a person who knew them.
 
 ### Tracks
 Snow lying on open ground, and the mud and gravel along the water, take prints:

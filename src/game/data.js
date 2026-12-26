@@ -58,7 +58,7 @@ export const ITEMS = {
   shine: { name: 'Moonshine', glyph: '♨', desc: 'Warms you from the inside (for a while). Burns in a torch, too.', use: 'drink' },
   bandage: { name: 'Bandage', glyph: '✚', desc: 'Stops bleeding, binds a sprain.', use: 'apply' },
   salve: { name: 'Herb Salve', glyph: '✿', desc: 'Old-time remedy. Mends wounds a little.', use: 'apply' },
-  snare: { name: 'Snare', glyph: '∞', desc: 'Set it in brushy ground (E on the ground while holding it — use from the satchel) and come back later.', use: 'set' },
+  snare: { name: 'Snare', glyph: '∞', desc: 'Set it from here in brushy ground, and come back later.', use: 'set' },
   coat: { name: 'Wool Coat', glyph: '⌂', desc: 'Heavy wool. A great deal warmer.', wear: 'coat', insul: 6 },
   boots: { name: 'Work Boots', glyph: '⌴', desc: 'Dry feet are warm feet.', wear: 'boots', insul: 3 },
   gloves: { name: 'Leather Gloves', glyph: '✋', desc: 'Keeps the fingers working in the cold.', wear: 'gloves', insul: 2 },
@@ -122,8 +122,8 @@ export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
   ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country: climb a big pine, hemlock or spruce at its trunk, or stand up on open high ground; look about, and what you look at goes on your map. Q again to come down'],
   ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, chop, raise the glasses, cast a line'],
-  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel, field notes, clothing & crafting'], ['M', 'map'],
-  ['Z / X', 'eat / drink'], ['ESC', 'pause'], ['F4', 'debug inspector'],
+  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map'],
+  ['Z / X', 'eat / drink'], ['ESC', 'pause, and again to resume'], ['F4', 'debug inspector'],
 ];
 
 export const INTRO = (season, days) => `You come to beside a dead fire, somewhere deep in the mountains. ${season[0].toUpperCase() + season.slice(1)}, and the air already tells you what the night will be.
