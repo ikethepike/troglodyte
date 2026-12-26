@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { prep, merge, M, jitter, SOLID_UV } from './geometries.js';
 import { mergeGeometries as mergeG } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals } from './worldgen.js';
+import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals, roadBedDist } from './worldgen.js';
 import { G, MATS } from '../render/materials.js';
 import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
@@ -1664,7 +1664,9 @@ function buildRailroad(game) {
         for (const sd of [-0.75, 0.75]) B(0.26, 0.4, 0.7, p.x + tz * sd, p.h - 0.2, p.z - tx * sd, TIMBER_D);
         for (const sd of [-1.25, 1.25]) B(0.16, 0.16, 0.7, p.x + tz * sd, p.h + 0.2, p.z - tx * sd, TIMBER);
         const f = boxCollider(p.x, p.z, 1.3, 0.4, -yaw); f.y = p.h + 0.14; f.cross = true; game.floors.push(f);
-        if (along + s0 >= nextBent) {
+        // (none with its feet in a road that goes under: the stringers carry over it)
+        const inRoad = over > 3 && (W.underpasses || []).some((U) => Math.hypot(U.x - p.x, U.z - p.z) < 26) && roadBedDist(p.x, p.z) < 3.4;
+        if (along + s0 >= nextBent && !inRoad) {
           // a bent: two plumb posts and two battered outer legs on the drawn ground, a cap, X-bracing
           nextBent = along + s0 + 4.6;
           const capY = p.h - 0.45;
@@ -1672,7 +1674,9 @@ function buildRailroad(game) {
           const legs = [[-0.7, 0], [0.7, 0], [-1.35, -0.16], [1.35, 0.16]];
           let low = capY;
           for (const [o, batter] of legs) {
-            const g = groundAt(p.x + tz * o, p.z - tx * o) - 0.35, hh = capY - g; low = Math.min(low, g);
+            // (down to the ground where its foot comes, out along its lean, not only under its head: on a side slope that is lower)
+            let g = groundAt(p.x + tz * o, p.z - tx * o) - 0.35; for (let t = 0; t < 3 && batter; t++) { const f = o + batter * (capY - g); g = Math.min(g, groundAt(p.x + tz * f, p.z - tx * f) - 0.35); }
+            const hh = capY - g; low = Math.min(low, g);
             if (hh < 0.2) continue;
             const ob = o + batter * hh * 0.5;
             B(0.28, Math.hypot(hh, batter * hh), 0.28, p.x + tz * ob, g + hh / 2, p.z - tx * ob, TIMBER_D, 0, Math.atan(batter)); // (leans in toward the cap)

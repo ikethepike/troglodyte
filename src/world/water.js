@@ -86,9 +86,9 @@ export function buildWater(scene) {
             const [dx2, dz2] = dirAt(s2), x = p.x + dx2 * s2 * sd, z = p.z + dz2 * s2 * sd, inCh = s2 < p.w * 0.85;
             const hg = inCh ? 0 : height(x, z), q = inCh ? riverRaw(x, z) : lastRiver();
             // stop short of: a lower reach's water (below a fall, the trunk at a confluence); a bigger stream's
-            // channel at about this level (it draws that water: one sheet there, not two); a lake at this level
+            // channel at about this level (it draws that water: one sheet there, not two); a lake at this level, or lying lower
             const lid = Math.abs(x) < HALF && Math.abs(z) < HALF ? lakeAt(x, z) : -1;
-            if (q.d < 1e8 && q.lvl < p.lvl - 0.4 || s2 > 0 && pastCut(cl, x, z) || q.d < 0.5 && q.ri !== ri && q.w > p.w * 1.2 && Math.abs(q.lvl - p.lvl) < 0.3 || lid >= 0 && Math.abs(W.lakes[lid].level - p.lvl) < 0.5) { stop = o = Math.max(prev, s2 - 2); break; }
+            if (q.d < 1e8 && q.lvl < p.lvl - 0.4 || s2 > 0 && pastCut(cl, x, z) || q.d < 0.5 && q.ri !== ri && q.w > p.w * 1.2 && Math.abs(q.lvl - p.lvl) < 0.3 || lid >= 0 && (Math.abs(W.lakes[lid].level - p.lvl) < 0.5 || W.lakes[lid].level < p.lvl && height(x, z) < W.lakes[lid].level)) { stop = o = Math.max(prev, s2 - 2); break; }
             if (inCh) continue;
             crest = Math.max(crest, hg); low = Math.min(low, hg);
           }
