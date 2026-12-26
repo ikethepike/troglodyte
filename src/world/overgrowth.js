@@ -77,6 +77,7 @@ export class Overgrowth {
     }
     while (this.job && performance.now() - t0 < budget) if (this.job.it.next().done) { this.job.e.ready = true; this.job = null; this.stale = true; }
     if (this.tick % 10 === 0) for (const E of this.grown.values()) if (E.rev !== E.S.rev) { E.rev = E.S.rev; this.stale = true; }
+    if (this.tick % 60 === 0 && g.fire && g.fire.ver !== this.fv) this.stale = true;
     if (this.stale || g.season !== this.season || Math.hypot(P.x - this.at.x, P.z - this.at.z) > 9) this.fill(P);
   }
   geo(kind) {
@@ -89,11 +90,11 @@ export class Overgrowth {
   fill(P) {
     this.stale = false; this.at.set(P.x, 0, P.z); this.season = this.game.season;
     for (const Q of this.pools.values()) Q.n = 0;
-    this.count = 0;
+    this.count = 0; const burnt = this.game.fire?.state; this.fv = this.game.fire?.ver;
     for (const E of this.grown.values()) {
       const S = E.S; if (!E.ready || !E.list.length || S.floating || S.moved || S.gone || Math.hypot(S.center.x - P.x, S.center.z - P.z) - S.radius > NEAR + 9) continue;
       for (const o of E.list) {
-        if (o.host && (o.host.state !== STANDING || o.host.char > 0.25)) continue;
+        if (o.host ? o.host.state !== STANDING || o.host.char > (S.genChar?.[o.host.i] ?? 0) + 0.25 : burnt?.[cellIndex(o.m[12], o.m[14])] === 2) continue; // (burnt since: a place that burned long ago has grown over. What stands in the ground goes when the ground burns)
         let Q = this.pools.get(o.kind); if (!Q) this.pools.set(o.kind, Q = { n: 0, cap: 0, m: null, c: null, mesh: null });
         if (Q.n >= Q.cap) { const cap = Math.max(64, Q.cap * 2), m = new Float32Array(cap * 16), c = new Float32Array(cap * 3); if (Q.m) { m.set(Q.m); c.set(Q.c); } Q.m = m; Q.c = c; Q.cap = cap; Q.grew = true; }
         Q.m.set(o.m, Q.n * 16); Q.c.set(o.c, Q.n * 3); Q.n++; this.count++;

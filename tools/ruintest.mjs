@@ -27,7 +27,7 @@ for (const part of PARTS) { const t0 = Date.now(), R = await page.evaluate((part
   g.godMode = true;
   const T = { creep: [0, 0, 0], walk: [0, 0, 0], run: [0, 0, 0] };
   for (const [nm, v, c] of [['creep', 1.1, true], ['walk', 2.0, false], ['run', 4.6, false]]) for (const S of [...spans.slice(0, 2), ...frail.filter((q) => !q.span).slice(0, 5)]) { if (S.span) S.span.s = 0; const r = cross(S, v, c); if (!r) continue; T[nm][0] += r.len; T[nm][1] += r.lost; T[nm][2] += r.down ? 1 : 0; if (S.span) out.push(`   span ${nm} len ${r.len} weak ${S.span.weak.toFixed(2)} lost ${r.lost} strain ${(S.span.s || 0).toFixed(2)} down ${r.down}`); }
-  if (spans[0]) { const S = spans[0]; if (!S.span.down) { S.span.s = 0; let n = 0, r; for (; n < 4 && !S.span.down; n++) { const s0 = S.span.s; r = cross(S, 4.6, false); if (!S.span.down) S.span.s = Math.max(s0, S.span.s); } ok('run back and forth, a rotten span goes down', !!S.span.down, `after ${n} crossings, ${S.members.filter((m) => m.state).length} of ${S.members.length} members down`); } }
+  if (spans[0]) { const S = spans[0]; if (!S.span.down) { S.span.s = 0; let n = 0, r; for (; n < 4 && !S.span.down; n++) { const s0 = S.span.s; r = cross(S, 4.6, false); if (!S.span.down) S.span.s = Math.max(s0, S.span.s); } ok('run back and forth, a rotten span goes down', !!S.span.down, `after ${n} crossings, ${S.members.filter((m) => m.state).length} of ${S.members.length} members down`); } const n1 = toasts.length; delete S.span.down; delete S.span.rev; S.span.s = 0.99; F.strain(S, 0.1, 1); ok('and is known to be down after a save', S.span.down && toasts.length === n1); }
   for (const k in T) out.push(`   ${k}: ${T[k][0].toFixed(0)} m of deck, ${T[k][1]} members lost, ${T[k][2]} spans down`);
   ok('creeping loses no planks', T.creep[1] === 0); ok('running loses some', T.run[1] > 0 || !frail.length);
   }
@@ -43,12 +43,18 @@ for (const part of PARTS) { const t0 = Date.now(), R = await page.evaluate((part
     const m = c.R.S.members[c.R.cable]; C.interact(c.io[e]); c.x = (c.R.x0 + c.R.x1) / 2; C.set(); C.seat(); m.state = 1; C.update(1 / 30, null); ok('goes with its cable', c.down && !C.aboard); m.state = 0;
   }
   // vines and their wall
-  const O = g.overgrowth, H = g.structures.list.filter((S) => S.years > 0.5 && S.members.length > 150 && S.radius < 12)[0];
+  const O = g.overgrowth, H = g.structures.list.filter((S) => S.years > 0.5 && !S.burned && S.members.length > 150 && S.radius < 12)[0];
   if (H && part === 'vines') {
     P.pos.set(H.center.x, H.center.y, H.center.z); for (let k = 0; k < 6000 && !(O.grown.get(H)?.ready); k++) { O.tick = 11; O.update(20); }
     O.fill(P.pos); const own = () => O.grown.get(H).list.filter((o) => o.host && o.host.state === 0).length, a = own(), n0 = O.count;
     for (const m of H.members) if (m.state === 0 && !m.anchor && m.obb.c.x > 0) H.fall(m, 'struck'); H.settle('struck'); H.flush(); H.remesh(); O.tick = 9; O.update(1); const b = own(), t1 = performance.now(); O.fill(P.pos); const ms = performance.now() - t1;
     ok('vines go with the wall', a > 0 && b < a && O.count < n0, `${a} -> ${b} pieces held, ${O.count} drawn, fill ${ms.toFixed(1)} ms`);
+    const n2 = O.count, st = g.fire.state, was = st.slice(); st.fill(2); g.fire.ver++; O.tick = 59; O.update(1); ok('and what stood round it goes when the ground burns', O.count < n2, `${n2} -> ${O.count}`); st.set(was); g.fire.ver++;
+  }
+  const D = part === 'vines' && g.structures.list.find((S) => S.burned && O.amount(S) > 0.15);
+  if (D) {
+    P.pos.set(D.center.x, D.center.y, D.center.z); for (let k = 0; k < 6000 && !(O.grown.get(D)?.ready); k++) { O.tick = 11; O.update(20); }
+    const L = O.grown.get(D).list.filter((o) => o.host), hid = L.length; O.fill(P.pos); const n0 = O.count; for (const o of L) o.host.char = 0; O.fill(P.pos); ok('what burned long ago is grown over', hid > 0 && O.count === n0, `${hid} pieces, ${O.count - n0} hidden for old char`);
   }
   if (part === 'rest') {
   const bell = g.structures.list.find((S) => S.members.some((m) => m.kind === 'bell')); if (bell) { F.interact({ kind: 'ruinbell', S: bell }); ok('the bell answers', /clapper|weeds/.test(toasts.at(-1))); }

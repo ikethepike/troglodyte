@@ -192,7 +192,7 @@ export function buildSplashDam(game, L) {
       b.as({ mat: 'log', kind: 'log', anchor: k < 2 });
       if (k % 2 === 0) { for (const z of [-1.5, 1.5]) for (let a = s; a < x1 - 0.3;) { const e = Math.min(x1, a + 5 + rnd() * 2.5); log(V(sd * a, y + 0.15, z), V(sd * e, y + 0.15, z), 0.17, k); a = e - 0.1; } }
       else for (let a = x1 - 0.4; a > s; a -= 2.3) log(V(sd * a, y + 0.15, -1.9), V(sd * a, y + 0.15, 1.9), 0.17, k);
-      if (k % 2 === 0 && y < ht - 0.8) { b.as({ mat: 'stone', kind: 'fill', anchor: k < 3 }); for (let a = s + 0.6; a < x1 - 0.4; a += 1.15) b.box(1.08, 0.56, 2.5, sd * a, y + 0.32, 0, tint(C.stone[k % 5], 0.7 + rnd() * 0.25), 0, (rnd() - 0.5) * 0.06, 0, 0.25); }
+      if (k % 2 === 0 && y < ht - 0.8) { for (let a = s + 0.6; a < x1 - 0.4; a += 1.15) b.as({ mat: 'stone', kind: 'fill', anchor: y + 0.04 < gy(b, sd * a, 0) + 0.12 }), b.box(1.08, 0.56, 2.5, sd * a, y + 0.32, 0, tint(C.stone[k % 5], 0.7 + rnd() * 0.25), 0, (rnd() - 0.5) * 0.06, 0, 0.25); }
     }
     // the boards that held the water, on the upstream face
     b.as({ mat: 'board', kind: 'siding', salvage: true });
@@ -464,7 +464,7 @@ export function buildRootCellar(game, L, lx, lz, rnd) {
   const c = Math.cos(L.yaw), s = Math.sin(L.yaw), x = L.x + lx * c + lz * s, z = L.z - lx * s + lz * c, HW = 1.05, HD = 1.5, H = 2.05, T = 0.36;
   let lo = 1e9, hi = -1e9; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const g = groundAt(x + i * 2, z + j * 2); lo = Math.min(lo, g); hi = Math.max(hi, g); }
   if (hi - lo > 0.9 || nearestWaterDist(x, z) < 6 || (W.roads || []).some((R) => R.some((p) => Math.hypot(p.x - x, p.z - z) < 6.5))) return false;
-  const b = new Build(game, x, hi, z, L.yaw); if (b.age) b.age.decay = Math.min(b.age.decay, 0.45);
+  const b = new Build(game, x, hi, z, L.yaw); if (b.age) b.age.decay = Math.min(b.age.decay, 0.3); // (the earth holds its walls up)
   const door = { c: 0, w: 0.9, y0: 0.02, y1: 1.72 }, st = { T, mat: 'stone', col: C.stone[2], ph: 0.42, pw: 0.8 };
   masonry(b, 'x', HD, -HW - 0.4, HW + 0.4, H + 0.55, [door], st); masonry(b, 'x', -HD, -HW, HW, H, [], st); masonry(b, 'z', -HW, -HD + T, HD - T, H, [], st); masonry(b, 'z', HW, -HD + T, HD - T, H, [], st);
   b.as({ mat: 'hewn', kind: 'lintel' }); b.box(1.3, 0.14, T, 0, 1.79, HD, C.hewn);

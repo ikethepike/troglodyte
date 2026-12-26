@@ -65,17 +65,19 @@ export class Footfall {
   }
   // the span itself, working under you
   strain(S, dt, rate) {
-    const g = this.game, B = S.span, s0 = B.s || 0; if (B.down) return;
+    const g = this.game, B = S.span; if (B.rev !== S.rev) { B.rev = S.rev; const mid = S.members.filter((m) => this.hung(S, m)); B.down = mid.filter((m) => m.state === STANDING).length < mid.length * 0.2; } // (whatever brought it down, and whenever: a save keeps the timbers, not this)
+    const s0 = B.s || 0; if (B.down) return;
     B.s = clamp(s0 + rate * B.weak * dt, 0, 1);
     if (s0 < 0.4 && B.s >= 0.4) { g.audio?.creak?.(); g.toast('The whole bridge groans and settles under you. Slow down. Get low.'); g.learn?.('oldspan'); }
     if (s0 < 0.75 && B.s >= 0.75) { g.audio?.creak?.(); g.audio?.thunk?.(); g.shake = Math.max(g.shake || 0, 0.2); g.toast('Something cracks in the timbers below.'); }
     if (B.s >= 1) this.drop(S);
   }
   rest(dt, S) { if (this.last && this.last !== S && this.last.span && !this.last.span.down) { const B = this.last.span; B.s = Math.max(0, (B.s || 0) - dt * 0.05); if (B.s <= 0) this.last = S; } else this.last = S || this.last; }
+  hung(S, m) { return !m.anchor && Math.abs(m.obb.c.z) < S.span.half - 0.1 && m.obb.c.y > -0.9; }
   // all of it that hangs between the abutments comes down, and whoever is on it
   drop(S) {
     const g = this.game, B = S.span; B.down = true;
-    for (const m of S.members) if (m.state === STANDING && !m.anchor && Math.abs(m.obb.c.z) < B.half - 0.1 && m.obb.c.y > -0.9) S.fall(m, 'weight');
+    for (const m of S.members) if (m.state === STANDING && this.hung(S, m)) S.fall(m, 'weight');
     S.derive(); S.flush(); g.audio?.crash?.(); g.shake = Math.max(g.shake || 0, 0.6); g.moment?.('collapse');
     g.toast('The bridge goes, all of it at once.'); g.tell?.('an old bridge came down under you.', 'fall');
   }
