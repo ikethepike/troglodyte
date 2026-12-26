@@ -787,6 +787,39 @@ export function generateWorld(seed, progress) {
     for (let k = 0; k < N * N; k++) if (lift[k] > H[k] && lakeId[k] < 0) H[k] = lift[k];
   }
 
+  // A lake got its level before the big river was cut down to its grade: where it lies right along the river it would
+  // stand over it with nothing between. The river has built its bank there: the cells beside it are land, a little above
+  // the lake, which lies behind them as an oxbow does (and what was only a few cells of water is gone).
+  {
+    const big = out.reduce((b, r) => (!b || Math.max(...r.map((p) => p.area || 0)) > Math.max(...b.map((p) => p.area || 0)) ? r : b), null), gone = new Map();
+    for (const p of big || []) {
+      const R = p.w + 10, m = Math.ceil(R / CELL) + 1, ci = Math.floor((p.x + HALF) / CELL), cj = Math.floor((p.z + HALF) / CELL);
+      for (let dj = -m; dj <= m; dj++) for (let di = -m; di <= m; di++) {
+        const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= N || j >= N) continue;
+        const k = j * N + i; if (lakeId[k] < 0 || lakes[lakeId[k]].level < p.lvl + 0.3) continue;
+        const d = Math.hypot(-HALF + (i + 0.5) * CELL - p.x, -HALF + (j + 0.5) * CELL - p.z); if (d < R) gone.set(k, Math.min(d - p.w, gone.get(k) ?? 1e9));
+      }
+    }
+    if (gone.size) {
+      const hit = new Set([...gone.keys()].map((k) => lakeId[k])), dry = (k, L) => { if ((gone.get(k) ?? 9) > 2) H[k] = Math.max(H[k], L.level + 0.35); lakeId[k] = -1; };
+      for (const id of hit) {
+        const L = lakes[id], left = new Set(L.cells.filter((c) => !gone.has(c))); let best = [];
+        for (const c of L.cells) if (gone.has(c)) dry(c, L);
+        while (left.size) { const st = [left.values().next().value], g = []; left.delete(st[0]); while (st.length) { const c = st.pop(); g.push(c); for (const q of [c - 1, c + 1, c - N, c + N]) if (left.delete(q)) st.push(q); } if (g.length > best.length) { for (const c of best) dry(c, L); best = g; } else for (const c of g) dry(c, L); }
+        if (best.length < 5) { for (const c of best) dry(c, L); best = []; }
+        // (a creek that ran out into the part that is land now runs on: to the lake if it is by it, or else to the river)
+        const was = new Set(L.cells); L.cells = best;
+        for (const r of out) { if (r === big) continue; const e = r[r.length - 1], k = clamp(Math.floor((e.z + HALF) / CELL), 0, N - 1) * N + clamp(Math.floor((e.x + HALF) / CELL), 0, N - 1); if (!was.has(k) || lakeId[k] >= 0) continue;
+          let t = null, td = 40; for (const c of best) { const x = -HALF + ((c % N) + 0.5) * CELL, z = -HALF + (((c / N) | 0) + 0.5) * CELL, d = Math.hypot(x - e.x, z - e.z); if (d < td) { td = d; t = { x, z, lvl: L.level }; } }
+          for (const p of big) { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < td) { td = d; t = p; } }
+          if (t) { const n = Math.max(1, Math.round(td / 2)), l0 = e.lvl, l1 = Math.min(l0, t.lvl); for (let q = 1; q <= n; q++) r.push({ ...e, x: e.x + (t.x - e.x) * q / n, z: e.z + (t.z - e.z) * q / n, lvl: l0 + (l1 - l0) * q / n }); } }
+      }
+      const keep = lakes.filter((L) => L.cells.length), to = new Map(keep.map((L, i) => [L.id, i]));
+      for (let k = 0; k < N * N; k++) if (lakeId[k] >= 0) lakeId[k] = to.get(lakeId[k]);
+      lakes.length = 0; keep.forEach((L, i) => { L.id = i; lakes.push(L); });
+    }
+  }
+
   progress?.('reading the land', 0.88);
   // topographic position (ridge vs cove) and moisture
   const tpi = new Float32Array(N * N);
@@ -1942,11 +1975,13 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         i = j;
       }
       // (a creek close under a bridge or a yard: the road is carried over it on a higher fill, the creek in a culvert)
-      for (let q = 0; q < creeks.length; q++) {
+      // (twice over: how high the first must go hangs on how high the next has gone)
+      const own = fix.slice();
+      for (let pass = 0; pass < 2; pass++) for (let q = 0; q < creeks.length; q++) {
         const i = creeks[q]; let j = i; while (creeks[q + 1] === j + 1) { j++; q++; }
         if (fix[i] === null || fix[j] === null) continue;
-        const h0 = Math.max(fix[i], fix[j]), worst = (h) => Math.max(need(i, h, -1), need(j, h, 1));
-        let b = 0, bm = worst(h0); for (let u = 0.25; u <= 3 && bm > 0.16; u += 0.25) { const m = worst(h0 + u); if (m < bm - 0.002) { bm = m; b = h0 + u; } }
+        const low = Math.max(own[i], own[j]), h0 = Math.max(fix[i], fix[j]), worst = (h) => Math.max(need(i, h, -1), need(j, h, 1));
+        let b = 0, bm = worst(h0); for (let u = 0.25; h0 + u - low <= (bm > 0.18 ? 6 : 3) && bm > 0.16; u += 0.25) { const m = worst(h0 + u); if (m < bm - 0.002) { bm = m; b = h0 + u; } }
         if (b) for (let k = i; k <= j; k++) fix[k] = b;
       }
       for (let i = 0, a = -1; i <= n; i++) {

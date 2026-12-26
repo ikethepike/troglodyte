@@ -367,6 +367,7 @@ export class Debug {
             const y = surf(a) * wa + surf(b) * wb + surf(c) * wc;
             const h = height(x, z); n++;
             if (y - h < 0.35) continue; // hidden by the ground, or a thin edge
+            if (W.reservoir && Math.abs((x - W.reservoir.x) * W.reservoir.dx + (z - W.reservoir.z) * W.reservoir.dz) < 1 && Math.hypot(x - W.reservoir.x, z - W.reservoir.z) < 90) continue; // (the lake's edge, inside its dam)
             const w = waterAt(x, z);
             if (w && w.level > y - 0.6) continue;
             bad++;
