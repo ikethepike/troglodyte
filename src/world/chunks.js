@@ -27,7 +27,7 @@ export class ChunkManager {
     this.enabled = true;
     this.workers = [];
     this.nextWorker = 0;
-    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
+    const n = Math.min(Math.max(1, (navigator.hardwareConcurrency || 4) - 2), game.isTouch ? 2 : 4); // (each keeps the whole world, some 45 MB: a phone has two)
     for (let i = 0; i < n; i++) {
       const w = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
       w.addEventListener('error', (e) => console.error('worker failed:', e.message || e.type, e.filename || '', e.lineno || '')); // (a module worker that fails to load says nothing otherwise)

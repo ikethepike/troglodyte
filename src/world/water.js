@@ -162,9 +162,9 @@ export function buildWater(scene) {
     g.setAttribute('aAcross', new THREE.Float32BufferAttribute(t.acr, 2));
     g.setAttribute('aStain', new THREE.Float32BufferAttribute(t.stain, 1));
     g.setAttribute('aBurn', new THREE.Float32BufferAttribute(new Float32Array(t.n * 2), 2)); // (bare ground upstream, and ash: game/runoff.js)
-    g.setAttribute('aSrc', new THREE.Float32BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
+    g.setAttribute('aSrc', new THREE.Int16BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
     g.setAttribute('aMouth', new THREE.Float32BufferAttribute(t.mouth, 1));
-    g.userData.src = new Float32Array(t.src); // (not uploaded: debug.js reads it)
+    g.userData.src = g.attributes.aSrc.array; // (debug.js and runoff.js read it)
     const nrm = new Int8Array(t.n * 4); // (level: a byte a side says it)
     for (let i = 0; i < t.n; i++) nrm[i * 4 + 1] = 127;
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 4, true));

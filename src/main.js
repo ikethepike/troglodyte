@@ -164,7 +164,7 @@ class Game {
     this.post = new InkPost(this.renderer);
     this.env = new Environment(this);
     this.chunks = new ChunkManager(this);
-    this.post.before = (camera) => this.chunks.sync(camera); // (what grows, gone through for this frame's view)
+    this.post.before = (camera) => { this.chunks.sync(camera); this.structures.sync(); }; // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
     this.climbswim = new ClimbSwim(this);
     this.nature = new Nature(this.scene);
@@ -303,6 +303,7 @@ class Game {
   }
 
   bindEvents() {
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.structures.restored(); this.debris.restored(); });
     addEventListener('resize', () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.post.resize(); });
     const canvas = this.renderer.domElement;
     canvas.addEventListener('click', () => { if (this.state === 'playing' && !this.ui.mode) this.lock(); });
@@ -1599,8 +1600,13 @@ class Game {
     this.scene.add(g);
     // every object visible and un-culled for one frame, so every program is linked *and used*
     // (a program that is only compiled still stalls on its first link-status check)
-    const hidden = [], culled = [];
-    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+    // (but not what is hidden for being far off, unless nothing nearer is drawn with its material; nor, on a phone, what you
+    // carry in your hands, for there you only fly: either would send the graphics card a great deal it may never draw)
+    const hidden = [], culled = [], mats = new Set();
+    this.scene.traverse((o) => { if (o.isMesh && !o.userData.farHid) mats.add(o.material); });
+    const skip = (o) => { if (!o.userData.farHid || !mats.has(o.material)) { mats.add(o.material); return false; } return true; };
+    const hands = new Set(); if (this.isTouch) this.camera.traverse((o) => { if (o !== this.camera) hands.add(o); });
+    this.scene.traverse((o) => { if (hands.has(o)) return; if (!o.visible) { if (skip(o)) return; hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     const r = this.renderer;
     // (every mesh on the mask layer for the frame too, so the ink's mask pass links its variants now -
     // plain, instanced, skinned - and not when the first deer walks out)

@@ -212,6 +212,9 @@ export class FarLand {
     this.game.scene.add(this.mesh);
   }
 
+  // how far off a built thing so big is still drawn (the field glasses bring it nearer; a phone's picture has half the
+  // lines, and what is this many of them high there is as much nearer)
+  sight = (r) => (420 + r * 70) * 74 / Math.min(74, this.game.camera.fov) * (this.game.isTouch ? 0.6 : 1);
   update(dt) {
     if (!this.mesh) return;
     const g = this.game;
@@ -225,16 +228,25 @@ export class FarLand {
     this.cullT = (this.cullT || 0) - dt;
     if (this.cullT <= 0) {
       this.cullT = 0.7;
-      if (!this.built || (this.builtN !== g.scene.children.length)) { this.builtN = g.scene.children.length; this.built = g.scene.children.filter((o) => o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)); }
+      if (!this.built || (this.builtN !== g.scene.children.length)) { this.builtN = g.scene.children.length; this.built = g.scene.children.filter((o) => o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)); for (const o of this.built) if (o.matrixAutoUpdate) o.updateMatrix(); }
       const E = g.camera.position;
       // (nor the streams' own sheets, past where the far range draws the rivers itself: materials.js water discards them there)
-      for (const o of g.water || []) { const s = o.geometry.boundingSphere; o.visible = Math.hypot(s.center.x - E.x, s.center.z - E.z) - s.radius < G.uFarR.value + 65; }
+      for (const o of g.water || []) { const s = o.geometry.boundingSphere; const on = Math.hypot(s.center.x - E.x, s.center.z - E.z) - s.radius < G.uFarR.value + 65; if (o.visible && !on) o.geometry.dispose(); o.visible = on; o.userData.farHid = !on; } // (and its buffers off the graphics card till then)
+      const near = [];
+      // (by its own matrix: it lies straight in the scene, and what has been hidden since it was made has no world matrix yet)
       for (const o of this.built) {
         const bs = o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere);
-        const e = o.matrixWorld.elements, c = bs.center, x = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12], z = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14];
-        const far = Math.hypot(x - E.x, z - E.z) > (420 + bs.radius * 70) * 74 / Math.min(74, g.camera.fov); // (the field glasses bring it back)
-        if (far && o.visible) { o.visible = false; o.userData.farHid = true; } else if (!far && o.userData.farHid) { o.visible = true; o.userData.farHid = false; }
+        const e = o.matrix.elements, c = bs.center, x = e[0] * c.x + e[4] * c.y + e[8] * c.z + e[12], z = e[2] * c.x + e[6] * c.y + e[10] * c.z + e[14];
+        const d = Math.hypot(x - E.x, z - E.z), lim = this.sight(bs.radius), far = d > lim, S = o.userData.structure;
+        if (far && o.visible) { o.visible = false; o.userData.farHid = true; }
+        else if (!far && o.userData.farHid) { if (S && !S.built) near.push([d, o]); else { o.visible = true; o.userData.farHid = false; } }
+        if (S?.built && o.userData.farHid && d > lim * 1.08) S.unbuild();
       }
+      // (a building's mesh is made as it comes in sight: the nearest first, a few milliseconds' worth a frame - a tenth of
+      // it, where frames are slow - and the rest wait for the next)
+      near.sort((a, b) => a[0] - b[0]);
+      const t0 = performance.now(), most = Math.max(4, g.frameEma * 0.1);
+      for (const [, o] of near) { if (performance.now() - t0 > most) { this.cullT = 0; break; } o.userData.structure.build(); o.visible = true; o.userData.farHid = false; }
     }
     // the fire's scar and its burning edge (the fire's own 8 m grid)
     this.fireT -= dt;
