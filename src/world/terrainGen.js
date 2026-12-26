@@ -1382,7 +1382,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         if (r2 === r) continue;
         const e2 = r2[r2.length - 1]; let into = false;
         for (let k = j; k <= i && !into; k++) if (Math.hypot(e2.x - r[k].x, e2.z - r[k].z) < r[k].w + 12) into = true;
-        if (!into) continue;
+        if (!into || (e2.x - r[i].x) * (r[i + 1].x - r[i].x) + (e2.z - r[i].z) * (r[i + 1].z - r[i].z) > 0) continue; // (one that comes in below the dam runs on as it did)
         let t0 = r2.length - 1; while (t0 >= 0 && r2[t0].lvl < pool && !r2[t0].fall && !r2[t0].ford && !r2[t0].pool) t0--;
         if (t0 < 0 || r2[t0].lvl < pool) continue; // (it would have to drown a fall or a ford, or run out: left as it is)
         for (let t = r2.length - 1; t > t0; t--) { const p2 = r2[t]; p2.depth = (p2.depth || 0) + (pool - p2.lvl) * 0.6; p2.lvl = pool; p2.pool = 1; p2.curv = 0; }
@@ -1391,8 +1391,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       const p = r[i], q = r[i + 1];
       p.fall = true;
       const dl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-      const p0 = r[i - 1], ll = Math.hypot(p.x - p0.x, p.z - p0.z) || 1; // (lx, lz: the way the pond comes to its lip)
-      dams.push({ kind, x: p.x, z: p.z, dx: (q.x - p.x) / dl, dz: (q.z - p.z) / dl, lx: (p.x - p0.x) / ll, lz: (p.z - p0.z) / ll, w: r[i + 2].w, pw: r[i - 1].w, top: pool, bottom: q.lvl, len: i - j, area: p.area });
+      dams.push({ kind, x: p.x, z: p.z, dx: (q.x - p.x) / dl, dz: (q.z - p.z) / dl, w: r[i + 2].w, pw: r[i - 1].w, top: pool, bottom: q.lvl, len: i - j, area: p.area });
       falls.push({ x: p.x, z: p.z, x2: q.x, z2: q.z, top: pool, bottom: q.lvl, w: r[i + 2].w, area: p.area, dam: kind });
       return true;
     };
@@ -1445,21 +1444,18 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         const cw = below ? below.r[below.i].w : 2;
         let best = null;
         for (const sd of [-1, 1]) {
-          const off = cw + 7, x = d.x - d.dz * sd * off + d.dx * 8, z = d.z + d.dx * sd * off + d.dz * 8, h = hAt(x, z);
-          // (not on the side where the creek bends at the dam and the pond comes round: its water stops only at the lip's
-          // line, square to the reach above it, and a reach farther back than the pond is wide doesn't stop at all: worldgen)
+          const off = cw + 8, x = d.x - d.dz * sd * off + d.dx * 8, z = d.z + d.dx * sd * off + d.dz * 8, h = hAt(x, z);
+          // (nor on a side where the pond comes round: it ends along the dam, but a reach farther back than the pond is
+          // wide, looping round toward the mill, doesn't stop there: worldgen)
           let wet = 0;
-          for (let u = -4; u <= 4; u += 4) for (let v = -4; v <= 4; v += 4) {
-            const px = x + u, pz = z + v, past = (px - d.x) * d.lx + (pz - d.z) * d.lz > 0;
-            if (rivers.some((r) => r.some((p) => p.pool && !p.fall && Math.hypot(p.x - px, p.z - pz) < p.w + 1 && !(past && Math.hypot(p.x - d.x, p.z - d.z) < d.pw * 2.3)))) wet++;
-          }
+          for (let u = -4; u <= 4; u += 4) for (let v = -4; v <= 4; v += 4) if (rivers.some((r) => r.some((p) => p.pool && !p.fall && Math.hypot(p.x - x - u, p.z - z - v) < p.w + 1 && Math.hypot(p.x - d.x, p.z - d.z) >= d.pw * 2.3))) wet++;
           const sc = -Math.abs(h - (d.bottom + 1.2)) - wet * 4;
           if (!best || sc > best.sc) best = { x, z, h, sd, sc };
         }
         const ax = -d.dz * best.sd, az = d.dx * best.sd; // (across, from the creek toward the mill)
         d.side = best.sd; d.mx = best.x; d.mz = best.z; d.cw = cw;
         const floor = Math.max(best.h, d.bottom + 1.0);
-        d.wheel = { x: best.x - ax * 3.55, z: best.z - az * 3.55 };
+        d.wheel = { x: best.x - ax * 4.55, z: best.z - az * 4.55 }; // (1.75 m clear of the wall, so its pit isn't dug out from under the house)
         sites.push({ kind: 'mill', x: best.x, z: best.z, h: floor, id: 'mill' + sites.length, dam: d });
         if (below) {
           // the tailrace: out of the wheel pit, swinging downstream into the creek about 12 m below the wheel
@@ -1470,7 +1466,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
             const t = k / n, c = { x: start.x - ax * 5 + d.dx * 3, z: start.z - az * 5 + d.dz * 3 }; // (a bend: out from under the mill toward the creek, then down into it)
             let x = (1 - t) * (1 - t) * start.x + 2 * t * (1 - t) * c.x + t * t * J.x, z = (1 - t) * (1 - t) * start.z + 2 * t * (1 - t) * c.z + t * t * J.z;
             // (and never back under the house: it stays out past the wheel's side of it)
-            const hx = x - best.x, hz = z - best.z, ha = hx * ax + hz * az; if (k > 0 && ha > -4.6 && Math.hypot(hx, hz) < 7) { x -= ax * (ha + 4.6); z -= az * (ha + 4.6); }
+            const hx = x - best.x, hz = z - best.z, ha = hx * ax + hz * az; if (k > 0 && ha > -5.6 && Math.hypot(hx, hz) < 8) { x -= ax * (ha + 5.6); z -= az * (ha + 5.6); }
             race.push({ ...tpl, x, z, lvl: lv0 + (J.lvl - lv0) * t, w: 0.7, depth: 0.45, area: 0.5, ord: 1, curv: 0, pool: false, shoal: 0, shoalB: 0, fall: false, tailrace: true });
           }
           d.race = race.map((q) => ({ x: q.x, z: q.z, lvl: q.lvl }));
