@@ -349,6 +349,7 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
   - Each has its own face, drawn in the terrain shader from the world position (`render/rockface.js`): cross-bedded sandstone, pebbles in the conglomerate, fissile shale, fluted limestone with chert in it, banded and folded gneiss, jointed granite, sheared greenstone. The bed is found at each pixel's own height, so a contact is where it is, however coarse the ground's lattice.
   - **How one passes into another** is drawn for what it is: shale and limestone in thin beds turn about till one has it all; a ragged dolomite front with chert strung along it; pale seat-earth under the coal, and old river channels scoured into the top of it; the conglomerate's pebbles thinning upward into sandstone; granite sending dikes into the gneiss and holding lumps of it.
   - **The old core lies on the beds along a thrust** tilted at 34° (`contact`): the beds under it dragged up, then broken to rusty rubble and a skin of clay, then the core ground out into streaks. Granite lies under gneiss under greenstone. What shapes the land (`layerAt`) still goes by the old upright line, so terrain is unchanged; the two lines on the map are within some 65 m.
+  - The thrust keeps at least 18 m clear of every cave and mine mouth (`GEO.keep`), so the hill around one is the rock it is dug in. `rockAt` goes by what is seen and named (`classAt`).
   - **Joints** stand along the folds and square across them. The ledges on the cliffs are turned to them and drawn as the rock they stand out of (`materials.js` makeBedrock), so a bed runs on from the cliff through the block.
   - `tools/contactview.mjs` finds and photographs the contacts.
   - The soil takes some of its colour, and the boulders are the rock they lie on or fell from: slabs of the bedded rocks, rounded blocks of the crystalline ones, and a stranger here and there. A stone you pick up is named for its rock.
@@ -1052,7 +1053,7 @@ Everything is synthesised in WebAudio; there are no samples.
   - no trees stand in deep water
   - waterfalls are real drops
   - dams hold level pools
-  - **the drawn water agrees with the game**, at normal flow and in flood. Every triangle of the water mesh is sampled exactly as the shader places it. A sheet standing above the ground where `waterAt` says there is no water counts as floating.
+  - **the drawn water agrees with the game**, at normal flow and in flood. (A creek's line inside the lake or river it joins stands at that water's level, `worldgen.js` meetWaters; over a high bank it comes down as a cascade.) Every triangle of the water mesh is sampled exactly as the shader places it. A sheet standing above the ground where `waterAt` says there is no water counts as floating.
   - **the drawn ground is close to `height()`**: the p99 gap between the lattice and the continuous terrain, sampled over the whole world
   - **no sudden steps**: pairs of points 25 cm apart near streams whose heights differ by over a metre (cliff ledges count too)
   - **the game's water is drawn**, the other way round. The drawn surface is rasterised onto a 2 m grid, and every stream cross-section is walked. Anywhere `waterAt` says you'd wade deep or swim with no sheet drawn over it counts.
