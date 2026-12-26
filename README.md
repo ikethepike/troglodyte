@@ -441,6 +441,8 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
     - A talus apron of fallen rock lies below each mouth.
 12. **Old roads.** Wagon roads are routed for a team: grade-limited, keeping out of the river and out of quarry pits.
     - **The bed:** the mean of a cut-everything and a fill-everything grade-limited profile (15%). Where the hill is too steep it becomes a sunken holloway.
+    - **The route:** finds the ground as it will be, with the yards levelled and the roads already built, and takes an existing road rather than run a new one beside it. A ford is kept far enough from a town's yard for a road to climb between them.
+    - **The grade, last:** everywhere the bed's height is fixed (a yard, the track, a bridge deck, a ford, another road, a creek crossing) is listed, and the road runs evenly from each to the next: at a team's grade where there is room, otherwise the least that will do.
     - **Fords:** through a ford the bed drops to a shallow gravel riffle, with ramps cut down through low banks.
 13. **Channel shape.** Bankfull width ≈ 4·A^0.4 m and depth ≈ 0.3·A^0.3 m (A = drainage area in km²), from eastern-US regional curves. A creek draining 1 km² is about 4 m wide; the river at the railroad is about 12 m. Boulders crowd the channel where it runs steep.
 14. **Ecology inputs.** Topographic position (ridge versus cove) and a moisture field built from distance to water and accumulated flow.
@@ -789,7 +791,7 @@ The patterns are laid out in metres along and across the stream.
 
 **Roads and creeks.** At every creek a road actually crosses (its points either side on opposite banks, measured to the creek's segments, not its points), the bed comes to the creek's level from both sides at a team's grade: it neither passes under the creek nor flies over it on a fill. Where these demands conflict, staying above the creek wins. Where the bed still stands well above a creek, the fill is carried across and the creek runs through a culvert beneath it. A dam is never placed where its pond would stand in a homeplace's yard.
 
-**Roads and the railroad.** A road crosses the railroad at grade and doesn't run along its corridor. Roads come up to a levelled homeplace at their own grade, not up a bank.
+**Roads and the railroad.** A road crosses the railroad at grade where it can climb to it, and doesn't run along its corridor. Where the track stands too high on its fill, the road goes under: the fill is open there and the line crosses on a trestle, 4.8 m or more over the road, with no legs standing in it. No mine is dug where its spoil would bury a road or the track. Roads come up to a levelled homeplace at their own grade, not up a bank.
 
 **What you see is what you wade in.** The drawn water and the game's own water query (`waterAt`) follow one rule, in `src/world/worldgen.js`:
 

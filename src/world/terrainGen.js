@@ -938,6 +938,8 @@ function chamfer(D) {
 
 // --------------------------------------------------------- where people would have built
 // ------------------------------------------------------- natural features that follow from the land
+// the ground levelled round what is built (m, half across; worldgen's pads, which have the same), with a bank 16 m wide round that
+const YARD = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, mill: 7, homestead: 13, still: 13 };
 function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, seed, geo, lakeId, fine, lakes) {
   const N = GRID, rnd = mulberry32(seed + 909);
   const start = sites.find((s) => s.kind === 'start');
@@ -1195,7 +1197,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     for (const [, i] of idx) {
       if (fords.length >= 3) break;
       const p = trunk[i];
-      if (!clearOf(p, 650, fords)) continue;
+      // (room for a road to climb from the water to a town's yard that stands well above it)
+      if (!clearOf(p, 650, fords) || sites.some((q) => (q.kind === 'town' || q.kind === 'ghosttown') && q.h > p.lvl + 2 && Math.hypot(q.x - p.x, q.z - p.z) < YARD[q.kind] + p.w * 1.3 + 12 + Math.min(12, q.h - p.lvl) * 9)) continue;
       for (let k = i - 7; k <= i + 7; k++) {
         const f = 1 - Math.abs(k - i) / 8;
         trunk[k].depth = lerp(trunk[k].depth, 0.45, f);
@@ -1626,7 +1629,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   }
   // old wagon roads: a team can't pull much over 15%, so the roads keep to the valleys and climb
   // in switchbacks; they ford the creeks and cross the big river only at a ford or the bridge
-  const roads = [], roadBridges = [];
+  const roads = [], underpasses = [], roadBridges = [];
   {
     const cellOf = (p) => clamp(Math.floor((p.z + HALF) / CELL), 2, N - 3) * N + clamp(Math.floor((p.x + HALF) / CELL), 2, N - 3);
     // every stream's segments, hashed, to find where a road crosses one
@@ -1704,6 +1707,14 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const lakeIdAt = (q) => lakeId[q] >= 0 || (q % N > 0 && lakeId[q - 1] >= 0) || lakeId[q + 1] >= 0 || lakeId[q - N] >= 0 || lakeId[q + N] >= 0;
     const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N);
     let run = 0;
+    // the ground as a road finds it: levelled where people have levelled it (worldgen pads, same radii and banks)
+    const UNDER = 4.8, BY = 4.4; // (m, from a road under the track up to the rails: a loaded hay wagon; and how near the middle of the track a road is on it)
+    const yards = sites.filter((q) => YARD[q.kind]).map((q) => ({ x: q.x, z: q.z, r: YARD[q.kind], h: q.h }));
+    const G0 = Float32Array.from(H), laid = new Uint8Array(N * N); // (laid: which of a cell's neighbours a road runs on to from it already)
+    for (const q of yards) {
+      const R = q.r + 16, ci = Math.floor((q.x + HALF) / CELL), cj = Math.floor((q.z + HALF) / CELL), m = Math.ceil(R / CELL);
+      for (let j = Math.max(0, cj - m); j <= Math.min(N - 1, cj + m); j++) for (let i = Math.max(0, ci - m); i <= Math.min(N - 1, ci + m); i++) { const k = j * N + i; if (!deep[k]) G0[k] = lerp(q.h, G0[k], smoothstep(q.r, R, Math.hypot(-HALF + (i + 0.5) * CELL - q.x, -HALF + (j + 0.5) * CELL - q.z))); }
+    }
     const roadAstar = (s0, t0) => {
       run++;
       const tx = t0 % N, ty = (t0 / N) | 0;
@@ -1718,8 +1729,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
           const nx = x + NB[d][0], ny = y + NB[d][1];
           if (nx < 2 || ny < 2 || nx > N - 3 || ny > N - 3) continue;
           const q = ny * N + nx, dl = NB[d][0] && NB[d][1] ? 1.414 : 1;
-          const grade = Math.abs(H[q] - H[k]) / (CELL * dl);
-          let c = dl * (1 + (grade / 0.09) ** 2 + (grade > 0.16 ? 60 : 0));
+          // (a road already there is taken in preference to a new one beside it, and its grade has been made)
+          const on = laid[k] >> d & 1, grade = on ? 0 : Math.abs(G0[q] - G0[k]) / (CELL * dl);
+          let c = dl * ((on ? 0.7 : 1) + (grade / 0.09) ** 2 + (grade > 0.16 ? 60 : 0));
           if (deep[q] === 2) c += 5000;
           else if (deep[q]) c += ford[q] ? 4 : bridgeable[q] && !noBridge[q] && !lakeIdAt(q) ? 45 : 5000; // (a bridge: dear, but no detour of kilometres)
           else if (chan[q]) c += 6;
@@ -1759,20 +1771,25 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     // the levelled ground of the homeplaces (worldgen pads, same radii): a road comes up to it at its
     // own grade, not up a bank
     {
-      const PR = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, mill: 7, homestead: 13, still: 13 };
-      for (const q of sites) {
-        const R = PR[q.kind]; if (!R) continue;
+      for (const q of yards) {
+        const R = q.r;
         for (let dz = -R; dz <= R; dz += 3) for (let dx = -R; dx <= R; dx += 3) {
           if (dx * dx + dz * dz > R * R) continue;
           const p = { x: q.x + dx, z: q.z + dz, h: q.h }, k = rkey(p.x, p.z); let arr = roadBed.get(k); if (!arr) roadBed.set(k, (arr = [])); arr.push(p);
         }
       }
     }
-    // a road meets the railroad at grade: the rail bed is a bed already laid, which the road joins
+    // the track, by the nearest point of it: a road crosses it on the level, or goes under
+    const trackHash = new Map();
     if (rail) for (let i = 0; i < rail.length - 1; i++) {
-      const a = rail[i], b = rail[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
-      for (let s2 = 0; s2 < L; s2 += 2) { const p = { x: a.x + (b.x - a.x) * s2 / L, z: a.z + (b.z - a.z) * s2 / L, h: a.h + (b.h - a.h) * s2 / L }; const k = rkey(p.x, p.z); let arr = roadBed.get(k); if (!arr) roadBed.set(k, (arr = [])); arr.push(p); }
+      const a = rail[i], b = rail[i + 1]; if (a.tun && b.tun) continue;
+      for (const [x, z] of [[a.x, a.z], [b.x, b.z], [(a.x + b.x) / 2, (a.z + b.z) / 2]]) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const k = (Math.floor(x / 12) + di) * 100003 + Math.floor(z / 12) + dj; let q = trackHash.get(k); if (!q) trackHash.set(k, (q = new Set())); q.add(i); }
     }
+    const nearTrack = (x, z) => {
+      let best = null; const c = trackHash.get(Math.floor(x / 12) * 100003 + Math.floor(z / 12)); if (!c) return null;
+      for (const i of c) { const a = rail[i], b = rail[i + 1], vx = b.x - a.x, vz = b.z - a.z, t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1), 0, 1), d = Math.hypot(x - a.x - vx * t, z - a.z - vz * t); if (!best || d < best.d) best = { d, h: a.h + (b.h - a.h) * t, x: a.x + vx * t, z: a.z + vz * t }; }
+      return best;
+    };
     for (let [a, b] of links.slice(0, 16)) {
       a = endOf(a); b = endOf(b);
       let path = roadAstar(cellOf(a), cellOf(b));
@@ -1786,7 +1803,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       }
       if (globalThis.__roadDebug) globalThis.__roadDebug.push([a.kind, b.kind, Math.round(Math.hypot(a.x - b.x, a.z - b.z)), path ? path.length : 'FAIL']);
       if (!path || path.length < 4) continue;
-      let line = path.map((k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: H[k] }));
+      let line = path.map((k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: G0[k] }));
+      for (let i = 1; i < path.length; i++) for (const [u, v] of [[path[i - 1], path[i]], [path[i], path[i - 1]]]) laid[u] |= 1 << NB.findIndex(([x, y]) => u + y * N + x === v);
       for (let it = 0; it < 2; it++) {
         const sm = [line[0]];
         for (let i = 0; i < line.length - 1; i++) { const p = line[i], q = line[i + 1]; sm.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25, h: p.h * 0.75 + q.h * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75, h: p.h * 0.25 + q.h * 0.75 }); }
@@ -1832,7 +1850,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (let i = 0; i < n; i++) line[i].h = Math.min((lo[i] + hi[i]) / 2, pe[i]);
       // where it runs on a road already laid out, it *is* that road: take its bed there, and
       // keep the grade limit either side of the junction
-      const pv = line.map((p) => { const a = roadBed.get(rkey(p.x, p.z)); if (!a) return null; for (const q of a) if (Math.hypot(q.x - p.x, q.z - p.z) < 3.5) return q.h; return null; });
+      const pv = line.map((p) => { let h = null, bd = 3.5; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) for (const q of roadBed.get(rkey(p.x + u * 4, p.z + v * 4)) || []) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; h = q.h; } } return h; });
       if (pv.some((v) => v !== null)) {
         const up = pv.map((v) => (v === null ? 1e9 : v)), dn = pv.map((v) => (v === null ? -1e9 : v));
         for (let i = 1; i < n; i++) { up[i] = Math.min(up[i], up[i - 1] + G * ds[i]); dn[i] = Math.max(dn[i], dn[i - 1] - G * ds[i]); }
@@ -1868,13 +1886,55 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (const S of spans) {
         let bank = 1e9; for (let i = 0; i < n; i++) { const e = Math.abs(sAt[i] - S.s0) - S.span / 2; if (e > 0 && e < 6) bank = Math.min(bank, line[i].h); }
         S.deck = Math.min(S.lvl + 9, Math.max(S.deck0, bank < 1e8 ? bank - 0.3 : -1e9));
-        for (let i = 0; i < n; i++) {
-          const e = Math.max(0, Math.abs(sAt[i] - S.s0) - S.span / 2 - 1.2); if (e > 40) continue;
-          line[i].h = Math.min(S.deck + G * 0.8 * e, Math.max(S.deck - G * 0.8 * e, line[i].h));
-        }
         roadBridges.push({ x: S.x, z: S.z, ux: S.ux, uz: S.uz, span: +S.span.toFixed(2), deck: +S.deck.toFixed(2), w: S.w, lvl: S.lvl, cx: S.cx, cz: S.cz, hb: S.hb });
       }
+      // Last, the whole of it at once: every place its height is not its own to choose (a homeplace's levelled yard, the
+      // track, a bridge deck, a ford, a road it runs into, a creek it crosses), and between each and the next an even
+      // grade, a team's where there is room for it and otherwise the least that will do. (Each of the steps above has its
+      // own reach, and where one stopped or another overruled it the bed stepped by metres.)
+      const fix = new Array(n).fill(null), creeks = [], rails = line.map((p) => nearTrack(p.x, p.z));
+      for (let i = 0; i < n; i++) {
+        const p = line[i], yard = yards.find((q) => Math.hypot(q.x - p.x, q.z - p.z) <= q.r), S = spans.find((q) => Math.abs(sAt[i] - q.s0) <= q.span / 2 + 1.2);
+        if (yard) fix[i] = yard.h; else if (S) fix[i] = S.deck; else if (pin[i] !== null) fix[i] = pin[i]; else if (pv[i] !== null) fix[i] = pv[i];
+        else if (i && i < n - 1) { const c = creekAt(p.x, p.z); if (c) { const a = line[Math.max(0, i - 3)], b = line[Math.min(n - 1, i + 3)], sd = (q) => Math.sign(c.tx * (q.z - c.z) - c.tz * (q.x - c.x)); if (sd(a) !== sd(b)) { fix[i] = clamp(p.h, c.lvl - 0.15, c.lvl + 0.3); creeks.push(i); } } }
+      }
+      // where it crosses the track: on the level, if it can come up (or down) to it; if the track is too high on its
+      // fill for that, underneath, through an opening the line goes over on a trestle
+      const need = (i, h, only = 0) => { let m = 0; for (const d of [-1, 1]) if (d !== -only) for (let j = i + d; j >= 0 && j < n; j += d) if (fix[j] !== null) { m = Math.max(m, Math.abs(fix[j] - h) / Math.max(1, Math.abs(sAt[j] - sAt[i]))); break; } return m; };
+      for (let i = 0; i < n; i++) {
+        if (!rails[i] || rails[i].d > BY) continue;
+        let j = i; while (j < n - 1 && rails[j + 1] && rails[j + 1].d <= BY) j++;
+        let m = i; for (let k = i; k <= j; k++) if (rails[k].d < rails[m].d) m = k;
+        const T = rails[m], under = T.h - UNDER, inYard = fix[m] !== null && yards.some((q) => Math.hypot(q.x - line[m].x, q.z - line[m].z) <= q.r + 16);
+        for (let k = i; k <= j; k++) if (fix[k] !== null && !inYard) fix[k] = null;
+        if (!inYard) {
+          const low = Math.min(under, line[m].h);
+          if (need(m, T.h) > 0.17 && need(m, low) < need(m, T.h)) { for (let k = i; k <= j; k++) fix[k] = low; if (!underpasses.some((q) => Math.hypot(q.x - T.x, q.z - T.z) < 4)) underpasses.push({ x: T.x, z: T.z, h: low, top: T.h }); }
+          else for (let k = i; k <= j; k++) fix[k] = rails[k].h;
+        }
+        i = j;
+      }
+      // (a creek close under a bridge or a yard: the road is carried over it on a higher fill, the creek in a culvert)
+      for (let q = 0; q < creeks.length; q++) {
+        const i = creeks[q]; let j = i; while (creeks[q + 1] === j + 1) { j++; q++; }
+        if (fix[i] === null || fix[j] === null) continue;
+        const h0 = Math.max(fix[i], fix[j]), worst = (h) => Math.max(need(i, h, -1), need(j, h, 1));
+        let b = 0, bm = worst(h0); for (let u = 0.25; u <= 3 && bm > 0.16; u += 0.25) { const m = worst(h0 + u); if (m < bm - 0.002) { bm = m; b = h0 + u; } }
+        if (b) for (let k = i; k <= j; k++) fix[k] = b;
+      }
+      for (let i = 0, a = -1; i <= n; i++) {
+        if (i < n && fix[i] === null) continue;
+        const A = a >= 0 ? fix[a] : null, B = i < n ? fix[i] : null, m = A !== null && B !== null ? Math.max(G, Math.abs(B - A) / Math.max(0.1, sAt[i] - sAt[a])) : G;
+        for (let k = a + 1; k < i; k++) {
+          let lo2 = -1e9, hi2 = 1e9;
+          if (A !== null) { const e = m * (sAt[k] - sAt[a]); lo2 = A - e; hi2 = A + e; }
+          if (B !== null) { const e = m * (sAt[i] - sAt[k]); lo2 = Math.max(lo2, B - e); hi2 = Math.min(hi2, B + e); }
+          line[k].h = Math.min(hi2, Math.max(lo2, line[k].h));
+        }
+        if (B !== null) line[i].h = B; a = i;
+      }
       for (const p of line) { const k = rkey(p.x, p.z); let a = roadBed.get(k); if (!a) roadBed.set(k, (a = [])); a.push(p); }
+      for (const p of line) G0[cellOf(p)] = p.h; // (and the next road finds this one as it stands, on its fills and in its cuts)
       roads.push(line);
     }
   }
@@ -1906,7 +1966,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   placeRuins({ H, rivers, trunk, lakeId, sites, rail, seed, fords, crossings, dams, falls, roads, roadBridges, bridge, open, caves, shelters, sinks, res: reservoir });
   if (reservoir && reservoir.road.length > 6) roads.push(Object.assign(reservoir.road, { drowned: true }));
   const { slides, slideSites } = siteSlides();
-  return { reservoir, falls, fords, caves, shelters, open, crossings, bridge, trails, roads, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
+  return { reservoir, falls, fords, caves, shelters, open, crossings, bridge, trails, roads, underpasses, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
 
   // Landslides (shape: slides.js). Where they go: steep hollows (29-42° on the grid) whose soil lies on
   // shale or the old crystalline rock, not on the sandstone that holds up the cliffs, down a fall line
