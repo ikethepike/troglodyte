@@ -86,7 +86,6 @@ export class Hunters {
       if (E.hot[E.ci(H.x, H.z)] && !H.live) { const a = Math.random() * TAU; H.x = clamp(H.x + Math.sin(a) * 260, -HALF + 60, HALF - 60); H.z = clamp(H.z + Math.cos(a) * 260, -HALF + 60, HALF - 60); H.tx = H.x; H.tz = H.z; }   // (out ahead of a fire)
       // a fox the pack catches on its ground is a dead fox
       if (H.k === 'fox' && !H.live && out && E.packs.some((G) => G.n > 1 && hyp(G.x, G.z, H.x, H.z) < 160) && Math.random() < days * 0.12) { this.list.splice(this.list.indexOf(H), 1); E.count('died', 'fox (coyotes)'); continue; }
-     
       for (let i = 0; i < n; i++) if (R > 0) E.rab[B[i]] = Math.max(0, E.rab[B[i]] - got * E.rab[B[i]] / (R * n));
       if (H.k === 'fox') ate = 0.45 * ate + 0.55 * clamp(0.35 + E.open[E.ci(H.x, H.z)] + (S.season === 'summer' || S.season === 'autumn' ? 0.3 : 0), 0, 0.9) * (deep < 1 ? 0.75 : 1);
       if (H.cache && hyp(H.x, H.z, H.cache.c.x, H.cache.c.z) < 40) { H.cache.c.meat = Math.max(0, H.cache.c.meat - days * 1.5); ate = 1; }
@@ -97,6 +96,8 @@ export class Hunters {
       }
       if (!H.live && Math.random() < days * (0.008 + Math.max(0, 0.18 - H.fat) * 2.5)) { this.list.splice(this.list.indexOf(H), 1); E.count('died', H.k + (H.fat < 0.18 ? ' (starved)' : ' (age and accident)')); }
     }
+    // the last of a kind gone, and game enough here: before the season is out one has wandered in from the next range over
+    for (const k in K) if (Math.random() < days * 0.5 && !this.list.some((H) => H.k === k)) { const p = this.room(k, null, 0); if (p && E.rab[E.ci(p.x, p.z)] > 0.2) { this.add(k, p.x, p.z, 0.6); E.count('born', k + ' (came in)'); } }
     // the young of the year go off in the autumn; and into country that is empty, one comes from outside
     const yr = g.env.yearN || 0;
     if (S.season === 'autumn' && this.yr !== yr) {
@@ -168,7 +169,7 @@ export class Hunters {
       A.H = H; H.live = true; A.pos.set(x, g.groundY(x, z), z); A.yaw = Math.random() * TAU; A.m.visible = true; A.t = 0; A.speed = 0; A.lk = 0; return true; }
     return false;
   }
-  off(A, wait = 20) { this.drop(A); A.threat = null; A.act = 0; if (A.H) { A.H.x = A.pos.x; A.H.z = A.pos.z; A.H.live = false; A.H = null; } A.state = 'off'; A.m.visible = false; A.wait = wait; }
+  off(A, wait = 20) { this.drop(A); A.threat = null; A.act = 0; A.strike = false; if (A.H) { A.H.x = A.pos.x; A.H.z = A.pos.z; A.H.live = false; A.H = null; } A.state = 'off'; A.m.visible = false; A.wait = wait; }
   go(A, yaw, spd, dt, turn = 3) {
     const g = this.game; A.speed += clamp(spd - A.speed, -14 * dt, 9 * dt); A.yaw = lerpAngle(A.yaw, yaw, Math.min(1, dt * turn));
     let x = A.pos.x + Math.sin(A.yaw) * A.speed * dt, z = A.pos.z + Math.cos(A.yaw) * A.speed * dt;
@@ -241,7 +242,7 @@ export class Hunters {
     else if (A.state === 'totree') { const T = A.tree, td = hyp(T.x, T.z, A.pos.x, A.pos.z); this.go(A, Math.atan2(T.x - A.pos.x, T.z - A.pos.z), 10.5, dt, 8); if (td < T.r + 0.6) { A.state = 'up'; A.t = 0; A.up = 0; } else if (A.t > 6) { A.state = 'run'; A.t = 0; } }
     else if (A.state === 'up') {
       // up the trunk with the pack under it, till they have lost interest
-      const T = A.tree, a = Math.atan2(T.x - P.x, T.z - P.z), M = g.fauna.menace({ x: T.x, z: T.z }, 'bobcat', A); if (M) A.t = Math.min(A.t, 8); A.up = clamp(A.up + dt * (A.t > 22 ? -2 : 3.2), 0, 4.6); A.speed = 0;
+      const T = A.tree, a = Math.atan2(T.x - P.x, T.z - P.z), M = g.fauna.menace({ x: T.x, z: T.z }, 'bobcat', A); if (M || (d < 20 && A.t > 8)) A.t = Math.min(A.t, 8); A.up = clamp(A.up + dt * (A.t > 22 ? -2 : 3.2), 0, 4.6); A.speed = 0;
       A.pos.set(T.x + Math.sin(a) * T.r, g.groundY(T.x, T.z), T.z + Math.cos(a) * T.r); this.pose(A, dt); A.m.position.set(A.pos.x, A.pos.y + A.up, A.pos.z); A.m.rotation.set(-1.35, a + Math.PI, 0, 'YXZ');
       if (A.t > 22 && A.up <= 0) { A.state = 'walk'; A.t = 0; A.goal = a; A.m.rotation.x = 0; } return;
     }
@@ -328,7 +329,7 @@ export class Hunters {
   sit(A, T) { const q = this.perchAt(T); A.pos.set(q.x, q.y, q.z); A.yaw = q.yaw; A.m.rotation.set(0, q.yaw, 0); A.m.position.copy(A.pos); }
 
   // a stone thrown, a shot: which it hit, or passed near
-  spook(x, z, r = 25) { for (const A of [this.cat, this.fox]) if (A.state !== 'off' && A.state !== 'run' && hyp(A.pos.x, A.pos.z, x, z) < r) { A.state = 'run'; A.t = 0; A.goal = Math.atan2(A.pos.x - x, A.pos.z - z); } }
+  spook(x, z, r = 25) { for (const A of [this.cat, this.fox]) if (A.state !== 'off' && A.state !== 'run' && A.state !== 'up' && hyp(A.pos.x, A.pos.z, x, z) < r) { this.drop(A); A.threat = null; A.state = 'run'; A.t = 0; A.goal = Math.atan2(A.pos.x - x, A.pos.z - z); } }
   census() { const o = {}; for (const k in K) { const L = this.list.filter((H) => H.k === k); o[k] = `${L.length} (${(L.reduce((a, H) => a + H.fat, 0) / (L.length || 1)).toFixed(2)})`; } return o; }
   toJSON() { if (!this.ready) return this.saved; return { l: this.list.map((H) => [H.k, Math.round(H.x), Math.round(H.z), Math.round(H.hx), Math.round(H.hz), +H.fat.toFixed(2), H.cache ? H.cache.id : 0, H.cache ? +H.cache.until.toFixed(2) : 0]), yr: this.yr, cached: this.eco.carcasses.filter((c) => c.cached).map((c) => [Math.round(c.x), Math.round(c.z)]) }; }
   fromJSON(d) { if (!d) return; if (this.ready) this.restore(d); else this.saved = d; }

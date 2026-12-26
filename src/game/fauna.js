@@ -217,7 +217,7 @@ export class Fauna {
   reset() {
     for (const d of this.deer) { d.state = 'off'; d.m.visible = false; }
     for (const t of this.turkeys) { t.state = 'off'; t.m.visible = false; }
-    this.bear.state = 'off'; this.bear.m.visible = false;
+    this.bear.state = 'off'; this.bear.m.visible = false; this.den = null;
     for (const c of this.critters) { c.state = 'off'; c.m.visible = false; }
     if (this.pack.mode !== 'off') this.packOff();
     this.coon.state = 'off'; this.coon.m.visible = false;
@@ -286,7 +286,7 @@ export class Fauna {
   get lying() { const y = this.game.env.year ?? 2.5; return y > 0.9 && y < 1.55; }   // (the weeks a fawn lies still rather than runs)
   // a deer goes: flag up, blowing, and the turkeys in earshot look up at it. A fawn in its first weeks drops where it is
   bolt(D, from, loud = true) {
-    const g = this.game, young = D.m.userData.kind === 'fawn' && this.lying && D.state !== 'hide' && (!from || Math.hypot(from.pos.x - D.pos.x, from.pos.z - D.pos.z) > 5);
+    const g = this.game, young = D.m.userData.kind === 'fawn' && this.lying && D.state !== 'hide' && g.fire.nearest >= 200 && (!from || Math.hypot(from.pos.x - D.pos.x, from.pos.z - D.pos.z) > 5);
     D.state = young ? 'hide' : 'flee'; D.t = 0; D.from = from; D.up = false; D.foe = null;
     if (loud && !young) { g.audio?.snort(D.pos, g.player.pos); for (const T of this.turkeys) if (T.state === 'feed' && hyp(T.pos, D.pos) < 60) { T.state = 'alert'; T.t = 0; } }
   }
@@ -345,7 +345,7 @@ export class Fauna {
       const fear = (P.noise > 0.8 ? 32 : P.noise > 0.3 ? 20 : 12) * scent * (1 + Math.min(0.4, g.eco.scent * 0.3)) + (g.fire.nearest < 200 ? 60 : 0);
       let want = D.yaw, spd = 0;
       // one deer bolting puts the whole group up
-      if (D.state !== 'flee' && D.state !== 'hide' && D.state !== 'drive' && this.deer.some((o) => o !== D && o.state === 'flee' && o.t > 0.25 + (D.graze % 0.4) && Math.hypot(o.pos.x - D.pos.x, o.pos.z - D.pos.z) < 45)) this.bolt(D, D.from, false);
+      if (D.state !== 'flee' && D.state !== 'hide' && D.state !== 'drive' && this.deer.some((o) => o !== D && o.state === 'flee' && o.t > 0.25 + (D.graze % 0.4) && Math.hypot(o.pos.x - D.pos.x, o.pos.z - D.pos.z) < 45)) this.bolt(D, this.deer.find((o) => o.state === 'flee' && o.from)?.from || null, false);
       if (D.state === 'bedded') {
         if (dist < fear * 1.1 || g.fire.nearest < 150) { this.bolt(D, null); g.audio?.flush?.(D.pos, P.pos); }
         // (up again to feed as the day goes over, one and then the rest)
@@ -384,7 +384,7 @@ export class Fauna {
         else if (D.t > 8 && dist > fear * 1.6) { D.state = active ? 'graze' : 'bedded'; D.t = 0; }
       } else if (D.state === 'hide') {
         // flat in the grass, not a hair moving, till everything has gone by; or till you all but tread on it
-        if (dist < 2) this.bolt(D, null);
+        if (dist < 2 || g.fire.nearest < 150) this.bolt(D, null);
         else if (dist < 7 && !D.told) { D.told = true; g.learn?.('fawn', { x: D.pos.x, y: D.pos.y + 0.2, z: D.pos.z }); if (!this.fawnSaid) { this.fawnSaid = true; g.toast('A fawn, flat in the grass, spots and dead leaves all one. It does not so much as blink. The doe will be watching you.'); } }
         else if (D.t > 25 && dist > 18 && !M) { D.state = 'graze'; D.t = 0; const o = this.deer.find((q) => q.state === 'graze' && q.m.userData.kind === 'doe'); if (o) D.yaw = Math.atan2(o.pos.x - D.pos.x, o.pos.z - D.pos.z); }
       } else if (D.state === 'drive') {
@@ -610,7 +610,7 @@ export class Fauna {
     if (B.grp) { B.grp.x = B.pos.x; B.grp.z = B.pos.z; }
     const dx = P.pos.x - B.pos.x, dz = P.pos.z - B.pos.z, dist = Math.hypot(dx, dz);
     const toP = Math.atan2(dx, dz);
-    B.t += dt;
+    B.t += dt; if (B.den && B.state !== 'den') { B.den = null; this.den = null; }   // (woken, it is gone from that den: it does not lie down there again behind you)
     let spd = 0, want = B.yaw; const ate = B.eat; B.eat = false;
     const fireNear = g.safeRadiusAt(P.pos.x, P.pos.z) > 0 || g.fire.nearest < 60;
     switch (B.state) {
@@ -655,7 +655,7 @@ export class Fauna {
         // a coyote nipping in behind it while it eats; or any of them near her cubs: round, and at it
         if (this.pack.mode !== 'off') {
           const Q = this.nearCoyote(B.pos), kd = this._kd, cub = B.cubs > 0 && this.cubs.some((C) => C.state !== 'off' && this.nearCoyote(C.pos) && this._kd < 24);
-          B.crossT = (B.crossT || 0) - dt; if (Q && ((ate || B.eat) && kd < 3 && B.crossT < 0 || (cub && kd < 45))) { B.state = 'drive'; B.t = 0; B.crossT = 16 + Math.random() * 10; B.foe = Q; B.long = cub; g.audio?.bearHuff(B.pos, P.pos); break; }
+          B.crossT = (B.crossT || 0) - dt; if (Q && dist > 24 && ((ate || B.eat) && kd < 3 && B.crossT < 0 || (cub && kd < 45))) { B.state = 'drive'; B.t = 0; B.crossT = 16 + Math.random() * 10; B.foe = Q; B.long = cub; g.audio?.bearHuff(B.pos, P.pos); break; }
         }
         // a sow with her cubs about will not give way at all: come near them and she rears to face you
         const cubNear = B.cubs > 0 && this.cubs.some((C) => C.state !== 'off' && Math.hypot(P.pos.x - C.pos.x, P.pos.z - C.pos.z) < 30);
@@ -676,7 +676,7 @@ export class Fauna {
       }
       case 'drive': {
         // at the coyotes: a short rush, and back to its meat; a sow means it, and they go
-        const Q = B.foe; if (!Q || Q.state === 'off' || B.t > (B.long ? 5 : 0.75) || dist < 9) { B.state = 'forage'; B.t = 2; break; }
+        const Q = B.foe; if (!Q || Q.state === 'off' || B.t > (B.long ? 5 : 0.75) || dist < 16) { B.state = 'forage'; B.t = 2; break; }
         want = Math.atan2(Q.pos.x - B.pos.x, Q.pos.z - B.pos.z); spd = B.long ? 9 : 6.5; if (B.long && hyp(Q.pos, B.pos) < 9 && this.pack.mode !== 'flee') { g.audio?.bearRoar(B.pos, P.pos); this.scatter(); }
         break;
       }
@@ -948,7 +948,8 @@ export class Fauna {
         if (F.landed) F.c.set(C.x, 1, C.z);
         else if (F.t > 20 && cd > 26) { F.landed = true; F.c.set(C.x, 1, C.z); }
         // (while a bear or the pack is on it they walk about a little way off, waiting for what is left)
-        if (F.landed && (this.wild || []).some((w) => Math.hypot(w.A.pos.x - C.x, w.A.pos.z - C.z) < 12)) { const a = C.id * 2.1; F.c.x += Math.sin(a) * 15; F.c.z += Math.cos(a) * 15; }
+        const kept = (this.wild || []).some((w) => Math.hypot(w.A.pos.x - C.x, w.A.pos.z - C.z) < 12), a = C.id * 2.1; F.aside = F.landed ? clamp((F.aside ?? 0) + dt * (kept ? 4 : -1.2), 0, 15) : kept ? 15 : 0;
+        if (F.landed) { F.c.x += Math.sin(a) * F.aside; F.c.z += Math.cos(a) * F.aside; }
       } else {
         if (far > 260 || F.c.y === 0) {
           F.c.set(P.x + (Math.random() - 0.5) * 300, 0, P.z + (Math.random() - 0.5) * 300);
@@ -1030,7 +1031,7 @@ export class Fauna {
         let n = Math.min(7, G.n), np = G.young || 0, na = Math.max(1, G.n - np);
         this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; if (T.kind === 'poult' && this.game.season === 'summer') { if (np <= 0) return; np--; } else { if (na <= 0) return; na--; } n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0;
           // (after dark a flock is up in the trees, a bird or two to a limb, and has been since sundown)
-          if (dusk) { const q = g.hunters?.tree?.(T.pos.x, T.pos.z, 0, 24), b = q && g.hunters.perchAt(q); if (b) { T.pos.set(b.x, g.groundY(b.x, b.z), b.z); T.alt = b.y - T.pos.y; T.yaw = b.yaw; T.state = 'perch'; T.night = true; } }
+          if (dusk) { const q = g.hunters?.tree?.(T.pos.x, T.pos.z, 0, 24), b = q && g.hunters.perchAt(q); if (b) { T.pos.set(b.x, g.groundY(b.x, b.z), b.z); T.alt = b.y - T.pos.y; T.yaw = T.nyaw = b.yaw; T.state = 'perch'; T.night = true; } }
         });
         this.flockG = G; G.live = true; this.game.moment?.("turkeys");
         break;
@@ -1262,7 +1263,7 @@ export class Fauna {
     this.animBeaver(B, dt);
     if (B.state === 'slap') {
       // the tail comes down (a third of a second after it goes up) and it goes down after it
-      if (!B.hit && B.t > 0.34) { B.hit = true; g.audio?.thud?.(); g.audio?.splash?.(); this.alarm(x, z, B.about || P, 110); }
+      if (!B.hit && B.t > 0.34) { B.hit = true; g.audio?.slap?.(B.m.position, P); this.alarm(x, z, B.about || P, 110); }
       if (B.t > 1.15) { B.state = 'off'; B.m.visible = false; B.dive = 90; }
       return;
     }
