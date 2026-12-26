@@ -58,6 +58,7 @@ import { SITE_NAME } from './game/sitenames.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
+import { Tools } from './game/tools.js';
 import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
 window.THREE = THREE; window.G = G; window.OBB = OBB; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
@@ -187,6 +188,7 @@ class Game {
     this.beacons = new Beacons(this);
     this.ui = new UI(this);
     this.debug = new Debug(this);
+    this.tools = new Tools(this);
     this.hotbar = new Hotbar(this);
     this.powers = new Powers(this); // (what you can do to the country while you fly: game/powers.js)
     this.tracks = new Tracks(this.scene);
@@ -815,8 +817,11 @@ class Game {
       else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
       else if (P.crouch && !this.inUnder && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
+    const hint = !this.waterFocus && !this.look && !this.fly && (!best || best.kind === 'resin' || best.kind === 'bark') ? this.tools.hint() : '';
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
-    if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
+    if (climb) this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 });
+    if (hint) { this.ui.prompt(hint + (climb ? ' · Q to climb it' : ''), 'CLICK'); return; }
+    if (climb) { this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
     this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
@@ -1174,7 +1179,7 @@ class Game {
   // How you would light a fire with what you have: a lit torch, a match, or chert struck on steel into char cloth
   ignition() {
     const P = this.player;
-    if (P.torchLit) return 'torch';
+    if (P.torchLit || P.lanternLit) return 'torch'; // (or a twist of leaves lit at the lantern)
     if (this.inv.has('matches')) return 'match';
     if (this.inv.has('chert') && this.inv.has('charcloth') && (this.inv.has('firesteel') || this.inv.has('hatchet'))) return 'flint';
     return null;
@@ -1214,6 +1219,7 @@ class Game {
   }
   toggleTorch() {
     const P = this.player;
+    if (P.lanternLit && !P.torchLit && !P.swimming && this.hotbar.held === 'torch' && P.stats.fuel > 0) { P.useLantern = false; P.torchLit = true; this.toast('You light the torch at the lantern, and put the lantern out.'); this.audio.ignite(); return; }
     if (P.useLantern && this.inv.has('lantern')) { P.useLantern = false; this.toast('Lantern out.'); return; }
     if (P.torchLit) { P.torchLit = false; this.toast('You snuff the torch.'); this.audio.hiss(); return; }
     if (P.swimming) return;
@@ -1243,7 +1249,7 @@ class Game {
     if (!P.thrust()) return;
     const origin = this.camera.position.clone();
     const dir = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
-    if (P.torchLit) this.fauna.thrust(origin, dir);
+    if (P.torchLit) { this.fauna.thrust(origin, dir); this.later(0.15, () => this.tools.touch()); } // (and it lights what it is put to: game/tools.js)
   }
 
   // ===================================================================== sleep
@@ -1661,9 +1667,9 @@ class Game {
       if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
       if (inp.pressed('KeyZ')) this.quickEat();
       if (inp.pressed('KeyX')) this.quickDrink();
-      if (inp.mouseHit[0] && this.locked) this.hotbar.use();
+      if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping)
     }
-    this.hotbar.update(dt);
+    this.hotbar.update(dt); this.tools.update(dt);
 
     const cv = this.caves.length || this.unders.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
     this.inUnder = cv && cv.cave.water && cv.u > -0.6 ? cv : null; this.env.dayIn = this.inUnder ? this.inUnder.cave.dayAt(cv.u) : cv && cv.u > 4 ? 0 : 1;
@@ -1944,6 +1950,7 @@ class Game {
     for (const s of this.lightSources) { const d = P.distanceTo(s.pos); if (d < s.range + 40) cands.push([d, s]); }
     for (const f of this.fires) if (f.burn > 0) { const d = P.distanceTo(f.light.pos); if (d < 60) cands.push([d, f.light]); }
     for (const l of this.fire.lights) cands.push([P.distanceTo(l.pos) * 0.5, l]);
+    for (const l of this.tools.lights) cands.push([P.distanceTo(l.pos), l]);
     for (const l of this.houseFire.lights) cands.push([P.distanceTo(l.pos) * 0.6, l]);
     cands.sort((a, b) => a[0] - b[0]);
     for (let i = 0; i < this.lightPool.length; i++) {

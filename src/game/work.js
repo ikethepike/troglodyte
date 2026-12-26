@@ -204,12 +204,12 @@ export class Work {
     const g = this.game, n = g.inv.count('sticks');
     if (this.sticks < 0) this.sticks = n;
     if (n > this.sticks) {
-      const add = n - this.sticks, dryAdd = Math.min(add, this.dry), wetIn = (add - dryAdd) * (g.hotbar?.held === 'hatchet' ? 0 : this.damp);
+      const add = n - this.sticks, dryAdd = Math.min(add, this.dry), green = Math.min(add - dryAdd, this.green || 0), wetIn = green * 0.5 + (add - dryAdd - green) * (g.hotbar?.held === 'hatchet' ? 0 : this.damp);
       const was = this.wet;
       this.wet = clamp((this.wet * this.sticks + wetIn) / n, 0, 1);
       if (this.wet > 0.45 && was <= 0.45 && !g.sleeping) g.toast('The wood off the ground is wet through. It will smoke and sulk. Dead limbs still on the tree are dry.');
     }
-    this.dry = 0; this.sticks = n;
+    this.dry = 0; this.green = 0; this.sticks = n;
     if (n && g.nearFire(4)) this.wet = Math.max(0, this.wet - el / 240);
     else if (n && (g.env.indoor || g.shelterAt(g.player.pos.x, g.player.pos.z))) this.wet = Math.max(0, this.wet - el / 2400);
     ITEMS.sticks.name = this.wet > 0.55 ? 'Sticks (wet)' : this.wet > 0.25 ? 'Sticks (damp)' : 'Sticks';
@@ -217,6 +217,7 @@ export class Work {
   }
   covered(x, z) { const g = this.game; return !!(g.shelterAt(x, z) || (g.roofedAt ? g.roofedAt(x, z) : g.inside?.(g.indoors, x, z)) || (g.caves?.length && g.caveAt?.(x, z, height(x, z))?.u > 1)); }
   get bare() { return G.uBare.value; } // (how far the woods are out of leaf, for the tools)
+  greenWood(n) { this.green = (this.green || 0) + n; } // (the next n are green, cut from a living tree: wet through with sap)
   dryWood(n) { this.dry += n; } // (the next n sticks to come into the satchel are dry ones)
 
   // ------------------------------------------------------------------ fire and wood

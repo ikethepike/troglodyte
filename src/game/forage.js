@@ -408,6 +408,7 @@ export class Forage {
   throwStone() {
     const g = this.game, P = g.player;
     if (P.thrustT > 0 || P.dead || P.swimming) return;
+    if (!g.inv.has('stone') && (g.focus || g.waterFocus)) { P.thrustT = 0.35; if (g.focus) g.interact(g.focus); else g.drinkOrSnow(); return; } // (an empty hand takes hold of what is in front of it)
     if (!g.inv.has('stone')) { g.toast('Empty hands. A creek stone would give them something to throw.'); return; }
     const s = this.shots.find((q) => !q.on); if (!s) return;
     P.thrustT = 0.35;

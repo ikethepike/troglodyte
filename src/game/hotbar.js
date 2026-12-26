@@ -1,11 +1,13 @@
 // What's in your hands. 1–5 (or the wheel) picks what the right hand holds; a lit torch or
 // lantern moves to the left hand when the right takes a one-handed tool.
-//   torch    – swing it (LMB) to drive animals off; F lights / snuffs
+//   torch    – swing it (LMB) to drive animals off, or put it to leaves, brush, boards or a cold fire to
+//              light them (game/tools.js); F lights / snuffs
 //   lantern  – LMB lights / puts it out; rain won't kill it
-//   hatchet  – LMB chops: deadwood and dead lower limbs for sticks, a blaze in pine bark for
-//              pitch, hemlock boughs, birch bark for tinder; a hole through ice to the water
+//   hatchet  – LMB chops (hold it to go on): fells trees and cuts them up, lops limbs, clears brush,
+//              splits deadwood (game/tools.js); a hole through ice to the water
 //   glasses  – LMB raises the field glasses to your eyes (zoom); Q while raised scouts far further
-//   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js)
+//   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
+//              of what is in front of you
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
@@ -20,9 +22,7 @@ export const SLOTS = [
   { id: 'hands', name: 'Bare Hands' },
   { id: 'line', name: 'Pole & Line', item: 'cordage' },
 ];
-const RESINOUS = new Set(['whitepine', 'pitchpine', 'spruce', 'whitepine_o', 'pitchpine_o', 'spruce_o']);
-const HEMLOCK = new Set(['hemlock', 'hemlock_o']);
-const BIRCH = new Set(['birch', 'birch_o']);
+const CHOP = 0.62, LAND = 0.27; // a stroke of the hatchet, and when in it the bit lands (s)
 
 function icon(id) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -61,26 +61,45 @@ export class Hotbar {
     this.game = game;
     this.held = 'torch';
     this.raise = 0; this.raised = false;
-    this.swingT = 0;
+    this.swingT = 0; this.chopT = 0;
     this.build();
     this.buildUI();
   }
 
   build() {
     const cam = this.game.camera;
-    const WOOD = [0.42, 0.29, 0.17], STEEL = [0.42, 0.42, 0.44], EDGE = [0.75, 0.74, 0.72], SKIN = [0.7, 0.52, 0.38], SLEEVE = [0.34, 0.22, 0.13];
+    const WOOD = [0.42, 0.29, 0.17];
     const BRASS = [0.45, 0.36, 0.18], LEATHER = [0.16, 0.11, 0.08], GLASS = [0.25, 0.32, 0.36];
     const mat = heldMaterial;
     // hatchet in a fist
     const H = [];
     H.push(...gripHand(0.026, { xf: M(0, -0.14, 0) })); // (render/hands.js)
-    H.push(prep(new THREE.CylinderGeometry(0.022, 0.028, 0.62, 7), WOOD, M(0, 0.06, 0)));
-    H.push(prep(new THREE.BoxGeometry(0.05, 0.075, 0.05), STEEL, M(0, 0.34, 0)));           // eye
-    H.push(prep(new THREE.BoxGeometry(0.17, 0.06, 0.022), STEEL, M(0.1, 0.33, 0)));         // cheek
-    H.push(prep(new THREE.BoxGeometry(0.02, 0.12, 0.02), EDGE, M(0.19, 0.33, 0)));          // bit
-    H.push(prep(new THREE.BoxGeometry(0.045, 0.06, 0.045), STEEL, M(-0.045, 0.34, 0)));      // poll
+    // the haft: hickory, oval, bellied forward below the eye and swept back to a fawn's foot at the end
+    const HICK = [0.6, 0.42, 0.24];
+    const hx = (y) => 0.03 * Math.sin((y + 0.36) * 4.2) - 0.012, ring = [[-0.40, 0.034, 0.024], [-0.37, 0.038, 0.026], [-0.31, 0.027, 0.021], [-0.2, 0.026, 0.02], [0, 0.026, 0.02], [0.2, 0.028, 0.02], [0.34, 0.03, 0.019], [0.47, 0.03, 0.018]];
+    const S = 14, hp = [], hi = [];
+    ring.forEach(([y, rx, rz], j) => { for (let k = 0; k < S; k++) { const a = k / S * Math.PI * 2; hp.push((j < 2 ? -0.018 * (2 - j) : 0) + hx(y) - hx(-0.14) + Math.cos(a) * rx, y, Math.sin(a) * rz); if (j) { const q = (j - 1) * S + k, n = (j - 1) * S + (k + 1) % S; hi.push(q, q + S, n, n, q + S, n + S); } } });
+    for (const [j, up] of [[0, 0], [ring.length - 1, 1]]) for (let k = 1; k < S - 1; k++) { const b = j * S; up ? hi.push(b, b + k + 1, b + k) : hi.push(b, b + k, b + k + 1); }
+    const haft = new THREE.BufferGeometry(); haft.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); haft.setIndex(hi); haft.computeVertexNormals();
+    // the head: one forging, drawn as sections from the poll through the eye and the cheeks out to the bit, which
+    // flares down in a beard and is ground bright along its curved edge. [out from the eye, bottom, top, half thickness]
+    const HY = 0.4, sec = [[-0.105, -0.05, 0.048, 0.031], [-0.09, -0.056, 0.054, 0.036], [-0.04, -0.056, 0.054, 0.039], [0.035, -0.055, 0.054, 0.036], [0.075, -0.056, 0.055, 0.025], [0.13, -0.078, 0.062, 0.015], [0.178, -0.112, 0.073, 0.0085], [0.196, -0.12, 0.077, 0.006], [0.212, -0.124, 0.08, 0.0008]];
+    const K = 6, face = (from, to, col) => { // (the edge bows out in the middle; each side smooth, the top and bottom flat)
+      const p = [], pt = (i, k, z) => { const [x, y0, y1, t] = sec[i], v = k / K, bow = Math.max(0, (x - 0.1) / 0.112) * 0.028 * (1 - (2 * v - 1) ** 2); return [x + bow, y0 + (y1 - y0) * v, z * t]; };
+      const quad = (a, b, c, d) => p.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let i = from; i < to; i++) {
+        for (let k = 0; k < K; k++) { quad(pt(i, k, 1), pt(i + 1, k, 1), pt(i + 1, k + 1, 1), pt(i, k + 1, 1)); quad(pt(i, k, -1), pt(i, k + 1, -1), pt(i + 1, k + 1, -1), pt(i + 1, k, -1)); }
+        quad(pt(i, K, 1), pt(i + 1, K, 1), pt(i + 1, K, -1), pt(i, K, -1)); quad(pt(i, 0, 1), pt(i, 0, -1), pt(i + 1, 0, -1), pt(i + 1, 0, 1));
+      }
+      if (from === 0) for (let k = 0; k < K; k++) quad(pt(0, k, 1), pt(0, k + 1, 1), pt(0, k + 1, -1), pt(0, k, -1));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals();
+      return prep(g, col, M(hx(HY) - hx(-0.14), HY, 0, 0, 0, 0, 1.3, 1.3, 1.1), 0.03);
+    };
+    // (the whole axe turned in the fist so the bit looks across and ahead of you: the blade is what you see)
+    const turn = M(0, 0, 0, 0, 2.62, 0), axe = [prep(haft, HICK, null, 0.05), face(0, 6, [0.2, 0.2, 0.215]), face(6, 8, [0.72, 0.72, 0.7]), prep(new THREE.BoxGeometry(0.034, 0.012, 0.007), [0.75, 0.6, 0.38], M(hx(0.47) - hx(-0.14), 0.472, 0))];
+    for (const q of axe) { q.applyMatrix4(turn); H.push(q); }
     this.hatchet = new THREE.Mesh(merge(H, false), mat());
-    this.hatchet.scale.setScalar(0.33);
+    this.hatchet.scale.setScalar(0.4);
     this.hatchet.visible = false;
     cam.add(this.hatchet);
     // field glasses: two brass-and-leather barrels, a hinge, hands either side
@@ -154,7 +173,7 @@ export class Hotbar {
   select(id, quiet = false) {
     if (!this.owned(id)) { if (!quiet) this.game.toast(`You have no ${SLOTS.find((s) => s.id === id).name.toLowerCase()}.`); return; }
     if (this.held === id) return;
-    this.held = id; this.raised = false; this.swingT = 0.25;
+    this.held = id; this.raised = false; this.swingT = 0.25; this.chopT = 0;
     this.game.audio?.rustle?.();
     this.refresh();
   }
@@ -178,38 +197,21 @@ export class Hotbar {
     }
   }
 
+  // the swing: up, over, and the bit lands a quarter of a second in (update)
   chop() {
     const g = this.game, P = g.player;
-    if (!P.thrust()) return;
-    g.audio?.chop?.();
-    P.stats.stamina = Math.max(0, P.stats.stamina - 6);
+    if (this.chopT > 0 || P.dead || g.climbswim.busy) return; // (nor hanging on a trunk, or in the water)
+    if (P.stats.stamina < 4) { if (!(this.winded > g.time)) { this.winded = g.time + 4; g.toast('Your arms are done. Get your wind back.'); } return; }
+    this.chopT = CHOP; this.landed = false;
+    P.stats.stamina = Math.max(0, P.stats.stamina - 4);
+    g.audio?.whoosh?.(false);
+  }
+  land() {
+    const g = this.game;
     const o = g.camera.position, f = new THREE.Vector3(0, 0, -1).applyQuaternion(g.camera.quaternion);
     // something to drive off?
     g.fauna.thrust(o, f);
-    // the nearest trunk in front of you
-    let best = null, bd = 1e9;
-    g.colliders.query(P.pos.x, P.pos.z, 3.2, (c) => {
-      if (c.kind !== 2) return;
-      const dx = c.x - o.x, dz = c.z - o.z, along = dx * f.x + dz * f.z, side = Math.abs(dx * f.z - dz * f.x);
-      const fl = Math.hypot(f.x, f.z) || 1;
-      if (along / fl > 0.2 && along / fl < 2.4 && side / fl < 0.7 && along < bd) { bd = along; best = c; }
-    });
-    if (best) {
-      g.later(0.12, () => g.audio?.thunk?.());
-      best.chops = (best.chops || 0) + 1;
-      if (best.chops % 2) return; // two strokes for every yield
-      const taken = best.taken || 0;
-      if (taken >= 3) { g.toast('There\'s nothing more worth having from this one.'); return; }
-      best.taken = taken + 1;
-      const t = best.t || '';
-      if (t === 'snag') { g.inv.add('sticks', 2); if (Math.random() < 0.5) g.inv.add('tinder', 1); g.toast('Dry, seasoned wood off the dead tree. +2 sticks' + (g.inv.count('tinder') ? ', punk for tinder' : '') + '.'); }
-      else if (RESINOUS.has(t)) { if (taken === 0) { g.inv.add('resin', 1); g.toast('You blaze the bark. Pitch beads up in the cut, thick and sharp-smelling. +1 pine pitch.'); } else { g.inv.add('sticks', 1); g.toast('A dead lower limb. +1 stick.'); } }
-      else if (HEMLOCK.has(t)) { g.inv.add('boughs', 2); g.toast('You lop a few low hemlock boughs. +2 boughs.'); }
-      else if (BIRCH.has(t)) { g.inv.add('tinder', 1); g.toast('Curls of birch bark: it burns even wet. +1 tinder.'); }
-      else { g.inv.add('sticks', 1); g.toast(taken === 0 ? 'Green wood won\'t burn, but there\'s a dead limb low down. +1 stick.' : 'A dead limb. +1 stick.'); }
-      g.ui.update?.(0);
-      return;
-    }
+    if (g.tools.strike()) return; // (a tree, a limb, a log, brush, a board: game/tools.js)
     // ice under the bit?
     for (let d = 1.2; d < 3.2; d += 0.5) {
       const x = o.x + f.x * d, z = o.z + f.z * d, w = waterAt(x, z);
@@ -251,7 +253,7 @@ export class Hotbar {
     p *= 1 - (g.fishedOut?.(spot.x, spot.z) || 0);
     // how many there are to catch: a creek killed out by ash or a hot summer has none, whatever the hour (creek.js)
     const thick = g.creek.thick(spot.x, spot.z); p *= Math.min(1.1, thick * 1.25);
-    this.fishing = true;
+    this.fishing = true; P.thrustT = 0.35; g.audio?.whoosh?.(false);
     g.toast(why || 'You bait the hook with a grub from a rotten log and settle in to wait.');
     g.fadeTo(() => {
       this.fishing = false;
@@ -284,11 +286,16 @@ export class Hotbar {
     this.overlay.style.opacity = r > 0.6 ? (r - 0.6) / 0.4 : 0;
     const bx = P.bobX || 0, by = P.bobY || 0, sw = away * 0.45 + (this.swingT > 0 ? Math.sin(this.swingT / 0.25 * Math.PI) * 0.08 : 0);
     const th = P.thrustT > 0 ? Math.sin((1 - P.thrustT / 0.35) * Math.PI) : 0;
-    // hatchet: a chopping arc
+    // hatchet: drawn back over the shoulder, down hard, a beat bitten into the wood, and back
+    if (this.chopT > 0) {
+      this.chopT = Math.max(0, this.chopT - dt);
+      if (!this.landed && CHOP - this.chopT >= LAND) { this.landed = true; if (this.held === 'hatchet') this.land(); }
+    }
     this.hatchet.visible = this.held === 'hatchet' && !hide;
     if (this.hatchet.visible) {
-      this.hatchet.position.set(0.22 + bx * 0.4, -0.215 + by * 0.3 - sw + th * 0.05, -0.42 - th * 0.12);
-      this.hatchet.rotation.set(-0.25 - th * 1.3 + (1 - th) * 0.2 * (P.thrustT > 0.17 ? -1 : 0), 0.2, 0.3 - th * 0.2);
+      const u = this.chopT > 0 ? CHOP - this.chopT : CHOP, up = smoothstep(0, LAND * 0.6, u) * (1 - smoothstep(LAND * 0.6, LAND, u)), dn = smoothstep(LAND * 0.6, LAND, u) * (1 - smoothstep(LAND + 0.09, CHOP, u));
+      this.hatchet.position.set(0.23 + bx * 0.4 + up * 0.04 - dn * 0.13, -0.235 + by * 0.3 - sw + up * 0.13 + dn * 0.05, -0.44 + up * 0.05 - dn * 0.13);
+      this.hatchet.rotation.set(-0.22 + up * 0.75 - dn * 0.8, 0.12 + dn * 0.15, 0.16 - up * 0.3 + dn * 0.3);
     }
     // glasses: low in the right hand, or up at your eyes
     this.glasses.visible = this.held === 'glasses' && !hide && r < 0.95;

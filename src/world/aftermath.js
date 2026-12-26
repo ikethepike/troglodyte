@@ -24,6 +24,7 @@ export function unstand(g, c, it, o, x, z) {
   it.m.fill(0, o, o + 16); g.chunks.dirty(c);
   for (const col of [...c.colliders]) if (col.kind === 0 && !col.box && Math.hypot(col.x - x, col.z - z) < 0.25) { g.colliders.remove(col); c.colliders.splice(c.colliders.indexOf(col), 1); }
   for (const col of c.limbCols || []) if (col.mat === it.m && col.mo === o) { g.colliders.remove(col); col.r = 0; }
+  c.interact = (c.interact || []).filter((q) => { if (!['bark', 'resin', 'deadwood'].includes(q.kind) || Math.hypot(q.x - x, q.z - z) > 0.05) return true; g.interactables.remove(q); return false; }); // (and what could be peeled or broken off it standing)
 }
 
 export class Aftermath {
@@ -31,6 +32,7 @@ export class Aftermath {
     this.game = game;
     this.fallen = [];   // { cx, cz, t, i, x, z, y, fx, fz, th, day }: trees blown down
     this.floods = [];   // { id, fast, slow, day }: big floods that have gone down
+    this.cleared = [];  // [cx, cz, type, index]: brush cut out of the way (game/tools.js)
     this.live = new Map(); // key -> { mesh, plate, cols } for the fallen trees in loaded chunks
     this.anim = [];     // trees falling right now
     this.stormT = 20; this.peak = null; this.pollT = 0;
@@ -40,10 +42,15 @@ export class Aftermath {
     const n = p.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { col[i * 3] = 0.34; col[i * 3 + 1] = 0.26; col[i * 3 + 2] = 0.18; }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
     this.plateGeo = g;
+    // and what an axe leaves: a stump, bark-sided, its top pale and a little splintered where the hinge tore
+    const s = new THREE.CylinderGeometry(1, 1.18, 1, 12, 1).toNonIndexed(), q = s.attributes.position, sc = new Float32Array(q.count * 3);
+    for (let i = 0; i < q.count; i++) { const top = i >= 72 && q.getY(i - i % 3) > 0 && q.getY(i - i % 3 + 1) > 0 && q.getY(i - i % 3 + 2) > 0, c = top ? [0.82, 0.66, 0.44] : [0.3, 0.23, 0.17]; sc.set(c, i * 3); }
+    for (let i = 0; i < q.count; i++) { const up = q.getY(i) > 0; q.setY(i, up ? 1 + 0.12 * q.getX(i) + (hashf(Math.round(q.getX(i) * 9), Math.round(q.getZ(i) * 9)) - 0.5) * 0.12 : 0); }
+    s.setAttribute('color', new THREE.BufferAttribute(sc, 3)); s.computeVertexNormals(); this.stumpGeo = s;
   }
-  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.anim = []; this.peak = null; }
-  toJSON() { return { fallen: this.fallen, floods: this.floods }; }
-  fromJSON(d) { this.reset(); if (!d) return; this.fallen = d.fallen || []; this.floods = d.floods || []; }
+  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.peak = null; }
+  toJSON() { return { fallen: this.fallen, floods: this.floods, cleared: this.cleared }; }
+  fromJSON(d) { this.reset(); if (!d) return; this.fallen = d.fallen || []; this.floods = d.floods || []; this.cleared = d.cleared || []; }
 
   update(dt) {
     const g = this.game, env = g.env;
@@ -113,6 +120,23 @@ export class Aftermath {
     const L = this.place(best.c, ev, 0.04);
     if (L) this.anim.push({ L, ev, t: 0, th: 0.04 });
     g.audio?.creak?.();
+  }
+  // felled: cut through at the foot, going over toward (fx, fz); r is how thick it is there
+  fell(T, fx, fz, r) {
+    const ev = { cx: T.c.cx, cz: T.c.cz, t: T.t, i: T.i, x: T.x, z: T.z, y: T.y, fx, fz, th: this.restAngle(T, fx, fz), day: this.game.env.day + this.game.env.time, cut: +r.toFixed(3) };
+    this.fallen.push(ev);
+    const L = this.place(T.c, ev, 0.04); if (L) this.anim.push({ L, ev, t: 0, th: 0.04 });
+    this.game.audio?.crash?.();
+    return L;
+  }
+  // a trunk cut up for the fire: only the stump (or the root plate) is left
+  cutUp(L) { L.ev.gone = 1; L.mesh.visible = false; for (const c of L.cols) this.game.colliders.remove(c); L.cols = []; }
+  // brush cut down, and gone for good
+  clearBrush(c, t, i) { this.cleared.push([c.cx, c.cz, t, i]); this.hideBrush(c, t, i); }
+  hideBrush(c, t, i) {
+    const m = c.data.inst[t]?.m, o = i * 16; if (!m || o >= m.length || m[o + 15] === 0) return;
+    const x = m[o + 12], z = m[o + 14]; m.fill(0, o, o + 16); this.game.chunks.dirty(c);
+    c.colliders = c.colliders.filter((q) => { if (q.kind !== 1 || Math.hypot(q.x - x, q.z - z) > 0.25) return true; this.game.colliders.remove(q); return false; });
   }
   // how far over it goes: till the trunk lies on the ground along the fall line (a tree falling downhill goes past level)
   restAngle(T, fx, fz) {
@@ -200,7 +224,7 @@ export class Aftermath {
     const touched = new Set();
     for (const [m, h] of broke) { h.S.fall(m, 'tree', tv(h.f), null); touched.add(h.S); } // (the trunk's own motion where it struck: the physics does the rest)
     for (const S of touched) S.settle('tree');
-    if (broke.size) { g.audio?.crash?.(); if (!A.struck) { A.struck = true; g.tell?.('a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); } }
+    if (broke.size) { g.audio?.crash?.(); if (!A.struck) { A.struck = true; g.tell?.(ev.cut ? 'you dropped a tree across an old house.' : 'a tree came down across an old house in the storm.', 'tree'); g.moment?.('collapse'); } }
     A.w = Math.sqrt(Math.max(0, 2 * KE / I));
     if (held.length) {
       // (what holds it: the tree stops against it, or slows hard if the swing is still breaking things)
@@ -234,7 +258,8 @@ export class Aftermath {
       g.scene.add(m);
       return m;
     };
-    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, mesh: mk(geo, MATS[MAT_OF[ev.t]] || MATS.tree), plate: mk(this.plateGeo, MATS.static), cols: [] };
+    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, mesh: mk(geo, MATS[MAT_OF[ev.t]] || MATS.tree), plate: mk(ev.cut ? this.stumpGeo : this.plateGeo, MATS.static), cols: [] };
+    if (ev.gone) L.mesh.visible = false;
     this.live.set(key, L);
     this.pose(L, ev, th);
     return L;
@@ -247,16 +272,18 @@ export class Aftermath {
     _t.makeTranslation(ev.x, y0, ev.z); _ti.makeTranslation(-ev.x, -y0, -ev.z);
     _m.fromArray(o); _m.elements[3] = _m.elements[7] = _m.elements[11] = 0; _m.elements[15] = 1;
     _m.premultiply(_ti).premultiply(_r).premultiply(_t);
+    // (off its stump: the butt kicks forward as it goes, and comes down beside it)
+    if (ev.cut) { const k = Math.min(1, th / ev.th) ** 2; _m.elements[12] += ev.fx * 0.8 * k; _m.elements[13] += ev.cut * 0.5 * k; _m.elements[14] += ev.fz * 0.8 * k; }
     const a = L.mesh.instanceMatrix.array; _m.toArray(a);
     a[3] = G.uTime.value - 10; a[7] = o[7]; a[11] = 0; // (fully drawn: no pop-in)
     L.mesh.instanceMatrix.needsUpdate = true;
     // the root plate: torn up on edge at the foot, rising with the fall
     const sc = Math.hypot(o[0], o[2]);
-    _m.makeScale(sc, sc, sc); _m.premultiply(_r); _m.premultiply(_t);
+    if (ev.cut) _m.makeScale(ev.cut * 1.04, 0.55, ev.cut * 1.04).setPosition(ev.x, y0 - 0.08, ev.z); else { _m.makeScale(sc, sc, sc); _m.premultiply(_r); _m.premultiply(_t); }
     const b = L.plate.instanceMatrix.array; _m.toArray(b); b[3] = G.uTime.value - 10; b[7] = 0.5; b[11] = 0;
     L.plate.instanceMatrix.needsUpdate = true;
     // lying down: you climb over the trunk (colliders along it, low)
-    if (th >= ev.th - 0.01 && !L.cols.length) {
+    if (th >= ev.th - 0.01 && !L.cols.length && !ev.gone) {
       const len = 9 * sc;
       for (let s = 1.5; s < len; s += 1.2) { const x = ev.x + ev.fx * s, z = ev.fz * s + ev.z, gy = groundAt(x, z); const c = { x, z, r: 0.45 * sc, kind: 0, y0: gy - 1, y1: gy + 0.6 * sc, nat: true }; this.game.colliders.insert(c); L.cols.push(c); }
     }
@@ -271,6 +298,7 @@ export class Aftermath {
   // ------------------------------------------------------------------ a chunk loads: lay its history back on
   applyChunk(c) {
     for (const ev of this.fallen) if (ev.cx === c.cx && ev.cz === c.cz) this.place(c, ev, ev.th);
+    for (const [cx, cz, t, i] of this.cleared) if (cx === c.cx && cz === c.cz) this.hideBrush(c, t, i);
     if (this.floods.length) this.floodDrift(c);
   }
   // The drift a flood left: along each stream through the chunk, out from the bank to where the water
