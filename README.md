@@ -559,7 +559,9 @@ What the companies and the families left. None of it is certain: each has its ow
 - `tools/ruintest.mjs` walks, runs and creeps over them, hauls the cable car over, cuts its cable, and brings a wall down with its vines. `tools/ruinview.mjs` photographs them (`SEED= ONLY= DIST= SEASON=`).
 
 ### Overgrowth (`src/world/overgrowth.js`)
-Creeper, poison ivy, grape and greenbrier start where a wall meets the ground and feel their way up over the members themselves, over the eaves and onto the roof, and the grape hangs down again. Moss thickens on what faces the sky; ferns and seedlings root in stone, earth and rot; briars crowd the foot of the walls. How much depends on how long a place has stood empty, how damp it lies, and luck. Doorways are kept clear.
+Creeper, poison ivy, grape and greenbrier start where a wall meets the ground and feel their way up over the members themselves, over the eaves and onto the roof, and the grape hangs down again. Moss thickens on what faces the sky; ferns and seedlings root in stone, earth and rot; briars crowd the foot of the walls. Doorways are kept clear.
+- **Nothing is placed by hand.** How much grows depends on how long a place has stood empty, how damp it lies and how high. The light and the water there choose the vine (grape wants sun, creeper will take the shade), which way a wall faces decides how much of it is covered, moss is thickest on the north slope of a roof, and fern or bramble has the foot of the wall by the shade. The leaf clusters, strands and moss pads are made from the world's seed.
+- **The same place grows the same way every time**, whatever has been knocked down since: each vine and plant draws on its own stream of chance, over the building as the world made it. `PART=grow node tools/ruintest.mjs` checks all of this.
 - Every piece holds to one member and goes when it does: bring a wall down or burn it and its ivy goes too.
 - It is worked out for each building as you come near (about 1.4 ms a frame at most) and drawn with the woods' leaf shader, so it turns in autumn, drops in winter and takes the snow. `?nogrowth` leaves it off.
 
