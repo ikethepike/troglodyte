@@ -13,7 +13,7 @@ import { TREES, UNDER, ROCKS, GROUND, PICKUPS, MAT_OF, SEASONAL } from './floraD
 //   near    every limb and spray             to about 48 m
 //   light   a fifth of the triangles         to about 120 m
 //   card    a picture of the tree on a quad  beyond (render/impostors.js), every kind of tree in one draw
-// The shrubs that fill the understory have the first two, meeting at half that distance.
+// The shrubs that fill the understory, and the trees long fallen, have the first two, meeting at half that distance.
 // Where two models meet both are drawn for a few metres of distance, one through a stipple and the other through its
 // complement (materials.js vBand): no tree is ever switched, whichever way you walk, and nothing keeps time for it.
 // The nearest chunks are written first, so what hides is drawn before what it hides.
@@ -128,7 +128,7 @@ export class FloraPool {
       if (!geo) continue;
       if (!geo.boundingSphere) geo.computeBoundingSphere();
       const gs = geo.boundingSphere, gy = gs.center.y, gr = gs.radius + Math.hypot(gs.center.x, gs.center.z) + 1;
-      const two = k === 1 && !bare && F.lod1[t]; // (a shrub with a light model of its own)
+      const two = (k === 1 || k === 2) && !bare && F.lod1[t]; // (a shrub, or a fallen tree, with a light model of its own)
       const lightG = k === 0 ? (bare ? F.bare1[t] : F.lod1[t]) || geo : two || geo;
       const NL = this.list(this.lists, t, geo, mat, t, false), ML = k === 0 || two ? this.list(this.lists, t + ':1', lightG, mat, t, false) : null;
       const CL = cast && k < 3 && mat.userData.depth ? this.list(this.casts, t, lightG, mat, t, true) : null;
@@ -151,7 +151,7 @@ export class FloraPool {
           const s = Math.max(Math.abs(m[o + 5]), Math.hypot(m[o], m[o + 2]));
           if (!seen(m[o + 12] + m[o + 4] * gy, m[o + 13] + gy * m[o + 5], m[o + 14] + m[o + 6] * gy, gr * s + d * SLACK + STEP)) continue;
           total++;
-          if (two) { if (d < s1) this.put(NL, m, o, col, q, 2.1); if (d > s0) this.put(ML, m, o, col, q, 2.2); continue; }
+          if (two) { if (d < s1) this.put(NL, m, o, col, q, k === 2 ? mode + 1000 : 2.1); if (d > s0) this.put(ML, m, o, col, q, k === 2 ? mode + 2000 : 2.2); continue; }
           if (k !== 0) { this.put(NL, m, o, col, q, mode); continue; }
           if (d < n1) this.put(NL, m, o, col, q, 0.1);
           if (d > m0 && d < m1) this.put(ML, m, o, col, q, 0.2);

@@ -1019,16 +1019,16 @@ function mossyLog() {
   return g;
 }
 // a windthrown tree: the root plate stood on edge with its soil, the trunk lying out along +x
-function windthrow() {
+function windthrow(lite = false) { // (lite: the same tree from some way off, world/florapool.js)
   const rnd = mulberry32(161);
   const P = [];
   const BARK = [0.4, 0.32, 0.24];
-  P.push(rootPlate(1.5, 161, true).applyMatrix4(M(0, 1.0, 0, 0, 0, -Math.PI / 2))); // (up its trunk is +x now)
+  P.push(rootPlate(1.5, 161, true, lite).applyMatrix4(M(0, 1.0, 0, 0, 0, -Math.PI / 2))); // (up its trunk is +x now)
   // the trunk, broken off at the top, with a few snapped limbs
-  P.push(tube([new THREE.Vector3(-0.15, 1.0, 0), new THREE.Vector3(0.3, 0.98, 0), new THREE.Vector3(1.0, 0.94, 0.02), new THREE.Vector3(5.5, 0.7, 0.15), new THREE.Vector3(11, 0.45, 0.3)], [0.66, 0.54, 0.43, 0.36, 0.28], 9, BARK)); // (flaring into its roots)
+  P.push(tube([new THREE.Vector3(-0.15, 1.0, 0), new THREE.Vector3(0.3, 0.98, 0), new THREE.Vector3(1.0, 0.94, 0.02), new THREE.Vector3(5.5, 0.7, 0.15), new THREE.Vector3(11, 0.45, 0.3)], [0.66, 0.54, 0.43, 0.36, 0.28], lite ? 5 : 9, BARK)); // (flaring into its roots)
   for (let i = 0; i < 4; i++) {
     const x = 4 + i * 1.8, a = rnd() * 6.28;
-    P.push(limb(new THREE.Vector3(x, 0.75 - x * 0.03, 0.1), new THREE.Vector3(x + 0.6, 0.75 + Math.sin(a) * 0.9 + 0.5, Math.cos(a) * 1.1), 0.08, 0.04, 4, BARK));
+    P.push(limb(new THREE.Vector3(x, 0.75 - x * 0.03, 0.1), new THREE.Vector3(x + 0.6, 0.75 + Math.sin(a) * 0.9 + 0.5, Math.cos(a) * 1.1), 0.08, 0.04, lite ? 3 : 4, BARK));
   }
   const g = merge(P, false);
   mossify(g, 0.75, [0.26, 0.31, 0.13], 19);
@@ -1431,6 +1431,7 @@ export function buildFlora() {
   for (const k in bare1) if (bare0[k]) fit(bare1[k], bare0[k]);
   // the shrubs that fill the woods have a light model too (world/florapool.js: past some 24 m)
   LIGHTER = true; for (const [k, fn] of [['rhodo', rhodo], ['laurel', laurelShrub], ['blueberry', blueberry], ['bramble', bramble]]) lod1[k] = fn(); LIGHTER = false;
+  lod1.windthrow = windthrow(true);
   // how tall each species stands (up its trunk: climbing), and how far its limbs reach (for collision queries)
   const dims = {}, reach = {};
   for (const k in lod0) {
