@@ -62,6 +62,10 @@ function roadQuery(x, z) {
   return roadQ;
 }
 let lo = 0, hi = 1;
+// The lake a point is in (-1: none). The company's lake (W.reservoir) stops at its dam: past the plane of it the
+// cells the wall itself stands in are dry ground, eight metres and more below the water behind them.
+const pastDam = (x, z) => { const R = W.reservoir; return (x - R.x) * R.dx + (z - R.z) * R.dz > 0; };
+export function lakeAt(x, z) { const id = W.lakeId[cellIndex(x, z)]; return id >= 0 && W.reservoir && id === W.reservoir.lid && pastDam(x, z) ? -1 : id; }
 // A creek's line runs on into the water it joins, out toward the middle of it. Inside that water it stands at that
 // water's level: left at its own, falling at its own grade from the top of the bank, it hung in the air over a lake or a
 // river. What is left between the bank and there is a last steep run down to it, in a notch of its own.
@@ -69,7 +73,7 @@ function meetWaters() {
   const C = 32, big = new Map(), key = (x, z) => Math.floor(x / C) * 4099 + Math.floor(z / C);
   W.rivers.forEach((r, ri) => { for (const p of r) if (p.w > 0.8 && !p.fall) { const k = key(p.x, p.z), a = big.get(k); if (a) a.push(ri, p); else big.set(k, [ri, p]); } });
   const over = (p, ri) => { // the level of the water a point is inside of, if that is another's and lower
-    const lid = W.lakeId[cellIndex(p.x, p.z)]; if (lid >= 0 && W.lakes[lid].level < p.lvl - 0.3) return W.lakes[lid].level;
+    const lid = lakeAt(p.x, p.z); if (lid >= 0 && W.lakes[lid].level < p.lvl - 0.3) return W.lakes[lid].level;
     let bd = 0, L = Infinity;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const a = big.get(key(p.x + dx * C, p.z + dz * C)); if (a) for (let i = 0; i < a.length; i += 2) { const q = a[i + 1]; if (a[i] === ri || q.w < p.w * 1.2 || q.lvl > p.lvl - 0.3) continue; const d = Math.hypot(q.x - p.x, q.z - p.z) - q.w * 0.95; if (d < bd) { bd = d; L = q.lvl; } } }
     return L;
@@ -113,7 +117,7 @@ export function initWorld(data) {
       const steep = i > 0 ? Math.max(0, (r[i - 1].lvl - p.lvl) / Math.max(0.5, Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z))) : 0;
       p.steep = steep; p.along = along; // (along: as water.js measures it, for a slide dam's breach surge)
       // creeks begin as a seep: the first metres fade in from nothing
-      p.reach = ribbonReach(p.w, p.resp ?? 0.5, steep, p.curv, p.pool) * (r[0].spring || r[0].w > 2 ? 1 : Math.min(1, 0.15 + along / 14)); // (not a river coming in across the edge, or out of a lake)
+      p.reach = ribbonReach(p.w, p.resp ?? 0.5, steep, p.curv, p.pool) * (r[0].spring || r[0].outlet || r[0].w > 2 ? 1 : Math.min(1, 0.15 + along / 14)); // (not a river coming in across the edge, or out of a lake)
     }
   }
   // plunge pools: below each fall the soft rock under the caprock is scoured into a bowl where the
@@ -231,7 +235,7 @@ export function initWorld(data) {
   W.rivers.forEach((r, ri) => {
     const e = r[r.length - 1];
     let rk = null, rl = 0, to = null;
-    const lid = W.lakeId[cellIndex(e.x, e.z)];
+    const lid = lakeAt(e.x, e.z);
     if (lid >= 0) { rk = [0, 0.8, 0]; rl = W.lakes[lid].level; }
     else {
       let best = 1e9;
@@ -256,8 +260,8 @@ export function initWorld(data) {
   lo = 1e9; hi = -1e9;
   for (let k = 0; k < W.H.length; k++) { lo = Math.min(lo, W.H[k]); hi = Math.max(hi, W.H[k]); }
   W.lo = lo; W.hi = hi;
-  const PAD_R = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, spring: 3, overlook: 12, quarry: 24, falls: 10, cave: 6, shelter: 6, ford: 0, bridge: 6, mill: 7, beaver: 0 };
-  const NOFLAT = new Set(['quarry', 'overlook', 'falls', 'cave', 'shelter', 'ford', 'spring', 'bridge', 'beaver']);
+  const PAD_R = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, spring: 3, overlook: 12, quarry: 24, falls: 10, cave: 6, shelter: 6, ford: 0, bridge: 6, mill: 7, beaver: 0, reservoir: 0, splashdam: 0, cokeovens: 13, schoolhouse: 10, tobaccobarn: 7, carbank: 0, fallenbridge: 0, cablecar: 0 };
+  const NOFLAT = new Set(['quarry', 'overlook', 'falls', 'cave', 'shelter', 'ford', 'spring', 'bridge', 'beaver', 'reservoir', 'splashdam', 'carbank', 'fallenbridge', 'cablecar']);
   pads = W.sites.map((s) => ({ x: s.x, z: s.z, r: PAD_R[s.kind] ?? 13, h: s.h, kind: s.kind, flat: !NOFLAT.has(s.kind) }));
   // cave mouths: a notch cut back into the cliff so the passage can open from it
   caveCuts = (W.caves || []).map((c) => ({ ...c }));
@@ -800,7 +804,7 @@ export function sample(x, z, out) {
     const L = W.lakeId;
     let near = -1;
     for (let dj = -1; dj <= 2 && near < 0; dj++) for (let di = -1; di <= 2; di++) { const q = k0 + dj * GRID + di; if (q >= 0 && q < L.length && L[q] >= 0) { near = L[q]; break; } }
-    if (near >= 0) {
+    if (near >= 0 && !(W.reservoir && near === W.reservoir.lid && pastDam(x, z))) {
       const ind = (q) => (L[q] >= 0 ? 1 : 0);
       const lk = (ind(k0) * (1 - fx) + ind(k0 + 1) * fx) * (1 - fz) + (ind(k0 + GRID) * (1 - fx) + ind(k0 + GRID + 1) * fx) * fz;
       const lev = W.lakes[near].level;
@@ -1112,7 +1116,7 @@ function waterAtOwn(x, z) { return waterFrom(waterStatic(x, z), W.flood); }
 function waterStatic(x, z) {
   const o = { x, z, qp: quarryPond(x, z), lake: -1, found: false };
   if (o.qp) return o;
-  const lid = W.lakeId[cellIndex(x, z)];
+  const lid = lakeAt(x, z);
   if (lid >= 0 && height(x, z) < W.lakes[lid].level) { o.lake = lid; return o; }
   const r = riverQuery(x, z);
   // (far out over a flooded bottomland the nearest-reach hash may find nothing: then only a spill can)
@@ -1180,9 +1184,10 @@ export function stageRise(resp, F = W.flood) { return (F.fast || 0) * (1 - resp)
 // where a mouthful of water came from, and how likely it is to make you sick
 export function waterSource(x, z, w) {
   const F = W.flood, high = (F.fast || 0) + (F.slow || 0), dr = W.drought || 0;
-  let kind = 'creek', risk = 0.1, text = 'Cold creek water.';
+  let kind = 'creek', risk = 0.1, text = 'Cold creek water.'; const inLake = w.lake && !w.quarry && !w.pond ? lakeAt(x, z) : -1;
   if (w.quarry) { kind = 'quarry'; risk = 0.08; text = 'Deep, still quarry water. It tastes of stone.'; }
   else if (w.beaver) { kind = 'beaver'; risk = 0.45; text = 'Beaver-pond water. Old-timers called what it gives you beaver fever.'; }
+  else if (inLake >= 0 && inLake === W.reservoir?.lid) { kind = 'lake'; risk = 0.15; text = 'Lake water, cold a foot down. It tastes faintly of iron and drowned leaves.'; }
   else if (w.lake) { kind = 'pond'; risk = 0.25; text = 'Pond water, warm at the top and green at the edges.'; }
   else {
     const r = riverQuery(x, z), riv = W.rivers[r.ri], head = riv && riv[0];
@@ -1204,7 +1209,7 @@ export function waterSource(x, z, w) {
 // standing water at normal flow, cheaply (no bank-crest walk): a channel, a lake, a quarry pond, or
 // ground below the nearest reach's level within its reach. For whole-map passes (the fuel map).
 export function wetAtRest(x, z) {
-  if (W.lakeId[cellIndex(x, z)] >= 0 || quarryPond(x, z)) return true;
+  if (lakeAt(x, z) >= 0 || quarryPond(x, z)) return true;
   const r = riverQuery(x, z);
   if (r.d > 1e8) return false;
   if (r.d < 1.5) return true;
@@ -1212,7 +1217,7 @@ export function wetAtRest(x, z) {
   return dc < reach && height(x, z) < lvl - 0.1;
 }
 export function nearestWaterDist(x, z) {
-  if (W.lakeId[cellIndex(x, z)] >= 0 || quarryPond(x, z)) return 0;
+  if (lakeAt(x, z) >= 0 || quarryPond(x, z)) return 0;
   return riverQuery(x, z).d;
 }
 
@@ -1274,11 +1279,11 @@ export function forestDensity(x, z) {
 // cedar, then a crowded stand of young tulip poplar (chunkWorker).
 export function fieldAt(x, z) {
   let f = 0, age = 0.6, P0 = null, dd0 = 0;
-  for (const P of pads) if (P.kind === 'homestead' || P.kind === 'town' || P.kind === 'ghosttown' || P.kind === 'shack') {
+  for (const P of pads) if (P.kind === 'homestead' || P.kind === 'town' || P.kind === 'ghosttown' || P.kind === 'shack' || P.kind === 'schoolhouse' || P.kind === 'tobaccobarn') {
     const dd = Math.hypot(x - P.x, z - P.z);
     let v;
-    if (P.kind === 'shack') v = (1 - smoothstep(10, 30, dd)) * 0.6;
-    else { const big = P.kind !== 'homestead'; v = (1 - smoothstep(big ? 60 : 28, big ? 140 : 70, dd)) * (P.kind === 'ghosttown' ? 0.7 : 1); }
+    if (P.kind === 'shack' || P.kind === 'schoolhouse') v = (1 - smoothstep(10, 30, dd)) * 0.6;
+    else { const big = P.kind !== 'homestead' && P.kind !== 'tobaccobarn'; v = (1 - smoothstep(big ? 60 : 28, big ? 140 : 70, dd)) * (P.kind === 'ghosttown' ? 0.7 : 1); }
     if (v > f) { f = v; age = P.kind === 'town' ? 0.15 : P.age ?? 0.6; P0 = P; dd0 = dd; }
   }
   _field.f = f; _field.age = age; _field.P = P0; _field.d = dd0;

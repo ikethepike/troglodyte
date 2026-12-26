@@ -20,7 +20,7 @@ export class FloodWreck {
   // (a few each frame while the creek is down; all at once if a flood comes first)
   watch(all = true) {
     const L = this.game.structures.list; this.wq ??= 0; this.wl ??= [];
-    for (let k = 0; this.wq < L.length && (all || k < 6); k++, this.wq++) { const S = L[this.wq], c = S.center; if (nearestWaterDist(c.x, c.z) < S.radius + 45) this.wl.push(S); }
+    for (let k = 0; this.wq < L.length && (all || k < 6); k++, this.wq++) { const S = L[this.wq], c = S.center; if (!S.firm && nearestWaterDist(c.x, c.z) < S.radius + 45) this.wl.push(S); }
     if (this.wq >= L.length) this.wet = this.wl;
   }
   update(dt) {

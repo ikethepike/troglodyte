@@ -29,6 +29,9 @@ import { Forage } from './game/forage.js';
 import { Work } from './game/work.js';
 import { Folk } from './game/folk.js';
 import { Boat } from './game/boat.js';
+import { CableCar } from './game/cablecar.js';
+import { Overgrowth } from './world/overgrowth.js';
+import { Footfall } from './game/footfall.js';
 import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
@@ -54,7 +57,7 @@ import { Wildfire } from './game/wildfire.js';
 import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
 import { UI } from './game/ui.js';
-import { SITE_NAME } from './game/sitenames.js';
+import { siteName } from './game/sitenames.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
@@ -195,6 +198,9 @@ class Game {
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
     this.boat = new Boat(this);     // a johnboat on the big river (game/boat.js)
+    this.cable = new CableCar(this); // a cable car over it, in some worlds (game/cablecar.js)
+    this.overgrowth = new Overgrowth(this); // vines, moss and briars on what was left (world/overgrowth.js)
+    this.footfall = new Footfall(this); // old boards, and your weight on them (game/footfall.js)
     this.folk = new Folk(this);     // other people in the hills: seasonal camps, barter, news (game/folk.js)
     this.hatch = new Hatch(this);   // the evening rise, and the biting insects (render/hatch.js)
     this.snakes = new Snakes(this); // rattlesnakes on the south rocks, copperheads in the leaves (game/snakes.js)
@@ -247,6 +253,7 @@ class Game {
       // rooms and solid structures (walls, flumes, a mill house): no tree grows through one
       const foot = this.indoors.map((f) => [f.x, f.z, f.hx + 0.8, f.hz + 0.8, f.ca, f.sa]);
       for (const a of this.colliders.map.values()) for (const c of a) if (c.box && c.hx > 0.4 && c.hz > 0.15) foot.push([c.x, c.z, c.hx + 0.6, c.hz + 0.6, c.ca, c.sa]);
+      if (this.clearings) foot.push(...this.clearings); // (what is broken open to the sky: world/ruins.js)
       // (and how long each homeplace has stood empty: its old fields grow back by it)
       for (const p of this.folk.place()) foot.push([p.x, p.z, 4.8, 4.8, 1, 0]); // (and the trodden ground of a camp: game/folk.js)
       const ages = W.sites.map((s) => s.age ?? 0.6);
@@ -264,7 +271,7 @@ class Game {
     this.work.init();
     this.folk.init();
     this.snakes.init();
-    this.boat.init();
+    this.boat.init(); this.cable.init(); this.overgrowth.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -502,8 +509,10 @@ class Game {
     }
     return null;
   }
+  // what you are sitting in, if anything: the johnboat, or the cable car
+  get riding() { return this.boat?.aboard ? this.boat : this.cable?.aboard ? this.cable : null; }
   surfaceInfo(x, z, y = 1e9) {
-    if (this.boat?.aboard && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.boat.deckY, onFloor: true, boat: true }; // (you are sitting in it)
+    if (this.riding && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.riding.deckY, onFloor: true, boat: true }; // (you are sitting in it)
     const cv = this.caves.length || this.unders.length ? this.caveAt(x, z, y) : null;
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
     let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
@@ -683,7 +692,7 @@ class Game {
   lookOut(fromTower = false) {
     const P = this.player;
     if (this.look) return this.endLook();
-    if (P.swimming || P.slide || this.boat?.aboard) return;
+    if (P.swimming || P.slide || this.riding) return;
     if (this.env.weather.fog > 0.5) { this.toast('Fog fills everything past arm\'s length. Wait for it to lift.'); return; }
     if (this.inCloud) { this.toast('You are up inside the cloud. Grey on every side. Wait for it to lift, or get down below it.'); return; }
     const tree = fromTower ? null : this.nav.climbableTree(P.pos);
@@ -818,16 +827,16 @@ class Game {
       else if (P.crouch && !this.inUnder && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const hint = !this.waterFocus && !this.look && !this.fly && (!best || best.kind === 'resin' || best.kind === 'bark') ? this.tools.hint() : '';
-    const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
+    const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.riding ? this.nav.climbableTree(P.pos) : null;
     if (climb) this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 });
     if (hint) { this.ui.prompt(hint + (climb ? ' · Q to climb it' : ''), 'CLICK'); return; }
     if (climb) { this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
-    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+    this.ui.prompt(this.riding ? this.riding.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', lake: 'lake', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
   labelFor(o) {
-    const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o); if (wl != null) return wl;
+    const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o) ?? this.cable.label(o); if (wl != null) return wl;
     switch (o.kind) {
       case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone (' + WG.rockName(o.x, o.z) + ')', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
@@ -844,7 +853,7 @@ class Game {
 
   interact(o) {
     if (this.snakes.hand()) return; // (a hand put down beside a snake)
-    if (this.folk.interact(o) || this.work.interact(o) || this.boat.interact(o)) return;
+    if (this.folk.interact(o) || this.work.interact(o) || this.boat.interact(o) || this.cable.interact(o) || this.footfall.interact(o)) return;
     if (o.kind === 'carcass' || o.kind === 'bearbag' || o.kind === 'hangbag') return this.eco.interact(o);
     const P = this.player;
     switch (o.kind) {
@@ -1328,7 +1337,7 @@ class Game {
     const side = Math.sign((best.bx - best.ax) * (P.z - best.az) - (best.bz - best.az) * (P.x - best.ax));
     if (this.bank && side && side !== this.bank) {
       const B = this.player;
-      const how = this.boat?.aboard ? 'you poled the old johnboat over the big river.' : B.swimming ? 'you swam the big river.' : this.surfaceInfo(P.x, P.z, P.y).onFloor ? 'you crossed the big river on a bridge.' : 'you waded the big river at a ford.';
+      const how = this.boat?.aboard ? 'you poled the old johnboat over the big river.' : this.cable?.aboard ? 'you pulled yourself over the big river in a box on a cable.' : B.swimming ? 'you swam the big river.' : this.surfaceInfo(P.x, P.z, P.y).onFloor ? 'you crossed the big river on a bridge.' : 'you waded the big river at a ford.';
       if (!this.crossedOnce) { this.crossedOnce = true; this.tell(how, 'cross'); }
     }
     if (side) this.bank = side;
@@ -1457,7 +1466,7 @@ class Game {
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
-    d.boat = this.boat.toJSON();
+    d.boat = this.boat.toJSON(); d.cable = this.cable.toJSON();
     d.reck = this.reck; d.marks = this.marks || []; d.story = this.story || [];
     store.set(key, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
@@ -1504,7 +1513,7 @@ class Game {
     this.birds.fromJSON(d.birds);
     this.snakes.fromJSON(d.snakes);
     this.folk.fromJSON(d.folk);
-    this.boat.fromJSON(d.boat);
+    this.boat.fromJSON(d.boat); this.cable.fromJSON(d.cable);
     this.story = d.story || [];
     if (d.reck) { this.reck = d.reck; this.reck.lx = P.pos.x; this.reck.lz = P.pos.z; } this.marks = d.marks || [];
     this.titleFire.burn = 0;
@@ -1655,7 +1664,7 @@ class Game {
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
     if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
-    if (inp.pressed('KeyE') && !this.player.slide) { if (this.boat.aboard) this.boat.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
     if (this.look) this.updateLook(dt); else this.glassGaze(dt);
     this.updateGlance(dt);
@@ -1691,7 +1700,7 @@ class Game {
     if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
-    if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); P.update(dt, inp); this.boat.late(); }
+    if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.footfall.update(dt); }
     this.climbswim.update(dt);
     this.powers.update(dt); this.powers.tickFlood(dt);
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
@@ -1709,7 +1718,7 @@ class Game {
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.aftermath.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt);
-    this.structures.update(dt);
+    this.structures.update(dt); this.overgrowth.update();
     this.collapse.update(dt);
     this.floodWreck.update(dt);
     this.houseFire.update(dt); this.roomSmoke.update(); this.weathering.update(dt);
@@ -1889,10 +1898,10 @@ class Game {
     }
     for (const s of W.sites) {
       if (this.discovered.has(s.id)) continue;
-      if (Math.hypot(s.x - P.x, s.z - P.z) < (s.kind === 'ghosttown' ? 110 : s.kind === 'lookout' ? 120 : s.kind === 'falls' ? 70 : s.kind === 'ford' ? 45 : 60)) {
+      if (Math.hypot(s.x - P.x, s.z - P.z) < (s.kind === 'reservoir' ? 95 : s.kind === 'ghosttown' ? 110 : s.kind === 'lookout' ? 120 : s.kind === 'falls' ? 70 : s.kind === 'ford' ? 45 : 60)) {
         this.discovered.add(s.id); this.fixHere();
-        if (s.kind !== 'start') this.toast(SITE_NAME[s.kind], true);
-        const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout' }[s.kind]; if (lesson) this.learn(lesson, { x: s.x, z: s.z });
+        if (s.kind !== 'start') this.toast(siteName(s), true);
+        const lesson = { ford: 'ford', mill: 'dam', beaver: 'dam', cave: 'cave', lookout: 'lookout', overlook: 'lookout', splashdam: 'splashdam', reservoir: 'reservoir' }[s.kind]; if (lesson) this.learn(lesson, { x: s.x, z: s.z });
         if (s.note) this.later(2.5, () => this.toast(s.note));
         if (s.kind === 'overlook') this.later(2.5, () => this.toast('Open rock and a long view. A good place to look out (Q).'));
         if (s.kind === 'quarry') this.later(2.5, () => this.toast(W.ice > 4 ? 'Cut faces of grey stone, and the old pit frozen over, white and silent. How thick is that ice?' : 'Cut faces of grey stone drop into still black water. Mind the edge.'));

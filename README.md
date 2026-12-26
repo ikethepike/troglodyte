@@ -547,6 +547,20 @@ What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumb
 
 Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|slide`), `housefiretest.mjs`, `buildperf.mjs`, `destructionfilm.mjs`.
 
+### Ruins (`src/world/ruinsites.js`, `src/world/ruins.js`, `src/game/footfall.js`, `src/game/cablecar.js`)
+What the companies and the families left. None of it is certain: each has its own lowish chance, and a world may have two or three of these or none of one.
+- **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (The dam itself doesn't break, in a flood or otherwise.)
+- **The splash dam**: log cribs either side of the gap the last flood left, for driving timber down a creek too small to float it.
+- **Bridges**: now and then a small road bridge is out, its stringers in the creek (never one on a wide river), and a swinging bridge lies fallen beside the river. The sound swinging bridge is always there as well.
+- **Coal**: a tipple at some of the mines, and a bank of beehive coke ovens. **A one-room school or a hollow church**, with a graveyard and a bell. **Smaller things**: root cellars, tobacco barns, old cars laid along a creek bank to hold it, and a cable car you haul yourself across the river in.
+- **Your weight counts.** Planks on the old crossings are each as sound as their luck. A soft one creaks. A rotten one snaps, sooner if you run; going over crouched will cross nearly anything. The worst of the log and timber road bridges are rotten in what holds the planks up: they groan, and can go down whole with you on them. (The one swinging bridge only ever loses planks.)
+- `tools/ruintest.mjs` walks, runs and creeps over them, hauls the cable car over, cuts its cable, and brings a wall down with its vines. `tools/ruinview.mjs` photographs them (`SEED= ONLY= DIST= SEASON=`).
+
+### Overgrowth (`src/world/overgrowth.js`)
+Creeper, poison ivy, grape and greenbrier start where a wall meets the ground and feel their way up over the members themselves, over the eaves and onto the roof, and the grape hangs down again. Moss thickens on what faces the sky; ferns and seedlings root in stone, earth and rot; briars crowd the foot of the walls. How much depends on how long a place has stood empty, how damp it lies, and luck. Doorways are kept clear.
+- Every piece holds to one member and goes when it does: bring a wall down or burn it and its ivy goes too.
+- It is worked out for each building as you come near (about 1.4 ms a frame at most) and drawn with the woods' leaf shader, so it turns in autumn, drops in winter and takes the snow. `?nogrowth` leaves it off.
+
 ### The land's history (`worldgen.js` fieldAt, `chunkWorker.js`)
 - **Old fields go back to woods by how long they've stood empty.** Each homeplace's or camp's age (the decay `ageFor` gives its buildings) reaches both threads (`setSiteAges`), and its fields grow back in order:
   - one let go within living memory is broomsedge and blackberry;

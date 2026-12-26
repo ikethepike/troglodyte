@@ -363,7 +363,7 @@ const LEAF_FRAG = /* glsl */`
   #endif
 `;
 
-const BAREK = { tree: 1, bush: 0.3, young: 0.3, tall: 0.75, flora: 0.75 }; // (the laurel and rhododendron are evergreen)
+const BAREK = { tree: 1, vine: 1, bush: 0.3, young: 0.3, tall: 0.75, flora: 0.75 }; // (the laurel and rhododendron are evergreen)
 export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow = true, leaf = false, push = 0) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uPlayer = G.uPlayer;
@@ -857,6 +857,7 @@ export function initMaterials(leafAtlas) {
   MATS.tall = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.12, null, 'tall', true, true, 0.55);
   MATS.bush = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.04, null, 'bush', true, true, 0.45);
   MATS.young = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.04, null, 'young', true, true, 0.45); // (a bush with limbs to bend)
+  MATS.vine = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, null, 'vine', true, true); // (what climbs: world/overgrowth.js)
   MATS.static = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'static');
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);

@@ -161,7 +161,7 @@ export class Debug {
     let drown = 0; for (const fl of g.floors) if (fl.cross) { const w = waterAt(fl.x, fl.z); if (w && w.level > fl.y - 0.02) drown++; }
     add('stepping stones / logs above water', drown === 0, `${drown} walking surfaces under water`, 'warn');
     // 6. lakes don't show on land
-    let lakeLeak = 0; for (const Lk of W.lakes) for (const c of Lk.cells) { const x = -HALF + ((c % GRID) + 0.5) * CELL, z = -HALF + (((c / GRID) | 0) + 0.5) * CELL; for (const [dx, dz] of [[9, 0], [-9, 0], [0, 9], [0, -9]]) { const k2 = cellIndex(x + dx, z + dz); if (W.lakeId[k2] < 0 && height(x + dx, z + dz) < Lk.level - 0.05) lakeLeak++; } }
+    let lakeLeak = 0; for (const Lk of W.lakes) for (const c of Lk.cells) { const x = -HALF + ((c % GRID) + 0.5) * CELL, z = -HALF + (((c / GRID) | 0) + 0.5) * CELL; for (const [dx, dz] of [[9, 0], [-9, 0], [0, 9], [0, -9]]) { const k2 = cellIndex(x + dx, z + dz); if (Lk.dam && (x + dx - W.reservoir.x) * W.reservoir.dx + (z + dz - W.reservoir.z) * W.reservoir.dz > -1) continue; if (W.lakeId[k2] < 0 && height(x + dx, z + dz) < Lk.level - 0.05) lakeLeak++; } }
     add('lake shores above water', lakeLeak === 0, `${lakeLeak} shore samples below lake level`, 'warn');
     // 7. roads keep a wagon grade and stay out of the water
     let maxG = 0, wetRoad = 0, gAt = '';

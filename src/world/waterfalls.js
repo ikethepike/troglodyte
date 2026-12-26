@@ -95,7 +95,8 @@ export function buildWaterfalls(game) {
   const veilMat = new THREE.ShaderMaterial({ vertexShader: VEIL_V, fragmentShader: VEIL_F, uniforms: veilU, side: THREE.DoubleSide });
   const foamMat = new THREE.ShaderMaterial({ vertexShader: FOAM_V, fragmentShader: FOAM_F, uniforms: veilU });
   // the creek's stage-rise coefficients at the lip and in the pool below (shared with the water and waterAt)
-  const kAt = (f) => { let lip = null, bd = 1e9, pool = null; for (const r of W.rivers) for (let i = 0; i < r.length - 1; i++) { if (!r[i].fall) continue; const d = Math.hypot(r[i].x - f.x, r[i].z - f.z); if (d < bd) { bd = d; lip = r[i]; pool = r[i + 1]; } }
+  const kAt = (f) => { if (f.dam === 'company') { const r = W.rivers.find((q) => q[0].outlet), p = r?.[0]; if (p) return [[0, 0.8, 0], [p.kf || 0, p.ks || 0, p.kd || 0], p]; } // (a lake's lip)
+    let lip = null, bd = 1e9, pool = null; for (const r of W.rivers) for (let i = 0; i < r.length - 1; i++) { if (!r[i].fall) continue; const d = Math.hypot(r[i].x - f.x, r[i].z - f.z); if (d < bd) { bd = d; lip = r[i]; pool = r[i + 1]; } }
     return lip ? [[lip.kf || 0, lip.ks || 0, lip.kd || 0], [pool.kf || 0, pool.ks || 0, pool.kd || 0], pool] : [[0, 0, 0], [0, 0, 0], null]; };
   for (const f of W.falls || []) {
     const rnd = mulberry32(Math.floor(f.x * 7 + f.z * 3) >>> 0);
