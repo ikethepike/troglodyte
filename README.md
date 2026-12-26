@@ -40,7 +40,7 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 - **Phone or tablet:** put a finger down and hold it to fly. Where it lands is the centre of a floating stick (a ring shows it); slide from there to steer, gently near the centre and harder further out, eased so the view never jerks. Speed builds while you hold, slower near the ground and quicker high up. A second finger brings you to a hover to look about. The ☰ button opens the menu with its settings.
 - **Limits:** the camera never goes into the ground (the highest ground around it, so a steep bank doesn't clip the view) or under water. It stays inside the map and below 450 m over the ground.
 - **While you fly** hunger, cold and the random events wait, and the survival HUD steps aside.
-- **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–7 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down). **Time** runs the clock while held, and **Season** turns the year. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
+- **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–8 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down); aimed at the company dam, it breaks it. **Time** runs the clock while held, and **Season** turns the year. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
 - **On a touch screen** the game starts on light settings. Walking needs a keyboard, so the title offers flying only.
 
 ### The satchel, the bench and the journal
@@ -395,7 +395,7 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
 - **Lying over what was there.** For these, `sample()` lays the slide's ground over everything shaped after it: the road bed, the track bed, the levelled yard and the creek's channel. The toe heaps over them, and the chute takes them away; the road's ruts and the ballast are no longer drawn there.
 - **Slide dams.** Where a toe crossed a creek, the heap fills the valley floor from side to side. It is a ridge 2.5–5.5 m over the creek where it comes out from under the heap, with faces at 1:2.5, reaching across until the valley sides stand above it (measured at siting). A dam on a floor too broad for that gets none, and the creek goes round the toe.
   - **The pond:** found by a flood over a 4 m grid of the ground about the dam, from the creek above to the lowest way out below, run a few rows a frame. It is drawn as a lake's still sheet at its own rising level, and is water in `waterAt`: it can be drunk from, waded, swum and frozen over. It never stands over a homeplace, a crossing or ford, a road, the track or your camp: it rises no higher than a hand under the lowest of them in its basin. In a flood the creek running into it stands over the pond's own level, and there `waterAt` gives the creek's water, as is drawn.
-  - **The break-out:** a surge runs down that one stream in the game's water and in the water shader alike (`uSurge`), its front moving on, falling off with distance and as the pond empties.
+  - **The break-out:** the pond's own volume goes down the valley, over the ground if you are near (`loose.js`), by the creek's reaches if you are not (`hydrology.js`).
   - **The ponds made:** on the worlds measured, 2.7–5.4 m deep over about a fifth of a hectare in the narrow valleys, smaller or none elsewhere.
 - **A slide going while you watch.**
   - **The new build:** the chunks it crosses are built again in the workers with it in them, and held back until it settles. A worker lays the plants out on the ground as it was, then lets the ground go under them: it takes away what stood on the chute, re-seats or tilts what rides the toe, and adds the slide's debris after everything else. So every tree, rock and stick outside the slide keeps its place and its index, and things picked up, blown-down trees and deadwood keep their names.
@@ -557,7 +557,7 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 
 ### Ruins (`src/world/ruinsites.js`, `src/world/ruins.js`, `src/game/footfall.js`, `src/game/cablecar.js`)
 What the companies and the families left. None of it is certain: each has its own lowish chance, and a world may have two or three of these or none of one.
-- **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (The dam itself doesn't break, in a flood or otherwise.)
+- **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (A big flood into it for several minutes brings it down: see [each creek its own flood](#each-creek-its-own-flood-srcgamehydrologyjs-rainfieldjs-srcrenderlocalwaterjs).)
 - **The splash dam**: log cribs either side of the gap the last flood left, for driving timber down a creek too small to float it.
 - **Bridges**: now and then a small road bridge is out, its stringers in the creek (never one on a wide river), and a swinging bridge lies fallen beside the river. The sound swinging bridge is always there as well.
 - **Coal**: a tipple at some of the mines, and a bank of beehive coke ovens. **A one-room school or a hollow church**, with a graveyard and a bell. **Smaller things**: root cellars, tobacco barns, old cars laid along a creek bank to hold it, and a cable car you haul yourself across the river in.
@@ -596,11 +596,11 @@ Creeper, poison ivy, grape and greenbrier start where a wall meets the ground an
 - **Storms bring trees down.** In a strong wind, every half minute to minute and a half a tree goes over somewhere near you: a dead stem most often, a big one in the open sometimes.
   - It creaks, leans, falls downwind faster and faster, and stays down, lying along the slope with its root plate torn up on edge: a shallow pan of earth with the great roots running out across its underside, forking, and sticking out past the torn rim where they snapped (`world/roots.js`; old windthrows, blowdowns, slides, logjams and the log over a creek have the same).
   - You climb over it. Its leaves brown over the next days.
-- **Floods leave their mark.** When a big flood has gone down by half, it leaves:
-  - a wrack line of drift (sticks, leaves and combed-flat grass) along the highest reach of the water, found with `waterAt` at the flood's crest;
+- **Floods leave their mark**, each creek its own. When a creek that was well up has gone down by half, the flood leaves along it:
+  - a wrack line of drift (sticks, leaves and combed-flat grass) along the highest reach of the water, found with `waterAt` at that creek's own crest;
   - logjams stranded on the bars inside the bends of the smaller streams.
 
-  Later floods wash the oldest drift away.
+  Later floods wash the oldest drift away: three to a creek.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
 ### The trains (`src/game/train.js`)
@@ -683,6 +683,13 @@ Shacks are board-and-batten, tar-paper, small log cabins or half collapsed, with
 Coal camps are rows of identical company houses with a company store and a church.
 
 Caves open under a limestone bluff: a dark mouth beneath a rock lintel, fallen blocks in front, and a passage going into the dark (see *Under the ground*).
+
+### The wind and the hills (`src/game/terrainwind.js`)
+The weather has one wind for the range. What blows on you, carries your scent and drives a fire is that wind as the country bends it, on a 32 m grid.
+- **Over and round:** a flow that keeps its volume, faster over the ridges and turned along the hollows, weaker in the lee. It is solved once for each axis and added up for any direction.
+- **The hills' own:** on a clear still day air goes up the slopes and the valleys, and at night it drains down them. The clock on the HUD gives the wind where you stand.
+- **A fire's draught:** a big fire draws air in from all sides.
+- Tools: `windtest.mjs` (no browser), `airtest.mjs`.
 
 ### Weather (`src/render/environment.js`)
 
@@ -853,6 +860,27 @@ A road passing beside a millpond or beaver pond keeps its bed above the pond's w
 A creek's mouth keeps its own size, not the size of the river it joins, and cuts down to that river's level if it would otherwise hang above it. The big river keeps a river's gradient where it enters across the map edge, cutting a gorge into ground that hasn't been worn down to it.
 
 **Gorges.** A waterfall retreats upstream through the caprock and leaves a slot below it: for a distance set by its drop, the creek runs between walls that stand sheer from just beyond its edge up to the ground they cut through, fading out where it rejoins its valley. Where the big river had to be cut down through ground not yet worn to it (its water gap), it runs between walls too. The strata then step the walls into ledges and the rock shading draws them (`worldgen.js` sample).
+
+### Each creek its own flood (`src/game/hydrology.js`, `rainfield.js`, `src/render/localwater.js`)
+The flood stages above are the range's as a whole. Each stream keeps how far it stands from them, so even rain leaves the range as it was, and a storm over one hollow brings up one creek.
+- **Where it rains:** a thunderstorm is a few drifting cells some 700 m across (`RainField`), so one hollow has a cloudburst while the next stays dry. A front's rain falls everywhere alike. The windward side of a hill gets more of both.
+- **What goes by it:** snow lying, how damp the woods are to a fire, sparks and lightning, the soil that lets a hillside go, a fish trap, the evening rise and the mill wheels all go by the rain or the creek where they are, not by where you stand or the range's average.
+- **Down the valley:** streams are cut into reaches of about 45 m, each a store that empties into the next in the time the water takes to cross it. A crest passes you, goes on down, and flattens as other water joins it.
+- **The same in the shader:** each point's stage goes to the water shader in a small texture, by the rule `riseAt` uses, so the water drawn is the water you wade in.
+- Tools: `hydrotest.mjs` (no browser), `stormtest.mjs` (`PART=audit` for the drawn water).
+
+### Loose water (`src/game/shallow.js`, `loose.js`)
+What a slide dam, a beaver dam, a jam or the company dam lets go within about 600 m of you runs over the ground itself. Further off, or while you sleep, it goes down the creek by reaches.
+- **The solver:** the shallow-water equations in finite volumes (an HLL solver over a stepped bed), on the lattice the ground is drawn on (1.67 m), in chunk-sized squares and only where there is water. It runs on the CPU. Its bed is the ground, or a creek's own surface where that is higher, so with nothing let loose it costs nothing.
+- **It goes where the ground lets it:** over the banks, round a house, into a hollow and out. You wade in it, it pushes you, and it works on buildings as any flood does. What leaves the loaded ground goes back to the creeks.
+- **It moves the bed:** fast water digs, slack water lays down gravel. The change is kept in the ground (`setScour`), in the workers and in the save.
+- Tools: `shallowtest.mjs` (no browser: volume kept, a pool at rest, a dam break's speed), `loosetest.mjs`.
+
+### Jams, bars and the company dam (`src/game/jams.js`, `bedload.js`)
+- **Jams:** in high water drift lodges against a road bridge and the creek ponds behind it. Then the jam goes, or the bridge does, with the pond behind it. Kind and age decide how much water a bridge holds.
+- **Bars and pools:** as a flood near you goes down, the bed is worked over once: bars on the insides of bends and where the creek slackens, the outsides and the steeps dug out, by up to about a third of a metre. The next flood works over what the last one left, so a bed comes to a shape and stays there. A stream's course does not move.
+- **The company dam** weeps, then fails, if a big flood goes into it for several minutes. The lake drains down the valley, the spillway runs dry, and most of its bed is dry ground after. In flight, the Flood power aimed at the dam brings it down.
+- Tools: `jamtest.mjs` (`PART=bridge|dam|bed`).
 
 ### Forest (`src/world/chunkWorker.js`, `src/world/flora.js`)
 

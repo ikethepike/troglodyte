@@ -2,7 +2,7 @@
 // lip, churning foam where it lands in the plunge pool, and drifting spray. The ledge, the ring of cliff
 // and the pool are carved into the ground itself (worldgen.js sample(): the amphitheatre).
 import * as THREE from 'three';
-import { W, groundAt } from './worldgen.js';
+import { W, riseOf, riseK, groundAt, floodAt } from './worldgen.js';
 import { G } from '../render/materials.js';
 import { mulberry32 } from '../util/noise.js';
 
@@ -10,11 +10,11 @@ const VEIL_V = /* glsl */`
 // aKt / aKb: the stage-rise coefficients of the creek at the lip and of the pool below (worldgen riseK);
 // aOff: the unit direction across the fall, times -1..1 across the veil (a flood widens it)
 attribute vec3 aKt, aKb, aOff;
-attribute float aBurn; uniform float uFlash, uFlashB, uFlood, uDrought;
+attribute vec2 aDev; uniform float uFlash, uFlood, uDrought;
 varying vec2 vUv; varying vec3 vW;
 void main(){
-  vUv = uv; float uF = uFlash + aBurn * max(uFlashB - uFlash, 0.0); // (bare ground above it: game/runoff.js)
-  float rt = uF * aKt.x + uFlood * aKt.y - uDrought * aKt.z, rb = uF * aKb.x + uFlood * aKb.y - uDrought * aKb.z;
+  vUv = uv; // (aDev: how far the creek itself stands from the range's flood, at the lip and in the pool: tellFalls)
+  float rt = uFlash * aKt.x + uFlood * aKt.y - uDrought * aKt.z + aDev.x, rb = uFlash * aKb.x + uFlood * aKb.y - uDrought * aKb.z + aDev.y;
   vec3 p = position + aOff * max(rt, 0.0) * 3.0;
   p.y += mix(rb, rt, uv.y);
   vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -51,9 +51,9 @@ void main(){
   gl_FragColor = vec4(c * min(1.0, litBy(vW)), 1.0);
 }`;
 const FOAM_V = /* glsl */`
-attribute vec3 aKb; attribute float aBurn; uniform float uFlash, uFlashB, uFlood, uDrought;
+attribute vec3 aKb; attribute vec2 aDev; uniform float uFlash, uFlood, uDrought;
 varying vec2 vUv; varying vec3 vW;
-void main(){ vUv = uv; vec3 p = position; p.y += (uFlash + aBurn * max(uFlashB - uFlash, 0.0)) * aKb.x + uFlood * aKb.y - uDrought * aKb.z; // (rides the pool's stage)
+void main(){ vUv = uv; vec3 p = position; p.y += uFlash * aKb.x + uFlood * aKb.y - uDrought * aKb.z + aDev.y; // (rides the pool's stage)
   vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FOAM_F = /* glsl */`
 uniform float uTime; varying vec2 vUv; varying vec3 vW;
@@ -91,13 +91,13 @@ void main(){ vec2 d = gl_PointCoord - 0.5; if (dot(d, d) > 0.25) discard; gl_Fra
 export function buildWaterfalls(game) {
   const out = [];
   const scene = game.scene;
-  const veilU = { uTime: G.uTime, uFlow: { value: 0 }, uFrozen: { value: 0 }, uFlash: G.uFlash, uFlashB: G.uFlashB, uFlood: G.uFlood, uDrought: G.uDrought, uAmb: G.uAmb, uTorchP: G.uTorchP };
+  const veilU = { uTime: G.uTime, uFlow: { value: 0 }, uFrozen: { value: 0 }, uFlash: G.uFlash, uFlood: G.uFlood, uDrought: G.uDrought, uAmb: G.uAmb, uTorchP: G.uTorchP };
   const veilMat = new THREE.ShaderMaterial({ vertexShader: VEIL_V, fragmentShader: VEIL_F, uniforms: veilU, side: THREE.DoubleSide });
   const foamMat = new THREE.ShaderMaterial({ vertexShader: FOAM_V, fragmentShader: FOAM_F, uniforms: veilU });
   // the creek's stage-rise coefficients at the lip and in the pool below (shared with the water and waterAt)
-  const kAt = (f) => { if (f.dam === 'company') { const r = W.rivers.find((q) => q[0].outlet), p = r?.[0]; if (p) return [[0, 0.8, 0], [p.kf || 0, p.ks || 0, p.kd || 0], p]; } // (a lake's lip)
+  const kAt = (f) => { if (f.dam === 'company') { const r = W.rivers.find((q) => q[0].outlet), p = r?.[0]; if (p) return [[0, 0.8, 0], [p.kf || 0, p.ks || 0, p.kd || 0], p, null]; } // (a lake's lip)
     let lip = null, bd = 1e9, pool = null; for (const r of W.rivers) for (let i = 0; i < r.length - 1; i++) { if (!r[i].fall) continue; const d = Math.hypot(r[i].x - f.x, r[i].z - f.z); if (d < bd) { bd = d; lip = r[i]; pool = r[i + 1]; } }
-    return lip ? [[lip.kf || 0, lip.ks || 0, lip.kd || 0], [pool.kf || 0, pool.ks || 0, pool.kd || 0], pool] : [[0, 0, 0], [0, 0, 0], null]; };
+    return lip ? [[lip.kf || 0, lip.ks || 0, lip.kd || 0], [pool.kf || 0, pool.ks || 0, pool.kd || 0], pool, lip] : [[0, 0, 0], [0, 0, 0], null, null]; };
   for (const f of W.falls || []) {
     const rnd = mulberry32(Math.floor(f.x * 7 + f.z * 3) >>> 0);
     let dx = f.x2 - f.x, dz = f.z2 - f.z;
@@ -106,7 +106,7 @@ export function buildWaterfalls(game) {
     const drop = f.top - f.bottom, hw = Math.max(0.35, f.w * 0.95);
     const reach = Math.min(1.6, 0.25 + f.w * 0.35) + drop * 0.04;
     // the veil: leaves the lip nearly flat and curves down (a free-falling sheet)
-    const S = 10, pos = [], uv = [], idx = [], kt = [], kb = [], ao = [], [KT, KB, poolP] = kAt(f);
+    const S = 10, pos = [], uv = [], idx = [], kt = [], kb = [], ao = [], [KT, KB, poolP, lipP] = kAt(f);
     // the ledge is the ground, drawn on a lattice that can't stand truly vertical: each row of the veil
     // clears the drawn face (out from the lip until the ground across the veil lies below it)
     let clear = 0.15;
@@ -134,7 +134,7 @@ export function buildWaterfalls(game) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('aKt', new THREE.Float32BufferAttribute(kt, 3)); g.setAttribute('aKb', new THREE.Float32BufferAttribute(kb, 3)); g.setAttribute('aOff', new THREE.Float32BufferAttribute(ao, 3));
     g.setIndex(idx);
-    g.setAttribute('aBurn', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+    g.setAttribute('aDev', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
     const veil = new THREE.Mesh(g, veilMat);
     scene.add(veil);
     // plunge pool: churning foam where the water lands
@@ -142,10 +142,10 @@ export function buildWaterfalls(game) {
     const pr = hw * 1.5 + 1.2;
     const fg = new THREE.PlaneGeometry(pr * 2, pr * 2); fg.rotateX(-Math.PI / 2); fg.translate(bx, f.bottom + 0.06, bz);
     fg.setAttribute('aKb', new THREE.Float32BufferAttribute(new Array(fg.attributes.position.count).fill(KB).flat(), 3));
-    fg.setAttribute('aBurn', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count), 1));
+    fg.setAttribute('aDev', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count * 2), 2));
     const foam = new THREE.Mesh(fg, foamMat);
     scene.add(foam);
-    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, reach, pr, dx, dz, pool: poolP, blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
+    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, reach, pr, dx, dz, pool: poolP, lip: lipP, dev: [0, 0], blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
     if (f.dam) {
       // a dam's spillway: the structure itself is built with the dam (landmarks.js)
       const N = 120, sg = new THREE.BufferGeometry(), seed = new Float32Array(N * 4);
@@ -174,8 +174,19 @@ export function buildWaterfalls(game) {
   return { list: out, veilU };
 }
 
-export function updateWaterfalls(F, flood, camPos, ice = 0) {
-  F.veilU.uFlow.value = Math.min(1.5, flood);
+// each fall told how its own creek stands (game/runoff.js), against the range's flood that the shaders know
+export function tellFalls(F) {
+  for (const R of F.list) {
+    const d = [R.lip, R.pool].map((p) => (p ? riseOf(p) - riseK(p.kf || 0, p.ks || 0, p.kd || 0) : 0)); if (Math.abs(d[0] - R.dev[0]) + Math.abs(d[1] - R.dev[1]) < 0.002) continue;
+    R.dev = d; for (const m of [R.veil, R.foam]) { const at = m.geometry.attributes.aDev, a = at.array; for (let i = 0; i < a.length; i += 2) { a[i] = d[0]; a[i + 1] = d[1]; } at.needsUpdate = true; }
+  }
+}
+// one with nothing going over it any more (the company's dam gone: jams.js), or with it again
+export function dryFall(R, dry) { if (!!R.dry === dry) return; R.dry = dry; R.veil.visible = R.foam.visible = !dry; if (dry) R.spray.visible = false; }
+export function updateWaterfalls(F, dt, camPos, ice = 0) {
+  // (one sheet's quickness for them all: the nearest one's, by how its own creek runs)
+  let n = null, nd = 1e9; for (const f of F.list) { const d = Math.hypot(f.x - camPos.x, f.z - camPos.z); if (d < nd && !f.dry) { nd = d; n = f; } }
+  const q = n && (n.lip || n.pool), A = q ? floodAt(q.ri, q.ix) : W.flood, v = Math.min(1.5, (A.fast || 0) + (A.slow || 0) + (A.e || 0)); F.veilU.uFlow.value += (v - F.veilU.uFlow.value) * Math.min(1, dt * 2);
   F.veilU.uFrozen.value += ((ice > 9 ? 1 : 0) - F.veilU.uFrozen.value) * 0.01;
-  for (const f of F.list) f.spray.visible = F.veilU.uFrozen.value < 0.5 && Math.hypot(f.x - camPos.x, f.z - camPos.z) < 160;
+  for (const f of F.list) f.spray.visible = !f.dry && F.veilU.uFrozen.value < 0.5 && Math.hypot(f.x - camPos.x, f.z - camPos.z) < 160;
 }

@@ -58,16 +58,17 @@ export class SnowField {
     const s = this.acc; this.acc = 0; this.step(s);
   }
   step(dt) {
-    const E = this.env, w = E.weather, d = this.d, n = N * N, wet = w.rain > 0.05 ? w.rain : 0;
+    const E = this.env, w = E.weather, d = this.d, n = N * N, fall = E.region ? E.region.rain : w.rain, RF = E.rainField, any = fall > 0.05;
     // the air by height (a cold night's hollow can be colder than the slope over it)
     const B = 48, span = Math.max(1, W.hi - W.lo), T = this.T ||= new Float32Array(B + 1);
     let warm = -99; for (let b = 0; b <= B; b++) { T[b] = E.tempAt(W.lo + span * b / B); warm = Math.max(warm, T[b]); }
-    if (!this.mean && !(wet && Math.min(...T) < 0.8)) { this.melt = 0; this.share = 0; return; }
+    if (!this.mean && !(any && Math.min(...T) < 0.8)) { this.melt = 0; this.share = 0; return; }
     if (this.day !== E.day) { this.day = E.day; this.suns(); }
     const glaze = E.syn?.phase === 'warmfront' && E.season === 'winter' && (E.syn.strength ?? 0) > 0.75, sky = E.dayFactor * (1 - w.cloud * 0.75);
     let gone = 0, share = 0;
     for (let k = 0; k < n; k++) {
-      const t = T[clamp(Math.round((this.y[k] - W.lo) / span * B), 0, B)], snows = wet && t < 0.8 && !(glaze && t > -3.5);
+      const wet = !any ? 0 : RF ? fall * RF.read(RF.m, -HALF + (k % N + 0.5) * CELL, -HALF + (((k / N) | 0) + 0.5) * CELL) : fall; // (as much as falls there)
+      const t = T[clamp(Math.round((this.y[k] - W.lo) / span * B), 0, B)], snows = wet > 0.03 && t < 0.8 && !(glaze && t > -3.5);
       if (snows) { share++; d[k] = Math.min(TOP, d[k] + wet * dt / 160 * (1 - this.ever[k] * 0.35)); }
       if (d[k] > 0) {
         const m = (Math.max(0, t - 0.5) * (0.6 + (this.sun[k] - 0.5) * 0.8) + sky * this.sun[k] * (1 - this.can[k] * (0.35 + 0.5 * this.ever[k] / (this.can[k] + 0.01))) * Math.max(0, t + 3) * 0.45 + (snows ? 0 : wet * Math.max(0, t) * 0.6)) * dt / 1400;

@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, setScour, useScour, scourNode, scourAt, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -175,7 +175,8 @@ function weights(e, x, z, W) {
   }
 }
 
-function buildChunk(cx, cz) {
+function buildChunk(cx, cz) { useScour(false); try { return layChunk(cx, cz); } finally { useScour(true); } } // (laid out as it stood before loose water had been over it, so nothing else moves)
+function layChunk(cx, cz) {
   const seed = (cx * 73856093) ^ (cz * 19349663) ^ 0x5bd1e995;
   const rnd = mulberry32(seed);
   const x0 = cx * CHUNK, z0 = cz * CHUNK;
@@ -948,6 +949,18 @@ function buildChunk(cx, cz) {
     slideDebris(liveHere);
   }
 
+  { // ---- what loose water has dug out and laid down (game/loose.js): the ground moved under all that, and what grew where it dug gone with it
+    const NS = SEG + 1, P = terr.pos, C = terr.col, Q = terr.nrm, D = new Float32Array(NS * NS); let any = false;
+    for (let j = 0; j < NS; j++) for (let i = 0; i < NS; i++) if ((D[j * NS + i] = scourNode(cx * SEG + i, cz * SEG + j))) any = true;
+    if (any) {
+      for (let q = 0; q < NS * NS; q++) { const d = D[q]; if (!d) continue; P[q * 3 + 1] += d; const k = Math.min(0.8, Math.abs(d) * 2.2), G3 = d > 0 ? [0.5, 0.46, 0.39] : [0.33, 0.27, 0.2]; for (let n = 0; n < 3; n++) C[q * 3 + n] = C[q * 3 + n] * (1 - k) + G3[n] * k; }
+      const yy = (i, j) => P[(Math.max(0, Math.min(SEG, j)) * NS + Math.max(0, Math.min(SEG, i))) * 3 + 1];
+      for (let j = 0; j < NS; j++) for (let i = 0; i < NS; i++) { if (![0, -1, 1, -NS, NS].some((o) => D[j * NS + i + o])) continue; const w = i > 0 && i < SEG ? 2 : 1, v = j > 0 && j < SEG ? 2 : 1, a = (yy(i - 1, j) - yy(i + 1, j)) / w, b = (yy(i, j - 1) - yy(i, j + 1)) / v, l = Math.hypot(a, LSP, b), q = (j * NS + i) * 3; Q[q] = a / l; Q[q + 1] = LSP / l; Q[q + 2] = b / l; }
+      for (const t of ALL_TYPES) { const m = B[t].m, tree = TREES_SET.has(t); for (let o = 0; o < m.length; o += 16) { if (m[o + 15] === 0) continue; const d = scourAt(m[o + 12], m[o + 14]); if (!d) continue; if (!tree && !ROCKS_SET.has(t) && Math.abs(d) > 0.18) m.fill(0, o, o + 16); else if (!tree || d < 0) m[o + 13] += d; } }
+      for (let q = 0; q < colliders.length; q += 6) if (colliders[q + 3] === 0) { const d = scourAt(colliders[q], colliders[q + 1]); if (d) { colliders[q + 4] += d; colliders[q + 5] += d; } }
+    }
+  }
+
   // ---- everything on the ground set to it: tilted with it, let down onto it (settle.js; what has colliders was set as it was laid)
   for (const t in SETTLE) { const Bk = B[t]; if (!Bk) continue; for (let n = 0, N = Bk.m.length / 16; n < N; n++) settle(Bk, t, n, Gd); }
 
@@ -989,6 +1002,8 @@ self.onmessage = (ev) => {
   if (d.type === 'geo') { GEO = d.geo; return; }
   if (d.type === 'foot') { setFootprints(d.list); if (d.ages) setSiteAges(d.ages); return; }
   if (d.type === 'slides') { setSlides(d.list); return; }
+  if (d.type === 'scour') { setScour(d.list); return; }
+  if (d.type === 'lake') { const L = WORLD.lakes[d.lid]; L.full = d.full; L.level = d.level; return; } // (the company's, gone: game/jams.js)
   if (d.type === 'cracks') { setCracks(d.list); return; }
   if (d.type === 'chunk') {
     const { msg, transfer } = buildChunk(d.cx, d.cz);

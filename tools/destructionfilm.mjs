@@ -106,10 +106,10 @@ const SHOTS = {
       const B = (WG.W().roadBridges || []).map((B) => ({ B, w: WG.waterAt(B.x, B.z) })).filter((q) => q.w && q.B.kind !== 'girder' && q.B.kind !== 'pony').sort((a, b) => (a.B.deck - a.w.level) - (b.B.deck - b.w.level))[0]; if (!B) return null;
       let S = null; game.structures.near(B.B.x, B.B.z, 3, (T) => { if (!S || T.radius < S.radius) S = T; }); const c = S.center; window.__BR = S; game.env.time = 0.45;
       const r = WG.riverRaw(c.x, c.z), ri = r.ri, along = WG.W().rivers[ri][r.i].along;
-      window.__surge = { ri, a0: Math.max(0, along - 150), amp: 4.5 };
+      window.__surge = { ri, a0: Math.max(0, along - 80), amp: 4.5 };
       return { cap: 'The creek comes down', sub: 'a slide dam has broken upstream: the water works the deck loose, plank by plank, and takes it', dur: 18, trees: false,
         keys: [__orbit(c, 1.35, 17, 3, 0), __orbit(c, 1.45, 15, 2.6, 0)],
-        start: 'const Q = window.__surge, t0 = performance.now(); window.__sg = setInterval(() => { const t = (performance.now() - t0) / 1000, front = Q.a0 + 70 * t, A = Q.amp * (1 - Math.min(1, Math.max(0, (t - 12) / 8))); if (t > 22) { WG.setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); } else { WG.setSurge({ ri: Q.ri, a0: Q.a0, a1: front, amp: A, L: 600 }); G.uSurge.value.set(Q.ri, Q.a0, front, A); G.uSurgeL.value = 600; } }, 50);', at: 0.5 };
+        start: 'const Q = window.__surge, R = WG.W().rivers[Q.ri]; let i = R.findIndex((p) => p.along >= Q.a0); if (i < 1) i = 1; game.loose.release(Q.ri, i, R[i].x, R[i].z, R[i].w + 3, Q.amp * 1600, 12);', at: 0.5 };
     } },
   ],
   b: [

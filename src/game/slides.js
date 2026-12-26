@@ -14,7 +14,7 @@
 // nothing else changes.
 import * as THREE from 'three';
 import { setCracks, crackList } from '../world/worldgen.js';
-import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, setSurge, riseK, riverRaw } from '../world/worldgen.js';
+import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, riseOf, riverRaw } from '../world/worldgen.js';
 import { slideShape, slideDist } from '../world/slides.js';
 import { TREES, MAT_OF } from '../world/floraDefs.js';
 import { MATS, G } from '../render/materials.js';
@@ -78,6 +78,7 @@ export class Slides {
     const g = this.game, env = g.env;
     const frozen = (env.valleyTemp ?? 5) < -1;
     if (!frozen) { const target = clamp((env.rainAccum || 0) / 4.2, 0, 1.3), tau = target > this.soil ? 1300 : 4000; this.soil += (target - this.soil) * Math.min(1, dt / tau); }
+    if (!frozen && (this.soakT = (this.soakT || 0) + dt) > 10) { this.soak(this.soakT); this.soakT = 0; }
     let woke = null;
     for (const D of this.dams) woke = this.tickDam(D, dt) || woke;
     if (this.bev) this.stepBreach(dt);
@@ -94,24 +95,29 @@ export class Slides {
     return woke;
   }
 
+  // the soil's water at a place: the range's, and what more or less has soaked in there (block by block: a storm wets the hollow it falls on)
+  soilAt(x, z) { return this.soil + (this.own ? this.game.env.rainField.read(this.own, x, z) : 0); }
+  soak(dt) {
+    const D = this.game.runoff?.hydro?.da; if (!D) return; const O = this.own ||= new Float32Array(D.length), up = 1 - Math.exp(-dt / 1300), dn = 1 - Math.exp(-dt / 4000);
+    for (let k = 0; k < O.length; k++) { const t = clamp(D[k] / 4.2, -1, 1.3); O[k] += (t - O[k]) * (Math.abs(t) > Math.abs(O[k]) ? up : dn); }
+  }
   // ------------------------------------------------------------------ when one goes
   // Only the wettest spells soak it through (a few days in a wet year); then about three a day across the
   // whole range, several times that on a burn: a couple a year in all. Most go far off and are only heard.
   consider() {
-    const wet = this.soil - 0.68;
-    if (wet <= 0) return null;
     const sites = W.slideSites || [], k0 = Math.floor(Math.random() * Math.max(1, sites.length));
     for (let n = 0; n < sites.length; n++) {
       const k = (k0 + n) % sites.length;
       if (this.gone.some((q) => q.k === k)) continue;
-      const S = sites[k], rate = 0.004 * Math.min(1, wet / 0.12) ** 2 * (this.burned(S) ? 5 : 1);
+      const S = sites[k], wet = this.soilAt(S.x, S.z) - 0.68; if (wet <= 0) continue;
+      const rate = 0.004 * Math.min(1, wet / 0.12) ** 2 * (this.burned(S) ? 5 : 1);
       if (Math.random() < rate && this.clear(S)) return this.go(k);
     }
     return null;
   }
   // The director's choice, when the ground is soaked through: a waiting hollow in sight, a fair way off
   goNear(x, z, min = 140, max = 700) {
-    if (this.ev || this.soil < 0.8) return null;
+    if (this.ev || this.soilAt(x, z) < 0.8) return null;
     const sites = W.slideSites || [];
     for (let k = 0; k < sites.length; k++) {
       if (this.gone.some((q) => q.k === k)) continue;
@@ -130,10 +136,10 @@ export class Slides {
   openCracks() {
     const g = this.game, P = g.player.pos, sites = W.slideSites || [];
     this.cracked ||= new Set();
-    const want = new Set(this.soil > 0.76 ? [...this.cracked] : []);
-    if (this.soil > 0.76) {
+    const soaked = (k) => this.soilAt(sites[k].x, sites[k].z) > 0.76, want = new Set([...this.cracked].filter(soaked));
+    {
       const near = [];
-      for (let k = 0; k < sites.length; k++) { if (this.gone.some((q) => q.k === k)) continue; const d = Math.hypot(sites[k].x - P.x, sites[k].z - P.z); if (d < 500) near.push([d, k]); }
+      for (let k = 0; k < sites.length; k++) { if (this.gone.some((q) => q.k === k)) continue; const d = Math.hypot(sites[k].x - P.x, sites[k].z - P.z); if (d < 500 && soaked(k)) near.push([d, k]); }
       near.sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, k]) => want.add(k));
     }
     for (const k of [...want]) if (this.gone.some((q) => q.k === k)) want.delete(k);
@@ -548,7 +554,7 @@ export class Slides {
     return m;
   }
   // all the water that has been backed up since the world was made: behind slides, and behind beavers
-  showPonds() { setPonds([...this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond), ...(this.game.beavers?.ponds() || [])]); }
+  showPonds() { setPonds([...this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond), ...(this.game.beavers?.ponds() || []), ...(this.game.jams?.ponds() || [])]); }
   dropPond(D) {
     D.dead = true;
     if (D.mesh) { this.game.scene.remove(D.mesh); D.mesh.geometry.dispose(); D.mesh = null; }
@@ -560,17 +566,21 @@ export class Slides {
     if (D.dead) return null;
     if (D.job) { if (D.job.next().done) D.job = null; return null; }
     if (D.rec.dam.state === 'breaking') return null;
-    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0, W.flood, q.bg || 0));
+    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseOf(q));
     // the creek's water: its catchment (ha) at its flow now, in game seconds (72 to each of yours)
     const Q = (q.area || 30) * 1.2e-3 * (1 + 12 * wetK), A = this.areaAt(D, D.level);
     if (D.level < D.spill - 0.04) { this.setLevel(D, Math.min(D.spill - 0.04, D.level + Q * 72 * dt / Math.max(A, 40))); if (D.level >= D.spill - 0.05) D.rec.dam.state = 'full'; return null; }
     // spilling over the top, and cutting into it: sooner in high water
     D.fullT += dt;
-    if (this.bev || this.game.beavers?.going) return null; // (one at a time: the other holds a little longer)
+    if (this.bev) return null; // (one at a time: the other holds a little longer)
     if (Math.random() < dt * (1 + 4 * wetK) / (1200 * 1.6)) return this.breakOut(D);
     return null;
   }
   areaAt(D, L) { const h = D.hs; let a = 0, b = h.length; while (a < b) { const m = (a + b) >> 1; if (h[m] < L) a = m + 1; else b = m; } return a * D.res * D.res; }
+  // the water a pond holds between two levels (m³)
+  volume(D, a, b) { if (!D.hs || b <= a) return 0; let v = 0; const n = 6, h = (b - a) / n; for (let k = 0; k < n; k++) v += this.areaAt(D, a + (k + 0.5) * h) * h; return v; }
+  // the creek just below the heap, where its water comes out
+  foot(D) { const r = W.rivers[D.ri], S = liveSlides()[this.gone.indexOf(D.rec)]; let i = D.iDam; while (S && i < r.length - 2 && slideDist(S, r[i].x, r[i].z) < 3) i++; return r[i]; }
   breakOut(D) {
     const g = this.game, P = g.player.pos, r = W.rivers[D.ri], q0 = r[D.iDam], d = Math.hypot(q0.x - P.x, q0.z - P.z);
     D.rec.dam.state = 'broken';
@@ -582,6 +592,7 @@ export class Slides {
     g.audio?.slide?.({ x: q0.x, z: q0.z }, P, d, 7);
     if (g.sleeping || !near.length) {
       S.breach = 1; for (const c of near) g.chunks.refresh(c);
+      g.runoff.pour(D.ri, D.iDam, this.volume(D, D.lvl0, D.level)); // (seen or not, its water goes down the creek)
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D);
       if (g.sleeping) return d < 900 ? 'You wake to a roar of water down the hollow. The slide dam has given way.' : null;
       if (d < 1500) g.toast?.('A roar of water off down the hollow: the slide dam has given way.');
@@ -595,7 +606,7 @@ export class Slides {
       g.chunks.refresh(c, true);
       return { c, idx, base, col0, full: null };
     });
-    this.bev = { D, S, t: 0, T: 26, chunks, a0: q0.along ?? 0, amp: clamp((D.level - D.lvl0) * 0.5, 0.3, 1.6), from: D.level };
+    this.bev = { D, S, t: 0, T: 26, chunks, from: D.level };
     g.toast?.(d < 600 ? 'A roar down the hollow: the slide dam is going! The creek comes down brown and high.' : 'A long roar of water off down the hollow: the slide dam has given way.', d < 600);
     return null;
   }
@@ -611,19 +622,19 @@ export class Slides {
       for (const R of B.chunks) {
         const c = R.c; if (!c.terrain || g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) !== c) continue;
         const pos = c.terrain.geometry.attributes.position;
-        for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q]; pos.setY(v, height(pos.getX(v), pos.getZ(v))); }
+        for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q]; const x = pos.getX(v), z = pos.getZ(v), y = height(x, z); pos.setY(v, y); g.loose.cut(c, v, x, z, y); }
+        g.loose.recut(c);
         this.finishMove(R, b);
       }
       // the pond going down the cut, and its water down the creek
-      this.setLevel(D, Math.max(D.lvl0, B.from - (B.from - D.lvl0) * smoothstep(0.05, 1, p)));
+      const L0 = D.level; this.setLevel(D, Math.max(D.lvl0, B.from - (B.from - D.lvl0) * smoothstep(0.05, 1, p)));
+      const q = this.foot(D); g.loose.release(D.ri, D.iDam, q.x, q.z, q.w + 3, this.volume(D, D.level, L0));
     }
-    const front = B.a0 + 70 * B.t, amp = B.amp * (1 - smoothstep(0.6, 1.8, B.t / B.T));
-    setSurge({ ri: D.ri, a0: B.a0, a1: front, amp, L: 600 }); G.uSurge.value.set(D.ri, B.a0, front, amp); G.uSurgeL.value = 600;
     if (p >= 1 && !B.done) {
       B.done = true; S.breach = 1;
       for (const R of B.chunks) g.chunks.swap(R.c);
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D); D.rec.dam.state = 'broken';
     }
-    if (B.t > B.T * 1.8) { setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); this.bev = null; }
+    if (B.t > B.T * 1.8) this.bev = null;
   }
 }

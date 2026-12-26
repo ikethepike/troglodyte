@@ -80,7 +80,7 @@ export class Blowdown {
       if (d < 0.6 || !this.game.fire.fuelType[k] || this.game.fire.state[k]) continue;
       const gx = (H[k + 1] - H[k - 1]) / (2 * CELL), gz = (H[k + GRID] - H[k - GRID]) / (2 * CELL);
       // (a slope that faces the wind, the shoulder of a ridge, a soaked flat where the roots are shallow)
-      const s = d * 0.8 + clamp(W.tpi[k] / 14, -0.4, 0.8) * 0.7 + clamp(gx * wx + gz * wz, -0.3, 0.6) * 1.3 + W.moist[k] * 0.5 * wet + r * 0.7;
+      const s = d * 0.8 + (away && this.game.env.air ? clamp((this.game.env.air.at(x, z).k - 0.85) * 1.4, -0.4, 0.8) : clamp(W.tpi[k] / 14, -0.4, 0.8)) * 0.7 + clamp(gx * wx + gz * wz, -0.3, 0.6) * 1.3 + W.moist[k] * 0.5 * wet + r * 0.7;
       if (s <= bs) continue;
       if (W.sites.some((q) => Math.hypot(q.x - x, q.z - z) < 130) || (W.rail || []).some((q) => Math.hypot(q.x - x, q.z - z) < 90)) continue;
       if (this.patches.some((q) => Math.hypot(q.x - x, q.z - z) < q.a + 60)) continue;
@@ -109,7 +109,7 @@ export class Blowdown {
     return null;
   }
   blow(wet = 1) {
-    const g = this.game, wv = g.windVec || { x: 1, z: 0 };
+    const g = this.game, a = g.env.airWind, wv = a ? { x: a.x, z: a.y } : g.windVec || { x: 1, z: 0 };
     const P = this.strike(this.now, Math.atan2(wv.x, wv.z) + (Math.random() - 0.5) * 0.4, wet, 170);
     if (!P) return null;
     for (const c of g.chunks.chunks.values()) if (c.state === 'ready') this.applyChunk(c, true);

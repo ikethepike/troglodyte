@@ -109,13 +109,13 @@ export function initWorld(data) {
   const add = (cx, cz, s) => { const k = cx * 100003 + cz; let a = segHash.get(k); if (!a) segHash.set(k, (a = [])); a.push(s); };
   W.segs = [];
   // how far each point's water may spread (the drawn ribbon and waterAt() both read this)
-  for (const r of W.rivers) {
+  for (const [ri, r] of W.rivers.entries()) {
     let along = 0;
     for (let i = 0; i < r.length; i++) {
-      const p = r[i];
+      const p = r[i]; p.ri = ri; p.ix = i; // (which it is, for what asks after a point by itself: riseOf)
       if (i > 0) along += Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z);
       const steep = i > 0 ? Math.max(0, (r[i - 1].lvl - p.lvl) / Math.max(0.5, Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z))) : 0;
-      p.steep = steep; p.along = along; // (along: as water.js measures it, for a slide dam's breach surge)
+      p.steep = steep; p.along = along; // (along: as water.js measures it, for what is laid along a stream)
       // creeks begin as a seep: the first metres fade in from nothing
       p.reach = ribbonReach(p.w, p.resp ?? 0.5, steep, p.curv, p.pool) * (r[0].spring || r[0].outlet || r[0].w > 2 ? 1 : Math.min(1, 0.15 + along / 14)); // (not a river coming in across the edge, or out of a lake)
     }
@@ -816,7 +816,7 @@ export function sample(x, z, out) {
     if (near >= 0 && !(W.reservoir && near === W.reservoir.lid && pastDam(x, z))) {
       const ind = (q) => (L[q] >= 0 ? 1 : 0);
       const lk = (ind(k0) * (1 - fx) + ind(k0 + 1) * fx) * (1 - fz) + (ind(k0 + GRID) * (1 - fx) + ind(k0 + GRID + 1) * fx) * fz;
-      const lev = W.lakes[near].level;
+      const lev = W.lakes[near].full ?? W.lakes[near].level; // (full: as it stood before its dam went, jams.js: the ground is what it was)
       // the shore: kept above the water outside, the bed kept under it inside, blended across a
       // narrow band so the ground never steps (the lake sheet meets it on the shore)
       let hOut = Math.max(h, lev + 0.2 + (0.5 - lk) * 0.8);
@@ -942,6 +942,8 @@ export function sample(x, z, out) {
     road *= 1 - cover; rail *= 1 - cover;
     if (cover > 0) { wet *= 1 - cover; bar *= 1 - cover; pond *= 1 - cover; bedrock *= 1 - cover; if (cover > 0.5) riverD = Math.max(riverD, 2 + cover); }
   }
+  // what loose water has dug out and laid down since the world was made (game/loose.js)
+  if (scourOn && scour.size) h += scourAt(x, z);
   if (out) {
     out.h = h; out.riverD = riverD; out.wet = wet; out.spray = spray; out.bedrock = bedrock; out.moist = m; out.rslope = r.d < 30 ? r.slope : 0; out.rw = r.d < 90 ? r.w : 0;
     out.elev = (h - lo) / (hi - lo);
@@ -952,7 +954,27 @@ export function sample(x, z, out) {
   }
   return h;
 }
-export function height(x, z) { return sample(x, z, null); }
+export function height(x, z) { return loose && loose.list.length ? sample(x, z, null) + looseZ(x, z) : sample(x, z, null); }
+// How far loose water has dug the ground down or built it up, on the ground's own lattice: a chunk's square at a time,
+// each [cx, cz, 48 × 48 heights]. Every thread is given the same (chunkWorker 'scour').
+const scour = new Map(); let scourOn = true; const sk = (cx, cz) => (cx + 512) * 1024 + (cz + 512);
+export function setScour(list) { scour.clear(); for (const [cx, cz, z] of list || []) scour.set(sk(cx, cz), [cx, cz, z]); forgetGround(); }
+export function addScour(cx, cz, z) { const S = scour.get(sk(cx, cz)); if (S) for (let k = 0; k < z.length; k++) S[2][k] = Math.max(-1.8, Math.min(1.5, S[2][k] + z[k])); else scour.set(sk(cx, cz), [cx, cz, z]); forgetGround({ x0: cx * CHUNK - 2, x1: (cx + 1) * CHUNK + 2, z0: cz * CHUNK - 2, z1: (cz + 1) * CHUNK + 2 }); }
+export function scourList() { return [...scour.values()]; }
+export function useScour(on) { scourOn = on; }
+export function scourNode(i, j) { const cx = Math.floor(i / SEG), cz = Math.floor(j / SEG), S = scour.get(sk(cx, cz)); return S ? S[2][(j - cz * SEG) * SEG + i - cx * SEG] : 0; }
+function bilNode(f, x, z) { const gx = x * SEG / CHUNK, gz = z * SEG / CHUNK, i = Math.floor(gx), j = Math.floor(gz), a = gx - i, b = gz - j; return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b; }
+export function scourAt(x, z) { return bilNode(scourNode, x, z); }
+// The loose water itself (game/shallow.js), on the main thread: what it is doing to the ground now, and where it stands
+let loose = null;
+export function setLoose(S) { loose = S; }
+function looseNode(i, j) { const cx = Math.floor(i / SEG), cz = Math.floor(j / SEG), T = loose.tile(cx, cz); return T ? T.z[(j - cz * SEG + 1) * (SEG + 2) + i - cx * SEG + 1] : 0; }
+function looseZ(x, z) { return bilNode(looseNode, x, z); }
+// (over a stream's own water, or on dry ground: the higher of the two is what is drawn, and what you stand in)
+function looseOver(x, z, w) {
+  const q = loose.at(x, z); if (!q || q.h < 0.03 || w && w.level >= q.level - 0.01) return w; const v = Math.hypot(q.vx, q.vz), l = v || 1;
+  return { ...(w || {}), level: q.level, fx: q.vx / l, fz: q.vz / l, speed: 0.5 + v * 0.7, vel: v, w: w?.w ?? 4, ord: w?.ord ?? 1, ice: 0, flood: true, loose: true, lake: false, pond: false };
+}
 // The slides that went while you were here, on top of the world's own (every thread is given the same list:
 // main.js, chunkWorker 'slides'). Each is { ...a site from W.slideSites, age, p }.
 // waiting hollows whose heads have begun to crack (game/slides.js warns of them)
@@ -981,17 +1003,32 @@ function pondAt(x, z) {
   }
   return null;
 }
-// And the flood out of one when it breaks: a rise running down that one stream from the dam, its front moving
-// on, falling off with distance and as the pond empties. { ri, a0 (the dam), a1 (the front), amp, L }, or null.
-// The water shader draws the same rise (materials.js uSurge).
-let surge = null;
-export function setSurge(sg) { surge = sg; }
-export function surgeOn() { return !!surge; }
-export function surgeAt(ri, along) {
-  const S = surge;
-  if (!S || ri !== S.ri || along < S.a0 || along > S.a1) return 0;
-  return S.amp * Math.exp(-(along - S.a0) / S.L) * (1 - smoothstep(S.a1 - 40, S.a1, along));
+// What each stream makes of the range's flood (game/hydrology.js): for every point of every stream how far it stands from
+// W.flood: f the flash, b the flash off bare ground, s the slow swell, and e, metres of water over and above, let go
+// by a dam or a jam on its way down. base: where each stream's points begin. The water shader draws the same (materials.js tLoc).
+let loc = null;
+export function setLocal(H) { const was = loc; loc = H; return was; }
+// the rise (m) of a point of a stream, t of the way from its section i to the next, by its own coefficients
+let fell = null; // (how far a creek's end has gone down with the lake it ran into: jams.js)
+export function setFell(m) { fell = m && m.size ? m : null; }
+export function riseAt(ri, i, t, kf, ks, kd, F = W.flood) { const k = ri * 65536 + i, v = riseUp(ri, i, t, kf, ks, kd, F); return fell && (fell.has(k) || fell.has(k + 1)) ? v - (fell.get(k) || 0) * (1 - t) - (fell.get(k + 1) || 0) * t : v; }
+function riseUp(ri, i, t, kf, ks, kd, F) {
+  const b = burnt ? burnOf(ri, i, t) : 0;
+  if (!loc) return riseK(kf, ks, kd, F, b);
+  const p = loc.base[ri] + i, q = p + 1 < loc.base[ri + 1] ? p + 1 : p, u = 1 - t, F0 = F.fast || 0, S0 = F.slow || 0;
+  const f = Math.min(Math.max(0, F0 + loc.f[p] * u + loc.f[q] * t), Math.max(1.4, F0)), s = Math.min(Math.max(0, S0 + loc.s[p] * u + loc.s[q] * t), Math.max(1.2, S0));
+  const bare = b > 0 ? Math.min(Math.max(f, Math.max(F0, F.bare || 0) + loc.b[p] * u + loc.b[q] * t), Math.max(1.4, f)) : f;
+  return (f + (bare - f) * b) * kf + s * ks - (W.drought || 0) * kd + loc.e[p] * u + loc.e[q] * t;
 }
+// a stream's own flash and swell there, and the water let go into it: { fast, slow, bare, e }
+export function floodAt(ri, i, F = W.flood) {
+  const p = loc && ri >= 0 && W.rivers[ri] ? loc.base[ri] + i : -1, f = Math.max(0, (F.fast || 0) + (p < 0 ? 0 : loc.f[p]));
+  return { fast: f, slow: Math.max(0, (F.slow || 0) + (p < 0 ? 0 : loc.s[p])), bare: Math.max(f, Math.max(F.fast || 0, F.bare || 0) + (p < 0 ? 0 : loc.b[p])), e: p < 0 ? 0 : loc.e[p] };
+}
+// the rise of a point of a stream, itself
+export function riseOf(p, F = W.flood) { return riseAt(p.ri, p.ix, 0, p.kf || 0, p.ks || 0, p.kd || 0, F); }
+// is any stream up at all, whatever the range as a whole is doing?
+export function floodTop() { const F = W.flood; return (F.fast || 0) + (F.slow || 0) + (F.bare || 0) * (W.burnMax || 0) + (loc ? loc.active : 0) + (loose ? loose.list.length : 0); }
 // The ground as it is drawn: the terrain lattice (CHUNK/SEG spacing) with each square split along its
 // (i+1,j)-(i,j+1) diagonal, exactly as the chunk meshes are built. What you stand on, and what things
 // are set on, so feet and trunks meet the drawn ground (height() has detail finer than the lattice).
@@ -1007,8 +1044,8 @@ function latticeH(i, j) {
   if (t === undefined) { if (LH.size >= 400) LH.clear(); LH.set(tk, (t = new Float64Array(2304).fill(NaN))); }
   const o = (j - tj * 48) * 48 + (i - ti * 48);
   let h = t[o];
-  if (h !== h) h = t[o] = height(i * LST, j * LST);
-  return h;
+  if (h !== h) h = t[o] = sample(i * LST, j * LST, null);
+  return loose && loose.list.length ? h + looseNode(i, j) : h;
 }
 // (box: { x0, x1, z0, z1 }: the heights under it, and the water near enough to it that its banks may cross it)
 function forgetGround(box = null) {
@@ -1085,7 +1122,7 @@ function spillFrom(o, F) {
   if (!o.spill) return null;
   SPILL.length = 0;
   for (const q of o.spill) {
-    const stage = q.lvl + riseK(q.kf, q.ks, q.kd, F, burnt ? burnOf(q.s.ri, q.s.i, q.s.fall ? 1 : q.t) : 0) + (surge ? surgeAt(q.s.ri, q.along) : 0);
+    const stage = q.lvl + riseAt(q.s.ri, q.s.i, q.s.fall ? 1 : q.t, q.kf, q.ks, q.kd, F);
     if (o.h >= stage - 0.03) continue;
     SPILL.push({ stage, lvl: q.lvl, cx: q.cx, cz: q.cz, w: q.w, s: q.s, L: q.L, t: q.t, q });
   }
@@ -1100,7 +1137,8 @@ function spillFrom(o, F) {
 // until the ground changes (forgetGround: a slide, a crack). What you stand in and drink from (the player,
 // waterAt itself) is never taken from here.
 const WN = new Map(); let wnN = 0; // (chunk square -> its points; as forgetGround keeps them)
-export function waterNear(x, z) {
+export function waterNear(x, z) { const w = waterNearStill(x, z); return loose && loose.list.length ? looseOver(x, z, w) : w; }
+function waterNearStill(x, z) {
   const qx = Math.round(x * 2), qz = Math.round(z * 2), k = (qx + 16384) * 32768 + (qz + 16384), tk = (Math.floor(qx / 160) + 512) * 1024 + (Math.floor(qz / 160) + 512);
   let t = WN.get(tk);
   if (t === undefined) { if (wnN >= 60000) { WN.clear(); wnN = 0; } WN.set(tk, (t = new Map())); }
@@ -1114,7 +1152,8 @@ export function waterNear(x, z) {
 }
 // (a slide dam's pond, or the creek running into it if that stands higher: in a flood the creek comes in over
 // the pond's own level, and it is the creek's water that is drawn there)
-export function waterAt(x, z) {
+export function waterAt(x, z) { const w = waterStill(x, z); return loose && loose.list.length ? looseOver(x, z, w) : w; }
+function waterStill(x, z) {
   if (ponds.length) {
     const P = pondAt(x, z);
     if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, beaver: P.beaver, ice: W.ice || 0 }; }
@@ -1136,7 +1175,7 @@ function waterStatic(x, z) {
   o.d = r.d; o.w = r.w; o.lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl; o.resp = r.resp; o.slope = r.slope; o.steepV = r.steepV; o.fx = r.fx; o.fz = r.fz; o.ord = r.ord; o.pool = r.pool; o.ri = r.ri; o.ii = r.i; o.bt = fallB ? 1 : r.t;
   o.kf = fallB ? fallB.kf : r.kf; o.ks = fallB ? fallB.ks : r.ks; o.kd = fallB ? fallB.kd : r.kd;
   o.along = found ? (W.rivers[r.ri]?.[r.i]?.along ?? 0) : 0;
-  if (o.d < 1.5) { o.hg = height(x, z); o.ovD = SLO.ovD; return o; } // (SLO: what sample() just found of a slide's toe here)
+  if (o.d < 1.5) { o.hg = height(x, z); o.ovD = SLO.ovD; o.bar = scour.size > 0 && scourAt(x, z) > 0.05; return o; } // (SLO: what sample() just found of a slide's toe here)
   o.h = height(x, z);
   o.spill = spillCands(x, z, o.lvl);
   return o;
@@ -1147,14 +1186,14 @@ function waterFrom(o, F) {
   if (o.qp) return { level: o.qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
   if (o.lake >= 0) return { level: W.lakes[o.lake].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
   const found = o.found, lvl = o.lvl, ri = o.ri, ii = o.ii;
-  const rise = riseK(o.kf, o.ks, o.kd, F, burnt && found ? burnOf(ri, ii, o.bt) : 0) + (surge && found ? surgeAt(ri, o.along) : 0), stage = lvl + rise;
+  const rise = found ? riseAt(ri, ii, o.bt, o.kf, o.ks, o.kd, F) : riseK(o.kf, o.ks, o.kd, F), stage = lvl + rise;
   // (a narrow hollow's banks hold the stage down: the flash off a burn goes by in speed)
   const gush = burnt && found ? gushOf(ri, ii, o.bt, F) : 0, sp = 0.5 + o.slope * 25 + Math.max(0, rise) * 1.4 + gush;
   const rIce = ice * iceOf(o.steepV, o.resp, rise + gush);
   if (o.d < 1.5) {
     const hg = o.hg;
     if (o.pool && hg > stage) return null; // the pond's shore
-    if (o.ovD > 0.3 && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
+    if ((o.ovD > 0.3 || o.bar) && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
     return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : currentVel(stage - hg, o.steepV, rise + gush) * (1 + gush * 0.35) };
   }
   const h = o.h;
@@ -1187,14 +1226,14 @@ export function iceOf(slope, resp, rise = 0) {
 export function riseK(kf, ks, kd, F = W.flood, b = 0) { const f = F.fast || 0; return (b > 0 && F.bare > f ? f + (F.bare - f) * b : f) * kf + (F.slow || 0) * ks - (W.drought || 0) * kd; }
 let burnt = false; // (is any stream's?)
 export function setBurn(max) { burnt = max > 0; W.burnMax = max; }
-function gushOf(ri, i, t, F) { const b = burnOf(ri, i, t); return b * riseK(1, 0, 0, F, b) * 1.1; }
+function gushOf(ri, i, t, F) { const b = burnOf(ri, i, t); return b > 0 ? b * Math.max(0, riseAt(ri, i, t, 1, 0, 0, F)) * 1.1 : 0; }
 function burnOf(ri, i, t) { const r = W.rivers[ri], a = r[i]?.bg || 0, b = r[i + 1]?.bg ?? a; return a + (b - a) * t; }
 // stage rise (m): headwater creeks answer the fast (flash) hydrograph, big rivers the slow flood wave
 export function stageRise(resp, F = W.flood) { return (F.fast || 0) * (1 - resp) * 1.8 + (F.slow || 0) * resp * 3.0 - (W.drought || 0) * (1 - resp) * 0.14; }
 
 // where a mouthful of water came from, and how likely it is to make you sick
 export function waterSource(x, z, w) {
-  const F = W.flood, high = (F.fast || 0) + (F.slow || 0), dr = W.drought || 0;
+  const F = W.flood, near = w.lake || w.ri == null ? F : floodAt(w.ri, w.i), high = (near.fast || 0) + (near.slow || 0) + (near.e || 0), dr = W.drought || 0;
   let kind = 'creek', risk = 0.1, text = 'Cold creek water.'; const inLake = w.lake && !w.quarry && !w.pond ? lakeAt(x, z) : -1;
   if (w.quarry) { kind = 'quarry'; risk = 0.08; text = 'Deep, still quarry water. It tastes of stone.'; }
   else if (w.beaver) { kind = 'beaver'; risk = 0.45; text = 'Beaver-pond water. Old-timers called what it gives you beaver fever.'; }
@@ -1212,7 +1251,7 @@ export function waterSource(x, z, w) {
   }
   if (w.flood || high > 0.5) { risk += 0.25; text = 'Brown with flood silt, and whatever the flood picked up.'; kind = 'flood'; }
   // (off burned ground it runs black, and it is not fit to drink however fast the creek)
-  if (burnt && !w.lake && !w.quarry) { const r = riverQuery(x, z), p = W.rivers[r.ri]?.[r.i]; if (r.d < 1e8 && p && (p.ash || 0) * (0.1 + riseK(1, 0, 0, F, p.bg || 0) * 1.4) > 0.2) { risk += 0.2; kind = 'ash'; text = 'Grey-black with ash off the burn. It tastes of wet char and grits in your teeth.'; } }
+  if (burnt && !w.lake && !w.quarry) { const r = riverQuery(x, z), p = W.rivers[r.ri]?.[r.i]; if (r.d < 1e8 && p && (p.ash || 0) * (0.1 + riseAt(r.ri, r.i, 0, 1, 0, 0, F) * 1.4) > 0.2) { risk += 0.2; kind = 'ash'; text = 'Grey-black with ash off the burn. It tastes of wet char and grits in your teeth.'; } }
   if (dr > 0.4 && kind !== 'spring') { risk += 0.08; text += ' Low and warm in the dry spell.'; }
   return { kind, risk: Math.min(0.8, risk), text };
 }

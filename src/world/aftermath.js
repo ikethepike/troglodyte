@@ -8,7 +8,7 @@
 // as each chunk becomes ready, the way wildfire scars are).
 import * as THREE from 'three';
 import { segObb } from './structure/obb.js';
-import { W, waterAt, groundAt, nearestWaterDist } from './worldgen.js';
+import { W, waterAt, groundAt, nearestWaterDist, setLocal, riverRaw } from './worldgen.js';
 import { settle } from './settle.js';
 import { TREES, MAT_OF, TRUNK_R } from './floraDefs.js';
 import { MATS, DEPTH, G } from '../render/materials.js';
@@ -32,13 +32,13 @@ export class Aftermath {
   constructor(game) {
     this.game = game;
     this.fallen = [];   // { cx, cz, t, i, x, z, y, fx, fz, th, day }: trees blown down
-    this.floods = [];   // { id, fast, slow, day }: big floods that have gone down
+    this.floods = [];   // { id, day, fast, slow, n: [[stream, [section, flash, swell, let go] ...] ...] }: big floods that have gone down, and how high each creek stood in them
     this.cleared = [];  // [cx, cz, type, index]: brush cut out of the way (game/tools.js)
     this.live = new Map(); // key -> { mesh, plate, cols } for the fallen trees in loaded chunks
     this.anim = [];     // trees falling right now
-    this.stormT = 20; this.peak = null; this.pollT = 0;
+    this.stormT = 20; this.crest = new Map(); this.ebb = []; this.ebbT = 0; this.pollT = 0; this.crestT = 0;
   }
-  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.peak = null; }
+  reset() { for (const k of [...this.live.keys()]) this.drop(k); this.fallen = []; this.floods = []; this.cleared = []; this.leaning = []; this.anim = []; this.crest.clear(); this.ebb = []; }
   toJSON() { return { fallen: this.fallen, floods: this.floods, cleared: this.cleared }; }
   fromJSON(d) { this.reset(); if (!d) return; this.fallen = d.fallen || []; this.floods = d.floods || []; this.cleared = d.cleared || []; }
 
@@ -58,17 +58,18 @@ export class Aftermath {
     for (const A of this.anim) this.fall(A, dt);
     this.anim = this.anim.filter((A) => !A.done);
     if (this.driftQ?.length) { const c = this.driftQ.pop(); if (c.state === 'ready' && g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) === c) { c.floodsDone = null; this.applyChunk(c); } }
-    // ---- floods: the stage at its crest; once it has fallen back by half, the flood has left its mark
-    const F = W.flood, stage = Math.max(F.fast || 0, (W.burnMax || 0) > 0.2 ? (F.bare || 0) * W.burnMax : 0) + (F.slow || 0) * 0.8;
-    if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0, bare: F.bare || 0 };
-    if (this.peak && stage < this.peak.stage * 0.5) {
-      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, bare: this.peak.bare, day: env.day });
-      if (this.floods.length > 3) this.floods.shift(); // (later floods wash the older drift away)
-      this.peak = null;
+    // ---- floods: each creek's stage at its crest, reach by reach (a storm brings up one and not the next); once all of it that was up
+    // has fallen back by half, the flood has left its mark there
+    if ((this.crestT -= dt) <= 0) { this.crestT = 0.4; this.crests(); }
+    if (this.ebb.length && ((this.ebbT -= dt) <= 0 || !this.crest.size)) {
+      const n = this.ebb; this.ebb = []; let fast = 0, slow = 0; for (const [, L] of n) for (const q of L) { fast = Math.max(fast, q[1]); slow = Math.max(slow, q[2]); }
+      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, day: env.day, fast, slow, n });
+      // (later floods wash the older drift away: three to a creek)
+      const got = new Map(); for (let k = this.floods.length - 1; k >= 0; k--) { const f = this.floods[k]; if (!f.n) { if (this.floods.length - k > 3) this.floods.splice(k, 1); continue; } f.n = f.n.filter(([ri]) => { const c = (got.get(ri) || 0) + 1; got.set(ri, c); return c <= 3; }); if (!f.n.length) this.floods.splice(k, 1); }
       // (the drift laid chunk by chunk over the next frames, the nearest first: each is a good deal of searching
       // out from the banks for where the crest reached, too much for all the loaded ground in one frame)
       const P = g.player.pos; this.driftQ = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready').sort((a, b) => Math.hypot((b.cx + 0.5) * CHUNK - P.x, (b.cz + 0.5) * CHUNK - P.z) - Math.hypot((a.cx + 0.5) * CHUNK - P.x, (a.cz + 0.5) * CHUNK - P.z));
-      if (nearestWaterDist(g.player.pos.x, g.player.pos.z) < 80) g.toast?.('The water is going down. Drift hangs in the brush along the high-water line.');
+      const near = riverRaw(P.x, P.z).ri; if (n.some(([ri]) => ri === near) && nearestWaterDist(P.x, P.z) < 80) g.toast?.('The water is going down. Drift hangs in the brush along the high-water line.');
     }
     // ---- keep the fallen trees drawn where their chunks are loaded
     if ((this.pollT -= dt) <= 0) {
@@ -316,8 +317,27 @@ export class Aftermath {
     for (const [cx, cz, t, i] of this.cleared) if (cx === c.cx && cz === c.cz) this.hideBrush(c, t, i);
     if (this.floods.length) this.floodDrift(c);
   }
+  crests() {
+    const g = this.game, H = g.runoff?.hydro; if (!H) return; const C = this.crest;
+    for (const A of H.nodes) {
+      const F = g.runoff.at(A.ri, A.m), st = F.fast + F.slow * 0.8 + F.e; let L = C.get(A.ri); if (st < 0.6 && !L?.has(A.m)) continue;
+      if (!L) C.set(A.ri, L = new Map()); const q = L.get(A.m); if (!q) L.set(A.m, { top: st, now: st, v: [A.m, F.fast, F.slow, F.e] }); else { q.now = st; if (st > q.top) { q.top = st; q.v = [A.m, F.fast, F.slow, F.e]; } }
+    }
+    for (const [ri, L] of C) {
+      let down = true; for (const q of L.values()) if (q.now > q.top * 0.5) { down = false; break; } if (!down) continue; C.delete(ri);
+      // (only the reaches it takes to tell it)
+      const all = [...L.values()].map((q) => q.v.map((v, k) => (k ? Math.round(v * 100) / 100 : v))).sort((a, b) => a[0] - b[0]), keep = all.filter((v, k) => { const u = all[k - 1], w = all[k + 1]; return !u || !w || k % 4 === 0 || [1, 2, 3].some((c) => Math.abs(v[c] - u[c]) + Math.abs(v[c] - w[c]) > 0.06); });
+      if (!this.ebb.length) this.ebbT = 8; this.ebb.push([ri, keep]);
+    }
+  }
+  // the streams as they stood at the crest of a flood, for the rules of the water to read (worldgen setLocal)
+  stood(f) {
+    if (!f.n) return null; const M = this.stands ||= new WeakMap(); let X = M.get(f); if (X) return X; const H = this.game.runoff.hydro, z = () => new Float32Array(H.np); X = { base: H.base, f: z(), b: z(), s: z(), e: z(), active: 1 };
+    for (const [ri, L] of f.n) { const o = H.base[ri], end = H.base[ri + 1]; for (let k = 0; k < L.length; k++) { const a = L[k], b = L[k + 1] || a; for (let i = a[0]; i <= (b === a ? Math.min(a[0] + 4, end - o - 1) : b[0]); i++) { const t = b === a ? 0 : (i - a[0]) / (b[0] - a[0]), p = o + i; X.f[p] = X.b[p] = a[1] + (b[1] - a[1]) * t; X.s[p] = a[2] + (b[2] - a[2]) * t; X.e[p] = a[3] + (b[3] - a[3]) * t; } } }
+    M.set(f, X); return X;
+  }
   // The drift a flood left: along each stream through the chunk, out from the bank to where the water
-  // stood at the crest of the flood (waterAt with that flood's stage), a wrack line laid along the flow;
+  // stood at the crest of the flood (waterAt with that creek's stage in it), a wrack line laid along the flow;
   // and on the bars inside the bends of the smaller streams, now and then a logjam.
   floodDrift(c) {
     const done = c.floodsDone || (c.floodsDone = new Set());
@@ -327,10 +347,12 @@ export class Aftermath {
     const save = W.flood;
     for (const f of todo) {
       done.add(f.id);
-      W.flood = { fast: f.fast, slow: f.slow, bare: f.bare };
-      W.rivers.forEach((r, ri) => {
+      // (one out of an old save stood alike everywhere)
+      const X = this.stood(f); W.flood = X ? { fast: 0, slow: 0, bare: 0 } : { fast: f.fast, slow: f.slow, bare: f.bare }; const was = setLocal(X), up = X && new Set(f.n.map(([ri]) => ri));
+      try { W.rivers.forEach((r, ri) => {
+        if (up && !up.has(ri)) return;
         for (let i = 2; i < r.length - 2; i += 3) {
-          const p = r[i];
+          const p = r[i], o = X ? X.base[ri] + i : 0, run = X ? X.f[o] + X.s[o] + X.e[o] : f.fast + f.slow; if (run < 0.3) continue;
           if (p.x < x0 || p.x >= x0 + CHUNK || p.z < z0 || p.z >= z0 + CHUNK || p.pool || p.fall || p.w < 0.7) continue;
           const q = r[i + 1], ux = q.x - p.x, uz = q.z - p.z, ul = Math.hypot(ux, uz) || 1, tx = ux / ul, tz = uz / ul;
           for (const sd of [-1, 1]) {
@@ -346,13 +368,12 @@ export class Aftermath {
             add.wrack.push(x, groundAt(x, z) - 0.02, z, yaw, s, 1, 1);
           }
           // a logjam stranded on the bar of a bend (smaller streams; a few to a kilometre)
-          if (p.w > 1.0 && p.w < 7 && Math.abs(p.curv || 0) > 0.15 && hashf(ri * 7, i, f.id) < 0.1 * Math.min(1.5, f.fast + f.slow)) {
+          if (p.w > 1.0 && p.w < 7 && Math.abs(p.curv || 0) > 0.15 && hashf(ri * 7, i, f.id) < 0.1 * Math.min(1.5, run)) {
             jams.push([p, tx, tz, Math.sign(p.curv || 1)]);
           }
         }
-      });
+      }); } finally { setLocal(was); W.flood = save; }
     }
-    W.flood = save;
     // (stranded on the bar: dry ground now the water is down)
     for (const [p, tx, tz, sd] of jams) {
       // out across the inside of the bend to the first dry ground (the bar's head), and a little beyond

@@ -3,7 +3,7 @@
 //   M then 1..8   — map data layers (geology, drainage, moisture, fuel, forest, temperature, seen, off)
 //   game.audit()  — checks the world against the physical and game rules; returns a report
 //   game.sim(days, season) — runs the atmosphere/hydrology forward and returns a log
-import { W, GEO, GRID, CELL, HALF, CHUNK, SEG, caveHole, tunnelPortals, groundAt, sample, height, waterAt, riseK, riverAt, forestDensity, openAt, trailDist, cellIndex, site, ROCK, bridgeAt } from '../world/worldgen.js';
+import { W, GEO, GRID, CELL, HALF, CHUNK, SEG, caveHole, tunnelPortals, groundAt, sample, height, waterAt, riseK, riseAt, floodAt, riverAt, forestDensity, openAt, trailDist, cellIndex, site, ROCK, bridgeAt } from '../world/worldgen.js';
 
 const ROCKN = ['sandstone', 'shale', 'limestone', 'crystalline'];
 const FUELN = ['none', 'grass', 'leaf litter', 'ridge litter', 'thicket', 'damp cove'];
@@ -66,9 +66,10 @@ export class Debug {
       `  order ${rq.ord}  resp ${f(rq.resp)}  slope ${f(rq.slope, 3)}`,
       `  here: ${w ? `level ${f(w.level, 2)} speed ${f(w.speed)} ice ${f(w.ice, 1)}cm${w.lake ? ' (still)' : ''}` : 'dry ground'}`,
       `  flood fast ${f(F.fast)} bare ${f(F.bare)} slow ${f(F.slow)}  drought ${f(W.drought)}  rainAccum ${f(env.rainAccum)}`,
+      `  this creek: ${((q) => `fast ${f(q.fast)} slow ${f(q.slow)} let go +${f(q.e)}m`)(floodAt(rq.ri, rq.i))}  rain over the range ${f(env.region.rain)} (${env.rainField.cells.length} cells), here ×${f(env.here.rain)}`,
       `── AIR  ${env.kind}  phase ${sy.phase ?? 'event'} ${f(sy.t, 0)}/${f(sy.dur, 0)}s  front ${f(env.front, 1)}°`,
       `  T here ${f(env.tempAt(p.y), 1)}°C  valley ${f(env.valleyTemp, 1)}°C  dryness ${f(env.dryness)}`,
-      `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  terrain×${f(g.terrainWind)}`,
+      `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  here ${f(g.windVec.x)},${f(g.windVec.z)} ×${f(g.terrainWind)}`,
       `  cloud ${f(env.weather.cloud)} rain ${f(env.weather.rain)} storm ${f(env.weather.storm)} fog ${f(env.weather.fog)}`,
       `  snow ${f(env.snowCover)} ice ${f(env.ice, 1)}cm glaze ${f(env.glaze)} frost ${f(env.frost)} moon ${f(env.moonLight)}`,
       `── FIRE  fuel ${FUELN[ft] ?? ft}  moisture ${fire.north ? f(fire.moisture(k)) : '?'}  burning ${fire.burning.size}  nearest ${f(fire.nearest, 0)}m`,
@@ -322,8 +323,8 @@ export class Debug {
     const C = 2, NX = Math.ceil(HALF * 2 / C), top = new Float32Array(NX * NX).fill(-1e4);
     try {
       for (const m of this.game.water) {
-        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array, I = m.geometry.index.array;
-        const sy = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, R = m.geometry.userData.src, I = m.geometry.index.array;
+        const sy = (v) => { const y = P[v * 3 + 1] + (R[v * 2] < 0 ? riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F) : riseAt(R[v * 2], R[v * 2 + 1], 0, K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F)); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
@@ -358,8 +359,8 @@ export class Debug {
         const P = m.geometry.attributes.position.array, FL = m.geometry.attributes.aFlow.array, F2 = m.geometry.attributes.aFlow2.array, I = m.geometry.index.array;
         const B = m.geometry.attributes.aBank.array;
         // exactly as the water shader places the vertex
-        const K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array;
-        const surf = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const K = m.geometry.attributes.aRise.array, R = m.geometry.userData.src;
+        const surf = (v) => { const y = P[v * 3 + 1] + (R[v * 2] < 0 ? riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F) : riseAt(R[v * 2], R[v * 2 + 1], 0, K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F)); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]]) {

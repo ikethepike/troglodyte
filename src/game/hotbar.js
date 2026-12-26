@@ -248,7 +248,7 @@ export class Hotbar {
     const tw = env.valleyTemp;
     p *= (hr > 5 && hr < 8.5) || (hr > 17 && hr < 20.5) ? 1.6 : (hr > 11 && hr < 15.5 && env.season === 'summer') ? 0.55 : 1;
     p *= env.season === 'winter' ? 0.5 : tw > 24 ? 0.6 : 1;                         // warm water holds little oxygen
-    p *= 1 - Math.min(0.7, (g.runoff.at(r.ri, r.i).fast + (W.flood.slow || 0)) * 0.6);   // muddy flood water: they can't see the bait
+    p *= 1 - Math.min(0.7, ((q) => q.fast + q.slow)(g.runoff.at(r.ri, r.i)) * 0.6);   // muddy flood water: they can't see the bait
     p *= env.weather.storm > 0.5 ? 0.5 : env.weather.rain > 0.2 ? 1.25 : 1;       // a light rain washes in food
     p *= 1 - (g.fishedOut?.(spot.x, spot.z) || 0);
     // how many there are to catch: a creek killed out by ash or a hot summer has none, whatever the hour (creek.js)

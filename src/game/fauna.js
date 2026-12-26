@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { resolveCircle } from '../util/spatial.js';
-import { forestDensity, nearestWaterDist, HALF, W, trailDist, openAt, cellIndex, stainAt } from '../world/worldgen.js';
+import { riverRaw, forestDensity, nearestWaterDist, HALF, W, trailDist, openAt, cellIndex, stainAt } from '../world/worldgen.js';
 import { clamp, lerp } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
 // (on the mask layer: the ink pass outlines animals harder and hatches them less - post.js)
@@ -313,7 +313,7 @@ export class Fauna {
     const active = hr < 9.5 || hr > 16.5 || Math.random() < 0.6;
     this.herdT -= dt;
     if (!this.deer.some(alive)) { this.release(); if (this.herdT < 0) { this.herdT = 5 + Math.random() * 8; this.spawnHerd(false); } }
-    const snow = clamp((g.env.snowAt(P.pos.x, P.pos.z) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
+    const snow = clamp((g.env.snowAt(P.pos.x, P.pos.z) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.fast || 0) > 0.6 || ((r) => r.d < 60 && ((q) => q.fast > 0.6 || q.e > 0.15)(g.runoff.at(r.ri, r.i)))(riverRaw(P.pos.x, P.pos.z));
     this.herdN = 0;
     // the last weeks of autumn: two bucks on the same does will try each other
     const y = g.env.year ?? 2.5; this.rutting = y > 2.3 && y < 3;

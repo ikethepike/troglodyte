@@ -170,8 +170,8 @@ export class Wildfire {
 
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
-    const env = this.game.env;
-    const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowAt(-HALF + ((k % GRID) + 0.5) * CELL, -HALF + (((k / GRID) | 0) + 0.5) * CELL) * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
+    const env = this.game.env, x = -HALF + ((k % GRID) + 0.5) * CELL, z = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
+    const base = 0.05 + (1 - env.drynessAt(x, z)) * 0.24 + env.rainAt(x, z) * 0.25 + env.snowAt(x, z) * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
     // the sun itself: litter the light is on dries through the day, and what lies in a ridge's shadow keeps
     // its damp, so a fire works round a mountain with the sun; with the leaves down nothing shades the
     // floor at all, which is why the fire seasons here are the fall and the early spring
@@ -219,19 +219,17 @@ export class Wildfire {
     this.tick += dt;
     if (this.tick >= 0.5 && this.burning.size) {
       const step = this.tick; this.tick = 0;
-      const wind = this.game.windVec || { x: 0, z: 0 };
-      const U = Math.hypot(wind.x, wind.z);
-      const rain = env.precipSnow ? env.weather.rain * 0.6 : env.weather.rain;
+      const all = this.game.windVec || { x: 0, z: 0 }, air = env.air, own = { x: 0, z: 0, k: 1 };
       const toBurnt = [];
       for (const [k, b] of this.burning) {
         // rain shortens the burn and finally drowns it
-        b.t += step * (1 + rain * 4 + env.snowAt(b.x, b.z));
+        b.t += step * (1 + env.rainAt(b.x, b.z) * (env.precipSnow ? 0.6 : 1) * 4 + env.snowAt(b.x, b.z));
         if (b.t > b.life) { toBurnt.push(k); continue; }
         if (this.burning.size > 3500) continue;
         const x = k % GRID, y = (k / GRID) | 0;
         const dens = forestDensity(b.x, b.z) * (1 - (this.game.blowdown?.left(k) || 0) * 0.8); // (a blowdown is a hole in the canopy)
-        // wind at flame height: stronger over ridges, sheltered in coves, slowed by the canopy
-        const Umid = U * (1 - dens * 0.55) * (0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
+        // the wind where it burns (terrainwind.js: over the ridges, along the hollows, in to the fire itself), slowed by the canopy
+        const wind = air ? air.at(b.x, b.z, own) : all, U = Math.hypot(wind.x, wind.z), Umid = U * (1 - dens * 0.55) * (air ? 1 : 0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
         let maxR = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dy) continue;

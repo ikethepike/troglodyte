@@ -70,6 +70,9 @@ export class ChunkManager {
   footprints(list, ages) { for (const w of this.workers) w.postMessage({ type: 'foot', list, ages }); }
   // the landslides that have gone while you were here (game/slides.js): every worker builds with them
   slides(list) { for (const w of this.workers) w.postMessage({ type: 'slides', list }); }
+  lake(L) { for (const w of this.workers) w.postMessage({ type: 'lake', ...L }); }
+  // (what loose water has dug and laid down: game/loose.js)
+  scour(list) { for (const w of this.workers) w.postMessage({ type: 'scour', list }); }
   cracks(list) { for (const w of this.workers) w.postMessage({ type: 'cracks', list }); }
   // chunks asked for before the workers heard of a new slide will come back without it: ask again for those
   // in its way (x0, z0, x1, z1)
@@ -186,7 +189,7 @@ export class ChunkManager {
     for (const o of c.caps || []) this.game.rockTops.remove(o);
     c.caps = [];
     const detail = !!c.detail; if (detail) this.dropDetail(c);
-    c.data = d; c.charred = null; c.greened = null; c.floodsDone = null;
+    c.data = d; c._raw = null; c.charred = null; c.greened = null; c.floodsDone = null;
     this.finalize(c, true);
     if (c.tier) {
       for (const t of [...TREES, ...ROCKS]) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 0, false); }

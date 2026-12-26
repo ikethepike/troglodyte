@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, surgeOn, groundAt, nearestWaterDist, waterNear } from '../world/worldgen.js';
+import { W, floodTop, groundAt, nearestWaterDist, waterNear } from '../world/worldgen.js';
 import { STANDING, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb } from '../world/structure/obb.js';
 
@@ -24,12 +24,12 @@ export class FloodWreck {
     if (this.wq >= L.length) this.wet = this.wl;
   }
   update(dt) {
-    const g = this.game, F = W.flood;
+    const g = this.game;
     for (const R of this.rafts) this.drift(R, dt);
     this.rafts = this.rafts.filter((R) => !R.done);
     // only when the creek is up (a flood, or a breach surge coming down): at its own stage the water that
     // runs past a dock's legs or through a yard's branch is no harm to anything
-    if (F.fast + F.slow + (F.bare || 0) * (W.burnMax || 0) < 0.02 && !surgeOn()) { this.idle = true; if (!this.wet) this.watch(false); return; }
+    if (floodTop() < 0.02) { this.idle = true; if (!this.wet) this.watch(false); return; }
     if (!this.wet) this.watch();
     this.clock += dt;
     if (this.idle) { this.idle = false; for (const S of this.wet) S._fw = this.clock; }

@@ -218,8 +218,8 @@ export class Powers {
       const cur = SKIES[this.sky] ? SKIES[this.sky].name : 'the weather as it comes';
       hint = `Now ${cur}. Click: ${SKIES[(this.sky + 1) % SKIES.length].name}.`;
     } else if (id === 'flood') {
-      const F = W.flood, st = (F.fast || 0) * 0.5 + (F.slow || 0);
-      hint = (st > 1.3 ? 'The rivers are as high as they go.' : st > 0.7 ? 'The rivers are in flood. Click: higher.' : st > 0.25 ? 'The water is up. Click: higher.' : 'The rivers at their ordinary stage. Click: send them up.') + ' Right-click: let them down.';
+      const F = W.flood, st = (F.fast || 0) * 0.5 + (F.slow || 0), R = W.reservoir;
+      if (R && M && !g.jams.dam?.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) hint = 'Click: the company dam goes, and the lake with it.'; else hint = (st > 1.3 ? 'The rivers are as high as they go.' : st > 0.7 ? 'The rivers are in flood. Click: higher.' : st > 0.25 ? 'The water is up. Click: higher.' : 'The rivers at their ordinary stage. Click: send them up.') + ' Right-click: let them down.';
     } else if (id === 'time') {
       hint = `${env.clock}, day ${env.day}. Hold to run the clock (right button: faster).`;
     } else if (id === 'season') {
@@ -241,7 +241,7 @@ export class Powers {
     if (f.burning.size && [...f.burning.values()].some((b) => Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R)) return 'Burning. Right-click: put it out.';
     // how far it would run in the time each patch burns: the spread rate of wildfire.js on level ground
     // with the wind behind it (a fair guess; the slope and the wind's real line decide)
-    const wv = this.game.windVec || { x: 0, z: 0 }, U = Math.hypot(wv.x, wv.z) * 0.6, phiW = 0.9 * Math.pow(U * 2.2, 1.4);
+    const wv = this.game.env.air?.at(M.x, M.z) || this.game.windVec || { x: 0, z: 0 }, U = Math.hypot(wv.x, wv.z) * 0.6, phiW = 0.9 * Math.pow(U * 2.2, 1.4);
     let fuel = 0, burnt = 0, run = 0;
     for (const k of this.cellsNear(M.x, M.z, FIRE_R)) {
       if (f.state[k] === 2) burnt++;
@@ -284,7 +284,7 @@ export class Powers {
       const T = M && this.hollowAt(M.x, M.z);
       if (T && !T.why) g.slides.go(T.k);
     } else if (id === 'weather') this.setSky(this.sky + (alt ? -1 : 1));
-    else if (id === 'flood') this.flood(alt ? -1 : 1);
+    else if (id === 'flood') { const R = W.reservoir, D = g.jams.dam; if (!alt && M && D && !D.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) D.fail(); else this.flood(alt ? -1 : 1); }
     else if (id === 'season') this.turnSeason(alt ? -1 : 1);
     else if (id === 'reveal') this.revealAll();
   }
@@ -339,7 +339,7 @@ export class Powers {
     const F = W.flood, env = this.game.env;
     const st = (F.fast || 0) * 0.5 + (F.slow || 0);
     if (dir > 0) { this.floodTo = { fast: clamp((F.fast || 0) + 0.45, 0, 1.4), slow: clamp(st + 0.35, 0, 1.2), t: 10 }; env.rainAccum = Math.max(env.rainAccum, 3.5); this.game.toast(st > 0.7 ? 'The rivers come up brown and roaring, over their banks.' : 'The creeks rise, and run brown and loud.'); }
-    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); F.surge = 0; this.game.toast('The water drops back into its channels.'); }
+    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); this.game.runoff.hydro.calm(); this.game.toast('The water drops back into its channels.'); }
   }
   // (each frame: environment.js has had its turn; ease the stage toward where it was sent)
   tickFlood(dt) {

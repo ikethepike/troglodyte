@@ -380,7 +380,8 @@ export class Player {
     // the walls of a cave or a mine, and its roof over your head (in the water too, if that is where it has you)
     if (within) {
       const r = within.cave.resolve(nx, nz, this.radius); nx = r.x; nz = r.z;
-      const top = within.ceil - (this.swimming ? 1.6 : this.crouch ? 1.2 : 1.78); if (ny > top && this.vel.y > 0) { ny = Math.max(this.pos.y, top); this.vel.y = 0; }
+      const top = within.ceil - (this.swimming ? 1.6 : this.crouch ? 1.2 : 1.78); if (this.swimming) { if (ny > top) { ny = Math.max(within.floor, top); this.vel.y = Math.min(0, this.vel.y); } } // (where the roof comes down under the water you go down with it, not up into the rock)
+      else if (ny > top && this.vel.y > 0) { ny = Math.max(this.pos.y, top); this.vel.y = 0; }
     }
     // what you ran into: a slide stopped by a trunk or a rock hurts by how hard it stopped you
     const blocked = Math.hypot(wantX - nx, wantZ - nz) / Math.max(dt, 1e-3);
@@ -683,15 +684,18 @@ export class Player {
   // the nearest free place to stand, for when the woods have you pinned: round you, nearest first and the way
   // you meant to go first, standing ground, nothing in it, and no more than a step up
   unstick(x, z, ahead) {
-    const g = this.game, y0 = this.pos.y;
+    const g = this.game, y0 = this.pos.y, U = g.inUnder?.cave;
+    // (inside the hill: clear of the walls, and no wall between; and what grows on the hill over you is nothing to do with it)
+    const rock = (px, pz) => { for (let t = 0.25; t < 1; t += 0.25) if (U.read(U.g.wd, x + (px - x) * t, z + (pz - z) * t) < 0.1) return true; const q = U.resolve(px, pz, this.radius); return Math.hypot(q.x - px, q.z - pz) > 0.02; };
     for (const r of [0.5, 0.8, 1.2, 1.8, 2.5]) {
       let best = null, bs = -1e9;
       for (let k = 0; k < 16; k++) {
         const a = k / 16 * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
-        const q = resolveCircle(g.colliders, px, pz, this.radius, y0, true);
+        if (U && rock(px, pz)) continue;
+        const q = resolveCircle(g.colliders, px, pz, this.radius, y0, true, !!U);
         if (Math.hypot(q.x - px, q.z - pz) > 0.02 || q.slow > 0.3) continue;
         const gy = g.surfaceInfo(px, pz, y0).ground;
-        if (Math.abs(gy - y0) > 0.45 || (g.rockTops && rockBlocked(g.rockTops, px, pz, gy, this.radius) > 0)) continue;
+        if (Math.abs(gy - y0) > 0.45 || (g.rockTops && !U && rockBlocked(g.rockTops, px, pz, gy, this.radius) > 0)) continue;
         const sc = Math.cos(a) * ahead.x + Math.sin(a) * ahead.z;
         if (sc > bs) { bs = sc; best = { x: px, z: pz, y: gy }; }
       }

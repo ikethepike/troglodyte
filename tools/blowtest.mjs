@@ -32,14 +32,16 @@ if (E.OUT) await page.screenshot({ path: `${E.OUT}/blowdown.png` });
 const f = await page.evaluate(() => {
   const F = game.fire, B = game.blowdown, P = __P, env = game.env, keep = Float32Array.from(B.down), out = {}, rnd = Math.random;
   F.draw = () => {}; game.chunks.charCell = () => {};
-  Object.defineProperty(game, 'windVec', { get: () => ({ x: P.fx * 1.6, z: P.fz * 1.6 }), configurable: true }); env.dryness = 0.9; env.rainAccum = 0; env.snowCover = 0; Object.assign(env.weather, { rain: 0, fog: 0, cloud: 0.1 });
+  env.dryness = 0.9; env.rainAccum = 0; env.snowCover = 0; Object.assign(env.weather, { rain: 0, fog: 0, cloud: 0.1 });
   for (const mode of ['bare', 'green', 'cured']) {
     let s = 5; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647;
     F.reset(); B.spent.clear(); B.down.set(keep); if (mode === 'bare') B.down.fill(0);
     B.day.fill(mode === 'cured' ? B.now - 20 : B.now - 0.5);
     for (let v = -3; v <= 3; v++) F.ignite(P.x - P.fx * (P.a + 10) - P.fz * v * 8, P.z - P.fz * (P.a + 10) + P.fx * v * 8, true);
     let flame = 0, crown = 0, took = null, T = 0;
-    for (; T < 900 && F.burning.size; T += 0.5) { F.update(0.5); for (const q of F.burning.values()) { if (B.at(P, q.x, q.z) < 0.5) continue; if (q.flame > flame) flame = q.flame; if (q.crown) crown++; } }
+    // (the range's wind set down the patch, and bent by the country as it is in play: game/terrainwind.js)
+    const blow = () => env.air.update(0.5, P.fx, P.fz, 1.6, 0, 0, 0, F.burning); blow();
+    for (; T < 900 && F.burning.size; T += 0.5) { blow(); F.update(0.5); for (const q of F.burning.values()) { if (B.at(P, q.x, q.z) < 0.5) continue; if (q.flame > flame) flame = q.flame; if (q.crown) crown++; } }
     let n = 0; for (let k = 0; k < F.state.length; k++) if (F.state[k] >= 1 && keep[k] > 0.3 && Math.abs(-2048 + (k % 512 + 0.5) * 8 - P.x) < P.a * 1.3 && Math.abs(-2048 + ((k >> 9) + 0.5) * 8 - P.z) < P.a * 1.3) n++;
     out[mode] = { flame: +flame.toFixed(1), crown, cells: n, spent: B.spent.size };
   }
