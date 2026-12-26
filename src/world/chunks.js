@@ -421,6 +421,23 @@ export class ChunkManager {
     if (!st) return;
     const own = new Set(this.cellsOf(c));
     for (const k of this.cellsOf(c, 1)) if (st[k] >= 2) { if (own.has(k)) this.charInChunk(c, k, false, st[k] === 3); this.scorch(c, k, st[k] === 3); }
+    const bare = this.game.fire.bare; for (const k of own) if (bare[k]) this.rakeInChunk(c, k, false);
+  }
+  // a firebreak: the leaves and brush raked off a cell, down to the earth
+  rakeCell(k) {
+    const x = -HALF + ((k % GRID) + 0.5) * CELL, z = -HALF + (((k / GRID) | 0) + 0.5) * CELL, c = this.chunks.get(this.key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+    if (c && c.state === 'ready') this.rakeInChunk(c, k, true);
+  }
+  rakeInChunk(c, k, live) {
+    const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL, inCell = (x, z) => x >= x0 && x <= x0 + CELL && z >= z0 && z <= z0 + CELL;
+    for (const t in c.data.inst) {
+      if (TREES.includes(t) || ROCKS.includes(t) || PICKUPS.includes(t) || t === 'log' || t === 'stump') continue;
+      const m = c.data.inst[t].m; for (let o = 0; o < m.length; o += 16) if (inCell(m[o + 12], m[o + 14])) m.fill(0, o, o + 16);
+    }
+    const tc = c.terrain.geometry.attributes.color, tp = c.terrain.geometry.attributes.position;
+    for (let v = 0; v < tp.count; v++) if (inCell(tp.getX(v), tp.getZ(v))) { const l = 0.8 + 0.2 * Math.sin(tp.getX(v) * 2.1 + tp.getZ(v) * 1.3); tc.setXYZ(v, 0.3 * l, 0.17 * l, 0.09 * l); }
+    tc.needsUpdate = true;
+    if (live) this.dirty(c);
   }
   charCell(k) {
     const x = -HALF + ((k % GRID) + 0.5) * CELL, z = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
@@ -480,6 +497,9 @@ export class ChunkManager {
 
   // the scars have turned (wildfire.greenUp): the loaded ground that holds any is fetched again and made as it now is
   regrow() { const st = this.game.fire.state; for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c, 1).some((q) => st[q] === 3)) this.unload(k, c); }
+
+  // (and the breaks, once the leaves are down over them: ks, the cells that were bare)
+  relitter(ks) { for (const [k, c] of [...this.chunks]) if (c.state === 'ready' && this.cellsOf(c).some((q) => ks.has(q))) this.unload(k, c); }
 
   hidePickup(o) {
     o.src.fill(0, o.index * 16, o.index * 16 + 16); this.pool.touch();

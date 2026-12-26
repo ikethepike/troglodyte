@@ -7,15 +7,15 @@ import { ITEMS, RECIPES, NOTES } from './data.js';
 
 export const POCKETS = [
   ['food', 'Food & drink', ['water', 'sap', 'canned', 'jerky', 'cooked', 'cookedfish', 'smokedfish', 'ashcake', 'friedmorel', 'roasted', 'bakedroot', 'crawboil', 'honey', 'syrup', 'nuts', 'apple', 'pawpaw', 'persimmon', 'blackberries', 'berries', 'teaberry', 'ramps', 'cattail', 'mushroom', 'morel', 'crawfish', 'fish', 'meat', 'acorns', 'acornmeal', 'coffee']],
-  ['fire', 'Fire & light', ['matches', 'tinder', 'chert', 'firesteel', 'charcloth', 'fatwood', 'resin', 'kerosene', 'lantern']],
+  ['fire', 'Fire & light', ['matches', 'tinder', 'chert', 'firesteel', 'charcloth', 'fatwood', 'resin', 'kerosene', 'lantern', 'bucketful']],
   ['makings', 'Makings', ['sticks', 'stone', 'cordage', 'cloth', 'boughs', 'hide', 'tallow']],
   ['tools', 'Tools & traps', ['hatchet', 'glasses', 'tincan', 'snare', 'fishtrap', 'bearbag', 'spile', 'sapbucket']],
   ['physic', 'Physic', ['bandage', 'salve', 'ginseng', 'shine']],
-  ['worn', 'Clothing', ['coat', 'vest', 'boots', 'gloves', 'cap', 'blanket']],
+  ['worn', 'Clothing', ['coat', 'vest', 'boots', 'gloves', 'cap', 'kerchief', 'blanket']],
 ];
-export const WEAR = [['cap', 'Head'], ['coat', 'Coat'], ['vest', 'Vest'], ['gloves', 'Hands'], ['boots', 'Feet'], ['blanket', 'Blanket']];
+export const WEAR = [['cap', 'Head'], ['kerchief', 'Face'], ['coat', 'Coat'], ['vest', 'Vest'], ['gloves', 'Hands'], ['boots', 'Feet'], ['blanket', 'Blanket']];
 // what goes in the hand, and which slot of the hotbar holds it
-export const HAND = { hatchet: 'hatchet', glasses: 'glasses', lantern: 'lantern', stone: 'hands', cordage: 'line' };
+export const HAND = { hatchet: 'hatchet', glasses: 'glasses', lantern: 'lantern', stone: 'hands', bucketful: 'hands', cordage: 'line' };
 
 export const BENCH = [['fire', 'Fire & light'], ['food', 'Food & drink'], ['camp', 'Camp'], ['tools', 'Tools & traps'], ['wear', 'Clothing & physic']];
 // at: which part of the bench. out: what it puts in the satchel. gives: what it does instead. icon: its drawing,
@@ -27,6 +27,7 @@ export const MAKES = {
   pitch: { at: 'fire', icon: 'torch', gives: 'Nearly half a torch' }, tallowtorch: { at: 'fire', icon: 'torch', gives: 'A third of a torch' },
   fattorch: { at: 'fire', icon: 'torch', gives: 'A third of a torch' }, torchwrap: { at: 'fire', icon: 'torch', gives: 'A quarter of a torch' },
   lanternfill: { at: 'fire', icon: 'lantern', gives: 'More than half a lantern of oil' },
+  bucketful: { at: 'fire', out: ['bucketful', 1] }, kerchief: { at: 'wear', out: ['kerchief', 1] },
   boil: { at: 'food', out: ['water', 2] }, cook: { at: 'food', out: ['cooked', 1] }, cookfish: { at: 'food', out: ['cookedfish', 1] },
   roast: { at: 'food', out: ['roasted', 1] }, frymorel: { at: 'food', out: ['friedmorel', 1] }, roastroot: { at: 'food', out: ['bakedroot', 1] },
   boilcraw: { at: 'food', out: ['crawboil', 1] }, leach: { at: 'food', out: ['acornmeal', 1], hours: 2, shut: true }, ashcake: { at: 'food', out: ['ashcake', 1] },
@@ -50,7 +51,7 @@ export const WHERE = {
 // the field notes: chapters, and a heading for each note
 export const CHAPTERS = [
   ['water', 'Water & crossings', { spring: 'Springs', brook: 'Brooks', river: 'River water', beaver: 'Below beavers', flood: 'Flood water', current: 'Fast water', ford: 'Fords', dam: 'Dams', ice: 'Ice', boat: 'The johnboat', cablecar: 'Cable cars', oldplanks: 'Old planks', oldspan: 'Rotten spans', splashdam: 'Splash dams', reservoir: 'Company lakes', aground: 'Aground', whitewater: 'White water', boatover: 'A lost boat', burnflood: 'Floods below a burn' }],
-  ['fire', 'Fire & shelter', { rainfire: 'Fire in the rain', wetwood: 'Wet wood', fatwood: 'Fatwood', chert: 'Chert', charcloth: 'Char cloth', flint: 'Flint & steel', bowdrill: 'The bow drill', hearth: 'Old hearths', cave: 'Caves', smoke: 'Smoking meat', fell: 'Felling a tree' }],
+  ['fire', 'Fire & shelter', { firesmoke: 'Smoke on the wind', beatfire: 'Beating out a fire', firebreak: 'Firebreaks', backfire: 'Backfires', rainfire: 'Fire in the rain', wetwood: 'Wet wood', fatwood: 'Fatwood', chert: 'Chert', charcloth: 'Char cloth', flint: 'Flint & steel', bowdrill: 'The bow drill', hearth: 'Old hearths', cave: 'Caves', smoke: 'Smoking meat', fell: 'Felling a tree' }],
   ['forage', 'What there is to eat', { ramps: 'Ramps', morel: 'Morels', falsemorel: 'False morels', blackberry: 'Blackberries', poke: 'Pokeweed', pawpaw: 'Pawpaws', persimmon: 'Persimmons', acorn: 'Acorns', cattail: 'Cattails', teaberry: 'Teaberry', throw: 'Throwing stones', beeline: 'Lining bees', beesmoke: 'Smoking bees', sugar: 'Sugaring', sang: 'Ginseng' }],
   ['catch', 'Fishing & trapping', { pool: 'Where trout lie', hatch: 'The evening hatch', nofish: 'When not to fish', creeklife: 'Which creeks hold trout', fishkill: 'Creeks gone dead', crawfish: 'Crawfish', weir: 'Fish traps', snaresign: 'Where to set a snare', tracks: 'Tracks' }],
   ['beasts', 'The animals', { alarm: 'Alarm calls', flush: 'Birds going up', carrion: 'Vultures', scent: 'Scent', cycle: 'Lean years & fat', cubs: 'A sow with cubs', rattler: 'Rattlesnakes', copperhead: 'Copperheads', snakebite: 'Snakebite', heron: 'Herons', bobcat: 'Bobcats', catprints: 'Bobcat tracks', catscream: 'A scream at night', cache: 'A cat\'s cache', fox: 'Foxes', foxprints: 'Fox tracks', owl: 'Horned owls', mobbing: 'Crows mobbing', hunting: 'Seeing them hunt', robbed: 'A bear and the pack', fawn: 'Fawns lying still', rut: 'Bucks in the rut', roost: 'Where turkeys sleep', slap: 'A beaver\'s warning', beaverwork: 'Beavers at work', bugs: 'Biting flies' }],

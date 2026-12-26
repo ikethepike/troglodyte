@@ -504,6 +504,8 @@ export class Work {
     switch (id) {
       case 'spile': g.inv.add('spile'); g.toast('A spile: a finger of elder with the pith pushed out.'); return true;
       case 'sapbucket': g.inv.add('sapbucket'); g.toast('A bark bucket, folded and pinned. It will hold sap, if not for ever.'); return true;
+      case 'bucketful': g.inv.add('bucketful'); g.toast('You dip the bucket full. It will not keep: throw it on something.'); return true;
+      case 'kerchief': g.inv.add('kerchief'); g.toast('A rag to tie over your face. Wet it at a creek before you go near smoke.'); return true;
       case 'syrup': g.inv.add('syrup'); g.eco?.cooked?.(0.5); st.warmth = Math.min(100, st.warmth + 5); g.toast('It boils and boils, goes amber and at last sheets off the stick. One cup, for all that wood.'); g.learn('sugar'); return true;
       case 'woodpile': this.stack(); return true;
       case 'fattorch': st.fuel = Math.min(100, st.fuel + 35); g.toast('Splinters of fatwood bound to the torch. It will burn in the wet.'); return true;

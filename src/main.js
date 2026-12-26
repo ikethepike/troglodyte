@@ -64,6 +64,7 @@ import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
 import { Tools } from './game/tools.js';
+import { Firefight } from './game/firefight.js';
 import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
 window.THREE = THREE; window.G = G; window.OBB = OBB; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
@@ -196,6 +197,7 @@ class Game {
     this.ui = new UI(this);
     this.debug = new Debug(this);
     this.tools = new Tools(this);
+    this.firefight = new Firefight(this); // the smoke you breathe, and putting fires out (game/firefight.js)
     this.hotbar = new Hotbar(this);
     this.powers = new Powers(this); // (what you can do to the country while you fly: game/powers.js)
     this.tracks = new Tracks(this.scene);
@@ -627,6 +629,7 @@ class Game {
   onSeason(name) {
     this.season = name;
     if (name === 'summer' && this.fire?.greenUp() > 0) { this.chunks.regrow(); this.later(6, () => this.toast('Where the fire went the ground is green again under the dead timber.')); }
+    if (name === 'autumn' && this.fire) { const ks = new Set([...this.fire.bare.keys()].filter((k) => this.fire.bare[k])); if (this.fire.leafFall()) this.chunks.relitter(ks); } // (new leaves over last year's firebreaks)
     this.chunks.refreshDetail?.(); // (what grows only in its season)
     if (this.forage) { this.forage.gone.clear(); if (name === 'spring') this.forage.frosted = false; } // (a new season's picking)
     this.toast({ spring: 'The buds are breaking. Spring.', summer: 'The woods have closed in green. Summer.', autumn: 'A first red maple on the ridge. Autumn.', winter: 'The last leaves are down. Winter.' }[name], true);
@@ -1014,6 +1017,7 @@ class Game {
   drinkOrSnow() {
     const st = this.player.stats;
     if (this.waterFocus === 'water') {
+      this.firefight.dip();
       st.thirst = Math.min(100, st.thirst + 30);
       st.warmth = Math.max(0, st.warmth - (this.env.valleyTemp < 5 ? 4 : 1));
       this.audio.drink();
@@ -1302,6 +1306,7 @@ class Game {
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
+        if ((woke = this.firefight.wake())) break; // (a fire further off, and the wind bringing it)
         if ((woke = this.houseFire.sleepTick(dt))) break; // (the boards under a fire, a room filling with smoke)
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
@@ -1477,7 +1482,7 @@ class Game {
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
-    d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); // (what is alight as you lie down is alight when you wake)
+    d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
@@ -1521,7 +1526,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1698,9 +1703,9 @@ class Game {
       if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
       if (inp.pressed('KeyZ')) this.quickEat();
       if (inp.pressed('KeyX')) this.quickDrink();
-      if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping)
+      if ((inp.mouseHit[0] || inp.mouse[0] && (this.hotbar.held === 'hatchet' || this.firefight.target && this.hotbar.held === 'hands' && !this.inv.has('bucketful'))) && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping, and you on beating at a fire)
     }
-    this.hotbar.update(dt); this.tools.update(dt);
+    this.firefight.update(dt); this.hotbar.update(dt); this.tools.update(dt);
 
     const cv = this.caves.length || this.unders.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
     this.inUnder = cv && cv.cave.water && cv.u > -0.6 ? cv : null; this.env.dayIn = this.inUnder ? this.inUnder.cave.dayAt(cv.u) : cv && cv.u > 4 ? 0 : 1;
@@ -1887,7 +1892,7 @@ class Game {
     const heat = this.fire.nearest < 30 ? this.fire.heatAt(P.pos.x, P.pos.z) : 0;
     if (heat > 0.6 && !sleeping) { P.hurt(dt * Math.min(25, (heat - 0.6) * 6), 'fire'); st.warmth = Math.min(100, st.warmth + dt * heat * 3); if (Math.random() < dt * 0.8) this.audio.cough(); }
     else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
-    else if (this.fire.nearest < 80 && Math.random() < dt * 0.15) this.audio.cough();
+    this.firefight.breathe(dt, sleeping);
     if (P.swimming) {
       const w = this.waterHere(P.pos.x, P.pos.z, P.pos.y);
       if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
