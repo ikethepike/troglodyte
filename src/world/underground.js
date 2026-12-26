@@ -8,7 +8,7 @@
 //     same flood the creeks do (worldgen riseK), so the way you came in at low water may be gone after a storm.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { W, GEO, HALF, CHUNK, SEG, height, groundAt, riseK, caveHole } from './worldgen.js';
+import { W, GEO, HALF, CHUNK, SEG, height, groundAt, riseOf, floodAt, caveHole } from './worldgen.js';
 import { BEDS } from './geology.js';
 import { mulberry32, makeSimplex, clamp, lerp, smoothstep } from '../util/noise.js';
 
@@ -269,9 +269,9 @@ export class Under {
   // which spills out at its own door. A stream backs up in the hill higher than it stands at the mouth, where it is only
   // as high as its creek (rise0): a whole hillside's sinkholes come down one pipe
   update() {
-    const F = W.flood || {}, c = this.creek;
-    this.rise = this.kind === 'mine' ? (F.slow || 0) * 0.22 : this.stream ? clamp(Math.max(c ? riseK(c.kf || 0, c.ks || 0, c.kd || 0, F, c.bg || 0) : 0, (F.fast || 0) * 1.0 + (F.slow || 0) * 0.35) - (W.drought || 0) * 0.05, -0.1, 1.35) : clamp((F.slow || 0) * 1.5 + (F.fast || 0) * 0.35 - (W.drought || 0) * 0.45, -0.5, 1.7);
-    this.rise0 = this.stream && c ? Math.min(this.rise, riseK(c.kf || 0, c.ks || 0, c.kd || 0, F, c.bg || 0)) : this.rise;
+    const F = W.flood || {}, c = this.creek, own = c ? floodAt(c.ri, c.ix, F) : F;
+    this.rise = this.kind === 'mine' ? (F.slow || 0) * 0.22 : this.stream ? clamp(Math.max(c ? riseOf(c, F) : 0, (own.fast || 0) * 1.0 + (own.slow || 0) * 0.35) - (W.drought || 0) * 0.05, -0.1, 1.35) : clamp((F.slow || 0) * 1.5 + (F.fast || 0) * 0.35 - (W.drought || 0) * 0.45, -0.5, 1.7);
+    this.rise0 = this.stream && c ? Math.min(this.rise, riseOf(c, F)) : this.rise;
     return this.rise;
   }
   riseAt(u) { return this.rise + (this.rise0 - this.rise) * this.dayAt(u); }

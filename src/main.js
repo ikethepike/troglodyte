@@ -1418,7 +1418,11 @@ class Game {
         break;
       }
       case 'flashflood':
-        W.flood.surge = 0.05;
+        { // (a pulse let go some 400 m up the creek you are by, and on its way down it: game/hydrology.js)
+          const r = WG.riverRaw(P.pos.x, P.pos.z); if (r.d > 200) break;
+          const R = W.rivers[r.ri]; let i = r.i; for (let L = 0; i > 0 && L < 400; i--) L += Math.hypot(R[i].x - R[i - 1].x, R[i].z - R[i - 1].z);
+          this.runoff.pour(r.ri, i, 900 * Math.max(1, R[r.i].w * R[r.i].w));
+        }
         this.audio.roar();
         this.toast('A roar comes down the hollow. FLASH FLOOD — get to high ground!', true);
         break;
@@ -1457,7 +1461,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
@@ -1505,7 +1509,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.beavers.fromJSON(d.beavers);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)

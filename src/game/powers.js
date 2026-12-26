@@ -339,7 +339,7 @@ export class Powers {
     const F = W.flood, env = this.game.env;
     const st = (F.fast || 0) * 0.5 + (F.slow || 0);
     if (dir > 0) { this.floodTo = { fast: clamp((F.fast || 0) + 0.45, 0, 1.4), slow: clamp(st + 0.35, 0, 1.2), t: 10 }; env.rainAccum = Math.max(env.rainAccum, 3.5); this.game.toast(st > 0.7 ? 'The rivers come up brown and roaring, over their banks.' : 'The creeks rise, and run brown and loud.'); }
-    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); F.surge = 0; this.game.toast('The water drops back into its channels.'); }
+    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); this.game.runoff.hydro.calm(); this.game.toast('The water drops back into its channels.'); }
   }
   // (each frame: environment.js has had its turn; ease the stage toward where it was sent)
   tickFlood(dt) {

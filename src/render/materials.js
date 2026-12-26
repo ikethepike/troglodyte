@@ -24,8 +24,7 @@ export const G = {
   tNoise: { value: null },     // the hash lattice the shaders' value noise reads (post.js InkPost draws it)
   uHideR: { value: 0 }, // (film camera: plants standing within this many metres of it are left out)
   uFlood: { value: 0 },
-  uSurge: { value: new THREE.Vector4(-9, 0, 0, 0) }, // a slide dam's breach running down one stream: (stream, from, front, height); worldgen surgeAt
-  uSurgeL: { value: 500 },
+  tLoc: { value: null },       // how each stream itself stands against the range's flood (localwater.js; worldgen riseAt)
   uFlash: { value: 0 },
   uFlashB: { value: 0 },      // the flash off bare ground (burned over, slid): game/runoff.js
   uSkyCol: { value: new THREE.Color(0.4, 0.4, 0.42) }, // the sky's colour, as still water reflects it
@@ -580,15 +579,17 @@ export function makeWaterMaterial() {
     sh.uniforms.uIce = G.uIce;
     sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow;
     sh.uniforms.uDrought = G.uDrought;
-    sh.uniforms.uSurge = G.uSurge; sh.uniforms.uSurgeL = G.uSurgeL;
+    sh.uniforms.tLoc = G.tLoc;
     sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aBurn; uniform float uFlashB; varying vec2 vBurn;\nattribute vec2 aSrc;\nattribute float aMouth;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aBurn; uniform float uFlashB; varying vec3 vBurn;\nattribute vec2 aSrc; uniform highp sampler2D tLoc;\nattribute float aMouth;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         vFlow = aFlow; vFlow2 = aFlow2;
-        vBurn = vec2((uFlash + aBurn.x * max(uFlashB - uFlash, 0.0)), aBurn.y);
-        float rise = vBurn.x * aRise.x + uFlood * aRise.y - uDrought * aRise.z; // (worldgen riseK)
-        { float al = aFlow.x / 0.3; if (abs(aSrc.x - uSurge.x) < 0.5 && al > uSurge.y && al < uSurge.z) rise += uSurge.w * exp(-(al - uSurge.y) / uSurgeL) * (1.0 - smoothstep(uSurge.z - 40.0, uSurge.z, al)); } // (worldgen surgeAt)
+        vec4 own = vec4(0.0); // (this stream's own, over the range's: worldgen riseAt)
+        if (aSrc.x > -0.5) { int w = textureSize(tLoc, 0).x; if (w > 1) { int r = int(aSrc.x + 0.5), k = int(texelFetch(tLoc, ivec2(r % w, r / w), 0).x + 0.5) + int(aSrc.y + 0.5); own = texelFetch(tLoc, ivec2(k % w, k / w), 0); } }
+        float ownF = clamp(uFlash + own.x, 0.0, max(1.4, uFlash)), ownS = clamp(uFlood + own.z, 0.0, max(1.2, uFlood)), ownB = clamp(max(uFlash, uFlashB) + own.y, ownF, max(1.4, ownF));
+        vBurn = vec3(ownF + aBurn.x * (ownB - ownF), aBurn.y, ownS + own.w * 0.6);
+        float rise = vBurn.x * aRise.x + ownS * aRise.y - uDrought * aRise.z + own.w;
         // a rising flood runs faster and won't freeze (worldgen iceOf); still water (lakes) excepted
         if (aFlow2.x >= 0.1) vFlow2.x = aFlow2.x + max(rise, 0.0) * 1.4 + aBurn.x * vBurn.x * 1.1;
         float stillV = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, aFlow.z));
@@ -605,7 +606,7 @@ export function makeWaterMaterial() {
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying vec2 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + SNOW_GLSL + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying vec3 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + SNOW_GLSL + NOISE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         // (past the chunks the far range draws the rivers itself; the sheet out there would only fight it for the depth)
         if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
@@ -614,7 +615,7 @@ export function makeWaterMaterial() {
         float merge = vMouth + (vn(vWPos.xz * 0.7) - 0.5) * 1.8 + (vn(vWPos.xz * 2.9 + 5.0) - 0.5) * 0.7;
         if (merge > 1.0) discard;
         float mouth = smoothstep(-3.0, 0.8, merge);
-        float flood = clamp(uFlood + vBurn.x * 0.6, 0.0, 1.5);
+        float flood = clamp(vBurn.z + vBurn.x * 0.6, 0.0, 1.5);
         float sp = vFlow2.x * (1.0 + flood * 1.6);
         // The patterns ride the current, each at the speed of the water under it. Scrolled by time x speed
         // outright, two neighbouring threads of current drift apart without limit and every pattern is
@@ -708,7 +709,7 @@ export function makeWaterMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water28';
+  m.customProgramCacheKey = () => 'water29';
   return m;
 }
 

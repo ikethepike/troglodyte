@@ -14,7 +14,7 @@
 // nothing else changes.
 import * as THREE from 'three';
 import { setCracks, crackList } from '../world/worldgen.js';
-import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, setSurge, riseK, riverRaw } from '../world/worldgen.js';
+import { W, setSlides, liveSlides, setSlideProgress, groundAt, height, noiseC, noiseD, CHUNK, SEG, GRID, CELL, HALF, slidesAll, setPonds, riseOf, riverRaw } from '../world/worldgen.js';
 import { slideShape, slideDist } from '../world/slides.js';
 import { TREES, MAT_OF } from '../world/floraDefs.js';
 import { MATS, G } from '../render/materials.js';
@@ -560,17 +560,19 @@ export class Slides {
     if (D.dead) return null;
     if (D.job) { if (D.job.next().done) D.job = null; return null; }
     if (D.rec.dam.state === 'breaking') return null;
-    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0, W.flood, q.bg || 0));
+    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseOf(q));
     // the creek's water: its catchment (ha) at its flow now, in game seconds (72 to each of yours)
     const Q = (q.area || 30) * 1.2e-3 * (1 + 12 * wetK), A = this.areaAt(D, D.level);
     if (D.level < D.spill - 0.04) { this.setLevel(D, Math.min(D.spill - 0.04, D.level + Q * 72 * dt / Math.max(A, 40))); if (D.level >= D.spill - 0.05) D.rec.dam.state = 'full'; return null; }
     // spilling over the top, and cutting into it: sooner in high water
     D.fullT += dt;
-    if (this.bev || this.game.beavers?.going) return null; // (one at a time: the other holds a little longer)
+    if (this.bev) return null; // (one at a time: the other holds a little longer)
     if (Math.random() < dt * (1 + 4 * wetK) / (1200 * 1.6)) return this.breakOut(D);
     return null;
   }
   areaAt(D, L) { const h = D.hs; let a = 0, b = h.length; while (a < b) { const m = (a + b) >> 1; if (h[m] < L) a = m + 1; else b = m; } return a * D.res * D.res; }
+  // the water a pond holds between two levels (m³)
+  volume(D, a, b) { if (!D.hs || b <= a) return 0; let v = 0; const n = 6, h = (b - a) / n; for (let k = 0; k < n; k++) v += this.areaAt(D, a + (k + 0.5) * h) * h; return v; }
   breakOut(D) {
     const g = this.game, P = g.player.pos, r = W.rivers[D.ri], q0 = r[D.iDam], d = Math.hypot(q0.x - P.x, q0.z - P.z);
     D.rec.dam.state = 'broken';
@@ -582,6 +584,7 @@ export class Slides {
     g.audio?.slide?.({ x: q0.x, z: q0.z }, P, d, 7);
     if (g.sleeping || !near.length) {
       S.breach = 1; for (const c of near) g.chunks.refresh(c);
+      g.runoff.pour(D.ri, D.iDam, this.volume(D, D.lvl0, D.level)); // (seen or not, its water goes down the creek)
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D);
       if (g.sleeping) return d < 900 ? 'You wake to a roar of water down the hollow. The slide dam has given way.' : null;
       if (d < 1500) g.toast?.('A roar of water off down the hollow: the slide dam has given way.');
@@ -595,7 +598,7 @@ export class Slides {
       g.chunks.refresh(c, true);
       return { c, idx, base, col0, full: null };
     });
-    this.bev = { D, S, t: 0, T: 26, chunks, a0: q0.along ?? 0, amp: clamp((D.level - D.lvl0) * 0.5, 0.3, 1.6), from: D.level };
+    this.bev = { D, S, t: 0, T: 26, chunks, from: D.level };
     g.toast?.(d < 600 ? 'A roar down the hollow: the slide dam is going! The creek comes down brown and high.' : 'A long roar of water off down the hollow: the slide dam has given way.', d < 600);
     return null;
   }
@@ -615,15 +618,14 @@ export class Slides {
         this.finishMove(R, b);
       }
       // the pond going down the cut, and its water down the creek
-      this.setLevel(D, Math.max(D.lvl0, B.from - (B.from - D.lvl0) * smoothstep(0.05, 1, p)));
+      const L0 = D.level; this.setLevel(D, Math.max(D.lvl0, B.from - (B.from - D.lvl0) * smoothstep(0.05, 1, p)));
+      g.runoff.pour(D.ri, D.iDam, this.volume(D, D.level, L0));
     }
-    const front = B.a0 + 70 * B.t, amp = B.amp * (1 - smoothstep(0.6, 1.8, B.t / B.T));
-    setSurge({ ri: D.ri, a0: B.a0, a1: front, amp, L: 600 }); G.uSurge.value.set(D.ri, B.a0, front, amp); G.uSurgeL.value = 600;
     if (p >= 1 && !B.done) {
       B.done = true; S.breach = 1;
       for (const R of B.chunks) g.chunks.swap(R.c);
       this.dropPond(D); this.dams = this.dams.filter((x) => x !== D); D.rec.dam.state = 'broken';
     }
-    if (B.t > B.T * 1.8) { setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); this.bev = null; }
+    if (B.t > B.T * 1.8) this.bev = null;
   }
 }

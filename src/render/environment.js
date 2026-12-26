@@ -3,7 +3,8 @@ import { G, CLOUD_GLSL } from './materials.js';
 import { SnowField } from './snowfield.js';
 import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
-import { W } from '../world/worldgen.js';
+import { W, HALF } from '../world/worldgen.js';
+import { RainField } from '../game/rainfield.js';
 import { MASK_LAYER } from './post.js';
 
 export const DAY_SECONDS = 1200; // a full day/night cycle
@@ -293,7 +294,11 @@ export class Environment {
     this.bolt.frustumCulled = false;
     scene.add(this.bolt);
 
-    this.weather = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0 };
+    // the range's rain and storm (region), and how much of them there is where you are (here: rainfield.js). What everything
+    // near you reads is weather, and setting that sets the range's so that it comes out so here
+    const region = this.region = { rain: 0, storm: 0 }, here = this.here = { rain: 1, storm: 1 }, own = (k) => ({ enumerable: true, get: () => region[k] * here[k], set: (v) => { region[k] = here[k] > 0.05 ? v / here[k] : v; } });
+    this.rainField = new RainField(HALF); this.moved = { fast: 0, slow: 0, bare: 0 }; this.melting = 0;
+    this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0 }, { rain: own('rain'), storm: own('storm') });
     this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0 };
     this.kind = 'clear';
     this.nextWeather = 120;
@@ -456,7 +461,14 @@ export class Environment {
     // (a weather called down from the air comes in over seconds, not the minute or so it takes on its own: game/powers.js)
     const k = 1 - Math.exp(-dt * (this.rush > 0 ? 0.4 : 0.05));
     if (this.rush > 0) this.rush -= dt;
-    for (const key of ['rain', 'wind', 'storm', 'cloud', 'fog']) W_[key] += (T[key] - W_[key]) * k;
+    const RG = this.region; for (const key of ['wind', 'cloud', 'fog']) W_[key] += (T[key] - W_[key]) * k;
+    for (const key of ['rain', 'storm']) RG[key] += (T[key] - RG[key]) * k;
+    // where it falls: a warm afternoon's thunder in cells and nothing between them, a squall line patchily, a front's steady rain alike
+    {
+      const patchy = this.patchy ?? (T.storm > 0.1 && this.season !== 'winter' ? (this.syn?.phase === 'coldfront' && !(this.nextWeather > 0) ? 0.45 : this.nextWeather > 0 ? 0.5 : 0.92) : 0);
+      this.rainField.update(dt, patchy, RG.storm, -Math.sin(this.windAngle), Math.cos(this.windAngle), player.pos.x, player.pos.z);
+      const h = this.rainField.at(player.pos.x, player.pos.z), p = this.rainField.patch, q = Math.min(1, dt * 0.5) || 1; this.here.rain += (h - this.here.rain) * q; this.here.storm += ((p > 0.001 ? Math.min(1, 1 - p + p * this.rainField.cover(player.pos.x, player.pos.z)) : 1) - this.here.storm) * q;
+    }
     // wind: veers with the system, wanders a little, and comes in gusts
     const want = (this.windDir ?? this.windAngle) + Math.sin(g.time * 0.03) * 0.25;
     this.windAngle += Math.atan2(Math.sin(want - this.windAngle), Math.cos(want - this.windAngle)) * Math.min(1, dt * 0.02);
@@ -502,28 +514,28 @@ export class Environment {
 
     // water: rain soaks in, then the rivers come up; snowmelt adds to it
     // (what falls as snow stays where it is till it melts; a warm rain on a deep pack is the worst flood of the year)
-    const melt = Math.min(0.7, this.snow.melt * 110), rained = W_.rain * (1 - this.snow.share * 0.9);
+    // (the range as a whole here; what each stream makes of it, and of where the rain fell, is game/hydrology.js)
+    const melt = this.melting = Math.min(0.7, this.snow.melt * 110), rained = RG.rain * this.rainField.mean() * (1 - this.snow.share * 0.9);
     this.rainAccum = this.rainAccum * Math.exp(-dt / 700) + (rained + melt) * dt / 60;
     // runoff: soil saturates as rain accumulates; excess drains through a fast (headwater, ~2 min)
     // and a slow (mainstem, ~20 min) reservoir — small creeks flash, big rivers swell late and stay up
-    const F = W.flood;
+    const F = W.flood, L = this.left; if (L) { this.moved.fast += F.fast - L.fast; this.moved.slow += F.slow - L.slow; this.moved.bare += (F.bare || 0) - L.bare; } // (moved by something else since: every stream moves with it)
     const runoff = Math.max(0, rained + melt) * smoothstep(0.6, 3.5, this.rainAccum);
-    F.fast += (runoff * 1.1 - F.fast) * dt / 110 + (F.surge || 0) * dt;
+    F.fast += (runoff * 1.1 - F.fast) * dt / 110;
     // (and off ground a fire has baked, or a slide has skinned: nearly all of it, almost at once; game/runoff.js)
     const offBare = Math.max(0, rained + melt * 1.5) * smoothstep(0.05, 0.9, this.rainAccum) * 1.9;
-    F.bare = clamp(Math.max(F.fast, (F.bare || 0) + (offBare - (F.bare || 0)) * dt / (offBare > (F.bare || 0) ? 55 : 110) + (F.surge || 0) * dt), 0, 1.4);
-    F.surge = Math.max(0, (F.surge || 0) - dt * 0.02);
+    F.bare = clamp(Math.max(F.fast, (F.bare || 0) + (offBare - (F.bare || 0)) * dt / (offBare > (F.bare || 0) ? 55 : 110)), 0, 1.4);
     F.slow += (F.fast * 0.9 - F.slow) * dt / 1100;
     F.fast = clamp(F.fast, 0, 1.4); F.slow = clamp(F.slow, 0, 1.2);
     G.uFlood.value = F.slow;
-    G.uFlash.value = F.fast; F.bare = Math.max(F.bare, F.fast); G.uFlashB.value = F.bare;
+    G.uFlash.value = F.fast; F.bare = Math.max(F.bare, F.fast); G.uFlashB.value = F.bare; this.left = { fast: F.fast, slow: F.slow, bare: F.bare };
     this.dryness = clamp(S_DRY(this) - this.rainAccum * 0.18 - this.snowCover, 0.05, 1);
     // a dry spell in the warm months: the small creeks shrink back to their stones
     const drought = (this.season === 'summer' || this.season === 'autumn') ? clamp((this.dryness - 0.65) * 3, 0, 1) * (1 - clamp(this.rainAccum, 0, 1)) : 0;
     G.uDrought.value += (drought - G.uDrought.value) * Math.min(1, dt * 0.01);
     W.drought = G.uDrought.value;
 
-    if (W_.storm > 0.6) {
+    if (RG.storm > 0.6) {
       this.nextStrike -= dt;
       if (this.nextStrike <= 0) { this.nextStrike = 5 + Math.random() * 12; this.strike(player); }
     }
@@ -564,7 +576,9 @@ export class Environment {
   }
 
   strike(player, near = null) {
-    const p = player.pos;
+    let p = player.pos;
+    // (it is the cells that throw it: over the next ridge as like as not)
+    if (!near && this.rainField.patch > 0.3) { const C = this.rainField.cells.filter((c) => c.k > 0.35); if (!C.length) return; const c = C[Math.floor(Math.random() * C.length)]; if (Math.hypot(c.x - p.x, c.z - p.z) > c.r * 0.8) p = { x: clamp(c.x, -HALF + 60, HALF - 60), z: clamp(c.z, -HALF + 60, HALF - 60) }; }
     // lightning finds the high ground: of a few places in the storm's reach, the highest (give or
     // take) takes the strike, so bolts and the fires they start favour ridges, knobs and summits
     let x, z, dist, gy = -1e9;
@@ -572,8 +586,9 @@ export class Environment {
     else for (let k = 0; k < 7; k++) {
       const a = Math.random() * Math.PI * 2, d = 70 + Math.random() * 260, cx = p.x + Math.cos(a) * d, cz = p.z + Math.sin(a) * d;
       const cy = this.game.groundY(cx, cz), score = cy + Math.random() * 12;
-      if (score > gy) { gy = score; x = cx; z = cz; dist = d; }
+      if (score > gy) { gy = score; x = cx; z = cz; }
     }
+    if (!near) dist = Math.hypot(x - player.pos.x, z - player.pos.z);
     if (!near) gy = this.game.groundY(x, z);
     this.buildBolt(x, gy, z);
     // the bolt, then one restrike: two pulses, neither blinding (four near-white ones strobed the screen)

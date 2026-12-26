@@ -9,7 +9,7 @@
 // slide dam's (slides.js survey, worldgen setPonds): water wherever the ground in the basin is below its level.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { W, HALF, CHUNK, groundAt, forestDensity, cellIndex, setSurge, surgeOn } from '../world/worldgen.js';
+import { W, HALF, CHUNK, groundAt, forestDensity, cellIndex } from '../world/worldgen.js';
 import { M, prep, jitter } from '../world/geometries.js';
 import { TREES } from '../world/floraDefs.js';
 import { MATS, G } from '../render/materials.js';
@@ -22,7 +22,7 @@ const MUD = [0.25, 0.2, 0.14], STICK = [0.45, 0.38, 0.3], PEEL = [0.68, 0.6, 0.4
 const REACH = 42, MAXC = 7, h1 = (x, z, s = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + s * 37.7) * 43758.5453; return v - Math.floor(v); };
 
 export class Beavers {
-  constructor(game) { this.game = game; this.colonies = []; this.dams = []; this.acc = 0; this.going = null; this.nid = 1; this.noteT = 0; }
+  constructor(game) { this.game = game; this.colonies = []; this.dams = []; this.acc = 0; this.going = []; this.nid = 1; this.noteT = 0; }
   get now() { return this.game.absTime(); }
   ponds() { return this.dams.filter((D) => D.S?.pond && !D.S.dead && D.up > 0.05).map((D) => D.S.pond); }
 
@@ -133,11 +133,13 @@ export class Beavers {
     const g = this.game, P = g.player.pos, d = Math.hypot(D.x - P.x, D.z - P.z), C = this.colonies.find((c) => c.dam === D.id);
     if (C) { C.floods++; }
     D.was = D.up; D.state = C && C.floods < 3 ? 'building' : 'gone'; if (D.state === 'gone') { D.left ||= this.now; if (C) { C.dam = 0; C.food = 0; } }
-    if (g.sleeping || d > 700 || surgeOn()) { D.up = 0; this.level(D); this.wet(); if (D.state === 'gone') this.clear(D); return d < 250 && g.sleeping ? 'You wake to a rush of water down the creek. The beaver dam has gone out.' : null; }
-    this.going = { D, t: 0, T: 14, a0: W.rivers[D.ri][D.i].along ?? 0, amp: clamp((D.top - D.lvl) * 0.5 * D.up, 0.15, 0.7) };
+    if (g.sleeping || d > 700) { const L0 = D.S?.level; D.up = 0; this.level(D); this.spill(D, L0); this.wet(); if (D.state === 'gone') this.clear(D); return d < 250 && g.sleeping ? 'You wake to a rush of water down the creek. The beaver dam has gone out.' : null; }
+    this.going.push({ D, t: 0, T: 14 });
     g.audio?.splash?.(); g.toast?.(d < 220 ? 'With a crack and a rush the beaver dam goes out. The pond is coming down the creek!' : 'Off up the hollow, a rush of water: a beaver dam has gone out.', d < 220);
     return null;
   }
+  // (the pond's water down the creek, from the level it stood at to where it stands now)
+  spill(D, L0) { const S = D.S; if (S && L0 > S.level) this.game.runoff.pour(D.ri, D.i, this.game.slides.volume(S, S.level, L0)); }
   clear(D) {
     const g = this.game; if (D.S) { D.S.dead = true; if (D.S.mesh) { g.scene.remove(D.S.mesh); D.S.mesh.geometry.dispose(); } }
     for (const m of [D.mesh, D.lodge]) if (m) { g.scene.remove(m); m.geometry.dispose(); }
@@ -148,11 +150,9 @@ export class Beavers {
   // ---- time: (returns a reason to wake, asleep)
   update(dt) {
     let woke = null; const g = this.game;
-    if (this.going) {
-      const B = this.going, D = B.D; B.t += dt; D.up = B.D.was * (1 - smoothstep(0, 1, B.t / B.T)); this.level(D);
-      const front = B.a0 + 60 * B.t, amp = B.amp * (1 - smoothstep(0.6, 1.8, B.t / B.T));
-      setSurge({ ri: D.ri, a0: B.a0, a1: front, amp, L: 300 }); G.uSurge.value.set(D.ri, B.a0, front, amp); G.uSurgeL.value = 300;
-      if (B.t > B.T * 1.8) { setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); this.going = null; D.up = 0; this.level(D); this.wet(); if (D.state === 'gone') this.clear(D); }
+    for (const B of [...this.going]) {
+      const D = B.D; B.t += dt; D.up = D.was * (1 - smoothstep(0, 1, B.t / B.T)); const L0 = D.S?.level; this.level(D); this.spill(D, L0);
+      if (B.t > B.T) { this.going.splice(this.going.indexOf(B), 1); D.up = 0; this.level(D); this.wet(); if (D.state === 'gone') this.clear(D); }
     }
     if ((this.acc += dt) >= 10) { const s = this.acc; this.acc = 0; woke = this.step(s / DAY_SECONDS) || woke; }
     if (!g.sleeping && (this.noteT -= dt) <= 0) { this.noteT = 3; this.look(); }
@@ -162,8 +162,8 @@ export class Beavers {
     const g = this.game, env = g.env, se = env.season, work = (se === 'winter' || W.ice > 3 ? 0.05 : se === 'autumn' ? 1.3 : 0.8) * days;
     let woke = null;
     for (const D of [...this.dams]) {
-      if (D.state === 'gone' || this.going?.D === D) continue;
-      const C = this.colonies.find((c) => c.dam === D.id), A = g.runoff.at(D.ri, D.i), high = Math.max(0, A.fast - 0.7) + Math.max(0, (W.flood.slow || 0) - 0.8);
+      if (D.state === 'gone' || this.going.some((B) => B.D === D)) continue;
+      const C = this.colonies.find((c) => c.dam === D.id), A = g.runoff.at(D.ri, D.i), high = Math.max(0, A.fast - 0.7) + Math.max(0, A.slow - 0.8) + Math.max(0, A.e - 0.25) * 2;
       const u0 = D.up, c0 = D.cut;
       if (C) {
         D.state = D.up >= 1 ? 'kept' : 'building'; D.up = Math.min(1, D.up + work * 0.42 * (0.6 + C.n * 0.1));
@@ -235,7 +235,7 @@ export class Beavers {
   }
 
   census() { return { colonies: this.colonies.length, beavers: this.colonies.reduce((a, c) => a + c.n, 0), dams: this.dams.map((D) => `${D.state} ${D.up.toFixed(2)}`) }; }
-  toJSON() { return { c: this.colonies, d: this.dams.map(({ S, mesh, lodge, floors, was, ...D }) => ({ ...D, up: this.going?.D.id === D.id ? 0 : +D.up.toFixed(3), cut: +D.cut.toFixed(3) })), nid: this.nid, yr: this.yr }; }
+  toJSON() { return { c: this.colonies, d: this.dams.map(({ S, mesh, lodge, floors, was, ...D }) => ({ ...D, up: this.going.some((B) => B.D.id === D.id) ? 0 : +D.up.toFixed(3), cut: +D.cut.toFixed(3) })), nid: this.nid, yr: this.yr }; }
   fromJSON(d) {
     if (!d) return;
     for (const D of this.dams) this.clear(D);

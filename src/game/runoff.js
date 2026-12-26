@@ -8,7 +8,10 @@
 // above it is bare (p.bg, 0..1: how far it answers the flash off bare ground, environment.js F.bare, rather than
 // the woods' own, F.fast) and how much ash there is to wash down (p.ash). worldgen riseK is the rule, for the
 // water you wade in and the water that is drawn.
-import { W, GRID, CELL, HALF, slidesAll, setBurn } from '../world/worldgen.js';
+import { W, GRID, CELL, HALF, slidesAll, setBurn, setLocal, floodAt } from '../world/worldgen.js';
+import { Hydrology } from './hydrology.js';
+import { LocalWater } from '../render/localwater.js';
+import { tellFalls } from '../world/waterfalls.js';
 import { slideDist } from '../world/slides.js';
 import { clamp, smoothstep } from '../util/noise.js';
 
@@ -34,9 +37,22 @@ export class Runoff {
       p.dk = b;
     }
     this.bare = new Float32Array(N); this.ash = new Float32Array(N);
+    if (this.game.env) { this.hydro = new Hydrology(W, GRID, CELL, recv, order, t); this.drawn = new LocalWater(this.hydro); setLocal(this.hydro); this.ht = 0; }
+  }
+  toJSON() { return { flood: { ...W.flood }, ...this.hydro?.toJSON() }; }
+  fromJSON(o) { if (!o || !this.hydro) return; if (o.flood) { Object.assign(W.flood, o.flood); this.game.env.left = null; } this.hydro.fromJSON(o); }
+  // water let go into a stream (m³): a dam gone out
+  pour(ri, i, m3) { if (m3 > 0) this.hydro?.pour(ri, i, m3); }
+  // the water on its way down (hydrology.js), a couple of times a second
+  route(dt) {
+    const H = this.hydro, E = this.game.env; if (!H || (this.ht += dt) < 0.4) return;
+    const s = this.ht; this.ht = 0;
+    H.step(s, { rain: E.region.rain * (1 - E.snow.share * 0.9), mean: E.rainField.mean(), melt: E.melting || 0, field: E.rainField, Fl: W.flood, acc: E.rainAccum, jump: E.moved });
+    E.moved = { fast: 0, slow: 0, bare: 0 }; this.drawn.show(); if (this.game.falls) tellFalls(this.game.falls);
   }
 
   update(dt) {
+    this.route(dt);
     if (!this.order || (this.t -= dt) > 0) return;
     this.t = this.game.fire.active ? 25 : 5; // (while it burns it changes by the second: now and then is enough)
     const F = this.game.fire, S = slidesAll(), key = `${F.ver},${S.length},${this.game.env.day}`;
@@ -72,12 +88,12 @@ export class Runoff {
       for (let v = 0; v < a.length; v += 2) { const ri = src[v]; if (ri < 0) continue; const p = W.rivers[ri][src[v + 1]], b = p.bg || 0, s = p.ash || 0; if (a[v] !== b || a[v + 1] !== s) { a[v] = b; a[v + 1] = s; ch = true; } }
       if (ch) at.needsUpdate = true;
     }
-    for (const R of g.falls?.list || []) for (const m of [R.veil, R.foam]) { const at = m.geometry.attributes.aBurn; if (at) { at.array.fill(R.pool?.bg || 0); at.needsUpdate = true; } }
+    if (g.falls) tellFalls(g.falls);
   }
   // the flash and the ash in the water of the stream at a point of it (its river, its section)
   at(ri, i) {
-    const p = W.rivers[ri]?.[i], F = W.flood; if (!p) return { fast: F.fast, ash: 0, b: 0 };
-    const b = p.bg || 0, fast = F.fast + b * Math.max(0, (F.bare ?? F.fast) - F.fast);
-    return { fast, b, ash: clamp((p.ash || 0) * (0.1 + fast * 1.4), 0, 1) };
+    const p = W.rivers[ri]?.[i], F = p ? floodAt(ri, i) : W.flood; if (!p) return { fast: F.fast, slow: F.slow || 0, e: 0, ash: 0, b: 0 };
+    const b = p.bg || 0, fast = F.fast + b * Math.max(0, F.bare - F.fast);
+    return { fast, slow: F.slow, e: F.e, b, ash: clamp((p.ash || 0) * (0.1 + fast * 1.4), 0, 1) };
   }
 }
