@@ -1391,7 +1391,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       const p = r[i], q = r[i + 1];
       p.fall = true;
       const dl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-      dams.push({ kind, x: p.x, z: p.z, dx: (q.x - p.x) / dl, dz: (q.z - p.z) / dl, w: r[i + 2].w, pw: r[i - 1].w, top: pool, bottom: q.lvl, len: i - j, area: p.area });
+      const p0 = r[i - 1], ll = Math.hypot(p.x - p0.x, p.z - p0.z) || 1; // (lx, lz: the way the pond comes to its lip)
+      dams.push({ kind, x: p.x, z: p.z, dx: (q.x - p.x) / dl, dz: (q.z - p.z) / dl, lx: (p.x - p0.x) / ll, lz: (p.z - p0.z) / ll, w: r[i + 2].w, pw: r[i - 1].w, top: pool, bottom: q.lvl, len: i - j, area: p.area });
       falls.push({ x: p.x, z: p.z, x2: q.x, z2: q.z, top: pool, bottom: q.lvl, w: r[i + 2].w, area: p.area, dam: kind });
       return true;
     };
@@ -1445,7 +1446,14 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         let best = null;
         for (const sd of [-1, 1]) {
           const off = cw + 7, x = d.x - d.dz * sd * off + d.dx * 8, z = d.z + d.dx * sd * off + d.dz * 8, h = hAt(x, z);
-          const sc = -Math.abs(h - (d.bottom + 1.2));
+          // (not on the side where the creek bends at the dam and the pond comes round: its water stops only at the lip's
+          // line, square to the reach above it, and a reach farther back than the pond is wide doesn't stop at all: worldgen)
+          let wet = 0;
+          for (let u = -4; u <= 4; u += 4) for (let v = -4; v <= 4; v += 4) {
+            const px = x + u, pz = z + v, past = (px - d.x) * d.lx + (pz - d.z) * d.lz > 0;
+            if (rivers.some((r) => r.some((p) => p.pool && !p.fall && Math.hypot(p.x - px, p.z - pz) < p.w + 1 && !(past && Math.hypot(p.x - d.x, p.z - d.z) < d.pw * 2.3)))) wet++;
+          }
+          const sc = -Math.abs(h - (d.bottom + 1.2)) - wet * 4;
           if (!best || sc > best.sc) best = { x, z, h, sd, sc };
         }
         const ax = -d.dz * best.sd, az = d.dx * best.sd; // (across, from the creek toward the mill)
@@ -1715,6 +1723,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       const R = q.r + 16, ci = Math.floor((q.x + HALF) / CELL), cj = Math.floor((q.z + HALF) / CELL), m = Math.ceil(R / CELL);
       for (let j = Math.max(0, cj - m); j <= Math.min(N - 1, cj + m); j++) for (let i = Math.max(0, ci - m); i <= Math.min(N - 1, ci + m); i++) { const k = j * N + i; if (!deep[k]) G0[k] = lerp(q.h, G0[k], smoothstep(q.r, R, Math.hypot(-HALF + (i + 0.5) * CELL - q.x, -HALF + (j + 0.5) * CELL - q.z))); }
     }
+    let turnCost = 0;
     const roadAstar = (s0, t0) => {
       run++;
       const tx = t0 % N, ty = (t0 / N) | 0;
@@ -1736,6 +1745,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
           else if (deep[q]) c += ford[q] ? 4 : bridgeable[q] && !noBridge[q] && !lakeIdAt(q) ? 45 : 5000; // (a bridge: dear, but no detour of kilometres)
           else if (chan[q]) c += 6;
           if (railCell[q]) c += 30;
+          // (doubling back on itself within a cell or two, if that is to be dear: see gentlest)
+          if (turnCost && from[k] >= 0 && !on) { const j = from[k], ux = x - j % N, uy = y - ((j / N) | 0), T = ux * NB[d][0] + uy * NB[d][1]; if (T < 0) c += turnCost; else if (from[j] >= 0 && (x - from[j] % N) * NB[d][0] + (y - ((from[j] / N) | 0)) * NB[d][1] < 0) c += turnCost / 2; }
           const ng = g[k] + c;
           if (stamp[q] === run && ng >= g[q]) continue;
           stamp[q] = run; g[q] = ng; from[q] = k;
@@ -1746,6 +1757,31 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       const path = [];
       for (let k = t0; k >= 0 && path.length < 6000; k = from[k]) path.push(k);
       return path.reverse();
+    };
+    // a path of cells with its corners rounded off
+    const rounded = (path) => {
+      let line = path.map((k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: G0[k] }));
+      for (let it = 0; it < 2; it++) {
+        const sm = [line[0]];
+        for (let i = 0; i < line.length - 1; i++) { const p = line[i], q = line[i + 1]; sm.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25, h: p.h * 0.75 + q.h * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75, h: p.h * 0.25 + q.h * 0.75 }); }
+        sm.push(line[line.length - 1]); line = sm;
+      }
+      return line;
+    };
+    // The way from one cell to another. The path climbs a steep hill in a zigzag of single cells, and rounded off that is
+    // half as long as the climb needs: where it comes out too steep, look again with doubling back made dear, so the
+    // legs are longer, and take whichever is gentlest.
+    const tooSteep = (path) => { // (m climbed over what a grade of 16 % would, all along it, in 30 m lengths)
+      const L = rounded(path); let m = 0, a = 0, d = 0; const D = [0];
+      for (let i = 1; i < L.length; i++) { d += Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z); D.push(d); while (D[i] - D[a + 1] >= 30) a++; if (d - D[a] >= 30) m += Math.max(0, Math.abs(L[i].h - L[a].h) / (d - D[a]) - 0.16) * (D[i] - D[i - 1]); }
+      return m;
+    };
+    const gentlest = (s0, t0) => {
+      let best = roadAstar(s0, t0); if (!best) return null;
+      let bm = tooSteep(best);
+      for (const c of [14, 30]) { if (bm < 0.3) break; turnCost = c; const p = roadAstar(s0, t0), m = p ? tooSteep(p) : 1e9; if (m < bm * 0.85 && p.length < best.length * 1.6 + 20) { best = p; bm = m; } }
+      turnCost = 0;
+      return best;
     };
     const hubs = sites.filter((s) => s.kind === 'town' || s.kind === 'ghosttown');
     const farms = sites.filter((s) => s.kind === 'homestead' || s.kind === 'quarry');
@@ -1792,24 +1828,19 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     };
     for (let [a, b] of links.slice(0, 16)) {
       a = endOf(a); b = endOf(b);
-      let path = roadAstar(cellOf(a), cellOf(b));
+      let path = gentlest(cellOf(a), cellOf(b));
       if (!path) {
         // across the big river: go by way of the nearest ford or the bridge
         const xs = [...fords, ...(bridge ? [bridge] : [])].sort((p, q) => (Math.hypot(p.x - a.x, p.z - a.z) + Math.hypot(p.x - b.x, p.z - b.z)) - (Math.hypot(q.x - a.x, q.z - a.z) + Math.hypot(q.x - b.x, q.z - b.z)));
         for (const c of xs.slice(0, 2)) {
-          const p1 = roadAstar(cellOf(a), cellOf(c)), p2 = p1 && roadAstar(cellOf(c), cellOf(b));
+          const p1 = gentlest(cellOf(a), cellOf(c)), p2 = p1 && gentlest(cellOf(c), cellOf(b));
           if (p1 && p2) { path = p1.concat(p2.slice(1)); break; }
         }
       }
       if (globalThis.__roadDebug) globalThis.__roadDebug.push([a.kind, b.kind, Math.round(Math.hypot(a.x - b.x, a.z - b.z)), path ? path.length : 'FAIL']);
       if (!path || path.length < 4) continue;
-      let line = path.map((k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: G0[k] }));
+      let line = rounded(path);
       for (let i = 1; i < path.length; i++) for (const [u, v] of [[path[i - 1], path[i]], [path[i], path[i - 1]]]) laid[u] |= 1 << NB.findIndex(([x, y]) => u + y * N + x === v);
-      for (let it = 0; it < 2; it++) {
-        const sm = [line[0]];
-        for (let i = 0; i < line.length - 1; i++) { const p = line[i], q = line[i + 1]; sm.push({ x: p.x * 0.75 + q.x * 0.25, z: p.z * 0.75 + q.z * 0.25, h: p.h * 0.75 + q.h * 0.25 }, { x: p.x * 0.25 + q.x * 0.75, z: p.z * 0.25 + q.z * 0.75, h: p.h * 0.25 + q.h * 0.75 }); }
-        sm.push(line[line.length - 1]); line = sm;
-      }
       // the road bed: a smoothed grade, not every bump of the ground
       const hs = line.map((p) => p.h);
       for (let i = 0; i < line.length; i++) { let a = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(line.length - 1, i + 6); j++) { a += hs[j]; n++; } line[i].h = a / n; }

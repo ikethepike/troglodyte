@@ -441,7 +441,7 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
     - A talus apron of fallen rock lies below each mouth.
 12. **Old roads.** Wagon roads are routed for a team: grade-limited, keeping out of the river and out of quarry pits.
     - **The bed:** the mean of a cut-everything and a fill-everything grade-limited profile (15%). Where the hill is too steep it becomes a sunken holloway.
-    - **The route:** finds the ground as it will be, with the yards levelled and the roads already built, and takes an existing road rather than run a new one beside it. A ford is kept far enough from a town's yard for a road to climb between them.
+    - **The route:** finds the ground as it will be, with the yards levelled and the roads already built, and takes an existing road rather than run a new one beside it. A ford is kept far enough from a town's yard for a road to climb between them. Where a zigzag up a hill would be too steep once its corners are rounded off, the road looks again with longer legs and takes the gentlest way it finds.
     - **The grade, last:** everywhere the bed's height is fixed (a yard, the track, a bridge deck, a ford, another road, a creek crossing) is listed, and the road runs evenly from each to the next: at a team's grade where there is room, otherwise the least that will do.
     - **Fords:** through a ford the bed drops to a shallow gravel riffle, with ramps cut down through low banks.
 13. **Channel shape.** Bankfull width ≈ 4·A^0.4 m and depth ≈ 0.3·A^0.3 m (A = drainage area in km²), from eastern-US regional curves. A creek draining 1 km² is about 4 m wide; the river at the railroad is about 12 m. Boulders crowd the channel where it runs steep.
