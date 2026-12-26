@@ -774,7 +774,7 @@ The big river is too fast and deep to wade except at its fords and riffles (abou
 - **Water shows the sky:** about a fifth of the sky's colour seen from straight above, most of it at a low angle (less over the shallows, where the bed shows). It is added as reflected light, not lit again by the sun, and it is what tells water from wet ground at a glance.
 - **Every mouth opens into the water it joins.** A creek's line can end on its receiver's edge, with that river's bank or the gravel bar at the mouth standing between the two waters. Its line is carried on into the receiver's channel, to within 45% of the receiver's width from its centre line.
   - A creek below the water it joins is backed up to that level. A creek still above it, with no fall, cuts its last stretch down toward it at a steep creek's grade. Either change applies to the whole stretch or not at all, so water never steps uphill.
-  - A creek whose mouth a millpond or beaver pond drowns becomes an arm of the pond, at the pond's level, as far up its valley as the pool reaches. It can cut the pond's shore, since its water stands at the pond's own level.
+  - A creek whose mouth a millpond or beaver pond drowns (above the dam: one that joins below it runs on as it did) becomes an arm of the pond, at the pond's level, as far up its valley as the pool reaches. It can cut the pond's shore, since its water stands at the pond's own level.
   - A big river's water sheet has a vertex at 75% of its width as well, so a creek's bank at the edge no longer tucks the whole outer strip under the ground.
   - `confaudit.mjs` reports mouths where no water shows over more than 2 m on the way in. On six worlds that fell from about 150 to 9, out of some 400 mouths.
 - **A shallow creek still reads as water:** a shade darker than the gravel either side, with only the last few centimetres at the edge the colour of the bed. The wind's catspaws drift across all water as light, broken lines, so still water reads as water too.
@@ -801,7 +801,7 @@ The patterns are laid out in metres along and across the stream.
 - Inside that reach, water stands on a spot only if it can rise over every bit of ground between that spot and the channel (the bank crest). A levee holds a flood back from the low ground behind it until the flood tops it.
 - A creek that ends above the water it joins cuts down to it over its last stretch: the whole drop at the mouth, less and less going up, so no part of it is cut deeper than that drop. (Held to a fixed gentle grade instead, on a steep hill it ran in a trench to its very head.)
 - Water never spreads over ground that belongs to lower water: the next meander loop down, the plunge pool below a fall, the trunk river at a confluence.
-- Above a fall or a dam, the water ends at the lip's line, so a millpond stops at its dam.
+- Above a fall or a dam, the water ends at the lip's line. A dam's line is the dam's own, so a millpond stops all along it even where the creek bends there.
 - A river that comes in across the map edge, or out of a lake, starts square at its first point.
 - Ice follows one rule, `iceOf()`, in the game and in the water shader. Slow, small water freezes. Riffles, the big river and a rising flood stay open, so ice that looks solid holds, and open-looking water doesn't.
 - Every point carries flood-rise coefficients, which the water shader and `waterAt` both use.
