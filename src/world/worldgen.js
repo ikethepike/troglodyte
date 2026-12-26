@@ -350,6 +350,9 @@ function coalMines() {
         if (riverQuery(x, z).d < 22 || riverQuery(x + ux * 20, z + uz * 20).d < 6 || clearing(x, z) || clearing(x + ux * 15, z + uz * 15)) continue;
         if ((W.roads || []).some((t) => t.some((p) => Math.abs(p.x - x) < 18 && Math.abs(p.z - z) < 18))) continue;
         if (W.rail && W.rail.some((p) => Math.abs(p.x - x) < 20 && Math.abs(p.z - z) < 20)) continue;
+        // (nor where its cut or its spoil, tipped off the end of the bench and down the hill, would bury a road or the track)
+        { const L = 14 + hashf(z, x) * 8, buries = (p) => { const dx = p.x - x, dz = p.z - z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60) return false; const u = dx * ux + dz * uz, av = Math.abs(dz * ux - dx * uz); if (u < -16 || u > L + 32 || av > 28) return false; return (u < 7 && av < 14) || h + 0.8 - (Math.max(0, av - (u < 6 ? 3.4 : 3.4 + (u - 6) * 0.32)) + Math.max(0, u - 6 - L) + Math.max(0, -u)) * 0.72 > p.h - 1; };
+          if ((W.roads || []).some((t) => t.some(buries)) || (W.rail && W.rail.some(buries))) continue; }
         // (not on an old slide, nor where one is waiting to go)
         if ([...baked, ...(W.slideSites || [])].some((S) => Math.hypot(S.x + S.ux * (S.Ls + S.Ld) * 0.5 - x, S.z + S.uz * (S.Ls + S.Ld) * 0.5 - z) < (S.Ls + S.Ld) * 0.5 + 45)) continue;
         // (nor where the seam falls away into the hill: a drift there drowns at its first turn. They went in where it lay level or rose)
@@ -788,9 +791,11 @@ export function sample(x, z, out) {
       const notch = riverD < 1e8 ? 1 - smoothstep(0.3, 6, riverD) : 0;
       // a road beside the line keeps its own bed: the embankment's side slope doesn't spill over it (on
       // the track bed itself the rail wins, which is where a level crossing meets it at the rail's height)
-      const keepRoad = roadD < 7 ? (1 - smoothstep(2.3, 7, roadD)) * smoothstep(2.6, 4.5, q.d) * (1 - inTown) : 0;
+      // (and where it goes under the line, the fill is open to let it through, and the line is on a trestle over it)
+      const open = roadD < 7 && (W.underpasses || []).some((U) => Math.abs(U.x - x) < 26 && Math.abs(U.z - z) < 26 && q.h - roadQ.h > 4 && Math.hypot(U.x - x, U.z - z) < 26);
+      const keepRoad = open ? 1 - smoothstep(3.2, 7, roadD) : roadD < 7 ? (1 - smoothstep(2.3, 7, roadD)) * smoothstep(2.6, 4.5, q.d) * (1 - inTown) : 0;
       h = lerp(lerp(hr, Math.min(hr, h), notch), h, keepRoad);
-      rail = (1 - smoothstep(2.4, 3.4, q.d)) * (1 - notch);
+      rail = (1 - smoothstep(2.4, 3.4, q.d)) * (1 - notch) * (open ? 1 - keepRoad : 1);
       if (rail > road) { road = rail; roadD = Math.min(roadD, q.d); }
     }
   }
@@ -826,7 +831,8 @@ export function sample(x, z, out) {
   if (keepW > 0) for (let i = 0; i < pads.length; i++) {
     const P = pads[i]; if (!P.flat) continue;
     const dx = x - P.x, dz = z - P.z, d2 = dx * dx + dz * dz, R = P.r + 16;
-    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep; const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
+    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep, d = Math.sqrt(d2), own = roadD < 7 && d > P.r ? (1 - smoothstep(2.3, 7, roadD)) * smoothstep(P.r, P.r + 3, d) : 0; // (a road coming up the bank to it keeps its own grade)
+      const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k * (1 - own)); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
   }
   // a mill's wheel pit and its tailrace, cut into the bank: the wheel's foot turns in the water, and the race
   // carries it back to the creek (its own water is the stream terrainGen added; the ground is cut here,
@@ -1014,6 +1020,7 @@ export function groundAt(x, z) {
   return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
 }
 // debugging: the nearest river reach, copied out
+export function roadBedDist(x, z) { return roadHash.size ? roadQuery(x, z).d : 99; } // (a road's own: not the track's)
 export function roadDist(x, z) { const a = roadHash.size ? roadQuery(x, z).d : 99; return Math.min(a, railHash ? railQuery(x, z).d : 99); } // (the railroad bed counts)
 export function riverAt(x, z) { return { ...riverQuery(x, z) }; }
 
