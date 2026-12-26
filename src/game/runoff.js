@@ -8,7 +8,7 @@
 // above it is bare (p.bg, 0..1: how far it answers the flash off bare ground, environment.js F.bare, rather than
 // the woods' own, F.fast) and how much ash there is to wash down (p.ash). worldgen riseK is the rule, for the
 // water you wade in and the water that is drawn.
-import { W, GRID, CELL, HALF, slidesAll, setBurn, setLocal, floodAt } from '../world/worldgen.js';
+import { W, GRID, CELL, HALF, slidesAll, setBurn, setLocal, floodAt, riverRaw } from '../world/worldgen.js';
 import { Hydrology } from './hydrology.js';
 import { LocalWater } from '../render/localwater.js';
 import { tellFalls } from '../world/waterfalls.js';
@@ -90,6 +90,8 @@ export class Runoff {
     }
     if (g.falls) tellFalls(g.falls);
   }
+  // the same for the creek a place is on or beside (the range's own flood, away from any); up: how high it is running
+  near(x, z) { const r = riverRaw(x, z), A = r.d < 40 ? this.at(r.ri, r.i) : { fast: W.flood.fast || 0, slow: W.flood.slow || 0, e: 0, ash: 0, b: 0 }; A.up = A.fast + A.slow + A.e; return A; }
   // the flash and the ash in the water of the stream at a point of it (its river, its section)
   at(ri, i) {
     const p = W.rivers[ri]?.[i], F = p ? floodAt(ri, i) : W.flood; if (!p) return { fast: F.fast, slow: F.slow || 0, e: 0, ash: 0, b: 0 };

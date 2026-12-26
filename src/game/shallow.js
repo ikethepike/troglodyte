@@ -30,8 +30,6 @@ export class Shallow {
   }
   // (g: the ground, w: a stream's or lake's surface over it or -1e4, both M × M with the row beyond each edge)
   bed(T) { for (let i = 0; i < M * M; i++) T.b[i] = Math.max(T.g[i] + T.z[i], T.w[i]); }
-  // the ground under a square has been moved by something else (a slide, a dam cut through)
-  reload(cx, cz) { const T = this.tile(cx, cz); if (!T) return; const L = this.load(cx, cz); if (!L) return; T.g = L.g; T.w = L.w; T.hard = L.hard; if (!L.keepZ) T.z.fill(0); this.bed(T); }
   link() { for (const T of this.list) T.nb = [this.tile(T.cx - 1, T.cz), this.tile(T.cx + 1, T.cz), this.tile(T.cx, T.cz - 1), this.tile(T.cx, T.cz + 1)]; }
   // water let in over a disc (m³ over secs): a cut dam, the creek above a jam
   source(x, z, r, m3, secs = 0) { if (secs > 0) this.sources.push({ x, z, r, rate: m3 / secs, t: secs }); else this.drop(x, z, r, m3); }

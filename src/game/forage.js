@@ -136,7 +136,7 @@ export class Forage {
       if (this.turned.has(o.id)) { g.toast('Nothing has moved back under it yet.'); return true; }
       this.turned.add(o.id);
       this.snd((a) => { const d = a.out(0.5, 0, 0.2); a.burst(0.18, 500, 0.8, 0.3, 'lowpass', d, a.brown, 0, 0.01); a.bubble(420, 0.2, d, 0.05); a.bubble(640, 0.15, d, 0.12); });
-      const w = waterAt(o.x, o.z), flood = (W.flood.fast || 0) + (W.flood.slow || 0);
+      const w = waterAt(o.x, o.z), flood = g.runoff.near(o.x, o.z).up;
       if (!w || w.ice > 2) { g.toast('The stone is frozen to the bed.'); return true; }
       if (g.env.valleyTemp < 6) { g.toast('Nothing under it. In water this cold they have gone down into the gravel.'); return true; }
       if (flood > 0.45) { g.toast('You cannot see the bottom for silt.'); return true; }
@@ -357,10 +357,10 @@ export class Forage {
     if (g.player.crouch) { this.removeTrap(t); g.inv.add('fishtrap'); g.toast('You pull the stakes and take the trap up.'); }
   }
   tickTraps(dt) {
-    const g = this.game, env = g.env, flood = (W.flood.fast || 0) + (W.flood.slow || 0);
+    const g = this.game, env = g.env;
     for (let i = this.traps.length - 1; i >= 0; i--) {
       const t = this.traps[i];
-      if (flood > 0.55) {
+      if (g.runoff.near(t.x, t.z).up > 0.55) {
         // high water rolls the stones off the wings and takes the lot
         this.removeTrap(t);
         if (!g.sleeping) g.toast('High water. A fish trap will not be where you staked it.'); else this.lostTrap = true;

@@ -109,7 +109,7 @@ export class Hydrology {
   }
   // from the reaches to the points between, smoothly; and near its mouth a creek stands as what it runs into does
   write(Fl) {
-    const R = this.W.rivers, nd = this.nodes, bare = Math.max(Fl.fast, Fl.bare || 0), X = [this.f, this.b, this.s, this.e]; let top = 0;
+    const R = this.W.rivers, nd = this.nodes, bare = Math.max(Fl.fast, Fl.bare || 0), X = [this.f, this.b, this.s, this.e], bm = this.W.burnMax || 0; let top = 0; // (bm: how bare the barest ground is: the flash off it counts by that)
     for (let ri = 0; ri < R.length; ri++) {
       const o = this.base[ri], n = R[ri].length; let a = this.at0[ri]; const last = ri + 1 < R.length ? this.at0[ri + 1] - 1 : nd.length - 1;
       for (let i = 0; i < n; i++) {
@@ -120,7 +120,7 @@ export class Hydrology {
       }
     }
     for (const m of this.W.mouths || []) { const q = m.to ? this.base[m.to[0]] + m.to[1] : -1, o = this.base[m.ri]; for (const [i, bw] of m.bw) for (const A of X) A[o + i] += ((q >= 0 ? A[q] : 0) - A[o + i]) * bw; }
-    for (let i = 0; i < this.np; i++) { const v = this.f[i] + this.s[i] + this.e[i]; if (v > top) top = v; }
+    for (let i = 0; i < this.np; i++) { const v = Math.max(this.f[i], this.b[i] * bm) + this.s[i] + this.e[i]; if (v > top) top = v; }
     this.active = top;
   }
   // the reaches the water stands highest in, over what the range as a whole does

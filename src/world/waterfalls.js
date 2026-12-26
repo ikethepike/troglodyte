@@ -2,7 +2,7 @@
 // lip, churning foam where it lands in the plunge pool, and drifting spray. The ledge, the ring of cliff
 // and the pool are carved into the ground itself (worldgen.js sample(): the amphitheatre).
 import * as THREE from 'three';
-import { W, riseOf, riseK, groundAt } from './worldgen.js';
+import { W, riseOf, riseK, groundAt, floodAt } from './worldgen.js';
 import { G } from '../render/materials.js';
 import { mulberry32 } from '../util/noise.js';
 
@@ -181,8 +181,12 @@ export function tellFalls(F) {
     R.dev = d; for (const m of [R.veil, R.foam]) { const at = m.geometry.attributes.aDev, a = at.array; for (let i = 0; i < a.length; i += 2) { a[i] = d[0]; a[i + 1] = d[1]; } at.needsUpdate = true; }
   }
 }
-export function updateWaterfalls(F, flood, camPos, ice = 0) {
-  F.veilU.uFlow.value = Math.min(1.5, flood);
+// one with nothing going over it any more (the company's dam gone: jams.js), or with it again
+export function dryFall(R, dry) { if (!!R.dry === dry) return; R.dry = dry; R.veil.visible = R.foam.visible = !dry; if (dry) R.spray.visible = false; }
+export function updateWaterfalls(F, dt, camPos, ice = 0) {
+  // (one sheet's quickness for them all: the nearest one's, by how its own creek runs)
+  let n = null, nd = 1e9; for (const f of F.list) { const d = Math.hypot(f.x - camPos.x, f.z - camPos.z); if (d < nd && !f.dry) { nd = d; n = f; } }
+  const q = n && (n.lip || n.pool), A = q ? floodAt(q.ri, q.ix) : W.flood, v = Math.min(1.5, (A.fast || 0) + (A.slow || 0) + (A.e || 0)); F.veilU.uFlow.value += (v - F.veilU.uFlow.value) * Math.min(1, dt * 2);
   F.veilU.uFrozen.value += ((ice > 9 ? 1 : 0) - F.veilU.uFrozen.value) * 0.01;
-  for (const f of F.list) f.spray.visible = F.veilU.uFrozen.value < 0.5 && Math.hypot(f.x - camPos.x, f.z - camPos.z) < 160;
+  for (const f of F.list) f.spray.visible = !f.dry && F.veilU.uFrozen.value < 0.5 && Math.hypot(f.x - camPos.x, f.z - camPos.z) < 160;
 }

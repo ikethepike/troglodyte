@@ -35,9 +35,10 @@ export class RainField {
   }
   // what the cells make of a place: 0..PEAK
   cover(x, z) { let s = 0; for (const c of this.cells) { const dx = x - c.x, dz = z - c.z; s += c.k * Math.exp(-(dx * dx + dz * dz) / (c.r * c.r)); } return Math.min(PEAK, s); }
-  liftAt(x, z) {
-    if (!this.lift) return 1;
-    const u = clamp((x + this.half) / this.block - 0.5, 0, RN - 1.001), v = clamp((z + this.half) / this.block - 0.5, 0, RN - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * RN + i, L = this.lift;
+  liftAt(x, z) { return this.lift ? this.read(this.lift, x, z) : 1; }
+  // a map in blocks (RN × RN), read smoothly at a place
+  read(L, x, z) {
+    const u = clamp((x + this.half) / this.block - 0.5, 0, RN - 1.001), v = clamp((z + this.half) / this.block - 0.5, 0, RN - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * RN + i;
     return (L[k] * (1 - a) + L[k + 1] * a) * (1 - b) + (L[k + RN] * (1 - a) + L[k + RN + 1] * a) * b;
   }
   at(x, z) { return ((1 - this.patch) + (this.patch > 0.001 ? this.patch * this.cover(x, z) : 0)) * this.liftAt(x, z); }

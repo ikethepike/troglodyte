@@ -78,6 +78,7 @@ export class Slides {
     const g = this.game, env = g.env;
     const frozen = (env.valleyTemp ?? 5) < -1;
     if (!frozen) { const target = clamp((env.rainAccum || 0) / 4.2, 0, 1.3), tau = target > this.soil ? 1300 : 4000; this.soil += (target - this.soil) * Math.min(1, dt / tau); }
+    if (!frozen && (this.soakT = (this.soakT || 0) + dt) > 10) { this.soak(this.soakT); this.soakT = 0; }
     let woke = null;
     for (const D of this.dams) woke = this.tickDam(D, dt) || woke;
     if (this.bev) this.stepBreach(dt);
@@ -94,24 +95,29 @@ export class Slides {
     return woke;
   }
 
+  // the soil's water at a place: the range's, and what more or less has soaked in there (block by block: a storm wets the hollow it falls on)
+  soilAt(x, z) { return this.soil + (this.own ? this.game.env.rainField.read(this.own, x, z) : 0); }
+  soak(dt) {
+    const D = this.game.runoff?.hydro?.da; if (!D) return; const O = this.own ||= new Float32Array(D.length), up = 1 - Math.exp(-dt / 1300), dn = 1 - Math.exp(-dt / 4000);
+    for (let k = 0; k < O.length; k++) { const t = clamp(D[k] / 4.2, -1, 1.3); O[k] += (t - O[k]) * (Math.abs(t) > Math.abs(O[k]) ? up : dn); }
+  }
   // ------------------------------------------------------------------ when one goes
   // Only the wettest spells soak it through (a few days in a wet year); then about three a day across the
   // whole range, several times that on a burn: a couple a year in all. Most go far off and are only heard.
   consider() {
-    const wet = this.soil - 0.68;
-    if (wet <= 0) return null;
     const sites = W.slideSites || [], k0 = Math.floor(Math.random() * Math.max(1, sites.length));
     for (let n = 0; n < sites.length; n++) {
       const k = (k0 + n) % sites.length;
       if (this.gone.some((q) => q.k === k)) continue;
-      const S = sites[k], rate = 0.004 * Math.min(1, wet / 0.12) ** 2 * (this.burned(S) ? 5 : 1);
+      const S = sites[k], wet = this.soilAt(S.x, S.z) - 0.68; if (wet <= 0) continue;
+      const rate = 0.004 * Math.min(1, wet / 0.12) ** 2 * (this.burned(S) ? 5 : 1);
       if (Math.random() < rate && this.clear(S)) return this.go(k);
     }
     return null;
   }
   // The director's choice, when the ground is soaked through: a waiting hollow in sight, a fair way off
   goNear(x, z, min = 140, max = 700) {
-    if (this.ev || this.soil < 0.8) return null;
+    if (this.ev || this.soilAt(x, z) < 0.8) return null;
     const sites = W.slideSites || [];
     for (let k = 0; k < sites.length; k++) {
       if (this.gone.some((q) => q.k === k)) continue;
@@ -130,10 +136,10 @@ export class Slides {
   openCracks() {
     const g = this.game, P = g.player.pos, sites = W.slideSites || [];
     this.cracked ||= new Set();
-    const want = new Set(this.soil > 0.76 ? [...this.cracked] : []);
-    if (this.soil > 0.76) {
+    const soaked = (k) => this.soilAt(sites[k].x, sites[k].z) > 0.76, want = new Set([...this.cracked].filter(soaked));
+    {
       const near = [];
-      for (let k = 0; k < sites.length; k++) { if (this.gone.some((q) => q.k === k)) continue; const d = Math.hypot(sites[k].x - P.x, sites[k].z - P.z); if (d < 500) near.push([d, k]); }
+      for (let k = 0; k < sites.length; k++) { if (this.gone.some((q) => q.k === k)) continue; const d = Math.hypot(sites[k].x - P.x, sites[k].z - P.z); if (d < 500 && soaked(k)) near.push([d, k]); }
       near.sort((a, b) => a[0] - b[0]).slice(0, 4).forEach(([, k]) => want.add(k));
     }
     for (const k of [...want]) if (this.gone.some((q) => q.k === k)) want.delete(k);
@@ -616,7 +622,8 @@ export class Slides {
       for (const R of B.chunks) {
         const c = R.c; if (!c.terrain || g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) !== c) continue;
         const pos = c.terrain.geometry.attributes.position;
-        for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q]; pos.setY(v, height(pos.getX(v), pos.getZ(v))); }
+        for (let q = 0; q < R.idx.length; q++) { const v = R.idx[q]; const x = pos.getX(v), z = pos.getZ(v), y = height(x, z); pos.setY(v, y); g.loose.cut(c, v, x, z, y); }
+        g.loose.recut(c);
         this.finishMove(R, b);
       }
       // the pond going down the cut, and its water down the creek

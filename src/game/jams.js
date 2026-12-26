@@ -4,7 +4,8 @@
 // where it slackens, the outsides and the steeps dug out, a ford you knew too deep (bedload.js). And the company's dam, which has stood
 // thirty years without a hand on it, can go too.
 import * as THREE from 'three';
-import { W, CHUNK, HALF, CELL, GRID, height, riseOf, riverRaw, clearing, setFell } from '../world/worldgen.js';
+import { W, CHUNK, HALF, CELL, GRID, height, riseOf, riverRaw, clearing, setFell, scourNode } from '../world/worldgen.js';
+import { dryFall } from '../world/waterfalls.js';
 import { prep, M, merge } from '../world/geometries.js';
 import { MATS } from '../render/materials.js';
 import { STANDING } from '../world/structure/structure.js';
@@ -98,7 +99,7 @@ export class Jams {
       L.sort((a, b) => a[0] - b[0]); g.loose.jobs.push(this.lay(ri, L)); return;
     }
   }
-  *lay(ri, L) { const T = yield* bedload(W, ri, L, { riverRaw, keep: (x, z) => clearing(x, z) || (W.roadBridges || []).some((B) => Math.hypot(B.x - x, B.z - z) < B.span / 2 + 4) }); if (T.length) this.game.loose.dig(T); }
+  *lay(ri, L) { const T = yield* bedload(W, ri, L, { riverRaw, have: scourNode, keep: (x, z) => clearing(x, z) || (W.roadBridges || []).some((B) => Math.hypot(B.x - x, B.z - z) < B.span / 2 + 4) }); if (T.length) this.game.loose.dig(T); }
   // ---- kept
   toJSON() { return { b: (this.list || []).filter((J) => J.jam > 0.02 || J.down).map((J) => [J.k, +J.jam.toFixed(2), J.down ? 1 : 0]), dam: this.dam?.toJSON() }; }
   fromJSON(d) {
@@ -146,6 +147,7 @@ export class CompanyDam {
   }
   level(L) {
     const lid = this.R.lid, d = L - this.L.level; this.L.level = L; const mv = new Map(), F = new Map(); for (const e of this.ends) { const g0 = (e.g ??= height(e.p.x, e.p.z) + 0.12), f = e.p.lvl - Math.min(e.p.lvl, Math.max(L, g0)); mv.set(e.ri * 65536 + e.i, e.fell - f); e.fell = f; if (f > 0) F.set(e.ri * 65536 + e.i, f); } setFell(F);
+    for (const q of this.game.falls?.list || []) if (q.f.dam === 'company') dryFall(q, L < this.L.full - 0.25); // (nothing goes over the crest)
     for (const m of this.game.water || []) {
       let I = m.userData.lake; if (!I) { const s = m.geometry.userData.src; I = m.userData.lake = []; for (let v = 0; v < s.length / 2; v++) if (s[v * 2] === -1 - lid || s[v * 2] >= 0 && mv.has(s[v * 2] * 65536 + s[v * 2 + 1])) I.push(v); }
       if (!I.length) continue; const P = m.geometry.attributes.position, s = m.geometry.userData.src; for (const v of I) P.array[v * 3 + 1] += s[v * 2] < 0 ? d : mv.get(s[v * 2] * 65536 + s[v * 2 + 1]); P.needsUpdate = true;

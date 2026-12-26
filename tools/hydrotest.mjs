@@ -41,6 +41,9 @@ const go = (H, field, secs, rainOf, each, dt = 1) => { const F = { fast: 0, slow
   ok('a pond let go comes down whole', Math.abs(by - 4000) < 60, `${by.toFixed(0)} of 4000 m³ past a point ${G.nodes.slice(a, b).reduce((s, q) => s + q.L, 0) | 0} m on, ${top0.toFixed(2)} m high at the dam and ${top.toFixed(2)} there`);
   ok('and then it is over', !G.busyE);
 }
+{ // off bare ground alone: the woods still drink it, and the burn runs
+  const G = mk(), was = G.W.burnMax; go(G, field, 5, () => 0); const z = { fast: 0, slow: 0, bare: 0 }; G.db.fill(0.8); G.W.burnMax = 0; G.step(20, { rain: 0, mean: 1, melt: 0, field, Fl: z, acc: 0 }); const a = G.active; G.W.burnMax = 0.9; G.write(z); ok('a flash off burnt ground alone counts as water up', G.active > 0.1 && a < 0.02, `${a.toFixed(3)} with no burn, ${G.active.toFixed(3)} with one`); G.W.burnMax = was;
+}
 { // one long step against many short
   const a = mk(), b = mk(); go(a, field, 600, () => 0.5, null, 1); go(b, field, 600, () => 0.5, null, 4); let d = 0; for (let i = 0; i < a.F.length; i++) d = Math.max(d, Math.abs(a.F[i] - b.F[i]));
   ok('a night asleep comes to the same', d < 0.045, `four seconds a step against one: ${d.toFixed(3)} apart at most`);

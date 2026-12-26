@@ -128,7 +128,7 @@ export class Hatch {
     const t = env.time, eve = Math.exp(-Math.pow((t - (env.sunset - 0.02)) / 0.035, 2)), dawn = 0.35 * Math.exp(-Math.pow((t - (env.sunrise + 0.015)) / 0.025, 2));
     // the water runs a little behind the air: mild is right, cold or hot is not
     const T = env.valleyTemp, warm = smoothstep(7, 12, T) * (1 - smoothstep(24, 29, T));
-    const flood = (W.flood.fast || 0) + (W.flood.slow || 0);
+    const P = this.game.player.pos, flood = this.game.runoff.near(P.x, P.z).up;
     const calm = (1 - smoothstep(0.35, 0.7, wx.wind)) * (1 - smoothstep(0.2, 0.55, wx.rain)) * (1 - smoothstep(0.2, 0.5, flood));
     // some evenings it comes off thick and some hardly at all
     const d = env.day * 12.9898, day = 0.55 + 0.45 * Math.abs(Math.sin(d) * 43758.5453 % 1);

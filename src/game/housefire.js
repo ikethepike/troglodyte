@@ -113,9 +113,9 @@ export class HouseFire {
   dropRoom(R, st) { this.game.roomSmoke?.remove(st.vol); this.rooms.delete(R); }
   // the fire through the house: heat to what touches what burns (up most), burning out, coming down
   spread(dt) {
-    const g = this.game, rain = g.env.weather.rain * (g.env.precipSnow ? 0.6 : 1), wind = g.windVec || { x: 0, z: 0 };
+    const g = this.game, wind = g.windVec || { x: 0, z: 0 };
     for (const [S, B] of this.burning) {
-      const add = [];
+      const add = [], rain = g.env.rainAt(S.center.x, S.center.z) * (g.env.precipSnow ? 0.6 : 1);
       for (const m of B.set) {
         if (m.state !== STANDING) { B.set.delete(m); if (m.state === FALLEN) m.burn = 0; continue; }
         // rain on what it reaches beats it down

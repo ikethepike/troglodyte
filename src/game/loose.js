@@ -33,6 +33,13 @@ export class Loose {
     }
     return { g, w, hard };
   }
+  // the ground cut away under a square while there is water on it (slides.js stepBreach, a corner of the lattice at a time; y as it now stands, with what the water
+  // has done to it): it is the ground from here on, and the creek in it shows again
+  cut(c, v, x, z, y) {
+    const T = this.S.tile(c.cx, c.cz), i = v % NV, j = (v / NV) | 0; if (!T || i === SN || j === SN) return; const k = (j + 1) * SM + i + 1; T.g[k] = y - T.z[k];
+    const r = riverRaw(x, z), l = r.d < 1e8 && r.d + r.w < Math.max(r.reach || 0, r.w + 1) ? r.lvl + riseAt(r.ri, r.i, r.t, r.kf, r.ks, r.kd, W.flood) : -1e4; T.w[k] = l > T.g[k] + 0.02 ? l : -1e4; T.cut = true;
+  }
+  recut(c) { const T = this.S.tile(c.cx, c.cz); if (T?.cut) { T.cut = false; this.S.bed(T); } }
   back(x, z, m3) {
     const g = this.game, r = riverRaw(clamp(x, -HALF + 2, HALF - 2), clamp(z, -HALF + 2, HALF - 2)); if (r.d < 90) g.runoff.hydro.pour(r.ri, r.i, m3);
   }

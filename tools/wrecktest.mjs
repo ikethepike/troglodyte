@@ -59,16 +59,15 @@ const did = await page.evaluate(([cause, AMP, UP]) => {
   if (cause === 'slide') { game.slides.go(window.__slideK); return { slide: window.__slideK, going: !!game.slides.ev }; }
   if (cause === 'surge') {
     // a slide dam upstream has broken: the outburst comes down the creek (game/slides.js stepBreach)
-    const r = WG.riverRaw(c.x, c.z), ri = r.ri, R = WG.W().rivers[ri], along = R[r.i].along ?? 0, a0 = Math.max(0, along - UP), amp = +(window.__amp || AMP);
-    const t0 = performance.now();
-    window.__surge = setInterval(() => { const t = (performance.now() - t0) / 1000, front = a0 + 70 * t, A = amp * (1 - Math.min(1, Math.max(0, (t - 14) / 10))); if (t > 26) { WG.setSurge(null); G.uSurge.value.set(-9, 0, 0, 0); } else { WG.setSurge({ ri, a0, a1: front, amp: A, L: 600 }); G.uSurge.value.set(ri, a0, front, A); G.uSurgeL.value = 600; } }, 50);
-    return { ri, along: Math.round(along), d: +r.d.toFixed(1) };
+    const r = WG.riverRaw(c.x, c.z), ri = r.ri, R = WG.W().rivers[ri], along = R[r.i].along ?? 0, amp = +(window.__amp || AMP); let i = r.i; while (i > 1 && along - R[i].along < UP) i--;
+    const loose = game.loose.release(ri, i, R[i].x, R[i].z, R[i].w + 3, amp * 1600, 14);
+    return { ri, loose, along: Math.round(along), d: +r.d.toFixed(1) };
   }
   if (cause === 'flood') { const F = WG.W().flood; window.__floodHold = setInterval(() => { F.fast = Math.min(1.4, F.fast + 0.02); F.slow = Math.min(1.2, F.slow + 0.015); }, 100); return { flood: true }; }
   if (cause === 'hit') { const out = game.structures.hit({ p: THREE.V(c.x, top - 0.5, c.z), dir: THREE.V(0, -1, 0), energy: 60000, radius: 2.2, cause: 'struck' }); return { broke: out.length }; }
   if (cause === 'piers') { let n = 0; for (const m of S.members) if (m.anchor && m.mat === 'stone') { S.fall(m, 'scour'); n++; } const f = S.settle('scour'); return { piers: n, fell: f.length }; }
   return {};
-}, [CAUSE, +(E.AMP || 3.2), +(E.UP || 400)]);
+}, [CAUSE, +(E.AMP || 3.2), +(E.UP || 90)]);
 console.log(JSON.stringify(did));
 // the tree: driven frame by frame in the page (its trunk swept against the building each step)
 if (CAUSE === 'tree') await page.evaluate(() => new Promise((res) => {

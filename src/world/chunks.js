@@ -184,7 +184,7 @@ export class ChunkManager {
     for (const o of c.caps || []) this.game.rockTops.remove(o);
     c.caps = [];
     const detail = !!c.detail; if (detail) this.dropDetail(c);
-    c.data = d; c.charred = null; c.greened = null; c.floodsDone = null;
+    c.data = d; c._raw = null; c.charred = null; c.greened = null; c.floodsDone = null;
     this.finalize(c, true);
     if (c.tier) {
       for (const t of [...TREES, ...ROCKS]) { const it = d.inst[t]; if (it) this.pack(it.m, c, t, 0, false); }

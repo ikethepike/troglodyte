@@ -653,9 +653,9 @@ class Game {
     const P = this.player;
     if (this.lightningTarget && Math.hypot(x - P.pos.x, z - P.pos.z) < 5) P.hurt(45, 'lightning');
     this.lightningTarget = null;
-    const rain = this.env.weather.rain;
+    const rain = this.env.rainAt(x, z);
     if (dist < 900 && this.houseFire.strike(x, z)) return; // (the tallest thing near: a steeple, a lookout, a house's ridge)
-    if (this.env.season !== 'winter' && Math.random() < this.env.dryness * (1 - rain * 0.8) * 0.6) {
+    if (this.env.season !== 'winter' && Math.random() < this.env.drynessAt(x, z) * (1 - Math.min(1, rain) * 0.8) * 0.6) {
       if (this.fire.ignite(x, z) && dist < 600) this.later(4, () => this.toast('Lightning struck the ridge — a column of smoke is rising.'));
     }
   }
@@ -989,7 +989,7 @@ class Game {
     if (f.burn <= 0 || f === this.titleFire) return;
     const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = this.waterHere(f.x, f.z, f.y);
     if (w && w.level > f.y + 0.1) { f.burn = 0; if (near && !f.folk) this.toast('Floodwater swamps your fire.'); return; }
-    const rain = this.env.weather.rain;
+    const rain = near ? this.env.weather.rain : this.env.rainAt(f.x, f.z);
     if (rain < 0.2 || f.folk) return; // (other people know where to build one)
     if (this.work.covered(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return;
     f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
@@ -1711,8 +1711,8 @@ class Game {
     this.tracks.update(dt, this.env, this.env.snowAt(this.player.pos.x, this.player.pos.z));
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
-    if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
-    if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
+    if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
+    if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.footfall.update(dt); }
     this.climbswim.update(dt);
@@ -1747,7 +1747,7 @@ class Game {
       updateFire(f, dt);
       this.weatherFire(f, dt);
       if (f.hearth && f.burn > 0) this.houseFire.hearth(f, dt);
-      if (f.burn > 0 && f !== this.titleFire && !f.folk && !f.hearth && Math.random() < dt * 0.0015 * this.env.dryness * this.env.weather.wind) {
+      if (f.burn > 0 && f !== this.titleFire && !f.folk && !f.hearth && Math.random() < dt * 0.0015 * this.env.drynessAt(f.x, f.z) * this.env.weather.wind) {
         if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
       }
     }
@@ -1808,7 +1808,7 @@ class Game {
     return {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
-      riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
+      riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),

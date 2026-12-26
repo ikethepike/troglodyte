@@ -363,6 +363,9 @@ export class Environment {
   set snowCover(v) { this.snow.seed(v); }
   snowAt(x, z) { return Math.min(1, this.snow.at(x, z)); }
   snowDepth(x, z) { return this.snow.at(x, z); }
+  // the rain at a place (weather.rain is what falls where you are), and how dry the ground is there: a cloudburst wets the hollow it falls on
+  rainAt(x, z) { return this.region.rain * this.rainField.read(this.rainField.m, x, z); }
+  drynessAt(x, z) { const H = this.game?.runoff?.hydro, d = this.dryness ?? 0.6; return H ? clamp(d - this.rainField.read(H.da, x, z) * 0.18, 0.05, Math.max(d, S_DRY(this))) : d; }
   get snowing() { return this.weather.rain > 0.05 && this.precipSnow; }
 
   setWeatherTarget(kind) {
@@ -504,21 +507,21 @@ export class Environment {
     const tv = this.valleyTemp;
     this.snow.update(dt); // (each place its own: snowfield.js)
     // ice: grows with freezing degree-time, melts with warmth and rain (cm on still water)
-    const ice = this.ice ?? 0;
+    const ice = this.ice ?? 0, all = RG.rain * this.rainField.mean(); // (the range's rain: ice, glaze and frost are kept for the whole of it)
     if (tv < 0) this.ice = Math.min(40, ice - tv * dt * 0.0006);
-    else this.ice = Math.max(0, ice - (tv * 0.0012 + W_.rain * 0.002) * dt);
+    else this.ice = Math.max(0, ice - (tv * 0.0012 + all * 0.002) * dt);
     G.uIce.value = this.ice / 10;
     W.ice = this.ice;
     G.uWet.value += ((W_.rain > 0.1 && !snowing ? W_.rain : 0) - G.uWet.value) * dt * 0.05;
     // freezing rain: rain falling through a warm layer aloft onto ground below freezing glazes
     // everything it touches (the classic Appalachian ice storm). It breaks limbs and coats the ground.
-    const freezing = W_.rain > 0.15 && tv < 0.3 && tv > -4 && !snowing ? W_.rain : 0;
+    const freezing = all > 0.15 && tv < 0.3 && tv > -4 && !snowing ? all : 0;
     this.glaze = clamp((this.glaze || 0) + (freezing * 0.004 - (tv > 1 ? 0.002 * tv : 0) - this.dayFactor * 0.0003) * dt, 0, 1);
     G.uGlaze.value = this.glaze;
     G.uCrust.value = this.snowCover > 0.3 && (this.valleyTemp ?? 5) < -3 ? 1 : 0;
     // hoarfrost forms on clear, calm, below-freezing nights; the morning sun burns it off
-    const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && W_.rain < 0.05;
-    this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.0011 + Math.max(0, tv - 1) * 0.001 + W_.rain * 0.01) * dt, 0, 1);
+    const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && all < 0.05;
+    this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.0011 + Math.max(0, tv - 1) * 0.001 + all * 0.01) * dt, 0, 1);
     G.uFrost.value = this.frost;
     if (freezing && this.glaze > 0.25 && Math.random() < dt * 0.04 * this.glaze) this.game.audio?.crash?.(); // limbs letting go in the woods
 

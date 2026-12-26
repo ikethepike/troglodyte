@@ -555,7 +555,7 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 
 ### Ruins (`src/world/ruinsites.js`, `src/world/ruins.js`, `src/game/footfall.js`, `src/game/cablecar.js`)
 What the companies and the families left. None of it is certain: each has its own lowish chance, and a world may have two or three of these or none of one.
-- **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (The dam itself doesn't break, in a flood or otherwise.)
+- **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (A big flood into it for several minutes brings it down: see [each creek its own flood](#each-creek-its-own-flood-srcgamehydrologyjs-rainfieldjs-srcrenderlocalwaterjs).)
 - **The splash dam**: log cribs either side of the gap the last flood left, for driving timber down a creek too small to float it.
 - **Bridges**: now and then a small road bridge is out, its stringers in the creek (never one on a wide river), and a swinging bridge lies fallen beside the river. The sound swinging bridge is always there as well.
 - **Coal**: a tipple at some of the mines, and a bank of beehive coke ovens. **A one-room school or a hollow church**, with a graveyard and a bell. **Smaller things**: root cellars, tobacco barns, old cars laid along a creek bank to hold it, and a cable car you haul yourself across the river in.
@@ -594,11 +594,11 @@ Creeper, poison ivy, grape and greenbrier start where a wall meets the ground an
 - **Storms bring trees down.** In a strong wind, every half minute to minute and a half a tree goes over somewhere near you: a dead stem most often, a big one in the open sometimes.
   - It creaks, leans, falls downwind faster and faster, and stays down, lying along the slope with its root plate torn up on edge: a shallow pan of earth with the great roots running out across its underside, forking, and sticking out past the torn rim where they snapped (`world/roots.js`; old windthrows, blowdowns, slides, logjams and the log over a creek have the same).
   - You climb over it. Its leaves brown over the next days.
-- **Floods leave their mark.** When a big flood has gone down by half, it leaves:
-  - a wrack line of drift (sticks, leaves and combed-flat grass) along the highest reach of the water, found with `waterAt` at the flood's crest;
+- **Floods leave their mark**, each creek its own. When a creek that was well up has gone down by half, the flood leaves along it:
+  - a wrack line of drift (sticks, leaves and combed-flat grass) along the highest reach of the water, found with `waterAt` at that creek's own crest;
   - logjams stranded on the bars inside the bends of the smaller streams.
 
-  Later floods wash the oldest drift away.
+  Later floods wash the oldest drift away: three to a creek.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
 
 ### The trains (`src/game/train.js`)
@@ -862,6 +862,7 @@ A creek's mouth keeps its own size, not the size of the river it joins, and cuts
 ### Each creek its own flood (`src/game/hydrology.js`, `rainfield.js`, `src/render/localwater.js`)
 The flood stages above are the range's as a whole. Each stream keeps how far it stands from them, so even rain leaves the range as it was, and a storm over one hollow brings up one creek.
 - **Where it rains:** a thunderstorm is a few drifting cells some 700 m across (`RainField`), so one hollow has a cloudburst while the next stays dry. A front's rain falls everywhere alike. The windward side of a hill gets more of both.
+- **What goes by it:** snow lying, how damp the woods are to a fire, sparks and lightning, the soil that lets a hillside go, a fish trap, the evening rise and the mill wheels all go by the rain or the creek where they are, not by where you stand or the range's average.
 - **Down the valley:** streams are cut into reaches of about 45 m, each a store that empties into the next in the time the water takes to cross it. A crest passes you, goes on down, and flattens as other water joins it.
 - **The same in the shader:** each point's stage goes to the water shader in a small texture, by the rule `riseAt` uses, so the water drawn is the water you wade in.
 - Tools: `hydrotest.mjs` (no browser), `stormtest.mjs` (`PART=audit` for the drawn water).
@@ -875,8 +876,8 @@ What a slide dam, a beaver dam, a jam or the company dam lets go within about 60
 
 ### Jams, bars and the company dam (`src/game/jams.js`, `bedload.js`)
 - **Jams:** in high water drift lodges against a road bridge and the creek ponds behind it. Then the jam goes, or the bridge does, with the pond behind it. Kind and age decide how much water a bridge holds.
-- **Bars and pools:** as a flood near you goes down, the bed is worked over once: bars on the insides of bends and where the creek slackens, the outsides and the steeps dug out, by up to about a third of a metre. A stream's course does not move.
-- **The company dam** weeps, then fails, if a big flood goes into it for several minutes. The lake drains down the valley and most of its bed is dry ground after. In flight, the Flood power aimed at the dam brings it down.
+- **Bars and pools:** as a flood near you goes down, the bed is worked over once: bars on the insides of bends and where the creek slackens, the outsides and the steeps dug out, by up to about a third of a metre. The next flood works over what the last one left, so a bed comes to a shape and stays there. A stream's course does not move.
+- **The company dam** weeps, then fails, if a big flood goes into it for several minutes. The lake drains down the valley, the spillway runs dry, and most of its bed is dry ground after. In flight, the Flood power aimed at the dam brings it down.
 - Tools: `jamtest.mjs` (`PART=bridge|dam|bed`).
 
 ### Forest (`src/world/chunkWorker.js`, `src/world/flora.js`)

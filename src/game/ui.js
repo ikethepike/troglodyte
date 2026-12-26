@@ -206,7 +206,7 @@ export class UI {
     if (has('slide') && (g.slides?.soil || 0) > 0.62) out.push((g.slides.soil > 0.72 ? 'The ground is soaked through and the springs are running out of the hillsides. ' : 'The ground has taken a deal of water. ') + 'The steep hollows could let go: keep out from under them.');
     if (has('rattler') && g.snakes) out.push(g.snakes.outlook());
     if (has('folk')) out.push({ spring: 'The still up some dark hollow will be running again on quiet nights.', summer: 'Late in the summer the sang diggers come into the coves.', autumn: 'Hunters will be camped on the gaps, and the diggers still about.', winter: 'Only a trapper would be out in this, down by the beaver water.' }[sn]);
-    if ((env.dryness ?? 0) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
+    if (env.drynessAt(g.player.pos.x, g.player.pos.z) > 0.75 && (bare > 0.5 || sn === 'summer')) out.push('It is dry, and the woods would burn.');
     return { head, out };
   }
 
