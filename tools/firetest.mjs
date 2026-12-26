@@ -1,32 +1,41 @@
-import { launch } from './_launch.mjs';
-const OUT = process.env.OUT;
-const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + (e.stack || '').split('\n').slice(0, 3).join(' | ')));
-await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}&season=autumn&t=${process.env.T || 0.55}`);
-await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
-const r0 = await page.evaluate(() => {
-  game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = +(new URLSearchParams(location.search).get("t") || 0.55);
-  const env = game.env; env.nextWeather = 9999; env.setWeatherTarget('clear'); env.target.wind = 0.7; Object.assign(env.weather, env.target);
-  env.dryness = 1; env.rainAccum = 0; env.snowCover = 0;
-  const P = game.player.pos; const w = game.windVec, wl = Math.hypot(w.x, w.z);
-  const fx = P.x - w.x / wl * 40, fz = P.z - w.z / wl * 40;
-  window.__f = { fx, fz, wx: w.x / wl, wz: w.z / wl };
-  game.fire.ignite(fx, fz, true);
-  game.player.yaw = Math.atan2(w.x / wl, w.z / wl); // look upwind
-  return { fx, fz, wind: wl.toFixed(2), m: game.fire.moisture(WG.W ? 0 : 0) };
-});
-console.log('start', JSON.stringify(r0));
-for (const t of [10, 25, 45]) {
-  await page.waitForTimeout(t === 10 ? 10000 : t === 25 ? 15000 : 20000);
-  const r = await page.evaluate(() => {
-    const F = game.fire, f = __f; let down = 0, up = 0, side = 0, n = 0, maxFl = 0, crown = 0;
-    for (const b of F.burning.values()) { const dx = b.x - f.fx, dz = b.z - f.fz; const a = dx * f.wx + dz * f.wz, c = -dx * f.wz + dz * f.wx; down = Math.max(down, a); up = Math.min(up, a); side = Math.max(side, Math.abs(c)); n++; maxFl = Math.max(maxFl, b.flame); if (b.crown) crown++; }
-    let burnt = 0; for (const v of F.state) if (v === 2) burnt++;
-    return { burning: n, burnt, downwind: down.toFixed(0), upwind: up.toFixed(0), halfWidth: side.toFixed(0), maxFlame: maxFl.toFixed(1), crown };
-  });
-  console.log(t + 's', JSON.stringify(r));
-  await page.screenshot({ path: `${OUT}/fire${t}.png` });
+// A wildfire set on a dry, windy fall day: how far it gets, down the wind and against it, what it leaves behind it, that it
+// keeps to what will burn; and the same spark in a hard rain. Run by the game's clock, not the wall's: the first litter takes
+// half a minute to hand it on, and on a machine that draws slowly that is many minutes of watching.
+//   SEED=4242 T=0.55 node tools/firetest.mjs      (OUT=dir: photographs of it as it goes)
+import { open, ok, failed } from './_page.mjs';
+const E = process.env, OUT = E.OUT, t0 = Date.now(), { browser, page, logs } = await open(`seed=${E.SEED || 4242}&season=autumn&t=${E.T || 0.55}`, OUT ? { w: 960, h: 540 } : {});
+await page.evaluate((T) => {
+  game.newGame(); game.ui.hide(); game.godMode = true; const env = game.env, F = game.fire, P = game.player.pos;
+  env.time = T; env.nextWeather = 1e9; env.setWeatherTarget('clear'); Object.assign(env.weather, env.target);
+  // the nearest open run of fuel to where you woke: 200 m of it on every side, near enough
+  let at = null; const N = 512, k0 = WG.cellIndex(P.x, P.z), i0 = k0 % N, j0 = (k0 / N) | 0; F.fuel(k0);
+  for (let r = 0; r < 200 && !at; r += 4) for (let a = 0; a < 16 && !at; a++) {
+    const i = Math.round(i0 + Math.cos(a / 16 * 6.283) * r), j = Math.round(j0 + Math.sin(a / 16 * 6.283) * r); if (i < 45 || j < 45 || i > N - 46 || j > N - 46 || !F.fuel(j * N + i)) continue;
+    let n = 0, c = 0; for (let v = -25; v <= 25; v += 2) for (let u = -25; u <= 25; u += 2) { c++; if (F.fuel((j + v) * N + i + u)) n++; } if (n > c * 0.93) at = [i, j];
+  }
+  const x = -2048 + (at[0] + 0.5) * 8, z = -2048 + (at[1] + 0.5) * 8; let wx = x - 0, wz = z - 0; const l = Math.hypot(wx, wz) || 1; wx /= -l; wz /= -l; // (blowing in toward the middle of the map)
+  window.__f = { x, z, wx, wz, k: at[1] * N + at[0], t: 0 };
+  window.__set = (rain) => { let s = 7; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; F.reset(); __f.t = 0; env.dryness = 1; env.rainAccum = 0; env.snowCover = 0; env.region.rain = rain; env.rainField.patch = 0; env.rainField.fill(); Object.assign(env.weather, { fog: 0, cloud: 0.1 }); return F.ignite(x, z, true); };
+  window.__burn = (to) => {
+    for (; __f.t < to && F.burning.size; __f.t += 0.5) { env.air.update(0.5, wx, wz, 1.2, 0, 0, 0, F.burning); F.update(0.5); }
+    const o = { t: __f.t, burning: F.burning.size, burnt: 0, down: 0, up: 0, side: 0, flame: 0, bare: 0 };
+    F.state.forEach((v, k) => { if (!v) return; const dx = -2048 + (k % N + 0.5) * 8 - x, dz = -2048 + (((k / N) | 0) + 0.5) * 8 - z, a = dx * wx + dz * wz; if (v === 2) o.burnt++; o.down = Math.max(o.down, a); o.up = Math.max(o.up, -a); o.side = Math.max(o.side, Math.abs(dx * wz - dz * wx)); if (!F.fuelType[k]) o.bare++; });
+    for (const b of F.burning.values()) o.flame = Math.max(o.flame, b.flame); return o;
+  };
+}, +(E.T || 0.55));
+if (OUT) await page.evaluate(() => { const f = __f, x = f.x - f.wz * 70, z = f.z + f.wx * 70; game.player.spawn(x, z, 0); game.debugCam = { x, y: game.groundY(x, z) + 30, z, yaw: Math.atan2(x - f.x, z - f.z), pitch: -0.4 }; });
+const lit = await page.evaluate(() => __set(0)), R = [];
+for (const t of [60, 120, 180, 240]) {
+  const r = await page.evaluate((t) => __burn(t), t); R.push(r); console.log(`${r.t} s  ${r.burning} burning, ${r.burnt} burnt; ${r.down.toFixed(0)} m down the wind, ${r.up.toFixed(0)} against it, ${r.side.toFixed(0)} to the side; flames ${r.flame.toFixed(1)} m`);
+  if (OUT) { await page.evaluate(async () => { for (let i = 0; i < 12; i++) { game.last = 0; game.frame(performance.now()); await new Promise((r) => setTimeout(r, 30)); } }); await page.screenshot({ path: `${OUT}/fire${t}.png` }); }
 }
-console.log(logs.join('\n') || 'no errors');
-await browser.close();
+const n = (r) => r.burning + r.burnt, end = R.at(-1);
+ok('it takes', lit && n(R[0]) > 1, `${n(R[0])} places in a minute`);
+ok('and spreads', R.every((r, i) => !i || n(r) > n(R[i - 1])) && n(end) > 40, R.map(n).join(', '));
+ok('down the wind further than against it', end.down > 60 && end.down > end.up * 1.5, `${end.down.toFixed(0)} m against ${end.up.toFixed(0)}`);
+ok('it burns out behind the front', end.burnt > 5, `${end.burnt} places black`);
+ok('and keeps to what will burn', end.bare === 0);
+const wet = await page.evaluate(() => { __set(0.9); return __burn(240); });
+ok('in a hard rain the same spark comes to nothing', wet.burning + wet.burnt <= 2 && !wet.burning, `${wet.burning + wet.burnt} place burnt, out after ${wet.t} s`);
+ok('no errors', !logs.length, logs.slice(0, 3).join('\n'));
+console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`); await browser.close(); process.exit(failed() ? 1 : 0);
