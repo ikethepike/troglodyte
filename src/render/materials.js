@@ -589,6 +589,7 @@ export function makeWaterMaterial() {
         if (aSrc.x > -0.5) { int w = textureSize(tLoc, 0).x; if (w > 1) { int r = int(aSrc.x + 0.5), k = int(texelFetch(tLoc, ivec2(r % w, r / w), 0).x + 0.5) + int(aSrc.y + 0.5); own = texelFetch(tLoc, ivec2(k % w, k / w), 0); } }
         float ownF = clamp(uFlash + own.x, 0.0, max(1.4, uFlash)), ownS = clamp(uFlood + own.z, 0.0, max(1.2, uFlood)), ownB = clamp(max(uFlash, uFlashB) + own.y, ownF, max(1.4, ownF));
         vBurn = vec3(ownF + aBurn.x * (ownB - ownF), aBurn.y, ownS + own.w * 0.6);
+        if (aSrc.x < -8000.0) vBurn.z = 1.0; // (loose: game/loose.js)
         float rise = vBurn.x * aRise.x + ownS * aRise.y - uDrought * aRise.z + own.w;
         // a rising flood runs faster and won't freeze (worldgen iceOf); still water (lakes) excepted
         if (aFlow2.x >= 0.1) vFlow2.x = aFlow2.x + max(rise, 0.0) * 1.4 + aBurn.x * vBurn.x * 1.1;

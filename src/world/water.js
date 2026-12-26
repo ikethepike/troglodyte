@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt } from './worldgen.js';
+import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt, bankCrest } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 import { smoothstep } from '../util/noise.js';
 
@@ -206,4 +206,20 @@ export function buildWater(scene) {
     meshes.push(m);
   }
   return meshes;
+}
+
+// The banks as the drawn water knows them (aBank: the crest between each vertex and the channel, the ground under it), worked out
+// again where loose water has changed the ground (game/loose.js). A few vertices a turn: it is a generator.
+export function* rebank(meshes, b) {
+  for (const m of meshes) {
+    const G = m.geometry, B = G.boundingSphere, src = G.userData.src; if (B.center.x + B.radius < b.x0 || B.center.x - B.radius > b.x1 || B.center.z + B.radius < b.z0 || B.center.z - B.radius > b.z1) continue;
+    const P = G.attributes.position.array, A = G.attributes.aBank.array; let n = 0;
+    for (let v = 0; v < P.length / 3; v++) {
+      const ri = src[v * 2]; if (ri < 0) continue; const x = P[v * 3], z = P[v * 3 + 2], p = W.rivers[ri][src[v * 2 + 1]];
+      if (Math.max(x, p.x) < b.x0 || Math.min(x, p.x) > b.x1 || Math.max(z, p.z) < b.z0 || Math.min(z, p.z) > b.z1) continue;
+      const h = height(x, z), c = A[v * 2]; if (c > -9e3 && c < 9e3) A[v * 2] = Math.max(h, bankCrest(x, z, p.x, p.z, p.w, p.lvl)); A[v * 2 + 1] = c > -9e3 ? Math.min(h, A[v * 2 + 1]) : h;
+      if (++n % 24 === 0) yield;
+    }
+    if (n) G.attributes.aBank.needsUpdate = true;
+  }
 }

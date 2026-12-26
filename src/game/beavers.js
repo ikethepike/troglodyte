@@ -139,7 +139,7 @@ export class Beavers {
     return null;
   }
   // (the pond's water down the creek, from the level it stood at to where it stands now)
-  spill(D, L0) { const S = D.S; if (S && L0 > S.level) this.game.runoff.pour(D.ri, D.i, this.game.slides.volume(S, S.level, L0)); }
+  spill(D, L0) { const S = D.S; if (S && L0 > S.level) this.game.loose.release(D.ri, D.i, D.x + D.dx * 6, D.z + D.dz * 6, 4, this.game.slides.volume(S, S.level, L0)); }
   clear(D) {
     const g = this.game; if (D.S) { D.S.dead = true; if (D.S.mesh) { g.scene.remove(D.S.mesh); D.S.mesh.geometry.dispose(); } }
     for (const m of [D.mesh, D.lodge]) if (m) { g.scene.remove(m); m.geometry.dispose(); }

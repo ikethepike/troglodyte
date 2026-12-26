@@ -218,8 +218,8 @@ export class Powers {
       const cur = SKIES[this.sky] ? SKIES[this.sky].name : 'the weather as it comes';
       hint = `Now ${cur}. Click: ${SKIES[(this.sky + 1) % SKIES.length].name}.`;
     } else if (id === 'flood') {
-      const F = W.flood, st = (F.fast || 0) * 0.5 + (F.slow || 0);
-      hint = (st > 1.3 ? 'The rivers are as high as they go.' : st > 0.7 ? 'The rivers are in flood. Click: higher.' : st > 0.25 ? 'The water is up. Click: higher.' : 'The rivers at their ordinary stage. Click: send them up.') + ' Right-click: let them down.';
+      const F = W.flood, st = (F.fast || 0) * 0.5 + (F.slow || 0), R = W.reservoir;
+      if (R && M && !g.jams.dam?.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) hint = 'Click: the company dam goes, and the lake with it.'; else hint = (st > 1.3 ? 'The rivers are as high as they go.' : st > 0.7 ? 'The rivers are in flood. Click: higher.' : st > 0.25 ? 'The water is up. Click: higher.' : 'The rivers at their ordinary stage. Click: send them up.') + ' Right-click: let them down.';
     } else if (id === 'time') {
       hint = `${env.clock}, day ${env.day}. Hold to run the clock (right button: faster).`;
     } else if (id === 'season') {
@@ -284,7 +284,7 @@ export class Powers {
       const T = M && this.hollowAt(M.x, M.z);
       if (T && !T.why) g.slides.go(T.k);
     } else if (id === 'weather') this.setSky(this.sky + (alt ? -1 : 1));
-    else if (id === 'flood') this.flood(alt ? -1 : 1);
+    else if (id === 'flood') { const R = W.reservoir, D = g.jams.dam; if (!alt && M && D && !D.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) D.fail(); else this.flood(alt ? -1 : 1); }
     else if (id === 'season') this.turnSeason(alt ? -1 : 1);
     else if (id === 'reveal') this.revealAll();
   }

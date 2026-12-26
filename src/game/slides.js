@@ -548,7 +548,7 @@ export class Slides {
     return m;
   }
   // all the water that has been backed up since the world was made: behind slides, and behind beavers
-  showPonds() { setPonds([...this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond), ...(this.game.beavers?.ponds() || [])]); }
+  showPonds() { setPonds([...this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond), ...(this.game.beavers?.ponds() || []), ...(this.game.jams?.ponds() || [])]); }
   dropPond(D) {
     D.dead = true;
     if (D.mesh) { this.game.scene.remove(D.mesh); D.mesh.geometry.dispose(); D.mesh = null; }
@@ -573,6 +573,8 @@ export class Slides {
   areaAt(D, L) { const h = D.hs; let a = 0, b = h.length; while (a < b) { const m = (a + b) >> 1; if (h[m] < L) a = m + 1; else b = m; } return a * D.res * D.res; }
   // the water a pond holds between two levels (m³)
   volume(D, a, b) { if (!D.hs || b <= a) return 0; let v = 0; const n = 6, h = (b - a) / n; for (let k = 0; k < n; k++) v += this.areaAt(D, a + (k + 0.5) * h) * h; return v; }
+  // the creek just below the heap, where its water comes out
+  foot(D) { const r = W.rivers[D.ri], S = liveSlides()[this.gone.indexOf(D.rec)]; let i = D.iDam; while (S && i < r.length - 2 && slideDist(S, r[i].x, r[i].z) < 3) i++; return r[i]; }
   breakOut(D) {
     const g = this.game, P = g.player.pos, r = W.rivers[D.ri], q0 = r[D.iDam], d = Math.hypot(q0.x - P.x, q0.z - P.z);
     D.rec.dam.state = 'broken';
@@ -619,7 +621,7 @@ export class Slides {
       }
       // the pond going down the cut, and its water down the creek
       const L0 = D.level; this.setLevel(D, Math.max(D.lvl0, B.from - (B.from - D.lvl0) * smoothstep(0.05, 1, p)));
-      g.runoff.pour(D.ri, D.iDam, this.volume(D, D.level, L0));
+      const q = this.foot(D); g.loose.release(D.ri, D.iDam, q.x, q.z, q.w + 3, this.volume(D, D.level, L0));
     }
     if (p >= 1 && !B.done) {
       B.done = true; S.breach = 1;

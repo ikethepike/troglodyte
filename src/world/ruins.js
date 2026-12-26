@@ -108,7 +108,7 @@ export function buildReservoir(game, L) {
   b.geom(new THREE.TorusGeometry(0.42, 0.035, 5, 16), RUST, new THREE.Matrix4().makeRotationX(1.35).setPosition(gx, CREST + 1.05, -0.2));
   for (let k = 0; k < 3; k++) b.box(0.8, 0.035, 0.05, gx, CREST + 1.05, -0.2, RUST, 0, k * 1.047);
   b.as(null); b.collideCircle(gx, -0.2, 0.22);
-  const S = b.finish().userData.structure; S.firm = true; // (it holds: the lake is behind it)
+  const S = b.finish().userData.structure; S.firm = true; R.S = S; // (it holds: the lake is behind it. Till it doesn't: game/jams.js)
   b.interact(gx, CREST + 1, -0.2, 'say', { label: 'Try the gate wheel', say: 'You put your weight on the wheel. It has not turned in thirty years and does not turn now.' });
 
   // the railing on the downstream side, and over the spillway a plank walk on two old beams: iron and boards, going

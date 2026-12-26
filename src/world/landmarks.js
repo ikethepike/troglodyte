@@ -1516,7 +1516,7 @@ function buildRoadBridges(game) {
     }
     // walked on: the deck, a metre or so at a time (a floor you can also pass under, in the creek)
     for (let z = -deckL / 2 + 0.5; z < deckL / 2; z += 1.0) { if (hole !== null && Math.abs(z - hole) < 0.6) continue; const [wx, wz] = b.w(0, z), f = boxCollider(wx, wz, plankW / 2, 0.55, -yaw); f.y = B.deck - sagAt(z); f.cross = true; game.floors.push(f); }
-    b.finish();
+    B.S = b.finish().userData.structure; // (a flood can have it: game/jams.js)
     // how far gone it is under your feet (game/footfall.js); the worst of the timber ones, over a creek you could wade, in what holds the deck up too
     b.S.frail = kind === 'covered' ? decay * 0.35 : decay * 0.9;
     if (decay > 0.8 && B.w < 5 && (kind === 'stringer' || kind === 'kingpost' || kind === 'queenpost')) b.S.span = { half: H2, weak: 0.75 + (decay - 0.8) * 4 };
