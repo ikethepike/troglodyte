@@ -4,7 +4,7 @@
 import { setCracks } from './worldgen.js';
 import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
-import { ALL_TYPES, CANOPY, TREES, ROCKS } from './floraDefs.js';
+import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
 import { SETTLE, settle } from './settle.js';
 import { TOPPED, WOODEN, rockTop } from './rocktops.js';
@@ -140,7 +140,6 @@ class Bucket {
 }
 
 const TREES_SET = new Set(TREES), ROCKS_SET = new Set(ROCKS);
-const TRUNK_R = { chestnut: 0.6, oak: 0.6, maple: 0.45, poplar: 0.55, sycamore: 0.55, beech: 0.5, birch: 0.2, hemlock: 0.55, whitepine: 0.6, pitchpine: 0.42, spruce: 0.4, snag: 0.45, dogwood: 0.12 };
 const SPECIES = CANOPY;
 
 // site conditions -> relative suitability of each canopy species.

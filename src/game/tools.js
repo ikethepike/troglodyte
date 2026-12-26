@@ -1,12 +1,16 @@
 // What the hatchet and the torch do to the country.
-//   The hatchet, held at a trunk, fells it: the cut opens stroke by stroke, chips fly, it groans, and goes over the
-//   way you were facing (world/aftermath.js drops it, and keeps it down with the save). Looked at a limb, it lops the
+//   The hatchet, held at a trunk, fells it: a notch opens stroke by stroke on the side you stand, and that is the
+//   side it falls to; then it is cut from behind, groans, and goes over (world/treecut.js takes the wood out of the
+//   trunk, world/aftermath.js drops it, and keeps it down with the save). Looked at a limb, it lops the
 //   limb. On a trunk that is down it bucks firewood until there is no more trunk. It clears brush, splits deadwood,
 //   prises boards, opens a carcass.
 //   The torch, put to something, lights it if it is dry enough: a cold fire, a hearth, the boards of an old house, or
 //   the leaves and brush, where a small flame has to live a few seconds before the woods take it (game/wildfire.js).
 import * as THREE from 'three';
-import { TREES } from '../world/floraDefs.js';
+import { TREES, MAT_OF } from '../world/floraDefs.js';
+import { TreeCut, THROUGH } from '../world/treecut.js';
+import { MATS } from '../render/materials.js';
+import { dirWord } from './navigation.js';
 import { CHUNK, cellIndex, groundAt, waterAt } from '../world/worldgen.js';
 import { segObb } from '../world/structure/obb.js';
 import { MATS as SMATS } from '../world/structure/structure.js';
@@ -19,13 +23,13 @@ const TREE_NAME = { hemlock: 'hemlock', whitepine: 'white pine', pitchpine: 'pit
 export const treeName = (t) => TREE_NAME[t.replace('_o', '')] || 'tree';
 // brush: [what it is called, strokes, sticks it gives]
 const BRUSH = { sapling: ['sapling', 2, 2], rhodo: ['rhododendron', 3, 2], laurel: ['laurel', 3, 2], bramble: ['brambles', 2, 0], cane: ['cane', 2, 1], sumac: ['sumac', 2, 1], cedar: ['cedar', 3, 2], blueberry: ['blueberry bush', 1, 0] };
-const REACH = 2.3;
+const REACH = 2.3, STEER = 0.2; // (how deep a face has to be, of the trunk's thickness, for the tree to go its way)
 const _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 export class Tools {
   constructor(game) {
     this.game = game;
-    this.cuts = new Map();  // standing tree -> { n, limbs, notch }: how far through it you are
+    this.cuts = new Map();  // standing tree -> { n, face, back, dx, dz, T, K }: how far through it you are, from which side (world/treecut.js)
     this.brush = new Map();
     this.spots = [];        // small flames set by the torch, before the woods take them (or don't)
     this.hintT = 0; this.hintText = ''; this.pollT = 0;
@@ -33,57 +37,13 @@ export class Tools {
     const N = 40; this.chipN = 0; this.chips = Array.from({ length: N }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: 0, s: 1 }));
     this.chipMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.012, 0.028), new THREE.MeshLambertMaterial({ color: 0xd8b27c }), N);
     this.chipMesh.frustumCulled = false; this.chipMesh.visible = false; game.scene.add(this.chipMesh);
-    this.notchOut = new THREE.MeshLambertMaterial({ color: 0xd9b680, side: THREE.DoubleSide }); this.notchIn = new THREE.MeshLambertMaterial({ color: 0x5a3b22, side: THREE.DoubleSide });
+
   }
-  dropNotch(c) { if (c.notch) { this.game.scene.remove(c.notch); for (const m of c.notch.children) m.geometry.dispose(); c.notch = null; } }
-  // the drawn trunk at height y, for a cut facing the point (ex, ez): its own centre there (a trunk leans off its foot,
-  // so that can be a hand's breadth or more from where the tree is planted) and how far the bark stands from it, felt
-  // out along rays over 80 degrees either way. Each tube of the model is an unbroken run of
-  // triangles, and the trunk is the stoutest one passing near the foot: the rest are limbs.
-  bark(T, y, ex, ez, r) {
-    const g = this.game, F = g.chunks.flora, geo = (g.season === 'winter' && F.bare0[T.t]) || F.near[T.t], N = 24, H = [-0.16, 0, 0.16], out = H.map(() => new Float32Array(N + 1));
-    let x = T.x, z = T.z, run = [];
-    if (geo) {
-      const p = geo.attributes.position, ix = geo.index, n = ix ? ix.count : p.count, last = { i: -1 };
-      _m.fromArray(T.m, T.o); const e = _m.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; // (an instance keeps its sway and colour in the spare row)
-      const get = (i) => { const v = new THREE.Vector3().fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(_m); v.y -= y; return v; };
-      const runs = [];
-      for (let i = 0; i < n; i += 3) {
-        const a = get(i), b = get(i + 1), c = get(i + 2);
-        if (Math.min(a.y, b.y, c.y) > 0.16 || Math.max(a.y, b.y, c.y) < -0.16) continue;
-        if (!runs.length || i - last.i > 30) runs.push([]);
-        runs[runs.length - 1].push([a, b, c]); last.i = i;
-      }
-      let best = 0;
-      for (const R of runs) {
-        let sx = 0, sz = 0, sn = 0; // (where its sides cross the height itself, weighed by length: its centre and girth)
-        for (const t of R) {
-          const q = []; for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3]; if (a.y > 0 !== b.y > 0) { const f = a.y / (a.y - b.y); q.push([a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f]); } }
-          if (q.length === 2) { const l = Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]); sx += (q[0][0] + q[1][0]) / 2 * l; sz += (q[0][1] + q[1][1]) / 2 * l; sn += l; }
-        }
-        if (sn > best && Math.hypot(sx / sn - T.x, sz / sn - T.z) < r * 1.5) { best = sn; x = sx / sn; z = sz / sn; run = R; }
-      }
-    }
-    const yaw = Math.atan2(ex - x, ez - z), ray = new THREE.Ray(), hit = new THREE.Vector3();
-    for (let h = 0; h < 3; h++) for (let k = 0; k <= N; k++) {
-      const w = yaw + (k / N * 2 - 1) * 1.4; ray.origin.set(x, H[h], z); ray.direction.set(Math.sin(w), 0, Math.cos(w));
-      for (const t of run) if (ray.intersectTriangle(t[0], t[1], t[2], false, hit)) out[h][k] = Math.max(out[h][k], Math.hypot(hit.x - x, hit.z - z));
-      if (!out[h][k]) out[h][k] = r * 0.85;
-    }
-    const at = (w, v) => { // (angle off the facing, height off the cut)
-      const u = clamp((w / 1.4 + 1) / 2, 0, 1) * N, k = Math.min(N - 1, Math.floor(u)), f = u - k, q = clamp(v / 0.16 + 1, 0, 2), h = Math.min(1, Math.floor(q)), t = q - h;
-      return (out[h][k] * (1 - f) + out[h][k + 1] * f) * (1 - t) + (out[h + 1][k] * (1 - f) + out[h + 1][k + 1] * f) * t;
-    };
-    return { x, z, yaw, at };
-  }
-  // a cut in the bark: a lens lying on it, so wide (half its angle) and so tall
-  lens(R, off, half, tall) {
-    const g = new THREE.CylinderGeometry(1, 1, 1, 28, 4, true, -half, half * 2), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const w = Math.atan2(p.getX(i), p.getZ(i)), y = p.getY(i) * tall * Math.cos(w / half * Math.PI / 2), r = R(w, y) + off;
-      p.setXYZ(i, Math.sin(w) * r, y, Math.cos(w) * r);
-    }
-    g.computeVertexNormals(); return g;
+  // the tree drawn from its chunk again, or not at all
+  heal(k) {
+    const c = this.cuts.get(k); if (!c) return;
+    this.cuts.delete(k); const A = this.game.chunks.pool.aside, set = A.get(c.T.m); set?.delete(c.T.o); if (set && !set.size) A.delete(c.T.m);
+    c.K.drop(); this.game.chunks.pool.touch();
   }
   get eye() { const cam = this.game.camera; return { o: cam.position, f: new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion) }; }
 
@@ -156,7 +116,9 @@ export class Tools {
     const g = this.game, held = g.hotbar.held; let s = '';
     if (held === 'hatchet') {
       const h = this.aim();
-      if (h?.kind === 'trunk') { const c = this.cuts.get(this.key(h.T)), left = this.need(h.T, h.r) - (c?.n || 0); s = `Fell the ${treeName(h.T.t)} (${left} stroke${left > 1 ? 's' : ''})`; }
+      if (h?.kind === 'trunk') { const c = this.cuts.get(this.key(h.T)), left = this.need(h.T, h.r) - (c?.n || 0), S = this.side(c, h.T), name = treeName(h.T.t), end = ` (${left} stroke${left > 1 ? 's' : ''})`;
+        if (!c) s = `Notch the ${name}, to fall ${this.whither(S.x, S.z)}${end}`;
+        else { const to = this.whither(...this.goes(c)); s = (S.back ? `Cut the back of the ${name}: it falls ` : c.face < STEER ? 'Deepen the notch: it falls ' : `Go round and cut the back: it falls `) + to + end; } }
       else if (h?.kind === 'limb') s = `Lop a limb off the ${treeName(h.col.t)}`;
       else if (h?.kind === 'log') s = 'Cut firewood from the trunk';
       else if (h?.kind === 'brush') s = `Clear the ${BRUSH[h.T.t][0]}`;
@@ -195,27 +157,44 @@ export class Tools {
       c.p.copy(p).addScaledVector(f, -0.05); c.v.set(-f.x * 1.6 + (Math.random() - 0.5) * 3, 1.2 + Math.random() * 1.8, -f.z * 1.6 + (Math.random() - 0.5) * 3);
     }
   }
+  // The first strokes open the face, on the side you stand: that is the side it will fall to, and while the face is
+  // shallow each stroke turns it toward where you stand now. Strokes from the other side are the back cut. It goes when
+  // there is no more than the hinge left: to the face, if there is enough of one to steer it; else toward the deeper cut.
+  side(c, T) { const P = this.game.player.pos, dx = P.x - T.x, dz = P.z - T.z, l = Math.hypot(dx, dz) || 1, x = dx / l, z = dz / l; return { x, z, back: !!c && x * c.dx + z * c.dz < 0 }; }
+  steered(c) { return c.face >= STEER || c.face >= c.back; }
+  goes(c) { const s = this.steered(c) ? 1 : -1; return [c.dx * s, c.dz * s]; }
+  // where that is, from where you stand
+  whither(x, z) {
+    const { f } = this.eye, l = Math.hypot(f.x, f.z) || 1, a = (x * f.x + z * f.z) / l, b = (z * f.x - x * f.z) / l;
+    return `${dirWord(x, z)}, ${a > 0.8 ? 'away from you' : a < -0.8 ? 'toward you' : b > 0 ? 'to your right' : 'to your left'}`;
+  }
   chopTrunk({ T, r, p }) {
-    const g = this.game, k = this.key(T), need = this.need(T, r), t = T.t;
-    let c = this.cuts.get(k); if (!c) this.cuts.set(k, (c = { n: 0, limbs: 0 }));
-    c.n++;
-    // the cut, on the side you stand, opening
-    if (!c.notch) {
-      c.notch = new THREE.Group(); c.notch.add(new THREE.Mesh(new THREE.BufferGeometry(), this.notchOut), new THREE.Mesh(new THREE.BufferGeometry(), this.notchIn));
-      const y = clamp(p.y, T.y + 0.45, T.y + 1.1), B = this.bark(T, y, g.player.pos.x, g.player.pos.z, r);
-      c.notch.position.set(B.x, y, B.z); c.notch.rotation.y = B.yaw; c.bark = B.at; c.T = T; g.scene.add(c.notch);
+    const g = this.game, k = this.key(T), need = this.need(T, r), t = T.t, S = this.side(this.cuts.get(k), T);
+    let c = this.cuts.get(k);
+    if (!c) {
+      const F = g.chunks.flora, geo = (g.season === 'winter' && F.bare0[t]) || F.near[t], q = T.i * 3, tint = T.c.data.inst[t].c?.slice(q, q + 3) || [1, 1, 1];
+      const K = new TreeCut(g.scene, geo, MATS[MAT_OF[t]] || MATS.tree, T.m.subarray(T.o, T.o + 16), tint, clamp(p.y, T.y + 0.45, T.y + 1.1), r, DEAD.has(t)); if (!K.ok) return;
+      this.cuts.set(k, (c = { n: 0, face: 0, back: 0, dx: S.x, dz: S.z, T, K }));
+      const A = g.chunks.pool.aside; if (!A.has(T.m)) A.set(T.m, new Set()); A.get(T.m).add(T.o); g.chunks.pool.touch(); // (drawn here now, with the cut in it)
     }
-    const f = c.n / need, half = 0.45 + 0.55 * f, tall = 0.1 + 0.2 * f;
-    c.notch.children.forEach((m, i) => { m.geometry.dispose(); m.geometry = this.lens(c.bark, i ? 0.014 : 0.008, i ? half * 0.85 : half, i ? tall * 0.4 : tall); });
+    const step = THROUGH / need, steered = c.face >= STEER; c.n++;
+    if (S.back) c.back += step;
+    else {
+      if (c.face < 0.3 && !c.back) { const w = c.face / step, x = c.dx * w + S.x, z = c.dz * w + S.z, l = Math.hypot(x, z) || 1; c.dx = x / l; c.dz = z / l; }
+      c.face += step;
+    }
+    const [fx, fz] = this.goes(c);
     if (c.n >= need) {
-      const { f: d } = this.eye, l = Math.hypot(d.x, d.z) || 1;
-      this.dropNotch(c); this.cuts.delete(k);
-      g.aftermath.fell({ c: T.c, t, i: T.i, x: T.x, z: T.z, y: T.y }, d.x / l, d.z / l, r);
-      g.toast(`It goes. The ${treeName(t)} leans out, tears, and comes down.`); g.learn?.('fell');
+      const hew = [c.K.y - T.y, c.dx, c.dz, c.face, c.back]; this.heal(k);
+      g.aftermath.fell({ c: T.c, t, i: T.i, x: T.x, z: T.z, y: T.y }, fx, fz, r, hew);
+      const P = g.player.pos, a = (P.x - T.x) * fx + (P.z - T.z) * fz, b = Math.abs((P.x - T.x) * fz - (P.z - T.z) * fx);
+      g.toast(a > 0 && b < 2.5 ? 'It goes, and it is coming down on you. Get out from under!' : `It goes. The ${treeName(t)} leans over its hinge, tears, and comes down to the ${dirWord(fx, fz)}.`); g.learn?.('fell');
       return;
     }
-    if (c.n === 1) g.toast(`You set the bit into the ${treeName(t)}. ${need < 9 ? 'It is not thick.' : need < 15 ? 'This will take a while.' : 'This will take all you have.'}`);
-    if (c.n === need - 2) { g.audio?.creak?.(); g.toast('It groans over the cut. A stroke or two more. It will fall away from you.'); }
+    c.K.cut(c);
+    if (c.n === 1) g.toast(`You open the ${treeName(t)} on this side, and this is the side it will fall to. ${need < 9 ? 'It is not thick.' : need < 15 ? 'This will take a while.' : 'This will take all you have.'}`);
+    else if (!steered && c.face >= STEER && !c.back) g.toast('That is notch enough to steer it. Go round and cut it from behind.');
+    if (c.n === need - 2) { g.audio?.creak?.(); g.toast(`It groans over the cut. A stroke or two more, and it goes ${this.whither(fx, fz)}.`); }
     if (c.n === 2) { // what the first cuts let go
       if (RESINOUS.test(t)) { g.inv.add('resin', 1); g.toast('Pitch beads up in the cut, thick and sharp-smelling. +1 pine pitch.'); }
       else if (BIRCH.test(t)) { g.inv.add('tinder', 1); g.toast('The bark comes away in curls: it burns even wet. +1 tinder.'); }
@@ -309,11 +288,11 @@ export class Tools {
       g.toast('It has the woods now.'); g.tell?.('you put a torch to the woods.', 'fire');
       return false;
     });
-    // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has gone out
-    // of memory: its cut goes with it, not left hanging in the air)
+    // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has been laid
+    // again or gone out of memory: its cut goes with it, not left hanging in the air)
     if ((this.pollT -= dt) <= 0) {
       this.pollT = 0.5;
-      for (const [k, c] of this.cuts) if (c.notch && (c.T.m[c.T.o + 15] === 0 || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) { this.dropNotch(c); this.cuts.delete(k); }
+      for (const [k, c] of this.cuts) if ((c.T.m[c.T.o + 15] === 0 || c.T.c.data?.inst[c.T.t]?.m !== c.T.m || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) this.heal(k);
     }
     if (!this.chipMesh.visible && !this.chips.some((c) => c.on)) return;
     let any = false;
