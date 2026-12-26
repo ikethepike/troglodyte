@@ -28,7 +28,7 @@ export function roster(g, out = []) {
 export function menace(list, p, who, self = null) {
   const T = FEAR[who]; if (!T) return null; let b = null, bs = 1;
   for (const { k, A } of list) {
-    const f = T[k]; if (!f || A === self) continue;
+    const f = T[k]; if (!f || A === self || A.state === 'off' || A.state === 'up') continue;   // (gone since they were listed)
     const d = Math.hypot(A.pos.x - p.x, A.pos.z - p.z), m = (A.crouch ? 0.42 : A.act === 1 || A.eat ? 0.66 : 1) * (A.speed > 4 ? f[2] : 1), s = d / (f[0] * m);
     if (s < bs) { bs = s; b = { k, A, pos: A.pos, d, see: f[0] * m, bolt: f[1] * m }; }
   }

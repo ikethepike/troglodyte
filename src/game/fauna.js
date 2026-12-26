@@ -658,7 +658,7 @@ export class Fauna {
           B.crossT = (B.crossT || 0) - dt; if (Q && dist > 24 && ((ate || B.eat) && kd < 3 && B.crossT < 0 || (cub && kd < 45))) { B.state = 'drive'; B.t = 0; B.crossT = 16 + Math.random() * 10; B.foe = Q; B.long = cub; g.audio?.bearHuff(B.pos, P.pos); break; }
         }
         // a sow with her cubs about will not give way at all: come near them and she rears to face you
-        const cubNear = B.cubs > 0 && this.cubs.some((C) => C.state !== 'off' && Math.hypot(P.pos.x - C.pos.x, P.pos.z - C.pos.z) < 30);
+        const close = dist < 22 * this.scentFactor(P.pos, B.pos), cubNear = B.cubs > 0 && this.cubs.some((C) => C.state !== 'off' && (hyp(P.pos, C.pos) < 30 || (close && hyp(B.pos, C.pos) < 45)));   // (or near her, with them up a tree behind her)
         if (cubNear && !fireNear) {
           B.state = 'huff'; B.t = 0; B.defend = true; B.lastD = dist; g.audio?.bearHuff(B.pos, P.pos);
           if (!B.cubsTold) { B.cubsTold = true; g.toast('Cubs! They go up a tree like squirrels, and the sow turns, rears and pops her jaws at you. Back away. Slowly.', true); g.learn?.('cubs', { x: B.pos.x, y: B.pos.y + 1, z: B.pos.z }); g.tell?.('you came between a sow and her cubs.', 'bear'); }
@@ -684,7 +684,7 @@ export class Fauna {
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
         else if (B.defend && dist < (B.cubs > 0 ? 24 : 9) && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast(B.cubs > 0 ? 'She comes for you, low and fast!' : 'It will not give up its meat. It comes for you!', true); }
-        else if (B.defend && B.cubs > 0 && dist > 40) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go)
+        else if (B.defend && B.cubs > 0 && dist > 40 && B.t > 2.5) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go)
         else if (B.t > 3 + Math.random() * 2 && !(B.defend && B.cubs > 0 && dist < 38)) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
         break;
       case 'bluff':
