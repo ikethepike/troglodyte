@@ -7,6 +7,8 @@ export const ITEMS = {
   syrup: { name: 'Maple Syrup', glyph: '◕', desc: 'A winter\'s sugar. A great deal of wood went into this.', use: 'eat', smell: 0.5 },
   spile: { name: 'Spile', glyph: '⌐', desc: 'A hollow elder spout. With a bark bucket and a hatchet in your hand, tap a sugar maple (E at the trunk).' },
   sapbucket: { name: 'Bark Bucket', glyph: '⊔', desc: 'Folded bark pinned with a thorn. Hangs under a spile.' },
+  bucketful: { name: 'Bucket of Water', glyph: '⊔', desc: 'A bark bucket, brimming. With bare hands, click to throw it on a fire: the woods, burning boards, or your own campfire.' },
+  kerchief: { name: 'Kerchief', glyph: '▽', desc: 'A rag to tie over nose and mouth. Dry, it keeps out a little smoke; soaked, half of it and more. Drinking at a creek wets it, for five minutes or so.', wear: 'kerchief', insul: 0 },
   // --- fire without a match
   chert: { name: 'Chert', glyph: '◆', desc: 'A flint nodule out of the limestone, glassy where it breaks. Struck hard on steel it throws sparks: a fire steel, or the back of a hatchet. Lasts as long as you have it.' },
   firesteel: { name: 'Fire Steel', glyph: '⊃', desc: 'An old C-shaped striker, somebody\'s grandfather\'s. Struck on chert it throws fat sparks.' },
@@ -84,6 +86,8 @@ export const RECIPES = [
   // --- the year's work (game/work.js)
   { id: 'spile', name: 'Spile', needs: { sticks: 1, hatchet: 1 }, keep: ['hatchet'], desc: 'A spout for tapping a maple. The sap runs in the bare woods when a freezing night is followed by a thaw.' },
   { id: 'sapbucket', name: 'Bark Bucket', needs: { tinder: 2, cordage: 1 }, desc: 'To hang under a spile. Empty it before it brims.' },
+  { id: 'bucketful', name: 'Fill the Bucket', needs: { sapbucket: 1 }, desc: 'At running water. To throw on a fire.', water: true },
+  { id: 'kerchief', name: 'Kerchief', needs: { cloth: 1 }, desc: 'A rag cut to tie over your face, against smoke.' },
   { id: 'syrup', name: 'Boil Sap to Syrup', needs: { sap: 4, sticks: 4 }, desc: 'A long boil and a lot of wood for one cup.', fire: true },
   { id: 'woodpile', name: 'Stack a Woodpile', needs: { sticks: 6 }, desc: 'Six sticks stacked off the ground behind you. Under a lean-to, a roof or a rock house they keep dry, and dry out.' },
   { id: 'fattorch', name: 'Fatwood the Torch', needs: { fatwood: 1 }, desc: 'Pitch pine splinters bound to the torch: a third of a torch more.' },
@@ -208,6 +212,10 @@ export const NOTES = {
   thermal: 'A hawk turning without a wingbeat is riding warm air up off a slope the sun is on: the dry, warm side of the hill. No hawks up by noon means heavy air, and weather on the way.',
   geese: 'Geese go over high in a line when the year turns: south ahead of the cold, north behind it. They keep to the big river\'s valley. Their heading is a compass, by night as well: you hear them.',
   butterflies: 'Butterflies work a meadow that is in flower with the sun on it and no wind. Where they are, so are the bees, and what is in bloom is worth knowing.',
+  firesmoke: 'Smoke kills more than flame does. It goes down the wind and up the hill, so get out of it sideways or downhill. The air is better low down: crouch. A kerchief soaked at a creek and tied over the face keeps out more than half.',
+  beatfire: 'A fire is only as strong as its flames are high. Up to your waist it can be stamped out, up to your own height and a bit beaten out with an evergreen bough. Start at the tail and work up the sides, out of the smoke. Never stand uphill of it, or downwind.',
+  firebreak: 'A fire on the ground stops at bare earth. Rake a line with the hatchet well ahead of it, with no gaps, and tie the ends to a creek, a road or rock. Rake round your own campfire on a dry windy day. A big fire throws embers over any line.',
+  backfire: 'Fire will fight fire. From a break, a creek or a road, light the strip between it and the fire that is coming: when the two meet there is nothing left for either. Lit in the wrong wind it is only a second fire.',
   rainfire: 'Rain beats an open fire down two and three times as fast as it burns in the dry, and a hard rain puts it out. Build it under something: a lean-to, a roof, a rock house, or at the least under thick timber, and keep dry wood by.',
   rattler: 'A timber rattlesnake wants warm rock. It lies out on south-facing stone on cool bright mornings, keeps under the ledge in the heat of the day, goes abroad on warm nights, and is below ground from late autumn until the spring is well on. It will not come after you. When it buzzes, stop where you are, find it, and go round; go slow and low in that kind of ground and you will see it first. A torch pushed at it moves it off.',
   snakebite: 'Snakebite: some are dry and come to nothing. The rest swell and sicken through most of a day. Keep still, keep the limb low, drink water. Every step run on it makes it worse; rest and water bring it down.',

@@ -73,6 +73,7 @@ export class TerrainWind {
     const n = WN, u = clamp((x + this.half) / this.c - 0.5, 0, n - 1.001), v = clamp((z + this.half) / this.c - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * n + i, w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, f = (A) => A[k] * w0 + A[k + 1] * w1 + A[k + n] * w2 + A[k + n + 1] * w3;
     const [[ax, az], [bx, bz]] = this.B, { wx, wz, S } = this, L = f(this.lee), d = this.day * TH, dn = d < 0 ? 1.25 : 1;
     o.x = (f(ax) * wx + f(bx) * wz) * L * S + (f(this.sx) * 0.55 + f(this.vx) * dn) * d + f(this.fx); o.z = (f(az) * wx + f(bz) * wz) * L * S + (f(this.sz) * 0.55 + f(this.vz) * dn) * d + f(this.fz);
+    o.fx = f(this.fx); o.fz = f(this.fz); // (how much of that is a fire's draught)
     o.k = Math.hypot(o.x, o.z) / Math.max(0.05, S); return o;
   }
 }

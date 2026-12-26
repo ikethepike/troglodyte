@@ -796,14 +796,15 @@ export class Environment {
     C.fog.r += dusk * 0.12; C.fog.g += dusk * 0.04;
     C.fog.r += flash * 0.3; C.fog.g += flash * 0.27; C.fog.b += flash * 0.22;
     this.game.scene.fog.color.copy(C.fog);
-    const smoke = this.game.fire ? Math.max(0, 1 - this.game.fire.nearest / 260) : 0;
+    // (the smoke you stand in, by where the wind takes it; and a little for the haze any near fire makes)
+    const smoke = this.game.fire ? Math.max(this.game.firefight?.haze || 0, 0.35 * Math.max(0, 1 - this.game.fire.nearest / 260)) : 0;
     const snowFog = this.precipSnow ? W.rain * 0.022 : 0;
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
     // summer afternoon's haze takes the far ones away)
     const haze = 0.00034 + (this.syn?.humid ?? 0.3) * 0.0005 * (this.season === 'summer' ? 1 : 0.5);
     // (the dark closes in over the hour after sunset, not at it: the ridges stand black against the afterglow)
     const twi = smoothstep(this.sunrise - 0.075, this.sunrise - 0.005, this.time) * (1 - smoothstep(this.sunset + 0.005, this.sunset + 0.075, this.time));
-    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, twi) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02;
+    this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, twi) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02 + smoke * smoke * 0.03;
     if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
     C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
     // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,

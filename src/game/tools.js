@@ -128,7 +128,9 @@ export class Tools {
       else if (h?.kind === 'limb') s = `Lop a limb off the ${treeName(h.col.t)}`;
       else if (h?.kind === 'log') s = 'Cut firewood from the trunk';
       else if (h?.kind === 'brush') s = `Clear the ${BRUSH[h.T.t][0]}`;
-    } else if (held === 'torch' && g.player.torchLit) {
+      else if (!h) { const r = g.firefight.ground(); if (r) s = `Rake the leaves back to bare earth (${r.left} stroke${r.left > 1 ? 's' : ''})`; }
+    } else if (held === 'hands') s = g.firefight.hint();
+    else if (held === 'torch' && g.player.torchLit) {
       const b = this.torchAim();
       if (b?.m) s = 'Set the boards alight'; else if (b?.ground) s = 'Set the leaves alight';
     }
@@ -149,7 +151,7 @@ export class Tools {
       if (F.kind === 'deadwood') { g.harvested.add(F.id); g.work.dryWood(5); inv.add('sticks', 5); g.toast('It splits clean: more than you would have broken off by hand. +5 sticks.'); } else g.interact(F);
       return true;
     }
-    if (!h) return false;
+    if (!h) return g.firefight.rake();
     this.hit(h.p);
     if (h.kind === 'trunk') this.chopTrunk(h); else if (h.kind === 'limb') this.lop(h); else if (h.kind === 'log') this.buck(h); else this.clear(h);
     return true;
@@ -276,8 +278,8 @@ export class Tools {
     const damp = W.moisture(k) > W.model(k, fuel).Mx * 1.05 || g.env.weather.rain > 0.5;
     const mesh = W.spot(b.x, b.y, b.z);
     this.spots.push({ x: b.x, z: b.z, t: 0, damp, mesh, light: { pos: new THREE.Vector3(b.x, b.y + 0.5, b.z), color: new THREE.Color(1, 0.5, 0.18), intensity: 6, flicker: 0.4, range: 12 } });
-    g.audio?.ignite?.();
-    g.toast(damp ? 'The leaves smoke and curl, but there is damp in them.' : 'The leaves take. In a few seconds this will be more than you can stamp out: step back.');
+    g.audio?.ignite?.(); if (!damp && W.nearest < 250) g.learn?.('backfire');
+    g.toast(damp ? 'The leaves smoke and curl, but there is damp in them.' : 'The leaves take. Stamp it out now, or step back: in a few seconds it will run.');
     return true;
   }
   get lights() { return this.spots.map((s) => s.light); }
@@ -285,6 +287,7 @@ export class Tools {
   update(dt) {
     const g = this.game;
     this.spots = this.spots.filter((s) => {
+      if (s.out) { s.mesh.drop(); return false; } // (stamped out, or water on it: game/firefight.js)
       s.t += dt;
       const life = s.damp ? 3 : 7, k = s.damp ? Math.sin(Math.min(1, s.t / life) * Math.PI) * 0.5 : 0.25 + s.t / life * 1.3;
       s.mesh.lay(Math.max(0.05, k)); s.light.intensity = 10 * k;

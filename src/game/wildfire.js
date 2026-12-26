@@ -91,6 +91,8 @@ export class Wildfire {
     this.ver = 0;                               // (counts every change to state: farland.js looks again only then)
     this.burning = new Map();                   // k -> { t, life, y, x, z }
     this.warm = new Map();                      // ground taking heat that has not caught: k -> the step it was last heated in
+    this.bare = new Uint8Array(GRID * GRID);    // 1: raked to the earth, a firebreak (game/firefight.js)
+    this.damp = new Map();                      // ground water has been thrown on: k -> the step it is dry again
     this.steps = 0; this.pass = null;           // the step being worked through (begin, work, finish)
     this.tick = 0;
     this.MAX = 1100;
@@ -120,7 +122,7 @@ export class Wildfire {
   reset() {
     this.state.fill(0);
     this.prog?.fill(0);
-    this.burning.clear(); this.warm.clear(); this.tick = 0; this.pass = null;
+    this.burning.clear(); this.warm.clear(); this.damp.clear(); this.bare.fill(0); this.tick = 0; this.pass = null;
     this.nearest = 1e9; this.nearestCell = null;
     this.mesh.count = 0;
     for (const s of this.smokes) s.dispose(this.game.scene);
@@ -169,7 +171,7 @@ export class Wildfire {
     }
   }
   // (a scar that has greened over, state 3, carries a light grass fire and nothing more till the woods come back)
-  fuel(k) { if (!this.fuelType) this.buildFuels(); const s = this.state[k]; return s === 0 ? this.fuelType[k] : s === 3 && this.fuelType[k] ? 1 : 0; }
+  fuel(k) { if (!this.fuelType) this.buildFuels(); const s = this.state[k]; return this.bare[k] ? 0 : s === 0 ? this.fuelType[k] : s === 3 && this.fuelType[k] ? 1 : 0; }
   // The summer after a fire the black ground is green again: grass, fireweed and sprouts up through the
   // ash under the dead standing timber. Deer come to it (ecology counts it as the best of browse), and
   // it will burn again, fast and light. Returns how many cells turned.
@@ -208,7 +210,7 @@ export class Wildfire {
   }
   ignite(x, z, force = false) {
     const k = cellIndex(x, z);
-    if (this.state[k] !== 0 && this.state[k] !== 3) return false;
+    if (this.bare[k] || this.damp.has(k) || (this.state[k] !== 0 && this.state[k] !== 3)) return false;
     const t = this.fuel(k);
     if (!t && !force) return false;
     if (!force && this.moisture(k) > this.model(k, t).Mx * 1.05) return false;
@@ -225,15 +227,29 @@ export class Wildfire {
     return b;
   }
 
+  // put out by hand, water or beating: black, and done
+  quell(k) {
+    if (!this.burning.delete(k)) return;
+    this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k); this.game.chunks.charCell(k); this.renderT = 0;
+  }
+  // raked to bare earth: nothing to burn till the leaves come down again (leafFall)
+  clear(k) { this.bare[k] = 1; this.ver++; this.warm.delete(k); if (this.prog) this.prog[k] = 0; }
+  leafFall() { const n = this.bare.reduce((a, v) => a + v, 0); if (n) { this.bare.fill(0); this.ver++; } return n; }
+  // a bucket thrown on a cell: it and what is round it won't take for two minutes
+  wet(k) {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const q = k + dy * GRID + dx; if (this.state[q] === undefined) continue; this.damp.set(q, this.steps + 120 / STEP); this.warm.delete(q); if (this.prog) this.prog[q] = 0; }
+  }
+
   // what is alight, and the ground warming in front of it (the burnt and the greened are kept by main.js save)
   toJSON() {
     const r = (v) => +v.toFixed(2);
-    return { b: [...this.burning].map(([k, b]) => [k, r(b.t), r(b.life), b.model, r(b.flame)]), w: [...this.warm.keys()].map((k) => [k, r(this.prog[k])]) };
+    return { b: [...this.burning].map(([k, b]) => [k, r(b.t), r(b.life), b.model, r(b.flame)]), w: [...this.warm.keys()].map((k) => [k, r(this.prog[k])]), c: [...this.bare.keys()].filter((k) => this.bare[k]) };
   }
   // (after the blowdowns are laid: they are part of what burns)
   fromJSON(d) {
     if (!d) return;
     if (!this.fuelType) this.buildFuels();
+    for (const k of d.c || []) this.bare[k] = 1;
     for (const [k, t, life, model, flame] of d.b || []) Object.assign(this.kindle(k, model), { t, life, flame });
     for (const [k, p] of d.w || []) { this.prog[k] = p; this.warm.set(k, this.steps); }
     this.renderT = 0;
@@ -243,7 +259,7 @@ export class Wildfire {
 
   update(dt) {
     // (with nothing alight or warm the clock stands: a fire that starts now is not as old as the quiet before it)
-    if (this.burning.size || this.warm.size || this.pass) this.tick += dt; else this.tick = 0;
+    if (this.burning.size || this.warm.size || this.damp.size || this.pass) this.tick += dt; else this.tick = 0;
     while (this.tick >= STEP) { this.tick -= STEP; if (this.pass) this.work(Infinity); this.begin(); }
     if (this.pass) this.work(this.tick / STEP);
     this.renderT -= dt;
@@ -262,6 +278,7 @@ export class Wildfire {
     for (const [x, z, force] of lit) this.ignite(x, z, force);
     // ground the fire has left off heating cools again
     const keep = Math.pow(0.5, STEP / COOL);
+    for (const [k, till] of this.damp) if (till <= this.steps) this.damp.delete(k);
     for (const [k, last] of this.warm) if (last !== this.steps && (this.prog[k] *= keep) < 0.02) { this.prog[k] = 0; this.warm.delete(k); }
   }
   // the base rate of spread into a cell in this step, before wind and slope (several burning cells ask it of the same one)
@@ -269,7 +286,7 @@ export class Wildfire {
     if (!this.rateAt) { this.rateAt = new Uint32Array(GRID * GRID); this.rates = new Float32Array(GRID * GRID); }
     if (this.rateAt[q] !== this.steps) {
       this.rateAt[q] = this.steps;
-      const t = this.fuel(q), M = t ? this.model(q, t) : null, R0 = M ? M.R0 : 0, mf = M ? Math.max(0, 1 - this.moisture(q) / M.Mx) : 0;
+      const t = this.damp.has(q) ? 0 : this.fuel(q), M = t ? this.model(q, t) : null, R0 = M ? M.R0 : 0, mf = M ? Math.max(0, 1 - this.moisture(q) / M.Mx) : 0;
       this.rates[q] = R0 * mf * mf;
     }
     return this.rates[q];
@@ -287,11 +304,13 @@ export class Wildfire {
         this.game.chunks.charCell(k);
         continue;
       }
+      if (b.out) b.out = Math.max(0, b.out - STEP * 0.015); // (beaten down and left, it comes up again)
       // what there is round it to burn (behind the front nothing, and it only burns down)
       const x = k % GRID, y = (k / GRID) | 0, next = [];
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const nx = x + dx, ny = y + dy, q = ny * GRID + nx;
         if (!dx && !dy || nx < 1 || ny < 1 || nx >= GRID - 1 || ny >= GRID - 1 || (this.state[q] !== 0 && this.state[q] !== 3)) continue;
+        if (dx && dy && this.bare[k + dx] && this.bare[k + dy * GRID]) continue; // (a break raked cornerwise is a break: it can't slip between)
         if (this.rate(q) > 0) next.push(q);
       }
       if (!next.length) { b.flame = FLAME0; b.crown = false; continue; }
@@ -308,7 +327,7 @@ export class Wildfire {
         // slope: Rothermel's tan² upslope; downhill slows
         const tanT = (W.H[q] - W.H[k]) / dist;
         const phiS = tanT > 0 ? 5.3 * tanT * tanT : -Math.min(0.6, -tanT * 1.5);
-        const R = this.rate(q) * Math.max(0.12, 1 + phiW + phiS);
+        const R = this.rate(q) * Math.max(0.12, 1 + phiW + phiS) * (1 - (b.out || 0));
         maxR = Math.max(maxR, R);
         this.prog[q] += R * STEP / dist; this.warm.set(q, this.steps);
         if (this.prog[q] >= 1) P.lit.push([-HALF + (nx + 0.5) * CELL, -HALF + (ny + 0.5) * CELL, true]);
@@ -318,6 +337,7 @@ export class Wildfire {
       b.flame = Math.min(16, FLAME0 + 0.0775 * Math.pow(I, 0.46) * 2.2);
       b.crown = b.flame > 6 && Umid > 0.8 && (b.slash || b.model === 3 || b.model === 4 || dens > 0.75);
       if (b.crown) b.flame = Math.min(22, b.flame * 1.6);
+      if (b.out) b.flame = Math.max(FLAME0, b.flame * (1 - b.out * 0.6)); // (beaten down)
       if (b.flame > 4 && U > 0.6 && Math.random() < STEP * 0.012 * b.flame * U) {
         const d = 15 + Math.random() * U * 30 * b.flame / 4;
         P.lit.push([b.x + wind.x / U * d + (Math.random() - 0.5) * d * 0.4, b.z + wind.z / U * d + (Math.random() - 0.5) * d * 0.4, false]);

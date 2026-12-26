@@ -7,7 +7,7 @@
 //              splits deadwood (game/tools.js); a hole through ice to the water
 //   glasses  – LMB raises the field glasses to your eyes (zoom); Q while raised scouts far further
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
-//              of what is in front of you
+//              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
@@ -123,6 +123,12 @@ export class Hotbar {
     // a carried stone, in your bare hand, ready to throw
     this.stoneHand = new THREE.Mesh(merge(gripHand(0.046), false), mat()); this.stoneHand.scale.setScalar(0.36); this.stoneHand.visible = false; cam.add(this.stoneHand);
     this.stone = new THREE.Mesh(merge([prep(new THREE.IcosahedronGeometry(0.062, 1), [0.4, 0.38, 0.35], M(0, 0.005, 0, 0.3, 0.2, 0, 1, 1.25, 0.95), 0.12)]), mat()); this.stoneHand.add(this.stone);
+    // an evergreen bough, to beat a fire out with; a bark bucket, full
+    const GREEN = [0.13, 0.24, 0.12], Q = [prep(new THREE.CylinderGeometry(0.012, 0.024, 1.3, 5), WOOD, M(0, 0.5, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) })];
+    for (let i = 0; i < 14; i++) { const u = i / 13, s = i % 2 ? 1 : -1, l = 0.34 - u * 0.2; Q.push(prep(new THREE.ConeGeometry(0.055, l, 4), GREEN, M(s * l * 0.42, 0.42 + u * 0.72, 0, 0, 0, -s * 0.95, 1, 1, 0.35), 0.12)); }
+    this.bough = new THREE.Mesh(merge(Q, false), mat()); this.bough.scale.setScalar(0.4); this.bough.visible = false; cam.add(this.bough);
+    const BARK = [0.4, 0.27, 0.16], U = [prep(new THREE.CylinderGeometry(0.17, 0.12, 0.3, 10, 1, true), BARK, M(0, -0.2, 0), 0.08), prep(new THREE.CylinderGeometry(0.155, 0.155, 0.01, 10), [0.2, 0.3, 0.34], M(0, -0.09, 0)), prep(new THREE.TorusGeometry(0.16, 0.009, 4, 10, Math.PI), BARK, M(0, -0.06, 0)), ...gripHand(0.02, { xf: M(0, 0.1, 0) })];
+    this.pail = new THREE.Mesh(merge(U, false), mat()); this.pail.scale.setScalar(0.5); this.pail.visible = false; cam.add(this.pail);
     // the view through the glasses: two overlapping circles
     const ov = this.overlay = document.createElement('canvas');
     Object.assign(ov.style, { position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', opacity: 0, zIndex: 4 });
@@ -192,7 +198,7 @@ export class Hotbar {
       case 'glasses': this.raised = !this.raised; return;
       case 'hatchet': return this.chop();
       case 'line': return this.fish();
-      case 'hands': return g.forage.throwStone(); // (a carried stone, thrown along your eye)
+      case 'hands': if (g.firefight.strike()) return; return g.forage.throwStone(); // (a carried stone, thrown along your eye)
       default: return;
     }
   }
@@ -306,8 +312,12 @@ export class Hotbar {
     this.pole.visible = this.held === 'line' && !hide;
     if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
     // bare hands show only when there is a stone in them (and through the throw of the last one)
-    const hasStone = this.held === 'hands' && g.inv.has('stone');
-    this.stoneHand.visible = this.held === 'hands' && !hide && (hasStone || P.thrustT > 0) && !g.boat?.aboard;
+    const pail = this.held === 'hands' && g.inv.has('bucketful'), bough = !pail && this.held === 'hands' && !!g.firefight.target && g.inv.has('boughs');
+    this.pail.visible = pail && !hide; this.bough.visible = bough && !hide;
+    if (pail) { this.pail.position.set(0.24 + bx * 0.4 - th * 0.08, -0.2 + by * 0.3 - sw + th * 0.1, -0.46 - th * 0.2); this.pail.rotation.set(-th * 1.1, 0.2, 0); }
+    if (bough) { this.bough.position.set(0.2 + bx * 0.4, -0.2 + by * 0.3 - sw + th * 0.06, -0.42 - th * 0.12); this.bough.rotation.set(-0.35 - th * 1.1, 0.1, 0.2); }
+    const hasStone = this.held === 'hands' && !pail && !bough && g.inv.has('stone');
+    this.stoneHand.visible = this.held === 'hands' && !hide && !pail && !bough && (hasStone || P.thrustT > 0) && !g.boat?.aboard;
     if (this.stoneHand.visible) {
       this.stone.visible = hasStone && th < 0.5; // (it leaves the hand at the top of the throw; the next one comes up after)
       this.stoneHand.position.set(0.23 + bx * 0.4 - th * 0.05, -0.2 + by * 0.3 - sw + th * 0.13, -0.4 - th * 0.22);
