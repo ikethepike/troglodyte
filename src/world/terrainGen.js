@@ -37,6 +37,34 @@ export function riverCorridor(seed) {
   return out;
 }
 
+// What kind of country this one is. The same water working on the same upland makes the same hills every time, so
+// each seed has a character: `open` runs from tight, steep gorge country to old, worn-down country with broad valleys, and the
+// rest follow it loosely, so that one map differs from the next as a whole and not only in where its hills stand.
+//   vale    how wide the creeks have planed their floors      bottom  the big river's own floor
+//   steep   uplift over erodibility: how steep the streams stand, and so how high the range
+//   grain   how strongly the ridges run with the folds        hard    how much one rock outlasts another
+//   cove    0..1 at a place: basins floored with soft rock, long with the strike, where the land rose little and wore
+//           fast (as Cades Cove is, a window through to the limestone): broad level ground with mountains all round it
+function character(seed, geo) {
+  const r = mulberry32(seed * 17 + 9), open = r(), near = (k) => clamp(open * (1 - k) + r() * k, 0, 1);
+  const vale = lerp(0.6, 2.7, near(0.2)), steep = lerp(1.35, 0.6, near(0.25)), bottom = lerp(0.65, 2, near(0.4)), grain = lerp(0.12, 0.6, r()), hard = lerp(0.6, 1.5, r());
+  const coves = [], n = Math.round(lerp(0, 7, near(0.25))), ca = Math.cos(geo.strike), sa = Math.sin(geo.strike);
+  for (let t = 0; t < 80 && coves.length < n; t++) {
+    const c = { x: (r() - 0.5) * WORLD * 0.86, z: (r() - 0.5) * WORLD * 0.86, a: 330 + r() * 480, b: 210 + r() * 210, k: 0.75 + r() * 0.25 };
+    if (coves.every((q) => Math.hypot(q.x - c.x, q.z - c.z) > 750)) coves.push(c);
+  }
+  const nE = makeSimplex(seed + 611);
+  const cove = (x, z) => {
+    let m = 0;
+    for (const c of coves) {
+      const dx = x - c.x, dz = z - c.z, d = Math.hypot((dx * ca + dz * sa) / c.a, (dz * ca - dx * sa) / c.b); if (d > 1.6) continue;
+      m = Math.max(m, c.k * smoothstep(1.2, 0.7, d + 0.22 * nE(x / 260, z / 260)));
+    }
+    return m;
+  };
+  return { open, vale, steep, bottom, grain, hard, coves, cove };
+}
+
 // The range, grown: a rough upland pushed up and worn down by its own streams (erosion.js), on ever finer
 // grids: 32 m and 16 m for the big valleys and where the divides stand, 8 m for the grid the world is planned on,
 // and a last pass at 4 m for the hollows and spurs a person walks over. Returns the 8 m heights (H, metres) and
@@ -45,6 +73,7 @@ function growRange(seed, geo, progress) {
   const nA = makeSimplex(seed), nB = makeSimplex(seed + 11), nC = makeSimplex(seed + 23), nW = makeSimplex(seed + 37), nR = makeSimplex(seed + 41);
   const rnd = mulberry32(seed * 3 + 1);
   const cor = riverCorridor(seed);
+  const land = character(seed, geo);
   // where the land rises fastest: a few massifs, and long swells along the strike of the folds
   const massifs = [];
   for (let i = 0; i < 5; i++) massifs.push({ x: (rnd() - 0.5) * WORLD * 0.95, z: (rnd() - 0.5) * WORLD * 0.95, r: 450 + rnd() * 650, h: 0.5 + rnd() * 0.7 });
@@ -52,7 +81,7 @@ function growRange(seed, geo, progress) {
   const rise = (x, z) => {
     let m = 0; for (const M of massifs) { const d = ((x - M.x) ** 2 + (z - M.z) ** 2) / (M.r * M.r); m += M.h * Math.exp(-d); }
     const u = x * ca + z * sa, v = -x * sa + z * ca;
-    return Math.max(0.25, 0.62 + 0.62 * Math.min(1.5, m) + 0.3 * nB(u / 2600, v / 900) + 0.18 * nA(x / 1300, z / 1300));
+    return Math.max(0.25, 0.62 + 0.62 * Math.min(1.5, m) + land.grain * nB(u / 2600, v / 900) + 0.18 * nA(x / 1300, z / 1300)) * (1 - 0.8 * land.cove(x, z));
   };
   // The outlets. The big river drains a large basin beyond these mountains and cuts straight across them in a
   // water gap, south edge to north, falling 40 m on the way: everything works down to it. A few hollows
@@ -79,14 +108,14 @@ function growRange(seed, geo, progress) {
     }
     return { d, lv };
   };
-  const floorW = (x, z) => 34 + 46 * smoothstep(-0.5, 0.6, nW(x / 700, z / 700)); // half the width of the river's own floor
+  const floorW = (x, z) => land.bottom * (34 + 46 * smoothstep(-0.5, 0.6, nW(x / 700, z / 700))); // half the width of the river's own floor
   // how each rock wears, and how steep it stands (sandstone, shale, limestone, crystalline)
-  const WEAR = [0.42, 1.7, 1.15, 0.75], HOLD = [0.82, 0.5, 0.6, 0.62];
+  const WEAR = [0.42, 1.7, 1.15, 0.75].map((v) => Math.pow(v, land.hard)), HOLD = [0.82, 0.5, 0.6, 0.62];
   const setup = (n, cell) => {
     const c = n * n, up = new Float32Array(c), outlet = new Uint8Array(c), sed = new Float32Array(c), fold = new Float32Array(c), rough = new Float32Array(c), R = river(n, cell);
     for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
       const x = -HALF + (i + 0.5) * cell, z = -HALF + (j + 0.5) * cell;
-      up[k] = rise(x, z); sed[k] = geo.sed(x, z); fold[k] = geo.fold(x, z); rough[k] = Math.exp(0.4 * nR(x / 420, z / 420) + 0.45 * nR(x / 130 + 9, z / 130) + 0.35 * nR(x / 48, z / 48 + 9));
+      up[k] = rise(x, z); sed[k] = geo.sed(x, z); fold[k] = geo.fold(x, z); rough[k] = Math.exp(0.4 * nR(x / 420, z / 420) + 0.45 * nR(x / 130 + 9, z / 130) + 0.35 * nR(x / 48, z / 48 + 9)) * (1 + 1.6 * land.cove(x, z));
       if (R.d[k] < Math.max(cell * 0.75, floorW(x, z))) outlet[k] = 1;
       R.lv[k] += R.d[k] * 0.03; // (the floor falls a little toward the channel: side creeks cross it, they don't run along it)
     }
@@ -98,7 +127,7 @@ function growRange(seed, geo, progress) {
   const run = (h, S, steps, rate, creep, p0, p1) => {
     pin(h, S);
     const up = S.up.map((v) => v * rate);
-    evolve(h, S.n, S.cell, { steps, up, erod: S.erod, hold: S.hold, creep: creep * rate * CREEP, outlet: S.outlet, K: rate / UPK, rnd, onStep: (s) => progress?.(p1 > 0.4 ? 'weathering the ridges' : 'raising the mountains', lerp(p0, p1, (s + 1) / steps)) });
+    evolve(h, S.n, S.cell, { steps, up, erod: S.erod, hold: S.hold, creep: creep * rate * CREEP, outlet: S.outlet, K: rate / (UPK * land.steep), rnd, onStep: (s) => progress?.(p1 > 0.4 ? 'weathering the ridges' : 'raising the mountains', lerp(p0, p1, (s + 1) / steps)) });
     return h;
   };
   // the old upland it all starts from: low, rolling, drained nowhere yet
@@ -107,7 +136,7 @@ function growRange(seed, geo, progress) {
   run(h, S, 150, 3, 6, 0, 0.1);
   h = finer(h, 128); S = setup(256, 16); run(h, S, 46, 2.4, 5, 0.1, 0.25);
   h = finer(h, 256); S = setup(512, 8); run(h, S, 16, 1.6, 2.8, 0.25, 0.5);
-  widenValleys(h, S);
+  widenValleys(h, S, land);
   // the last of it at 4 m, on what the streams have just been given to work with
   h = finer(h, 512); S = setup(1024, 4); run(h, S, 5, 1.0, 0.9, 0.5, 0.7);
   const H = new Float32Array(GRID * GRID), D = new Float32Array(4 * GRID * GRID), M = GRID * 2;
@@ -120,15 +149,16 @@ const UPK = 11; // uplift over erodibility: how steep the streams stand, and so 
 
 // A stream with a valley to work in swings back and forth across it and planes a floor, wider the more water
 // it carries: below ~15 ha none, a couple of rods either side at 1 km², and on. The hillside is cut back to it.
-function widenValleys(h, S) {
+function widenValleys(h, S, land) {
   const { n, cell } = S, D = new Drainage(n), jig = new Float32Array(65536).fill(0.5), c = n * n;
   D.gather(D.route(h, S.outlet, jig, 0), cell);
   const cut = Float32Array.from(h);
   for (let k = 0; k < c; k++) {
     const A = D.area[k] / 1e6; if (A < 0.15 || S.outlet[k] === 1) continue;
     const r = D.recv[k]; if (r < 0) continue;
-    const s = (h[k] - h[r]) / (D.len[k] * cell), W = 30 * Math.pow(A, 0.42) * smoothstep(0.14, 0.03, s); if (W < cell) continue; // (a steep one keeps its narrow bed)
-    const m = Math.ceil((W + 30) / cell), x = k % n, y = (k / n) | 0;
+    const s = (h[k] - h[r]) / (D.len[k] * cell), x = k % n, y = (k / n) | 0;
+    const W = 30 * land.vale * (1 + 1.5 * land.cove(-HALF + (x + 0.5) * cell, -HALF + (y + 0.5) * cell)) * Math.pow(A, 0.42) * smoothstep(0.14, 0.03, s); if (W < cell) continue; // (a steep one keeps its narrow bed)
+    const m = Math.ceil((W + 30) / cell);
     for (let b = Math.max(0, y - m); b <= Math.min(n - 1, y + m); b++) for (let a = Math.max(0, x - m); a <= Math.min(n - 1, x + m); a++) {
       const d = Math.hypot(a - x, b - y) * cell, e = Math.max(0, d - W), t = h[k] + d * 0.012 + e * 0.12 + e * e * 0.012, q = b * n + a;
       if (t < cut[q]) cut[q] = t;
@@ -620,7 +650,7 @@ export function generateWorld(seed, progress) {
 
   // Mouths: a stream meets what it runs into at that water's level. Where its own fall would leave
   // it hanging above (a reach of the trunk graded lower, a lake), it cuts down to it over its last
-  // stretch, at most a steep creek's grade. Biggest first, so every receiver is already final.
+  // stretch (comeDown). Biggest first, so every receiver is already final.
   {
     const ph = new Map(), key = (x, z) => Math.floor(x / 24) * 100003 + Math.floor(z / 24);
     out.forEach((r, ri) => r.forEach((p, i) => { const k = key(p.x, p.z); let a = ph.get(k); if (!a) ph.set(k, (a = [])); a.push(ri, i); }));
@@ -642,13 +672,7 @@ export function generateWorld(seed, progress) {
         }
       }
       if (recv === null || e.lvl <= recv + 0.25) continue;
-      let sAlong = 0;
-      for (let i = r.length - 1; i >= 0; i--) {
-        if (i < r.length - 1) sAlong += Math.hypot(r[i].x - r[i + 1].x, r[i].z - r[i + 1].z);
-        const lim = recv + 0.05 + 0.06 * sAlong;
-        if (r[i].lvl <= lim) break;
-        r[i].lvl = lim;
-      }
+      comeDown(r, recv + 0.05, 0.06);
     }
   }
   // Confluences: a tributary swings downstream to meet the bigger river at an acute angle (the D8
@@ -729,8 +753,8 @@ export function generateWorld(seed, progress) {
       const reach = best.w * 0.45; // (into the receiver as far as this from its centre line)
       if (e.lvl < best.lvl) backUp(best.lvl, 30);
       // and never hanging over it: a creek that comes to the edge well above the water it joins (no fall
-      // there) has cut its last stretch down toward it, at a steep creek's grade at most
-      const cutDown = () => { if (r[r.length - 1].fall || r.slice(-12).some((p) => p.fall)) return; for (let i = r.length - 1, s2 = 0; i >= 0; i--) { const lim = best.lvl + 0.02 + 0.09 * s2; if (r[i].lvl <= lim) break; r[i].lvl = lim; if (i) s2 += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z); } };
+      // there) has cut its last stretch down toward it
+      const cutDown = () => { if (r[r.length - 1].fall || r.slice(-12).some((p) => p.fall)) return; comeDown(r, best.lvl + 0.02, 0.09); };
       if (bdd <= reach + 0.5) { cutDown(); return; }
       // on toward the centre line, swinging a little downstream with the current
       const ox = (e.x - best.x) / (bdd || 1), oz = (e.z - best.z) / (bdd || 1), sh = Math.min(best.w * 0.4, (bdd - reach) * 0.5); // (not so far it runs inside the other)
@@ -783,10 +807,19 @@ export function generateWorld(seed, progress) {
   const bigRiver = rivers.reduce((b, r) => (Math.max(...r.map((p) => p.acc)) > (b ? Math.max(...b.map((p) => p.acc)) : 0) ? r : b), null); // (the trunk: the big inflow)
   // (nothing is built in a creek: neither where the drainage has it nor where it has swung to since)
   const inCreek = Uint8Array.from(chan); for (const r of out) for (const p of r) inCreek[clamp(Math.floor((p.z + HALF) / CELL), 0, N - 1) * N + clamp(Math.floor((p.x + HALF) / CELL), 0, N - 1)] = 1;
-  const sites = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
-  const feat = features(H, acc, chan, flat, headCells, out, sites, tpi, seed, geo, lakeId, D, lakeOut);
+  const { sites, settle } = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
+  const feat = features(H, acc, chan, flat, headCells, out, sites, settle, tpi, seed, geo, lakeId, D, lakeOut);
   progress?.('drawing the map', 0.96);
   return { seed, recv, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
+}
+
+// A creek that ends above the water it joins cuts down to it: the whole of the drop at its mouth, less and less going up,
+// nothing once it has gained `grade` on its own fall. (It keeps its own fall under that. Held to a grade of its own
+// instead, on a hill steeper than that it never came up to its bed again, and ran in a trench to its very head,
+// a hundred metres down.) So no part of it is cut deeper than the drop it had to make.
+function comeDown(r, lvl, grade) {
+  const n = r.length, D = r[n - 1].lvl - lvl; if (D <= 0) return;
+  for (let i = n - 1, s = 0; i >= 0 && s * grade < D; i--) { r[i].lvl -= D - s * grade; if (i) s += Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z); }
 }
 
 // Meanders. A river on a gentle gradient with room on its floodplain swings from side to side:
@@ -905,7 +938,7 @@ function chamfer(D) {
 
 // --------------------------------------------------------- where people would have built
 // ------------------------------------------------------- natural features that follow from the land
-function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, lakeId, fine, lakes) {
+function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, seed, geo, lakeId, fine, lakes) {
   const N = GRID, rnd = mulberry32(seed + 909);
   const start = sites.find((s) => s.kind === 'start');
   const pos = (k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: H[k] });
@@ -1099,20 +1132,19 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
         if (last >= 0 && last < r.length - 12) r.splice(0, last + 2);
       }
     }
-    // and nobody built a camp or a homeplace where every flood would drown it: below the flood line of a
-    // big stream close by (the flag stop excepted: it is levelled to the line, which stands above floods)
-    for (let i = sites.length - 1; i >= 0; i--) {
-      const q = sites[i]; if (!['homestead', 'ghosttown', 'shack', 'camp', 'still'].includes(q.kind)) continue;
-      let bad = false;
-      for (const r of rivers) { if (Math.max(...r.map((p) => p.w)) < 6) continue; for (let k = 0; k < r.length; k += 3) { const p = r[k], d = Math.hypot(p.x - q.x, p.z - q.z); if (d < p.w + 70 && q.h < p.lvl + (p.resp ?? 0.9) * 3 * 0.9 + 0.5) { bad = true; break; } } if (bad) break; }
-      if (bad) sites.splice(i, 1);
-    }
-    // homeplaces standing in the way were never built there
-    for (let i = sites.length - 1; i >= 0; i--) {
-      const q = sites[i]; if (q.kind === 'town' || q.kind === 'start') continue;
-      const R = q.kind === 'ghosttown' ? 62 : 34;
-      if (rail.some((p) => Math.abs(p.x - q.x) < R && Math.abs(p.z - q.z) < R && Math.hypot(p.x - q.x, p.z - q.z) < R)) sites.splice(i, 1);
-    }
+  }
+
+  // The rest of the places, now that the line is laid and the floods are known (asked of a place before it is
+  // taken, so one that won't do costs the map nothing: the next best is taken instead). Nobody built a camp or a
+  // homeplace where every flood would drown it, below the flood line of a big stream close by (the flag stop
+  // excepted: it is levelled to the line, which stands above floods), nor in the railroad's way
+  {
+    const DRY = new Set(['homestead', 'ghosttown', 'shack', 'camp', 'still']), big = rivers.filter((r) => Math.max(...r.map((p) => p.w)) >= 6);
+    settle((kind, q) => {
+      if (DRY.has(kind)) for (const r of big) for (let k = 0; k < r.length; k += 3) { const p = r[k]; if (Math.hypot(p.x - q.x, p.z - q.z) < p.w + 70 && q.h < p.lvl + (p.resp ?? 0.9) * 3 * 0.9 + 0.5) return false; }
+      const R = kind === 'ghosttown' ? 62 : 34;
+      return !rail || !rail.some((p) => Math.abs(p.x - q.x) < R && Math.abs(p.z - q.z) < R && Math.hypot(p.x - q.x, p.z - q.z) < R);
+    });
   }
 
   // a company's dam, in some worlds, and the lake behind it (ruinsites.js): before anything is laid out along the creeks
@@ -1217,7 +1249,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
   // at the mouth of a cave. So the caves are where the hydrology says they should be — at channel
   // heads in limestone, with the hill rising behind them and the creek running away from the mouth.
   {
-    const hc = headCells.slice().sort(() => rnd() - 0.5);
+    // (shuffled by a number drawn for each: a comparator that draws its own is called a different number of times
+    // by every engine, and the same seed made a different world in another browser)
+    const hc = headCells.slice().map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
     for (const k of hc) {
       if (caves.length >= 2) break;
       if (byReservoir(reservoir, lakeId, k)) continue; // (passed over here and not before: the shuffle, and so the caves, stay as they would be with no dam)
@@ -1232,7 +1266,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
       if (!awayFromStart(p, 500) || !clearOf(p, 120) || !clearOf(p, 600, caves)) continue;
       // the creek that starts here: bring its head down to the cave floor, so it runs out of the mouth
       const r = rivers.find((q) => Math.hypot(q[0].x - p.x, q[0].z - p.z) < 10);
-      if (!r || r[0].lvl < floor - 3) continue; // (nor where the creek is cut far below the hill it is said to rise on: the mouth would hang over it)
+      if (!r || r[0].lvl < floor - 2) continue; // (none starts here, or it has been cut far down below the ground: no mouth to run out of)
       for (let i = 0; i < r.length; i++) { const lim = i ? r[i - 1].lvl : floor + 0.05; if (r[i].lvl > lim) r[i].lvl = lim; else break; }
       r[0].spring = true;
       // a karst spring comes out full-grown: the water gathered from the whole upland behind it
@@ -1265,7 +1299,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
 
   // springs at the channel heads: where the groundwater first comes to the surface
   const springs = [];
-  for (const k of headCells.sort(() => rnd() - 0.5)) {
+  for (const k of headCells.map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1])) {
     if (springs.length >= 9) break;
     if (byReservoir(reservoir, lakeId, k)) continue;
     const p = pos(k);
@@ -1318,6 +1352,19 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
         const R = q.kind === 'ghosttown' ? 48 : q.kind === 'town' ? 34 : 13;
         if (q.h < pool + 0.6 && Math.hypot(q.x - r[k].x, q.z - r[k].z) < R + r[k].w * 2 + 20) return false;
       }
+      // nor a mill already standing below its own dam (they are not among the sites yet), by this creek or by one
+      // running into it that the pond would back up
+      const mills = dams.filter((d) => d.kind === 'mill' && d.bottom < pool + 0.3);
+      if (mills.length) {
+        const drowns = (p) => mills.some((d) => Math.hypot(d.x - p.x, d.z - p.z) < 40 + p.w * 2);
+        for (let k = j; k <= i; k++) if (drowns(r[k])) return false;
+        for (const r2 of rivers) {
+          if (r2 === r) continue;
+          const e2 = r2[r2.length - 1]; let into = false;
+          for (let k = j; k <= i && !into; k++) if (Math.hypot(e2.x - r[k].x, e2.z - r[k].z) < r[k].w + 12) into = true;
+          if (into) for (let t = r2.length - 1; t >= 0 && r2[t].lvl < pool; t--) if (drowns(r2[t])) return false;
+        }
+      }
       for (let k = i; k > j; k--) {
         const p = r[k], a = r[Math.max(0, k - 4)], b = r[Math.min(r.length - 1, k + 4)];
         const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
@@ -1347,7 +1394,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
     };
     const slopeOf = (r, i) => { const a = r[Math.max(0, i - 15)], b = r[Math.min(r.length - 1, i + 15)]; return (a.lvl - b.lvl) / (Math.hypot(b.x - a.x, b.z - a.z) || 1); };
     // mills: below a settlement, on a creek big enough to turn a wheel and small enough to dam
-    const towns = sites.filter((q) => q.kind === 'homestead' || q.kind === 'ghosttown').sort(() => rnd() - 0.5);
+    const towns = sites.filter((q) => q.kind === 'homestead' || q.kind === 'ghosttown').map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
+    // (the mill stands on the bank just below its dam: not where another creek comes in, through its floor)
+    const joined = (r, p) => rivers.some((o) => o !== r && o.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < p.w + q.w + 15));
     for (const t of towns) {
       if (dams.filter((d) => d.kind === 'mill').length >= 3) break;
       let best = null;
@@ -1358,7 +1407,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
           if (d < 45 || d > 260 || p.w < 1.4 || p.w > 6 || p.fall || p.pool) continue;
           const S = slopeOf(r, i); if (S < 0.004 || S > 0.04) continue;
           const sc = -d / 100 + S * 40 + rnd() * 0.5;
-          if (!best || sc > best.sc) best = { r, i, sc };
+          if ((!best || sc > best.sc) && !joined(r, r[i + 4])) best = { r, i, sc };
         }
       });
       if (best && clearOf(best.r[best.i], 500, dams)) tryDam(best.r, best.i, 2.2 + rnd() * 0.8, 'mill');
@@ -2175,6 +2224,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, tpi, seed, geo, 
   }
 }
 
+// The flag stop and where you wake first; then settle(fit), once the railroad is laid between them, for the rest:
+// fit(kind, place) says whether a place will do.
 function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
   const N = GRID, rnd = mulberry32(seed + 404);
   const slopeAt = (x, y) => {
@@ -2201,6 +2252,7 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
     }
     return true;
   };
+  let fit = () => true;
   const scan = (score, n, minD, kind, extra = {}) => {
     const cands = [];
     for (let i = 0; i < 9000; i++) {
@@ -2214,7 +2266,7 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
     let got = 0;
     for (const [, x, y] of cands) {
       const p = pos(x, y);
-      if (!far(p, minD)) continue;
+      if (!far(p, minD) || !fit(kind, p)) continue;
       sites.push({ kind, ...p, ...extra, id: kind + got });
       if (++got >= n) break;
     }
@@ -2281,48 +2333,52 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
     const sw = fromTown(x, y);
     return sw > 0.65 && slopeAt(x, y) < 0.35 ? sw * 2 - slopeAt(x, y) : 0;
   }, 1, 0, 'start');
-  // homesteads on flat ground near creeks
-  scan((x, y, k) => {
-    const s = slopeAt(x, y);
-    if (s > 0.14 || !nearWater(x, y, 5, 120)) return 0;
-    return (0.2 - s) + rnd() * 0.15;
-  }, 9, 380, 'homestead');
-  // abandoned coal camps strung along the bigger valleys
-  scan((x, y, k) => {
-    let flat = 0;
-    for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
-    if (flat / 9 > 0.1 || !nearWater(x, y, 8, 600)) return 0;
-    return 0.12 - flat / 9 + rnd() * 0.05;
-  }, 3, 900, 'ghosttown');
-  if (sites.filter((s) => s.kind === 'ghosttown').length < 2) scan((x, y) => {
-    let flat = 0;
-    for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
-    return flat / 9 < 0.17 && nearWater(x, y, 8, 150) ? 0.2 - flat / 9 + rnd() * 0.05 : 0;
-  }, 2 - sites.filter((s) => s.kind === 'ghosttown').length, 900, 'ghosttown');
-  // fire lookouts on high knobs
-  let hiH = 0; for (let k = 0; k < N * N; k++) hiH = Math.max(hiH, H[k]);
-  scan((x, y, k) => (tpi[k] > 3 && H[k] > hiH * 0.55 ? H[k] / hiH + tpi[k] / 40 : 0), 3, 900, 'lookout');
-  if (!sites.some((s) => s.kind === 'lookout')) scan((x, y, k) => (tpi[k] > 1 ? H[k] / hiH : 0), 2, 900, 'lookout');
-  // a moonshiner's still deep in a hollow
-  scan((x, y, k) => (tpi[k] < -4 && slopeAt(x, y) < 0.25 && nearWater(x, y, 3, 80) ? -tpi[k] / 20 + rnd() * 0.2 : 0), 2, 700, 'still');
-  // hunting camps / lean-tos scattered along the way
-  scan((x, y, k) => (slopeAt(x, y) < 0.2 ? rnd() : 0), 7, 420, 'camp');
-  // old stone quarries cut into hillsides above the valleys, long since flooded
-  scan((x, y, k) => {
-    const s = slopeAt(x, y);
-    if (s < 0.18 || s > 0.75 || tpi[k] > 6 || !nearWater(x, y, 16, 120)) return 0;
-    return 0.5 - Math.abs(s - 0.4) + rnd() * 0.2;
-  }, 2, 380, 'quarry');
-  // tumbledown shacks: trappers, squatters, sang diggers — anywhere a person could stand
-  scan((x, y, k) => (slopeAt(x, y) < 0.22 ? 0.3 + rnd() + (nearWater(x, y, 6, 70) ? 0.4 : 0) : 0), 11, 300, 'shack');
-  // rock overlooks: open ledges on the high ground where you can see the country: standing ground at the rim of
-  // a drop (the ground three cells out falls ten metres and more), so the crowns below are under your eye
-  const dropAt = (x, y) => { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { const xx = x + dx * 3, yy = y + dy * 3; if (xx > 0 && yy > 0 && xx < N && yy < N) m = Math.max(m, H[y * N + x] - H[yy * N + xx]); } return m; };
-  scan((x, y, k) => {
-    const s = slopeAt(x, y);
-    if (!(tpi[k] > 3 && s < 0.45 && H[k] > hiH * 0.4)) return 0;
-    const drop = dropAt(x, y);
-    return drop > 10 ? tpi[k] / 20 + H[k] / hiH + Math.min(1, drop / 30) + rnd() * 0.3 : 0;
-  }, 7, 450, 'overlook');
-  return sites;
+  const settle = (will) => {
+    fit = will;
+    // abandoned coal camps strung along the bigger valleys (first: a whole street
+    // needs more level ground than anything else here, and there is least of it)
+    scan((x, y, k) => {
+      let flat = 0;
+      for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
+      if (flat / 9 > 0.1 || !nearWater(x, y, 8, 600)) return 0;
+      return 0.12 - flat / 9 + rnd() * 0.05;
+    }, 3, 900, 'ghosttown');
+    if (sites.filter((s) => s.kind === 'ghosttown').length < 2) scan((x, y) => {
+      let flat = 0;
+      for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
+      return flat / 9 < 0.17 && nearWater(x, y, 8, 150) ? 0.2 - flat / 9 + rnd() * 0.05 : 0;
+    }, 2 - sites.filter((s) => s.kind === 'ghosttown').length, 900, 'ghosttown');
+    // homesteads on flat ground near creeks
+    scan((x, y, k) => {
+      const s = slopeAt(x, y);
+      if (s > 0.14 || !nearWater(x, y, 5, 120)) return 0;
+      return (0.2 - s) + rnd() * 0.15;
+    }, 9, 380, 'homestead');
+    // fire lookouts on high knobs
+    let hiH = 0; for (let k = 0; k < N * N; k++) hiH = Math.max(hiH, H[k]);
+    scan((x, y, k) => (tpi[k] > 3 && H[k] > hiH * 0.55 ? H[k] / hiH + tpi[k] / 40 : 0), 3, 900, 'lookout');
+    if (!sites.some((s) => s.kind === 'lookout')) scan((x, y, k) => (tpi[k] > 1 ? H[k] / hiH : 0), 2, 900, 'lookout');
+    // a moonshiner's still deep in a hollow
+    scan((x, y, k) => (tpi[k] < -4 && slopeAt(x, y) < 0.25 && nearWater(x, y, 3, 80) ? -tpi[k] / 20 + rnd() * 0.2 : 0), 2, 700, 'still');
+    // hunting camps / lean-tos scattered along the way
+    scan((x, y, k) => (slopeAt(x, y) < 0.2 ? rnd() : 0), 7, 420, 'camp');
+    // old stone quarries cut into hillsides above the valleys, long since flooded
+    scan((x, y, k) => {
+      const s = slopeAt(x, y);
+      if (s < 0.18 || s > 0.75 || tpi[k] > 6 || !nearWater(x, y, 16, 120)) return 0;
+      return 0.5 - Math.abs(s - 0.4) + rnd() * 0.2;
+    }, 2, 380, 'quarry');
+    // tumbledown shacks: trappers, squatters, sang diggers — anywhere a person could stand
+    scan((x, y, k) => (slopeAt(x, y) < 0.22 ? 0.3 + rnd() + (nearWater(x, y, 6, 70) ? 0.4 : 0) : 0), 11, 300, 'shack');
+    // rock overlooks: open ledges on the high ground where you can see the country: standing ground at the rim of
+    // a drop (the ground three cells out falls ten metres and more), so the crowns below are under your eye
+    const dropAt = (x, y) => { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { const xx = x + dx * 3, yy = y + dy * 3; if (xx > 0 && yy > 0 && xx < N && yy < N) m = Math.max(m, H[y * N + x] - H[yy * N + xx]); } return m; };
+    scan((x, y, k) => {
+      const s = slopeAt(x, y);
+      if (!(tpi[k] > 3 && s < 0.45 && H[k] > hiH * 0.4)) return 0;
+      const drop = dropAt(x, y);
+      return drop > 10 ? tpi[k] / 20 + H[k] / hiH + Math.min(1, drop / 30) + rnd() * 0.3 : 0;
+    }, 7, 450, 'overlook');
+  };
+  return { sites, settle };
 }

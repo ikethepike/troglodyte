@@ -430,7 +430,7 @@ function buildStill(game, L) {
 function lootTables(seed, sites) {
   const rnd = mulberry32(seed + 777);
   const pick = (a) => a[Math.floor(rnd() * a.length)];
-  const clothes = ['coat', 'boots', 'gloves', 'cap', 'blanket'].sort(() => rnd() - 0.5);
+  const clothes = ['coat', 'boots', 'gloves', 'cap', 'blanket'].map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
   const homes = sites.filter((s) => s.kind === 'homestead');
   homes.forEach((s, i) => {
     const L = {};

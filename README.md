@@ -407,8 +407,10 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
 1. **The mountains are worn, not drawn** (`src/world/erosion.js`, a landscape evolution model). The land is pushed up slowly, faster in some places than others, while water cuts it down. Every cell drains to a neighbour, the water gathers down the tree that makes, and a stream wears its bed in proportion to its slope and the water it carries (the stream power law, solved implicitly: Whipple & Tucker 1999; Braun & Willett 2013).
    - What comes of it is what noise can't give: valleys that branch as rivers do, hollows that lead somewhere, spurs that run down between two streams to where they meet, and valley floors that fall evenly to the river.
    - It is worked out coarse first and then finer, on grids of 32, 16, 8 and 4 m, so the big valleys settle before the hollows are cut into them. `tools/relief.mjs` draws the result as a shaded relief map.
-2. **Slopes.** Between the streams the soil creeps, which rounds the crests, and no slope stands steeper than its rock can hold. Median slopes are 15–17° and the steepest 10% run past 28–32°: long, steady Appalachian hillsides rather than alpine walls.
-3. **Valley floors.** The bigger creeks have worn themselves a floor as wide as their water and their grade allow; the steep ones keep a narrow bed.
+   - **Each range is its own country** (`character`). The same water on the same upland wears the same hills every time, so the seed also says what kind of country it is: how open, from tight gorges to old, worn-down land with broad valleys. How steep the streams stand, how wide the floors are, how many coves there are and how wide the river's bottom is follow that loosely. How strongly the ridges run with the folds and how much one rock outlasts another are drawn apart from it. Ground a house could stand on (under 14%) runs from about 13% of a map to 40%.
+   - **Coves:** basins floored with soft rock, long with the strike, that rose little and wore fast: broad level ground with mountains all round it, as Cades Cove is.
+2. **Slopes.** Between the streams the soil creeps, which rounds the crests, and no slope stands steeper than its rock can hold. Median slopes run from 10° in the most open country to 18° in the tightest, and the steepest 10% run past 23–32°: long, steady Appalachian hillsides rather than alpine walls.
+3. **Valley floors.** The bigger creeks have worn themselves a floor as wide as their water and their grade allow, wider in open country and in the coves; the steep ones keep a narrow bed.
 4. **Strata.** Sandstone beds stand up as cliff bands and shale wears back into benches, following the folded structure. A ledge comes and goes along its bed as it weathers. Ground steeper than about 50° can't be walked up.
    - **The big river:** it drains about 220 km² beyond the map and cuts a water gap through the ridges, entering at the south edge and flowing north past the railroad. It is about 35 m wide and over your head. Cross it at the shallow riffle fords, or swim it.
 5. **Depression filling.** The terrain is filled in double precision so every cell drains off the map (priority-flood: Barnes, Lehman & Mulla 2014).
@@ -442,7 +444,7 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
     - **Fords:** through a ford the bed drops to a shallow gravel riffle, with ramps cut down through low banks.
 13. **Channel shape.** Bankfull width ≈ 4·A^0.4 m and depth ≈ 0.3·A^0.3 m (A = drainage area in km²), from eastern-US regional curves. A creek draining 1 km² is about 4 m wide; the river at the railroad is about 12 m. Boulders crowd the channel where it runs steep.
 14. **Ecology inputs.** Topographic position (ridge versus cove) and a moisture field built from distance to water and accumulated flow.
-15. **Site selection.** Each site goes where it would actually be:
+15. **Site selection.** The flag stop and the place you wake come first, then the railroad between them, then everything else. A place below a big stream's flood line or in the railroad's way is passed over for the next best, so every map has its nine homesteads. Each site goes where it would actually be:
     - settlements on flat ground near water
     - fire lookouts on knobs
     - stills in hollows
@@ -795,6 +797,7 @@ The patterns are laid out in metres along and across the stream.
 
 - Each stream point has a reach: how far its water may spread, from a few hand-widths for a headwater rill to the whole bottomland for the big river.
 - Inside that reach, water stands on a spot only if it can rise over every bit of ground between that spot and the channel (the bank crest). A levee holds a flood back from the low ground behind it until the flood tops it.
+- A creek that ends above the water it joins cuts down to it over its last stretch: the whole drop at the mouth, less and less going up, so no part of it is cut deeper than that drop. (Held to a fixed gentle grade instead, on a steep hill it ran in a trench to its very head.)
 - Water never spreads over ground that belongs to lower water: the next meander loop down, the plunge pool below a fall, the trunk river at a confluence.
 - Above a fall or a dam, the water ends at the lip's line, so a millpond stops at its dam.
 - A river that comes in across the map edge, or out of a lake, starts square at its first point.

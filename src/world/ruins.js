@@ -122,8 +122,10 @@ export function buildReservoir(game, L) {
   w.finish(); w.S.frail = 0.45; for (const f of game.floors.slice(-1)) f.cross = true;
 
   // the pipe down to the powerhouse, and the house: on the bank below, the side that lies nearer the tailwater
+  // (and not over some other little run that comes in there: each corner and side of it on dry ground)
+  const dry = (x, z) => { for (const u of [-3.4, 0, 3.4]) for (const v of [-2.8, 0, 2.8]) if (waterAt(...b.w(x + u, z + v))) return false; return true; };
   let best = null;
-  for (const sd of [-1, 1]) for (let z = 13; z < 27; z += 2) for (let x = R.w + 6; x < R.w + 15; x += 1.5) { const g = lowest(b, sd * x - 3, sd * x + 3, z - 2.6, z + 2.6), g2 = Math.max(gy(b, sd * x - 3, z), gy(b, sd * x + 3, z), gy(b, sd * x, z - 2.6), gy(b, sd * x, z + 2.6)); const sc = -(g2 - g) - Math.abs(g + drop - 1.8) * 0.5 - z * 0.03; if (g > -drop + 0.7 && (!best || sc > best.sc)) best = { x: sd * x, z, g: g2, sc, sd }; }
+  for (const sd of [-1, 1]) for (let z = 13; z < 27; z += 2) for (let x = R.w + 6; x < R.w + 15; x += 1.5) { const g = lowest(b, sd * x - 3, sd * x + 3, z - 2.6, z + 2.6), g2 = Math.max(gy(b, sd * x - 3, z), gy(b, sd * x + 3, z), gy(b, sd * x, z - 2.6), gy(b, sd * x, z + 2.6)); const sc = -(g2 - g) - Math.abs(g + drop - 1.8) * 0.5 - z * 0.03; if (g > -drop + 0.7 && (!best || sc > best.sc) && dry(sd * x, z)) best = { x: sd * x, z, g: g2, sc, sd }; }
   if (best) powerhouse(game, L, b, best, yaw, rnd, batter, drop);
   drowned(game, R, rnd);
   L.note = rnd() < 0.5 ? 'The power company put this up in 1926 and bought the hollow behind it for the water. The road still runs down into the lake.' : 'A company dam. There was a settlement up this hollow. There is a lake there now.';
