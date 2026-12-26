@@ -241,7 +241,7 @@ export class Powers {
     if (f.burning.size && [...f.burning.values()].some((b) => Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R)) return 'Burning. Right-click: put it out.';
     // how far it would run in the time each patch burns: the spread rate of wildfire.js on level ground
     // with the wind behind it (a fair guess; the slope and the wind's real line decide)
-    const wv = this.game.windVec || { x: 0, z: 0 }, U = Math.hypot(wv.x, wv.z) * 0.6, phiW = 0.9 * Math.pow(U * 2.2, 1.4);
+    const wv = this.game.env.air?.at(M.x, M.z) || this.game.windVec || { x: 0, z: 0 }, U = Math.hypot(wv.x, wv.z) * 0.6, phiW = 0.9 * Math.pow(U * 2.2, 1.4);
     let fuel = 0, burnt = 0, run = 0;
     for (const k of this.cellsNear(M.x, M.z, FIRE_R)) {
       if (f.state[k] === 2) burnt++;
