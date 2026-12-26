@@ -232,6 +232,8 @@ export class ChunkManager {
     c.state = 'ready';
     this.applyBurns(c);
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
+    this.game.blowdown?.applyChunk(c); // (the stands a storm laid over: blowdown.js)
+    this.game.beavers?.applyChunk(c); // (the trees the beavers have had: beavers.js)
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }
 
@@ -366,7 +368,7 @@ export class ChunkManager {
         const o = i * 16;
         if (m[o + 15] === 0) continue; // (gone: blown down)
         const sc = Math.hypot(m[o], m[o + 2]);
-        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: L, mat: m, mo: o, cap: null, t,
+        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: L, mat: m, mo: o, cap: null, t, tint: it.c,
           climb: CLIMB.has(t) && sc > 0.75, h: F.dims[t].h * m[o + 5] };
         game.colliders.insert(col);
         c.limbCols.push(col);

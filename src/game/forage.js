@@ -370,9 +370,9 @@ export class Forage {
       if (t.fish >= 3) continue;
       // fish move at night and at the edges of the day; little in winter, none in mine water
       const night = env.isNight ? 1.6 : 0.5, cold = env.season === 'winter' ? 0.35 : 1;
-      const rate = 2.2 * night * cold * (1 - (g.fishedOut?.(t.x, t.z) || 0)) * (t.bad ?? (t.bad = stainAt(t.x, t.z) > 0.2 ? 0 : 1));
+      const rate = 2.2 * night * cold * (1 - (g.fishedOut?.(t.x, t.z) || 0)) * (t.bad ?? (t.bad = stainAt(t.x, t.z) > 0.2 ? 0 : 1)) * Math.min(1.1, g.creek.thick(t.x, t.z) * 1.25);
       t.acc += rate * dt / DAY_SECONDS;
-      if (t.acc >= 1) { t.acc = 0; t.fish++; }
+      if (t.acc >= 1) { t.acc = 0; t.fish++; g.creek.take(t.x, t.z); }
     }
   }
 

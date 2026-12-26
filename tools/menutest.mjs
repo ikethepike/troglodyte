@@ -19,7 +19,7 @@ await page.setViewportSize({ width: 1280, height: 720 }); await frame();
 
 // ---- nothing missing from the book's tables
 const gaps = await page.evaluate(async () => {
-  const D = await import('/src/game/data.js'), B = await import('/src/game/bookdata.js'), I = await import('/src/game/icons.js'), out = [];
+  const D = await import('/src/game/data.js'), B = await import('/src/game/bookdata.js'), I = await import('/src/game/icons.js'), out = B.UNFILED.map((u) => 'unfiled: ' + u);
   const pocket = B.POCKETS.flatMap((p) => p[2]), noted = B.CHAPTERS.flatMap((c) => Object.keys(c[2]));
   for (const k of Object.keys(D.ITEMS)) { if (pocket.filter((q) => q === k).length !== 1) out.push('pocket: ' + k); if (!I.ICONS[k]) out.push('drawing: ' + k); }
   for (const r of D.RECIPES) { const m = B.MAKES[r.id]; if (!m) out.push('makes: ' + r.id); else if (!I.ICONS[m.icon || m.out?.[0]]) out.push('recipe drawing: ' + r.id); }
@@ -44,6 +44,10 @@ const asked = await page.evaluate(() => { const c = game.renderer.domElement, wa
   document.dispatchEvent(new MouseEvent('mousemove', { movementX: 40 })); game.triedLock = -1e9; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
   c.requestPointerLock = was; return [first, n, game.player.yaw !== yaw]; });
 ok('refused the mouse, you can still look, and the next key asks for it again', asked[0] === 1 && asked[1] === 2 && asked[2], asked.join(', '));
+// a fade to something (sleep, two hours at the creek) waits too: pausing in the middle of one must not let it happen behind the menu
+await page.evaluate(() => { window.slept = false; game.fadeTo(() => { window.slept = true; }, 0.4); }); await press('Escape'); await page.waitForTimeout(900);
+const early = await page.evaluate(() => window.slept); await press('Escape'); await page.waitForTimeout(1200);
+ok('a fade waits for the menu to shut, and then goes on', !early && await page.evaluate(() => window.slept));
 // the browser's own Esc: it lets the mouse go and may send the key too, which must not shut the menu it opened
 await page.evaluate(() => { game.ui.hide(); game.suppressPause = false; document.dispatchEvent(new Event('pointerlockchange')); dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })); });
 ok('the Esc that frees the mouse pauses, once', await at() === 'pause');

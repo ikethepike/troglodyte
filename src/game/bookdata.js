@@ -3,6 +3,8 @@
 // things, recipes and notes themselves are in data.js. tools/menutest.mjs checks that nothing is missing here and
 // that every recipe yields what this says it does.)
 
+import { ITEMS, RECIPES, NOTES } from './data.js';
+
 export const POCKETS = [
   ['food', 'Food & drink', ['water', 'sap', 'canned', 'jerky', 'cooked', 'cookedfish', 'smokedfish', 'ashcake', 'friedmorel', 'roasted', 'bakedroot', 'crawboil', 'honey', 'syrup', 'nuts', 'apple', 'pawpaw', 'persimmon', 'blackberries', 'berries', 'teaberry', 'ramps', 'cattail', 'mushroom', 'morel', 'crawfish', 'fish', 'meat', 'acorns', 'acornmeal', 'coffee']],
   ['fire', 'Fire & light', ['matches', 'tinder', 'chert', 'firesteel', 'charcloth', 'fatwood', 'resin', 'kerosene', 'lantern']],
@@ -47,11 +49,20 @@ export const WHERE = {
 
 // the field notes: chapters, and a heading for each note
 export const CHAPTERS = [
-  ['water', 'Water & crossings', { spring: 'Springs', brook: 'Brooks', river: 'River water', beaver: 'Below beavers', flood: 'Flood water', current: 'Fast water', ford: 'Fords', dam: 'Dams', ice: 'Ice', boat: 'The johnboat', aground: 'Aground', whitewater: 'White water', boatover: 'A lost boat' }],
+  ['water', 'Water & crossings', { spring: 'Springs', brook: 'Brooks', river: 'River water', beaver: 'Below beavers', flood: 'Flood water', current: 'Fast water', ford: 'Fords', dam: 'Dams', ice: 'Ice', boat: 'The johnboat', aground: 'Aground', whitewater: 'White water', boatover: 'A lost boat', burnflood: 'Floods below a burn' }],
   ['fire', 'Fire & shelter', { rainfire: 'Fire in the rain', wetwood: 'Wet wood', fatwood: 'Fatwood', chert: 'Chert', charcloth: 'Char cloth', flint: 'Flint & steel', bowdrill: 'The bow drill', hearth: 'Old hearths', cave: 'Caves', smoke: 'Smoking meat' }],
   ['forage', 'What there is to eat', { ramps: 'Ramps', morel: 'Morels', falsemorel: 'False morels', blackberry: 'Blackberries', poke: 'Pokeweed', pawpaw: 'Pawpaws', persimmon: 'Persimmons', acorn: 'Acorns', cattail: 'Cattails', teaberry: 'Teaberry', throw: 'Throwing stones', beeline: 'Lining bees', beesmoke: 'Smoking bees', sugar: 'Sugaring', sang: 'Ginseng' }],
-  ['catch', 'Fishing & trapping', { pool: 'Where trout lie', hatch: 'The evening hatch', nofish: 'When not to fish', crawfish: 'Crawfish', weir: 'Fish traps', snaresign: 'Where to set a snare', tracks: 'Tracks' }],
-  ['beasts', 'The animals', { alarm: 'Alarm calls', flush: 'Birds going up', carrion: 'Vultures', scent: 'Scent', cycle: 'Lean years & fat', cubs: 'A sow with cubs', rattler: 'Rattlesnakes', copperhead: 'Copperheads', snakebite: 'Snakebite', heron: 'Herons', bugs: 'Biting flies' }],
-  ['land', 'Ground & sky', { lookout: 'Looking out', climb: 'Climbing pines', deertrail: 'Deer trails', grab: 'Catching a tree', footing: 'Footing', slide: 'Landslides', slidesign: 'Signs of a slide', south: 'South slopes', sun: 'Winter sun', swallows: 'Swallows', thermal: 'Hawks & warm air', geese: 'Geese', butterflies: 'Butterflies' }],
+  ['catch', 'Fishing & trapping', { pool: 'Where trout lie', hatch: 'The evening hatch', nofish: 'When not to fish', creeklife: 'Which creeks hold trout', fishkill: 'Creeks gone dead', crawfish: 'Crawfish', weir: 'Fish traps', snaresign: 'Where to set a snare', tracks: 'Tracks' }],
+  ['beasts', 'The animals', { alarm: 'Alarm calls', flush: 'Birds going up', carrion: 'Vultures', scent: 'Scent', cycle: 'Lean years & fat', cubs: 'A sow with cubs', rattler: 'Rattlesnakes', copperhead: 'Copperheads', snakebite: 'Snakebite', heron: 'Herons', bobcat: 'Bobcats', catprints: 'Bobcat tracks', catscream: 'A scream at night', cache: 'A cat\'s cache', fox: 'Foxes', foxprints: 'Fox tracks', owl: 'Horned owls', mobbing: 'Crows mobbing', beaverwork: 'Beavers at work', bugs: 'Biting flies' }],
+  ['land', 'Ground & sky', { lookout: 'Looking out', climb: 'Climbing pines', deertrail: 'Deer trails', grab: 'Catching a tree', footing: 'Footing', slide: 'Landslides', slidesign: 'Signs of a slide', blowdown: 'Blowdown', south: 'South slopes', sun: 'Winter sun', swallows: 'Swallows', thermal: 'Hawks & warm air', geese: 'Geese', butterflies: 'Butterflies' }],
+  ['rail', 'The railroad', { whistle: 'The whistle', train: 'Stopping the train', slideline: 'A slide on the line' }],
   ['folk', 'Other people', { folk: 'Smoke on a ridge', still: 'Stills', folkrob: 'Other people\'s camps' }],
 ];
+
+// Anything added to data.js and not yet filed above still shows, in the likeliest place: a thing you carry that
+// the satchel left out would be a thing you could not use. (menutest.mjs fails until it is filed properly.)
+export const UNFILED = [];
+{ const by = (T, id) => T.find((q) => q[0] === id), filed = new Set(POCKETS.flatMap((p) => p[2])), noted = new Set(CHAPTERS.flatMap((c) => Object.keys(c[2])));
+  for (const [k, it] of Object.entries(ITEMS)) if (!filed.has(k)) { UNFILED.push('item ' + k); by(POCKETS, it.wear ? 'worn' : it.use === 'eat' || it.use === 'drink' ? 'food' : 'makings')[2].push(k); }
+  for (const r of RECIPES) if (!MAKES[r.id]) { UNFILED.push('recipe ' + r.id); MAKES[r.id] = { at: r.fire ? 'food' : 'tools', icon: r.id, gives: '' }; }
+  for (const k of Object.keys(NOTES)) if (!noted.has(k)) { UNFILED.push('note ' + k); by(CHAPTERS, 'land')[2][k] = k[0].toUpperCase() + k.slice(1); } }

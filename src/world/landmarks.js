@@ -1627,6 +1627,12 @@ function buildRailroad(game) {
   const special = (s2) => specials.find((Q) => s2 > Q.s0 - 0.2 && s2 < Q.s1 + 0.2);
   const flush = () => { if (tile) { tile.finish(); tile = null; } };
   const at = (i, f) => { const a = R[i], b = R[i + 1]; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h + (b.h - a.h) * f }; };
+  // the joint at point i: the way across the track there, halfway between the two lengths that meet at it
+  const joint = (i) => {
+    const p = R[i], q = R[Math.max(0, i - 1)], n = R[Math.min(R.length - 1, i + 1)], l0 = Math.hypot(p.x - q.x, p.z - q.z), l1 = Math.hypot(n.x - p.x, n.z - p.z);
+    let ax = l0 > 0.01 ? (p.x - q.x) / l0 : 0, az = l0 > 0.01 ? (p.z - q.z) / l0 : 0; const bx = l1 > 0.01 ? (n.x - p.x) / l1 : ax, bz = l1 > 0.01 ? (n.z - p.z) / l1 : az; if (l0 <= 0.01) { ax = bx; az = bz; }
+    const sx = ax + bx, sz = az + bz, k = 2 / (sx * sx + sz * sz || 4); return { x: p.x, z: p.z, h: p.h, nx: sz * k, nz: -sx * k };
+  };
   // telegraph poles: every ~42 m on the uphill side, wires sagging between them
   const poles = [];
   for (let i = 0; i < R.length - 1; i++) {
@@ -1673,10 +1679,12 @@ function buildRailroad(game) {
         }
       }
     }
-    // two rails, a segment at a time
+    // two rails, a segment at a time, each length cut to meet the next: both run to the same joint, mitred on
+    // the curve and lying on the grade (and left out of the weathering, which would warp them apart)
     for (const sd of [-1, 1]) {
-      const mx = (a.x + b.x) / 2 + tz * 0.72 * sd, mz = (a.z + b.z) / 2 - tx * 0.72 * sd, my = (a.h + b.h) / 2 + 0.2;
-      B(0.08, 0.13, L + 0.02, mx, my, mz, [0.24, 0.22, 0.21], 0, 0, yaw, 0.05);
+      const g = new THREE.BoxGeometry(0.08, 0.13, 1).toNonIndexed(), P = g.attributes.position, A = joint(i), C = joint(i + 1);
+      for (let k = 0; k < P.count; k++) { const J = P.getZ(k) < 0 ? A : C, o = 0.72 * sd + P.getX(k); P.setXYZ(k, J.x + J.nx * o - ox, J.h + 0.2 + P.getY(k) - oy, J.z + J.nz * o - oz); }
+      g.computeVertexNormals(); (tile.piers ||= new Set()).add(tile.parts.length); tile.geom(g, [0.24, 0.22, 0.21], M(), 0.05);
     }
     // a telegraph pole now and then, set back on the uphill side (none over a tunnel: the line of poles
     // stops at each portal; the wire went over the hill some other way)

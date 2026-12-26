@@ -71,6 +71,7 @@ function makeBirdMesh(n) {
 }
 const mergeGeoms = (parts) => { const out = new THREE.BufferGeometry(); const P = [], C = []; for (const g of parts) { P.push(...g.attributes.position.array); C.push(...g.attributes.color.array); } out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return out; };
 
+const DEAD = new THREE.Euler();
 // brook trout: dark olive back marbled pale, red-orange belly, the lower fins edged white
 function troutGeometry() {
   const OL = [0.2, 0.22, 0.13], PALE = [0.55, 0.52, 0.36], BELLY = [0.72, 0.36, 0.16];
@@ -275,7 +276,7 @@ export class Fauna {
       D.pos.y = g.groundY(D.pos.x, D.pos.z);
       D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
       D.leader = k === 0 ? null : slots[k - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
-      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowCover > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
+      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
     this.herd = G; G.live = true; this.herdN = 0; g.moment?.("deer");
@@ -304,7 +305,7 @@ export class Fauna {
     const active = hr < 9.5 || hr > 16.5 || Math.random() < 0.6;
     this.herdT -= dt;
     if (!this.deer.some(alive)) { this.release(); if (this.herdT < 0) { this.herdT = 5 + Math.random() * 8; this.spawnHerd(false); } }
-    const snow = clamp(((g.env.snowCover || 0) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
+    const snow = clamp((g.env.snowAt(P.pos.x, P.pos.z) - 0.5) * 2, 0, 1), fl = W.flood || {}, rising = (fl.surge || 0) > 0.02 || (fl.fast || 0) > 0.6;
     this.herdN = 0;
     for (const D of this.deer) {
       if (D.state === 'off') continue;
@@ -1030,7 +1031,13 @@ export class Fauna {
           if (stainAt(x, z) > 0.12) continue; // (nothing lives in mine water)
           const depth = w.level - g.groundY(x, z);
           if (depth < 0.25) continue;
-          const n = 2 + Math.floor(Math.random() * 3);
+          const q = g.creek.reachAt(x, z), th = g.creek.thick(x, z);
+          if (q && q.dead > 0.5) { // (a kill: belly up in the slack, till the coons have them)
+            for (let i = 0; i < Math.min(5, q.dead); i++) this.fish.push({ x: x + (Math.random() - 0.5) * 3, z: z + (Math.random() - 0.5) * 3, y: w.level + 0.01, yaw: Math.random() * 6.28, ph: 0, vx: 0, vz: 0, dart: 0, dead: true });
+            break;
+          }
+          if (Math.random() > th * 1.5) continue;
+          const n = 1 + Math.round(Math.random() * 3 * Math.min(1, th));
           for (let i = 0; i < n; i++) this.fish.push({ x: x + (Math.random() - 0.5) * 1.2, z: z + (Math.random() - 0.5) * 1.2, y: w.level - Math.min(depth * 0.6, 0.35), yaw: Math.atan2(-(w.fx || 0), -(w.fz || 1)), ph: Math.random() * 6, vx: 0, vz: 0, dart: 0, gone: false });
           break;
         }
@@ -1040,6 +1047,7 @@ export class Fauna {
     for (const f of this.fish) {
       if (f.gone) continue;
       const d = Math.hypot(f.x - P.x, f.z - P.z);
+      if (f.dead) { this.m4.makeRotationFromEuler(DEAD.set(0, f.yaw, 2.9)).setPosition(f.x, f.y, f.z); this.trout.setMatrixAt(n++, this.m4); if (n >= 10) break; continue; }
       if (!f.dart && d < (g.player.noise > 0.3 ? 6 : 3.5)) { f.dart = 0.01; const a = Math.atan2(f.x - P.x, f.z - P.z) + (Math.random() - 0.5); f.vx = Math.sin(a) * 4; f.vz = Math.cos(a) * 4; f.yaw = a; }
       if (f.dart) { f.dart += dt; f.x += f.vx * dt; f.z += f.vz * dt; if (f.dart > 0.6) { f.gone = true; continue; } }
       f.ph += dt * 6;
@@ -1093,7 +1101,7 @@ export class Fauna {
 
   updateBeaver(dt) {
     const g = this.game, B = this.beaver, P = g.player.pos, hr = timeOfDay(g.env);
-    const ponds = (W.dams || []).filter((d) => d.kind === 'beaver');
+    const ponds = g.beavers.homes(); // (the ponds with a colony on them now)
     const out = (hr > 18.3 || hr < 6.8) && g.env.season !== 'winter' && !(g.env.ice > 2);
     if (B.state === 'off') {
       B.dive = Math.max(0, B.dive - dt);
@@ -1183,7 +1191,7 @@ export class Fauna {
       if (Math.hypot(G.x - P.pos.x, G.z - P.pos.z) < 190 && (night || eco.carrion(G.x, G.z, 60) || (G.fat ?? 1) < 0.2)) this.spawnPack(G);
       return;
     }
-    const G = K.g, L = this.coyotes[0], snow = (g.env.snowCover || 0) > 0.5;
+    const G = K.g, L = this.coyotes[0], snow = g.env.snowAt(L.pos.x, L.pos.z) > 0.5;
     K.t += dt; K.push = Math.max(0, K.push - dt * 1.5);
     K.x = L.pos.x; K.z = L.pos.z; G.x = K.x; G.z = K.z;
     const pd = Math.hypot(L.pos.x - P.pos.x, L.pos.z - P.pos.z);
@@ -1498,6 +1506,7 @@ export class Fauna {
     }
     for (const D of this.deer) if (hit(D, 0.75, 0.6)) { out.kind = 'deer'; D.state = 'flee'; D.t = 0; D.from = null; D.up = false; g.audio?.snort(D.pos, P.pos); return out; }
     for (const C of this.coyotes) if (hit(C, 0.45, 0.45)) { out.kind = 'coyote'; g.audio?.yelp?.(C.pos, P.pos); this.scatter(); return out; }
+    for (const A of [g.hunters.cat, g.hunters.fox]) if (hit(A, 0.35, 0.35)) { out.kind = A === g.hunters.cat ? 'bobcat' : 'fox'; g.audio?.yelp?.(A.pos, P.pos); g.hunters.spook(P.pos.x, P.pos.z, 200); return out; }
     const B = this.bear;
     if (hit(B, 0.6, 0.8)) {
       out.kind = 'bear';

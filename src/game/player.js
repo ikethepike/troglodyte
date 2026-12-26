@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
-import { clamp, lerp } from '../util/noise.js';
+import { clamp, lerp, smoothstep } from '../util/noise.js';
 import { resolveCircle, resolveLimbs, rockBlocked } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
@@ -144,6 +144,7 @@ export class Player {
   get eye() { return this.pos.y + this.height; }
 
   spawn(x, z, yaw = 0) {
+    this.game.dropLook?.();
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
@@ -153,6 +154,7 @@ export class Player {
 
   look(dx, dy) {
     if (this.game.glance && Math.abs(dx) + Math.abs(dy) > 2) { this.game.glance = null; const r = document.getElementById('glanceRing'); if (r) r.style.opacity = 0; } // (you look where you like)
+    if (Math.abs(dx) + Math.abs(dy) > 2) this.game.climbswim?.free();
     const s = this.game.settings.sens * 0.0022 * (this.game.lookScale ?? 1);
     this.yaw -= dx * s; this.yawAcc -= dx * s;
     this.pitch = clamp(this.pitch - dy * s, -1.45, 1.45);
@@ -173,7 +175,7 @@ export class Player {
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
     const low = g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
-    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
+    this.crouch = (input.key('KeyC') || !!g.boat?.aboard || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
     if (sprint) speed = 6.6;
@@ -225,6 +227,9 @@ export class Player {
       }
     }
 
+    // your pace goes with the stroke, on through the pull and off in the glide
+    if (this.swimming) speed *= g.climbswim.swim(dt, moving ? 1 : 0, water.level);
+
     // ---------- the ground under you
     // (natural ground: not a floor, a cave, ice, the boat or deep water)
     // (on a rock's top you stand on the rock: its own shape says where you can stand - world/rocktops.js - and the
@@ -241,7 +246,7 @@ export class Player {
     const slickHere = (down = false) => {
       const leaves = wet * 1.4 * Math.max(G.uAutumn.value * 0.8, G.uBare.value) * (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5);
       const raw = g.slides?.rawAt?.(this.pos.x, this.pos.z) || 0;
-      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = G.uCrust.value > 0 && this.pos.y > (env.snowLineY ?? -1e9) ? 0.5 : 0;
+      const glaze = (env.glaze || 0) * 2.2, clay = wet * (0.5 + raw * 0.9), crust = G.uCrust.value > 0 && env.snowAt(this.pos.x, this.pos.z) > 0.3 ? 0.5 : 0;
       const m = Math.max(leaves, glaze, clay, crust);
       this.slickKind = m === glaze ? 'on the ice' : m === leaves ? 'on the wet leaves' : m === crust ? 'on the crust' : raw > 0.3 ? 'in the raw mud of the slide' : 'in the wet clay';
       if (down) return m; // (once you are down you take the loose of it along with you)
@@ -309,8 +314,8 @@ export class Player {
     const slowF = this.slow || 0;
     speed *= 1 - slowF;
     // deep snow in the open drags at every step; under the trees it lies thinner
-    const snow = g.env.snowCover || 0;
-    if (snow > 0.3 && !surf.onFloor && this.pos.y > (g.env.snowLineY ?? -1e9)) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
+    const snow = g.env.snowDepth(this.pos.x, this.pos.z); // (1 = 40 cm: a drift in a north cove is worse than that)
+    if (snow > 0.3 && !surf.onFloor) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
     if (this.getupT > 0) { this.getupT -= dt; speed *= 0.1; } // (down, and getting up)
     if (this.buried > 0) { this.buried -= dt; speed = 0; if (this.buried <= 0) g.toast('You drag yourself up out of the dirt.'); }
 
@@ -456,7 +461,8 @@ export class Player {
 
     // footsteps
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if ((this.onGround || this.wading > 0) && hs > 0.5) {
+    if (this.swimming) { this.bob = 0; this.stepAcc = 0; } // (no steps: the stroke has its own rise and sound, game/climbswim.js)
+    else if ((this.onGround || this.wading > 0) && hs > 0.5) {
       this.bob += dt * hs * 2.1;
       this.stepAcc += dt * hs;
       this.printAcc = (this.printAcc || 0) + dt * hs;
@@ -467,12 +473,12 @@ export class Player {
           g.tracks.add(0, this.pos.x + Math.cos(yaw) * 0.12 * s, this.pos.y, this.pos.z - Math.sin(yaw) * 0.12 * s, yaw, s);
         }
       }
-      if (this.stepAcc > (sprint ? 2.2 : 1.7)) { this.stepAcc = 0; const snowy = (g.env.snowCover || 0) > 0.3 && this.pos.y > (g.env.snowLineY ?? 1e9);
+      if (this.stepAcc > (sprint ? 2.2 : 1.7)) { this.stepAcc = 0; const snowy = g.env.snowAt(this.pos.x, this.pos.z) > 0.3;
         g.audio?.step(this.wading > 0.1 || this.swimming || this.inWater ? 'water' : surf.ice ? 'ice' : surf.wood ? 'wood' : surf.cave || surf.rock ? 'rock' : surf.onFloor ? 'wood' : snowy ? 'snow' : 'leaf', sprint); }
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
     // on your back going down the hill, or getting up out of the dirt, your eye is low
-    this.eyeH = lerp(this.eyeH ?? this.height, this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
+    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }
@@ -487,9 +493,9 @@ export class Player {
     // camera
     const cam = g.camera;
     const bobY = Math.sin(this.bob * 2) * 0.045 * clamp(hs / 4, 0, 1.3);
-    const bobX = Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
+    const bobX = this.swimming ? 0 : Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
     let shake = g.shake || 0;
-    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? 0.15 : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
+    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? g.climbswim.lift : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
     if (g.inUnder && !g.look) cam.position.y = Math.min(cam.position.y, Math.max(this.pos.y + 0.3, g.inUnder.ceil - 0.24)); // (never up into the rock)
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;
@@ -501,7 +507,7 @@ export class Player {
     cam.position.y -= Math.abs(lu) * 1.3;
     const sl = this.slideLook, sr = sl * (Math.sin(g.time * 7.3) * 0.09 + Math.sin(g.time * 13.1) * 0.04) * (0.4 + sv);
     if (sv > 0.2) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv));
-    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5, this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu, 'YXZ');
+    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5 + (this.swimming ? g.climbswim.nod : 0), this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu + (this.climbRoll || 0), 'YXZ');
 
     // viewmodel sway
     const vm = this.vm;
@@ -525,7 +531,9 @@ export class Player {
       vm.rotation.set(-0.3, -0.15, -0.34);
       vm.scale.set(-0.4, 0.4, 0.4);
     }
-    vm.visible = !g.hideVM && torchSide !== 0;
+    // (put away while your hands are at something else: climbswim.js)
+    const away = smoothstep(0, 1, g.climbswim.stow); vm.position.y -= away * 0.5;
+    vm.visible = !g.hideVM && torchSide !== 0 && away < 0.98;
     this.flame.visible = this.torchLit && vm.visible;
     vm.updateMatrixWorld(true);
     this.tip.getWorldPosition(this.flame.position);
@@ -541,10 +549,11 @@ export class Player {
     this.torchLight.position.copy(this.torchWorld).add(new THREE.Vector3(0, 0.25, 0));
     let ti = this.torchLit ? 20 * fl * fp * (1 - g.env.dayFactor * 0.6) : 0;
     // kerosene lantern
-    this.lantern.visible = lanSide !== 0 && !g.hideVM;
+    this.lantern.visible = lanSide !== 0 && !g.hideVM && away < 0.98;
     this.lanternGlow.visible = this.lanternLit;
     if (lanSide === 1) { this.lantern.position.set(0.2 + hx * 0.3, -0.27 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.5); }
     else { this.lantern.position.set(-0.21 + hx * 0.3, -0.28 + hy * 0.5, -0.42); this.lantern.scale.setScalar(0.45); }
+    this.lantern.position.y -= away * 0.5;
     this.lantern.rotation.z = Math.sin(g.time * 1.7) * 0.05 + hx * 0.6; // it swings on its bail
     for (const [h, on] of [[this.lanHandR, lanSide === 1], [this.lanHandL, lanSide === -1]]) { h.visible = this.lantern.visible && on; if (h.visible) { const s = this.lantern.scale.x; h.scale.setScalar(s * 0.68); h.position.copy(this.lantern.position); h.position.y += 0.275 * s; } }
     if (this.lanternLit) {
@@ -554,6 +563,8 @@ export class Player {
       this.torchLight.color.setRGB(1.0, 0.72, 0.4);
     } else this.torchLight.color.setRGB(1.0, 0.6, 0.29);
     if (g.inUnder) this.torchLight.position.y = Math.min(this.torchLight.position.y, Math.max(this.pos.y + 0.6, g.inUnder.ceil - 0.42)); // (held down under a low roof, not up through it)
+    // (put away, it is slung behind you: not between you and the bark, where it would burn it white)
+    if (away > 0) { this.torchLight.position.lerp(new THREE.Vector3(cam.position.x + Math.sin(this.yaw) * 0.45, cam.position.y + 0.35, cam.position.z + Math.cos(this.yaw) * 0.45), away); ti *= 1 - away * 0.6; }
     this.torchLight.intensity = ti;
     this.torchLight.distance = 34;
   }
@@ -586,7 +597,7 @@ export class Player {
     const hb = g.hotbar;
     if (hb) hb.raised = false;
     const lit = this.torchLit && (hb?.held === 'torch' || !hb);
-    if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || (g.env.snowCover || 0) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
+    if (lit && Math.random() < 0.5) { const wetGround = G.uWet.value > 0.3 || g.env.snowAt(this.pos.x, this.pos.z) > 0.3; if (wetGround || Math.random() < 0.4) { this.torchLit = false; g.later?.(0.6, () => g.toast(wetGround ? 'The torch goes into the wet and hisses out.' : 'The torch is knocked out of your hand and out.')); g.audio?.hiss?.(); } }
     if (g.inv?.count?.('sticks') >= 2 && Math.random() < 0.5) { const n = 1 + (Math.random() < 0.4 ? 1 : 0); g.inv.remove('sticks', n); g.later?.(1.4, () => g.toast(n > 1 ? 'A couple of your sticks go off down the slope.' : 'A stick goes off down the slope.')); }
     // (said the once, with what to do about it; after that the fall speaks for itself)
     if (!carry && g.time - (this.fallTold ?? -1e9) > 300) { this.fallTold = g.time; g.toast(how === 'steep' ? 'Too steep to stand. Crouch to dig your heels in.' : `Your feet go ${how}. Crouch to dig your heels in.`); }

@@ -166,6 +166,7 @@ export class Hotbar {
   // left click
   use() {
     const g = this.game, P = g.player;
+    if (g.climbswim.busy) return; // (up a tree or in deep water you have no hand free)
     switch (this.held) {
       case 'torch': return g.thrust();
       case 'lantern': return g.toggleLantern();
@@ -234,7 +235,7 @@ export class Hotbar {
     if (!spot) { g.toast('Nothing to cast into. Find water deep enough to hold a fish.'); return; }
     if (spot.w.ice > 3 && !(g.iceHole && Math.hypot(g.iceHole.x - spot.x, g.iceHole.z - spot.z) < 3 && g.time < g.iceHole.until)) { g.toast('Ice. Chop a hole first.'); return; }
     const src = waterSource(spot.x, spot.z, spot.w), r = riverAt(spot.x, spot.z), hr = env.time * 24;
-    let p = { spring: 0.12, brook: 0.18, creek: 0.28, river: 0.32, millpond: 0.38, beaver: 0.32, pond: 0.3, quarry: 0.04, flood: 0.06 }[src.kind] ?? 0.2;
+    let p = { spring: 0.12, brook: 0.18, creek: 0.28, river: 0.32, millpond: 0.38, beaver: 0.32, pond: 0.3, quarry: 0.04, flood: 0.06, ash: 0.02 }[src.kind] ?? 0.2;
     let why = '';
     // the pool on the outside of a bend, scoured deep: where a trout lies
     const pool = r.curv * r.side < -0.15 && !r.pool;
@@ -245,9 +246,11 @@ export class Hotbar {
     const tw = env.valleyTemp;
     p *= (hr > 5 && hr < 8.5) || (hr > 17 && hr < 20.5) ? 1.6 : (hr > 11 && hr < 15.5 && env.season === 'summer') ? 0.55 : 1;
     p *= env.season === 'winter' ? 0.5 : tw > 24 ? 0.6 : 1;                         // warm water holds little oxygen
-    p *= 1 - Math.min(0.7, ((W.flood.fast || 0) + (W.flood.slow || 0)) * 0.6);   // muddy flood water: they can't see the bait
+    p *= 1 - Math.min(0.7, (g.runoff.at(r.ri, r.i).fast + (W.flood.slow || 0)) * 0.6);   // muddy flood water: they can't see the bait
     p *= env.weather.storm > 0.5 ? 0.5 : env.weather.rain > 0.2 ? 1.25 : 1;       // a light rain washes in food
     p *= 1 - (g.fishedOut?.(spot.x, spot.z) || 0);
+    // how many there are to catch: a creek killed out by ash or a hot summer has none, whatever the hour (creek.js)
+    const thick = g.creek.thick(spot.x, spot.z); p *= Math.min(1.1, thick * 1.25);
     this.fishing = true;
     g.toast(why || 'You bait the hook with a grub from a rotten log and settle in to wait.');
     g.fadeTo(() => {
@@ -258,11 +261,11 @@ export class Hotbar {
       g.markFished?.(spot.x, spot.z);
       if (Math.random() < p) {
         const n = Math.random() < 0.25 ? 2 : 1;
-        g.inv.add('fish', n);
+        g.inv.add('fish', n); g.creek.take(spot.x, spot.z, n);
         if (pool) g.learn?.('pool');
         if (rising > 0.12) g.learn?.('hatch');
         g.toast(n > 1 ? `Two brook trout in ${mins | 0} minutes, speckled red and blue.` : `A brook trout after ${mins | 0} minutes: small, cold, beautiful.`);
-      } else { if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
+      } else { if (thick < 0.15) { g.learn?.('creeklife'); g.toast(`${mins | 0} minutes and not a touch. No shadow moves in the pool, nothing turns over a leaf. There are no fish in this water.`); return; } if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
     }, 1.2);
   }
 
@@ -270,7 +273,8 @@ export class Hotbar {
     const g = this.game, P = g.player, cam = g.camera;
     if (!this.owned(this.held)) this.held = 'hands';
     this.swingT = Math.max(0, this.swingT - dt);
-    if (this.held !== 'glasses' || P.swimming) this.raised = false;
+    const cs = g.climbswim, away = smoothstep(0, 1, cs.stow), hide = g.hideVM || away > 0.98; // (put away while your hands are at something else: climbswim.js)
+    if (this.held !== 'glasses' || cs.busy) this.raised = false;
     this.raise = clamp(this.raise + (this.raised ? dt : -dt) * 4, 0, 1);
     const r = smoothstep(0, 1, this.raise);
     // zoom: about 5x through the glasses
@@ -278,25 +282,25 @@ export class Hotbar {
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     g.lookScale = fov / 74;
     this.overlay.style.opacity = r > 0.6 ? (r - 0.6) / 0.4 : 0;
-    const bx = P.bobX || 0, by = P.bobY || 0, sw = this.swingT > 0 ? Math.sin(this.swingT / 0.25 * Math.PI) * 0.08 : 0;
+    const bx = P.bobX || 0, by = P.bobY || 0, sw = away * 0.45 + (this.swingT > 0 ? Math.sin(this.swingT / 0.25 * Math.PI) * 0.08 : 0);
     const th = P.thrustT > 0 ? Math.sin((1 - P.thrustT / 0.35) * Math.PI) : 0;
     // hatchet: a chopping arc
-    this.hatchet.visible = this.held === 'hatchet' && !g.hideVM;
+    this.hatchet.visible = this.held === 'hatchet' && !hide;
     if (this.hatchet.visible) {
       this.hatchet.position.set(0.22 + bx * 0.4, -0.215 + by * 0.3 - sw + th * 0.05, -0.42 - th * 0.12);
       this.hatchet.rotation.set(-0.25 - th * 1.3 + (1 - th) * 0.2 * (P.thrustT > 0.17 ? -1 : 0), 0.2, 0.3 - th * 0.2);
     }
     // glasses: low in the right hand, or up at your eyes
-    this.glasses.visible = this.held === 'glasses' && !g.hideVM && r < 0.95;
+    this.glasses.visible = this.held === 'glasses' && !hide && r < 0.95;
     if (this.glasses.visible) {
       this.glasses.position.set(lerp(0.17, 0, r) + bx * 0.3, lerp(-0.2, -0.01, r) + by * 0.3 - sw, lerp(-0.36, -0.12, r));
       this.glasses.rotation.set(lerp(-0.5, 0, r), lerp(0.3, 0, r), lerp(0.25, 0, r));
     }
-    this.pole.visible = this.held === 'line' && !g.hideVM;
+    this.pole.visible = this.held === 'line' && !hide;
     if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
     // bare hands show only when there is a stone in them (and through the throw of the last one)
     const hasStone = this.held === 'hands' && g.inv.has('stone');
-    this.stoneHand.visible = this.held === 'hands' && !g.hideVM && (hasStone || P.thrustT > 0) && !P.swimming && !g.boat?.aboard;
+    this.stoneHand.visible = this.held === 'hands' && !hide && (hasStone || P.thrustT > 0) && !g.boat?.aboard;
     if (this.stoneHand.visible) {
       this.stone.visible = hasStone && th < 0.5; // (it leaves the hand at the top of the throw; the next one comes up after)
       this.stoneHand.position.set(0.23 + bx * 0.4 - th * 0.05, -0.2 + by * 0.3 - sw + th * 0.13, -0.4 - th * 0.22);

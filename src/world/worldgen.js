@@ -208,9 +208,10 @@ export function initWorld(data) {
       if (R > m) { const s = m / R; p.kf *= s; p.ks *= s; }
     }
   }
+  W.mouths = []; // (where each stream runs into another, and how far up the backwater reaches: game/runoff.js)
   W.rivers.forEach((r, ri) => {
     const e = r[r.length - 1];
-    let rk = null, rl = 0;
+    let rk = null, rl = 0, to = null;
     const lid = W.lakeId[cellIndex(e.x, e.z)];
     if (lid >= 0) { rk = [0, 0.8, 0]; rl = W.lakes[lid].level; }
     else {
@@ -219,15 +220,18 @@ export function initWorld(data) {
         if (sg.ri === ri) continue;
         const vx = sg.bx - sg.ax, vz = sg.bz - sg.az, L2 = vx * vx + vz * vz || 1, t = clamp(((e.x - sg.ax) * vx + (e.z - sg.az) * vz) / L2, 0, 1);
         const d = Math.hypot(e.x - sg.ax - vx * t, e.z - sg.az - vz * t) - lerp(sg.wa, sg.wb, t);
-        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd]; rl = lerp(sg.la, sg.lb, t); }
+        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd]; rl = lerp(sg.la, sg.lb, t); to = [sg.ri, sg.i]; }
       }
     }
     if (!rk) return;
+    const back = [];
     for (let i = r.length - 1; i >= 0; i--) {
       const p = r[i], bw = 1 - smoothstep(0.2, 1.5, p.lvl - rl);
       if (bw <= 0) break;
       p.kf = lerp(p.kf, rk[0], bw); p.ks = lerp(p.ks, rk[1], bw); p.kd = lerp(p.kd, rk[2], bw);
+      back.push([i, bw]);
     }
+    if (to && back.length) W.mouths.push({ ri, to, bw: back });
   });
   for (const sg of W.segs) { const a = W.rivers[sg.ri][sg.i], b = W.rivers[sg.ri][sg.i + 1]; sg.kfa = a.kf; sg.kfb = b.kf; sg.ksa = a.ks; sg.ksb = b.ks; sg.kda = a.kd; sg.kdb = b.kd; }
   lo = 1e9; hi = -1e9;
@@ -468,7 +472,7 @@ export function cellIndex(x, z) {
 }
 
 // nearest river segment
-const rq = { d: 1e9, lvl: 0, w: 0, depth: 0, fx: 0, fz: 0, resp: 0, slope: 0, ord: 1, side: 0, curv: 0, pool: 0, cx: 0, cz: 0, ri: -1, i: -1, kf: 0, ks: 0, kd: 0, amd: 0 };
+const rq = { d: 1e9, lvl: 0, w: 0, depth: 0, fx: 0, fz: 0, resp: 0, slope: 0, ord: 1, side: 0, curv: 0, pool: 0, cx: 0, cz: 0, ri: -1, i: -1, kf: 0, ks: 0, kd: 0, amd: 0, t: 0 };
 const rq2 = { ...rq }; // the nearest other stream
 // a road bridge's span (between its abutments' faces), if x,z lies under one
 function bridgeAt(x, z) {
@@ -484,7 +488,7 @@ function fillReach(o, s, t, d, x, z) {
   const vx = s.bx - s.ax, vz = s.bz - s.az, L = Math.hypot(vx, vz) || 1;
   o.d = d; o.w = lerp(s.wa, s.wb, t); o.lvl = lerp(s.la, s.lb, t); o.depth = lerp(s.da, s.db, t);
   o.fx = vx / L; o.fz = vz / L; o.resp = s.resp; o.ord = s.ord; o.slope = (s.la - s.lb) / L;
-  o.side = Math.sign(vx * (z - s.az) - vz * (x - s.ax)); o.curv = lerp(s.ca, s.cb, t); o.pool = s.pool; o.ri = s.ri; o.i = s.i;
+  o.side = Math.sign(vx * (z - s.az) - vz * (x - s.ax)); o.curv = lerp(s.ca, s.cb, t); o.pool = s.pool; o.ri = s.ri; o.i = s.i; o.t = t;
   o.cx = s.ax + vx * t; o.cz = s.az + vz * t;
   o.kf = lerp(s.kfa, s.kfb, t); o.ks = lerp(s.ksa, s.ksb, t); o.kd = lerp(s.kda, s.kdb, t);
   o.steepV = lerp(s.sa, s.sb, t); // the steepness as the drawn water has it (per point, interpolated)
@@ -729,9 +733,9 @@ export function sample(x, z, out) {
   // the railroad bed: a level ballast top five metres wide, cut slopes of 1:1 into the hill and fills
   // of 1.5:1 below it. Near a creek or the river the shaping gives way, so the water keeps its channel
   // and the line goes over on a trestle (landmarks.js).
-  let rail = 0, railD = 99;
+  let rail = 0, railD = 99, railH = 0;
   if (railHash) {
-    const q = railQuery(x, z); railD = q.d;
+    const q = railQuery(x, z); railD = q.d; railH = q.h;
     if (q.d < 40 && !q.beyond) { // (past a portal's plane the hill stands: the line is inside it)
       const e = Math.max(0, q.d - 2.6), bed = q.h - 0.05;
       // fills are built up to about ten metres; across anything deeper the line goes over on a trestle and
@@ -783,7 +787,7 @@ export function sample(x, z, out) {
   if (keepW > 0) for (let i = 0; i < pads.length; i++) {
     const P = pads[i]; if (!P.flat) continue;
     const dx = x - P.x, dz = z - P.z, d2 = dx * dx + dz * dz, R = P.r + 16;
-    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep; h = lerp(h, lerp(P.h, h, t), k); }
+    if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep; const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
   }
   // a mill's wheel pit and its tailrace, cut into the bank: the wheel's foot turns in the water, and the race
   // carries it back to the creek (its own water is the stream terrainGen added; the ground is cut here,
@@ -1031,7 +1035,7 @@ function spillFrom(o, F) {
   if (!o.spill) return null;
   SPILL.length = 0;
   for (const q of o.spill) {
-    const stage = q.lvl + riseK(q.kf, q.ks, q.kd, F) + (surge ? surgeAt(q.s.ri, q.along) : 0);
+    const stage = q.lvl + riseK(q.kf, q.ks, q.kd, F, burnt ? burnOf(q.s.ri, q.s.i, q.s.fall ? 1 : q.t) : 0) + (surge ? surgeAt(q.s.ri, q.along) : 0);
     if (o.h >= stage - 0.03) continue;
     SPILL.push({ stage, lvl: q.lvl, cx: q.cx, cz: q.cz, w: q.w, s: q.s, L: q.L, t: q.t, q });
   }
@@ -1054,7 +1058,7 @@ export function waterNear(x, z) {
   if (o === undefined) { o = waterStatic(qx / 2, qz / 2); t.set(k, o); wnN++; }
   if (ponds.length) {
     const P = pondAt(o.x, o.z);
-    if (P) { if (o.hp === undefined) o.hp = height(o.x, o.z); if (o.hp < P.level) { const w = waterFrom(o, W.flood); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; } }
+    if (P) { if (o.hp === undefined) o.hp = height(o.x, o.z); if (o.hp < P.level) { const w = waterFrom(o, W.flood); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, beaver: P.beaver, ice: W.ice || 0 }; } }
   }
   return waterFrom(o, W.flood);
 }
@@ -1063,7 +1067,7 @@ export function waterNear(x, z) {
 export function waterAt(x, z) {
   if (ponds.length) {
     const P = pondAt(x, z);
-    if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, ice: W.ice || 0 }; }
+    if (P && height(x, z) < P.level) { const w = waterAtOwn(x, z); return w && w.level > P.level ? w : { level: P.level, fx: 0, fz: 0, speed: 0, lake: true, pond: true, beaver: P.beaver, ice: W.ice || 0 }; }
   }
   return waterAtOwn(x, z);
 }
@@ -1079,7 +1083,7 @@ function waterStatic(x, z) {
   // (far out over a flooded bottomland the nearest-reach hash may find nothing: then only a spill can)
   const found = o.found = r.d < 1e8;
   const fallSeg = found && W.rivers[r.ri]?.[r.i]?.fall, fallB = fallSeg ? W.rivers[r.ri][r.i + 1] : null;
-  o.d = r.d; o.w = r.w; o.lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl; o.resp = r.resp; o.slope = r.slope; o.steepV = r.steepV; o.fx = r.fx; o.fz = r.fz; o.ord = r.ord; o.pool = r.pool; o.ri = r.ri; o.ii = r.i;
+  o.d = r.d; o.w = r.w; o.lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl; o.resp = r.resp; o.slope = r.slope; o.steepV = r.steepV; o.fx = r.fx; o.fz = r.fz; o.ord = r.ord; o.pool = r.pool; o.ri = r.ri; o.ii = r.i; o.bt = fallB ? 1 : r.t;
   o.kf = fallB ? fallB.kf : r.kf; o.ks = fallB ? fallB.ks : r.ks; o.kd = fallB ? fallB.kd : r.kd;
   o.along = found ? (W.rivers[r.ri]?.[r.i]?.along ?? 0) : 0;
   if (o.d < 1.5) { o.hg = height(x, z); o.ovD = SLO.ovD; return o; } // (SLO: what sample() just found of a slide's toe here)
@@ -1093,14 +1097,15 @@ function waterFrom(o, F) {
   if (o.qp) return { level: o.qp.level + F.slow * 0.3, fx: 0, fz: 0, speed: 0, lake: true, quarry: true, ice };
   if (o.lake >= 0) return { level: W.lakes[o.lake].level + F.slow * 0.8, fx: 0, fz: 0, speed: 0, lake: true, ice };
   const found = o.found, lvl = o.lvl, ri = o.ri, ii = o.ii;
-  const rise = riseK(o.kf, o.ks, o.kd, F) + (surge && found ? surgeAt(ri, o.along) : 0), stage = lvl + rise;
-  const sp = 0.5 + o.slope * 25 + Math.max(0, rise) * 1.4;
-  const rIce = ice * iceOf(o.steepV, o.resp, rise);
+  const rise = riseK(o.kf, o.ks, o.kd, F, burnt && found ? burnOf(ri, ii, o.bt) : 0) + (surge && found ? surgeAt(ri, o.along) : 0), stage = lvl + rise;
+  // (a narrow hollow's banks hold the stage down: the flash off a burn goes by in speed)
+  const gush = burnt && found ? gushOf(ri, ii, o.bt, F) : 0, sp = 0.5 + o.slope * 25 + Math.max(0, rise) * 1.4 + gush;
+  const rIce = ice * iceOf(o.steepV, o.resp, rise + gush);
   if (o.d < 1.5) {
     const hg = o.hg;
     if (o.pool && hg > stage) return null; // the pond's shore
     if (o.ovD > 0.3 && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
-    return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : currentVel(stage - hg, o.steepV, rise) };
+    return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : currentVel(stage - hg, o.steepV, rise + gush) * (1 + gush * 0.35) };
   }
   const h = o.h;
   const c = spillFrom(o, F);
@@ -1127,7 +1132,13 @@ export function iceOf(slope, resp, rise = 0) {
   const sp = 0.5 + Math.min(3, Math.max(0, slope) * 25) + Math.max(0, rise) * 1.4;
   return (1 - smoothstep(0.55, 0.9, sp)) * (1 - smoothstep(0.7, 0.9, resp));
 }
-export function riseK(kf, ks, kd, F = W.flood) { return (F.fast || 0) * kf + (F.slow || 0) * ks - (W.drought || 0) * kd; }
+// (b: how much of the ground above here is bare, 0..1 - burned over, or a slide's raw clay. The rain runs straight off
+// it, so the stream answers that much to the flash off bare ground, F.bare, instead: game/runoff.js)
+export function riseK(kf, ks, kd, F = W.flood, b = 0) { const f = F.fast || 0; return (b > 0 && F.bare > f ? f + (F.bare - f) * b : f) * kf + (F.slow || 0) * ks - (W.drought || 0) * kd; }
+let burnt = false; // (is any stream's?)
+export function setBurn(max) { burnt = max > 0; W.burnMax = max; }
+function gushOf(ri, i, t, F) { const b = burnOf(ri, i, t); return b * riseK(1, 0, 0, F, b) * 1.1; }
+function burnOf(ri, i, t) { const r = W.rivers[ri], a = r[i]?.bg || 0, b = r[i + 1]?.bg ?? a; return a + (b - a) * t; }
 // stage rise (m): headwater creeks answer the fast (flash) hydrograph, big rivers the slow flood wave
 export function stageRise(resp, F = W.flood) { return (F.fast || 0) * (1 - resp) * 1.8 + (F.slow || 0) * resp * 3.0 - (W.drought || 0) * (1 - resp) * 0.14; }
 
@@ -1136,6 +1147,7 @@ export function waterSource(x, z, w) {
   const F = W.flood, high = (F.fast || 0) + (F.slow || 0), dr = W.drought || 0;
   let kind = 'creek', risk = 0.1, text = 'Cold creek water.';
   if (w.quarry) { kind = 'quarry'; risk = 0.08; text = 'Deep, still quarry water. It tastes of stone.'; }
+  else if (w.beaver) { kind = 'beaver'; risk = 0.45; text = 'Beaver-pond water. Old-timers called what it gives you beaver fever.'; }
   else if (w.lake) { kind = 'pond'; risk = 0.25; text = 'Pond water, warm at the top and green at the edges.'; }
   else {
     const r = riverQuery(x, z), riv = W.rivers[r.ri], head = riv && riv[0];
@@ -1148,6 +1160,8 @@ export function waterSource(x, z, w) {
     else if (r.w < 1.6 && r.slope > 0.03) { kind = 'brook'; risk = 0.04; text = 'A fast little brook off the high ground. Clear and cold.'; }
   }
   if (w.flood || high > 0.5) { risk += 0.25; text = 'Brown with flood silt, and whatever the flood picked up.'; kind = 'flood'; }
+  // (off burned ground it runs black, and it is not fit to drink however fast the creek)
+  if (burnt && !w.lake && !w.quarry) { const r = riverQuery(x, z), p = W.rivers[r.ri]?.[r.i]; if (r.d < 1e8 && p && (p.ash || 0) * (0.1 + riseK(1, 0, 0, F, p.bg || 0) * 1.4) > 0.2) { risk += 0.2; kind = 'ash'; text = 'Grey-black with ash off the burn. It tastes of wet char and grits in your teeth.'; } }
   if (dr > 0.4 && kind !== 'spring') { risk += 0.08; text += ' Low and warm in the dry spell.'; }
   return { kind, risk: Math.min(0.8, risk), text };
 }
