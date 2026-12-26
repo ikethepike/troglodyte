@@ -8,6 +8,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.loadedFraction() > 0.9 && window.game.chunks.chunks.size > 12, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.locked = true; game.eventT = 1e9; game.env.time = 0.42; game.settings.glance = false; game.dir = { quiet: -1e9, t: 0, log: [] }; game.player.hurt = () => {}; game.fires.forEach((f) => { if (f !== game.titleFire) f.burn = 0; }); game.titleFire.burn = 0; });
+if (!OUT) await page.evaluate(() => { game.post.render = () => {}; });   // (no picture wanted: she is walked up to at a proper pace on any machine)
 await page.waitForTimeout(1000);
 let bad = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
 // a sow with two cubs, 45 m ahead of you, away from your start's fire
