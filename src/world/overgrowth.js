@@ -95,6 +95,8 @@ export class Overgrowth {
     this.own ||= this.shapes();
     return { g: this.own[kind], m: kind === 'stem' || kind.startsWith('pad') ? MATS.static : MATS.vine };
   }
+  // all of its own shapes, made now and not at the first house with a vine on it (chunks.js, warmGroup)
+  warm() { if (!this.on) return []; this.own ||= this.shapes(); return Object.keys(this.own).map((k) => this.geo(k)); }
   // this world's own shapes: how many leaves to a cluster, how big, how spread
   shapes() {
     const O = { stem: solid(new THREE.CylinderGeometry(0.75, 1, 1, 5, 1, true).translate(0, 0.5, 0), [1, 1, 1]) }; let n = 0; const s = () => stream(W.seed | 0, 7000 + n++);

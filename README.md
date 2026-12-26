@@ -1163,6 +1163,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `traintest.mjs`: the trains, stepped by the clock: two days against the timetable, the flag, climbing on, asleep at the stop, a slide on the line, standing on the track, the save (`OUT=` photographs one by day and by night)
 - `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
 - `wildtest.mjs`: the animals and each other, each meeting set up by hand and stepped by the clock: the roost, a fox and a pack, a cat after a rabbit, a bear on the pack's kill, a fawn lying still, a doe and a fox, the rut, the beaver's warning, the den; then all of them at once in every season (`ONLY=roost,rob,..`)
+- `warmtest.mjs`: that no shader is compiled as you walk: the houses most grown over, by water, the top, each season, and any program there was not at the title
 - `bestiary.mjs`: every animal in every pose on contact sheets, in a bare studio with no world to load, in a few seconds (`ONLY=graze,feeding,deer,bear,turkey,dogs,small`, `OUT=`; the poses are in `bestiary.sheets.js`)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
