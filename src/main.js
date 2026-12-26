@@ -998,6 +998,7 @@ class Game {
   // a fire of yours in the open, in a dry wind, throws sparks into the leaves (awake or asleep)
   sparks(f, dt) {
     if (f.burn <= 0 || f === this.titleFire || f.folk || f.hearth || Math.random() >= dt * 0.0015 * this.env.drynessAt(f.x, f.z) * this.env.weather.wind) return;
+    if (f.inside || this.roofedAt(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return; // (under a roof or rock they go nowhere)
     if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
   }
   // a snare standing in the world (new, or out of a save: s carries what is known of it)

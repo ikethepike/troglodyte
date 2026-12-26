@@ -72,16 +72,16 @@ export class HouseFire {
   }
   // asleep the hours go by in long steps: taken in short ones here, with nothing drawn. Returns a reason to wake
   sleepTick(dt0) {
-    const g = this.game, P = g.player.pos;
+    const g = this.game, P = g.player.pos, D = g.debris, hot = new Set(this.burning.keys());
     for (let left = dt0 * this.speed; left > 1e-6; left -= 0.5) {
       const dt = Math.min(0.5, left);
       for (const f of g.fires) if (f.hearth && f.burn > 0) this.hearth(f, dt);
       this.step(dt);
     }
-    // (what came down is laid where it fell: nobody saw it fall)
-    const D = g.debris;
-    for (const S of g.structures?.list || []) if (S.pend?.length) S.flush();
-    if (D) while (D.live.length) D.settleNow(D.live.pop());
+    // (what a fire brought down is laid where it fell: nobody saw it fall)
+    for (const S of this.burning.keys()) hot.add(S);
+    for (const S of hot) if (S.pend?.length) S.flush();
+    if (D && hot.size) for (const p of D.live.filter((q) => hot.has(q.S))) { D.live.splice(D.live.indexOf(p), 1); D.settleNow(p); }
     const r = this.roomAt(P.x, P.z, P.y);
     if (r && this.burning.has(r.S)) return 'You wake to the crack of burning boards. The house is on fire!';
     for (const S of this.burning.keys()) if (Math.hypot(S.center.x - P.x, S.center.z - P.z) < S.radius + 15) return 'You wake with firelight on your eyelids: the old house beside you is burning.';

@@ -68,6 +68,11 @@ const torch = await page.evaluate(() => {
   const r = { moist: +F.moisture(k).toFixed(3), leaves: F.constructor.MODELS[F.fuel(k)].Mx, here: +F.model(k).Mx.toFixed(2), damp: s?.damp }; s?.mesh.drop(); T.spots = []; T.torchAim = aim; g.toast = toast; g.player.torchLit = false; B.down[k] = 0; dry(); return r;
 });
 ok(torch.damp === false && torch.moist > torch.leaves * 1.05, `cured blowdown takes the torch when leaves would not (${JSON.stringify(torch)})`);
+const under = await page.evaluate(() => { // (a spark every time it is asked, in the open and under a roof)
+  const g = game, F = g.fire, R = Math.random, [x, z] = pos(site), T = g.structures.list.flatMap((S) => S.rooms || []).find((q) => q.on && g.roofedAt(q.f.x, q.f.z)).f; dry(); Math.random = () => 1e-9;
+  const n = [[x, z], [T.x, T.z]].map(([fx, fz]) => { F.reset(); const was = F.fuelType; F.fuelType = was.slice().fill(2); g.sparks({ x: fx, z: fz, y: g.groundY(fx, fz), burn: 100 }, 1); F.fuelType = was; return F.burning.size; }); Math.random = R; F.reset(); return n;
+});
+ok(under[0] === 1 && under[1] === 0, `a fire in the open throws sparks, one under a roof none (${under})`);
 
 // kept: the woods alight and a house alight, through a save and a reload
 const saved = await page.evaluate(() => {
