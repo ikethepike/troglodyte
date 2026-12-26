@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { prep, merge, M, jitter, log, stump, shroomDecor, sticks, stone, mushroom, sangPlant } from './geometries.js';
 import { mulberry32 } from '../util/noise.js';
+import { rootPlate } from './roots.js';
 import { MAT_OF } from './floraDefs.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -1021,18 +1022,10 @@ function mossyLog() {
 function windthrow() {
   const rnd = mulberry32(161);
   const P = [];
-  const SOIL = [0.34, 0.26, 0.18], ROOT = [0.42, 0.33, 0.24], BARK = [0.4, 0.32, 0.24];
-  const plate = new THREE.CylinderGeometry(1.7, 1.5, 0.5, 11, 1);
-  jitter(plate, 0.35, 17);
-  P.push(prep(plate, SOIL, M(0, 1.25, 0, 0, 0, Math.PI / 2), 0.15));
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * 6.283 + rnd() * 0.4;
-    const s = new THREE.Vector3(-0.2, 1.25 + Math.sin(a) * 1.2, Math.cos(a) * 1.2);
-    const e = s.clone().add(new THREE.Vector3(-0.3 - rnd() * 0.6, Math.sin(a) * (0.5 + rnd() * 0.7), Math.cos(a) * (0.5 + rnd() * 0.7)));
-    P.push(limb(s, e, 0.07, 0.02, 3, ROOT));
-  }
+  const BARK = [0.4, 0.32, 0.24];
+  P.push(rootPlate(1.5, 161, true).applyMatrix4(M(0, 1.0, 0, 0, 0, -Math.PI / 2))); // (up its trunk is +x now)
   // the trunk, broken off at the top, with a few snapped limbs
-  P.push(limb(new THREE.Vector3(0.1, 0.9, 0), new THREE.Vector3(11, 0.45, 0.3), 0.42, 0.28, 8, BARK));
+  P.push(tube([new THREE.Vector3(-0.15, 1.0, 0), new THREE.Vector3(0.3, 0.98, 0), new THREE.Vector3(1.0, 0.94, 0.02), new THREE.Vector3(5.5, 0.7, 0.15), new THREE.Vector3(11, 0.45, 0.3)], [0.66, 0.54, 0.43, 0.36, 0.28], 9, BARK)); // (flaring into its roots)
   for (let i = 0; i < 4; i++) {
     const x = 4 + i * 1.8, a = rnd() * 6.28;
     P.push(limb(new THREE.Vector3(x, 0.75 - x * 0.03, 0.1), new THREE.Vector3(x + 0.6, 0.75 + Math.sin(a) * 0.9 + 0.5, Math.cos(a) * 1.1), 0.08, 0.04, 4, BARK));
@@ -1249,8 +1242,7 @@ function logjam() {
     const a = (rnd() - 0.5) * 1.4 + (i % 2) * 0.5, L = 3 + rnd() * 4, x = (rnd() - 0.5) * 3, z = (rnd() - 0.5) * 2.2, y = 0.2 + i * 0.13;
     P.push(limb(new THREE.Vector3(x - Math.cos(a) * L / 2, y + (rnd() - 0.5) * 0.4, z - Math.sin(a) * L / 2), new THREE.Vector3(x + Math.cos(a) * L / 2, y + (rnd() - 0.5) * 0.4, z + Math.sin(a) * L / 2), 0.2 + rnd() * 0.12, 0.12, 6, i % 3 ? WOOD : BARK));
   }
-  const plate = new THREE.CylinderGeometry(0.9, 0.8, 0.35, 9); jitter(plate, 0.25, 7);
-  P.push(prep(plate, [0.36, 0.28, 0.2], M(-2.4, 0.9, 0.6, 0, 0, Math.PI / 2 - 0.3), 0.15));
+  P.push(rootPlate(0.95, 7, true).applyMatrix4(M(-2.4, 0.9, 0.6, 0, 0, -Math.PI / 2 + 0.3))); // (washed: more root than earth)
   for (let i = 0; i < 14; i++) { const x = (rnd() - 0.5) * 5, z = (rnd() - 0.5) * 2.6; P.push(limb(new THREE.Vector3(x, 0.3 + rnd() * 0.8, z), new THREE.Vector3(x + (rnd() - 0.5) * 1.6, 0.4 + rnd() * 1.1, z + (rnd() - 0.5) * 1.2), 0.04, 0.015, 3, WOOD)); }
   return merge(P, false);
 }
@@ -1456,7 +1448,8 @@ export function buildFlora() {
     xfern: fernRosette(89, 13, 0.55, 0.9, 0.4, 0.45, 0.34, [0.2, 0.27, 0.13]),
     grass: grassTuft(), goldenrod: goldenrod(), aster: aster(), reeds: reeds(), moss: moss(), mayapple: mayapple(), trillium: trillium(),
     branchfall: branchfall(), log: mossyLog(), stump: stump(), shroom: shroomDecor(), pebbles: pebbles(),
-    rock: rockG(false), mrock: rockG(true), slabrock: slabrock(), roundrock: roundrock(), outcrop: outcrop(), windthrow: windthrow(),
+    rock: rockG(false), mrock: rockG(true), slabrock: slabrock(), roundrock: roundrock(), outcrop: outcrop(), windthrow: windthrow(), rootplate: rootPlate(1.35, 5), // (a tree the storm has just put over: aftermath.js)
+
     sticks: sticks(), stone: stone(), mushroom: mushroom(), berry: berryShrub(), sang: sangPlant(),
     broomsedge: broomsedge(), sumac: sumac(false), cedar: cedar(), apple: broadleafTree(SPECIES.apple, 211, false),
     fencepost: fencePost(false), fencewire: fencePost(true), oldstump: oldStump(),

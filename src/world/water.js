@@ -28,6 +28,14 @@ export function buildWater(scene) {
   W.rivers.forEach((r, ri) => {
     let along = 0;
     const cs = [];
+    // a pond's last sections turn to face its dam, so the sheet ends along it (over the pool's own width: a
+    // quicker turn would fold them over one another on the inside of the bend)
+    const face = new Map();
+    for (let j = 1; j < r.length; j++) if (r[j].damDir) for (let i = j, back = 0; i >= 0 && r[i].lvl > r[j].lvl - 0.01 && r[i].lvl < r[j].lvl + 0.01; i--) {
+      if (i < j) back += Math.hypot(r[i + 1].x - r[i].x, r[i + 1].z - r[i].z);
+      const f = 1 - smoothstep(0, r[j].reach * 1.3, back); if (f <= 0) break;
+      face.set(i, [r[j].damDir, f]);
+    }
     for (let i = 0; i < r.length; i++) {
       const p = r[i];
       if (i > 0) along += Math.hypot(p.x - r[i - 1].x, p.z - r[i - 1].z);
@@ -39,6 +47,11 @@ export function buildWater(scene) {
       // fighting in the depth buffer). Near the channel it stays square to the water it belongs to.
       const a6 = r[Math.max(0, i - 6)], b6 = p.fall && i > 0 ? p : r[Math.min(r.length - 1, i + 6)];
       let ux = b6.x - a6.x, uz = b6.z - a6.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+      const fd = face.get(i);
+      if (fd) {
+        const [[ex, ez], f] = fd, turn = (x, z) => { const vx = x + (ex - x) * f, vz = z + (ez - z) * f, l = Math.hypot(vx, vz); return l > 0.2 ? [vx / l, vz / l] : [x, z]; };
+        [tx, tz] = turn(tx, tz); [ux, uz] = turn(ux, uz);
+      }
       const dirAt = (o) => { const f = p.fall ? 0 : smoothstep(0, p.w, o), nx = -tz * (1 - f) - uz * f, nz = tx * (1 - f) + ux * f, l = Math.hypot(nx, nz) || 1; return [nx / l, nz / l]; };
       const ff = p.resp ?? 0.5, steep = p.steep, halfW = p.reach; // (worldgen initWorld: shared with waterAt)
       const nx = -tz, nz = tx;
@@ -73,9 +86,9 @@ export function buildWater(scene) {
             const [dx2, dz2] = dirAt(s2), x = p.x + dx2 * s2 * sd, z = p.z + dz2 * s2 * sd, inCh = s2 < p.w * 0.85;
             const hg = inCh ? 0 : height(x, z), q = inCh ? riverRaw(x, z) : lastRiver();
             // stop short of: a lower reach's water (below a fall, the trunk at a confluence); a bigger stream's
-            // channel at about this level (it draws that water: one sheet there, not two); a lake at this level
+            // channel at about this level (it draws that water: one sheet there, not two); a lake at this level, or lying lower
             const lid = Math.abs(x) < HALF && Math.abs(z) < HALF ? lakeAt(x, z) : -1;
-            if (q.d < 1e8 && q.lvl < p.lvl - 0.4 || s2 > 0 && pastCut(cl, x, z) || q.d < 0.5 && q.ri !== ri && q.w > p.w * 1.2 && Math.abs(q.lvl - p.lvl) < 0.3 || lid >= 0 && Math.abs(W.lakes[lid].level - p.lvl) < 0.5) { stop = o = Math.max(prev, s2 - 2); break; }
+            if (q.d < 1e8 && q.lvl < p.lvl - 0.4 || s2 > 0 && pastCut(cl, x, z) || q.d < 0.5 && q.ri !== ri && q.w > p.w * 1.2 && Math.abs(q.lvl - p.lvl) < 0.3 || lid >= 0 && (Math.abs(W.lakes[lid].level - p.lvl) < 0.5 || W.lakes[lid].level < p.lvl && height(x, z) < W.lakes[lid].level)) { stop = o = Math.max(prev, s2 - 2); break; }
             if (inCh) continue;
             crest = Math.max(crest, hg); low = Math.min(low, hg);
           }
@@ -127,8 +140,23 @@ export function buildWater(scene) {
       const cs = [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]];
       if (R) { let over = 0; for (const c2 of cs) { const u = (c2[0] - R.x) * R.dx + (c2[1] - R.z) * R.dz - 0.6; if (u > 0) { over++; c2[0] -= R.dx * u; c2[1] -= R.dz * u; } } if (over === 4) continue; }
       const t = tile(x0 + CELL / 2, z0 + CELL / 2);
+      // (a cell past the lake's edge, only there to run its sheet in under the bank: where the ground falls away again behind
+      // the bank the sheet stops, or it would hang out over the hollow)
+      let quads = [cs];
+      if (W.lakeId[c] < 0 && !R) {
+        const over = (x2, z2) => [[0, 0], [-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]].some(([u, v]) => lakeAt(x2 + u, z2 + v) < 0 && height(x2 + u, z2 + v) < L.level - 0.3);
+        const n = 4, d = CELL / n, keep = []; let any = false, up = [];
+        for (let j = 0; j < n; j++) {
+          // (in strips along each row; a strip the same as one in the row above runs on down from it)
+          const row = [];
+          for (let i = 0; i < n; i++) { if (over(x0 + (i + 0.5) * d, z0 + (j + 0.5) * d)) any = true; else if (row.length && row[row.length - 1].b === i) row[row.length - 1].b++; else row.push({ a: i, b: i + 1, j0: j, j1: j + 1 }); }
+          up = row.map((q) => { const o = up.find((p) => p.a === q.a && p.b === q.b); if (o) { o.j1 = j + 1; return o; } keep.push(q); return q; });
+        }
+        if (any) quads = keep.map((q) => { const xa = x0 + q.a * d, xb = x0 + q.b * d, za = z0 + q.j0 * d, zb = z0 + q.j1 * d; return [[xa, za], [xb, za], [xa, zb], [xb, zb]]; });
+      }
+      for (const quad of quads) {
       const b = t.n;
-      for (const [px, pz] of cs) {
+      for (const [px, pz] of quad) {
         t.pos.push(px, L.level, pz);
         t.flow.push(px * 0.3, 0.5, 0.7);
         // (along x, 'across' z: still water's ripples need two axes, or they draw as stripes)
@@ -136,6 +164,7 @@ export function buildWater(scene) {
       }
       t.idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       t.n += 4;
+      }
     }
   }
   // flooded quarries: still, dark, deep
