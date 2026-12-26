@@ -29,7 +29,7 @@ export class FloodWreck {
     this.rafts = this.rafts.filter((R) => !R.done);
     // only when the creek is up (a flood, or a breach surge coming down): at its own stage the water that
     // runs past a dock's legs or through a yard's branch is no harm to anything
-    if (F.fast + F.slow < 0.02 && !surgeOn()) { this.idle = true; if (!this.wet) this.watch(false); return; }
+    if (F.fast + F.slow + (F.bare || 0) * (W.burnMax || 0) < 0.02 && !surgeOn()) { this.idle = true; if (!this.wet) this.watch(false); return; }
     if (!this.wet) this.watch();
     this.clock += dt;
     if (this.idle) { this.idle = false; for (const S of this.wet) S._fw = this.clock; }

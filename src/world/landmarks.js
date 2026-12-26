@@ -11,6 +11,7 @@ import { obbFromMatrix } from './structure/obb.js';
 import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
+import { buildCave, buildWorkings } from './caverns.js';
 
 
 const WOOD = [0.42, 0.31, 0.21], WOOD_D = [0.28, 0.2, 0.14], WOOD_L = [0.56, 0.44, 0.31];
@@ -1167,171 +1168,6 @@ function buildSpring(game, L) {
   b.interact(0, 0.4, 0, 'spring', { label: 'Drink from the spring', r: 1.4 });
 }
 
-// ------------------------------------------------------------- caves in the cliff bands
-// A passage opening from a notch at the foot of a cliff, sloping down into the hill. Inside the
-// mountain it is ~12°C all year, dry, windless and pitch black.
-const CAVE_NOTES = [
-  'Old wooden hoppers and a trough: somebody leached saltpeter here, a long time ago.',
-  'Soot on the ceiling, a ring of stones, corn cobs gone to dust. People have waited out storms here.',
-  'Bats stir overhead. The floor is soft with what they leave behind.',
-];
-function buildCave(game, L) {
-  const C = L.cave, rnd = mulberry32(Math.floor(C.x * 3 + C.z * 5) >>> 0);
-  const ux = C.ux, uz = C.uz, vx = -uz, vz = ux;
-  const U0 = -1.3, len = 16, S = 12, R = 12;
-  const turn = rnd() < 0.5 ? -1 : 1;
-  const bend = (u) => (u <= 2 ? 0 : Math.sin((u - 2) / (len - 2) * Math.PI) * 2.2 * turn);
-  // a resurgence cave climbs gently into the hill (its stream runs out of it); a dry one goes down
-  const floorAt = C.spring ? (u) => C.floor + Math.max(0, u - 2) * 0.045 : (u) => C.floor - Math.max(0, u - 2) * 0.06;
-  const widthAt = (u) => 2.0 + Math.sin(u * 0.45) * 0.35;
-  const W_ = (u, v) => [C.x + ux * u + vx * v, C.z + uz * u + vz * v];
-  const yaw = Math.atan2(ux, uz); // local +z = into the hill, local -x = +v
-  // --- the passage: an irregular tube in the limestone, going dark within a few metres
-  const pos = [], col = [], idx = [];
-  const jr = mulberry32(17);
-  for (let i = 0; i <= S; i++) {
-    const u = U0 + (i / S) * (len - U0), b = bend(u), fy = floorAt(u), wd = widthAt(u), ht = 2.4 + Math.cos(u * 0.3) * 0.4;
-    const dark = lerp(0.6, 0.26, smoothstep(0, 5, u));
-    for (let j = 0; j <= R; j++) {
-      const th = (j / R) * Math.PI * 2, n = 1 + (jr() - 0.5) * 0.3;
-      const a = Math.cos(th) * wd * n, up = Math.max(0, 1.15 + Math.sin(th) * ht * 0.72 * n);
-      const [x, z] = W_(u, a + b);
-      pos.push(x, fy + up, z);
-      const t = dark * (0.85 + jr() * 0.3);
-      col.push(0.58 * t, 0.56 * t, 0.52 * t);
-    }
-  }
-  for (let i = 0; i < S; i++) for (let j = 0; j < R; j++) { const q = i * (R + 1) + j; idx.push(q, q + 1, q + R + 1, q + 1, q + R + 2, q + R + 1); }
-  const last = S * (R + 1), ce = pos.length / 3, [ex, ez] = W_(len, bend(len));
-  pos.push(ex, floorAt(len) + 1.2, ez); col.push(0.02, 0.02, 0.02);
-  for (let j = 0; j < R; j++) idx.push(ce, last + j, last + j + 1);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  const tube = new THREE.Mesh(prepColored(g), MATS.buildDS);
-  tube.matrixAutoUpdate = false;
-  game.scene.add(tube);
-  if (C.spring) {
-    // the cave stream: it comes out of the dark along one side of the floor and runs out of the mouth
-    const sp = [], su = [], si = [], side = turn * 0.3;
-    const SS = 24;
-    for (let i = 0; i <= SS; i++) {
-      const u = -6 + (i / SS) * (len - 1 + 6), b = bend(Math.max(0, u)), wd = 0.32 + Math.min(1, Math.max(0, -u) / 6) * 0.5;
-      for (const e of [-1, 1]) { const [x, z] = W_(u, b + side * widthAt(Math.max(0, u)) + e * wd); sp.push(x, (u < 0 ? C.floor - 0.12 : floorAt(u)) + 0.04, z); su.push(e * 0.5 + 0.5, u); }
-    }
-    for (let i = 0; i < SS; i++) { const q = i * 2; si.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
-    const sg = new THREE.BufferGeometry();
-    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2)); sg.setIndex(si);
-    // (lit as the cave is - by the daylight at the mouth and the torch - not glowing in the dark; the
-    // flicker's lattice wrapped so a long session's clock doesn't wear the hash out)
-    const sm = new THREE.ShaderMaterial({ uniforms: { uTime: G.uTime, uAmb: G.uAmb, uTorchP: G.uTorchP, uMouth: { value: new THREE.Vector3(C.x, C.floor, C.z) } }, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `uniform float uTime, uAmb; uniform vec4 uTorchP; uniform vec3 uMouth; varying vec2 vUv; varying vec3 vW;
-        float h(vec2 p){ p = mod(p, 289.0); return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        void main(){ float e = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x);
-          float s = h(floor(vec2(vUv.x * 6.0, vUv.y * 3.0 + mod(uTime, 1000.0) * 2.2)));
-          vec3 c = mix(vec3(0.05, 0.065, 0.07), vec3(0.55, 0.6, 0.6), step(0.86, s) * e);
-          vec3 dT = vW - uTorchP.xyz, dM = vW - uMouth;
-          float lit = uAmb / (1.0 + dot(dM, dM) * 0.02) + uTorchP.w * 1.6 / (1.0 + dot(dT, dT) * 0.08);
-          if (e < 0.05) discard; gl_FragColor = vec4(c * min(1.0, lit), 1.0); }` });
-    const stream = new THREE.Mesh(sg, sm); stream.frustumCulled = false;
-    game.scene.add(stream);
-  }
-  // --- the bluff: limestone in horizontal beds, each a ragged slab, the upper ones overhanging
-  // where the softer layers under them have weathered back. The cave has opened along a
-  // bedding plane, so the mouth is wide and low with a flat roof — the bed above it.
-  const b = new Build(game, C.x, C.floor, C.z, yaw);
-  const nB = (x, k) => Math.sin(x * 1.7 + k * 3.1) * 0.25 + Math.sin(x * 0.63 + k * 1.3) * 0.35 + (rnd() - 0.5) * 0.1;
-  const slab = (x0, x1, y0, th, zf, k, col) => {
-    // plan outline: a ragged front edge at local z = zf, running back into the hill
-    const sh = new THREE.Shape();
-    const n = Math.max(3, Math.round((x1 - x0) / 0.7));
-    sh.moveTo(x0, 7);
-    for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; sh.lineTo(x, zf + nB(x, k)); }
-    sh.lineTo(x1, 7);
-    sh.closePath();
-    const gg = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, steps: 1 });
-    gg.rotateX(Math.PI / 2); // plan (x, z) -> extrude downward from y = 0
-    gg.translate(0, y0 + th, 0);
-    b.parts.push(prep(gg, col.map((v) => v * (0.88 + rnd() * 0.2)), null, 0.08));
-  };
-  const LIME = [0.62, 0.61, 0.57], LIMED = [0.5, 0.49, 0.46];
-  const mouthW = 2.4 + rnd() * 0.8, mouthH = 2.3;
-  let y = -0.7, k = 0;
-  while (y < 7.2) {
-    const th = 0.55 + rnd() * 0.7, top = y + th;
-    const half = 6.5 + rnd() * 2 - Math.max(0, y - 3) * 0.6;
-    // beds above the mouth stand forward (the overhang), the soft ones around it are weathered back
-    const zf = y >= mouthH - 0.1 && y < mouthH + 1.4 ? -0.6 : -0.1 + (rnd() - 0.5) * 0.5 + Math.max(0, y - 4) * 0.25;
-    const col = k % 2 ? LIME : LIMED;
-    if (top > 0.05 && y < mouthH) {
-      const ow = mouthW * (1 - Math.max(0, (y + th / 2) - mouthH * 0.7) * 0.3);
-      slab(-half, -ow, y, th, zf, k, col); slab(ow, half, y, th, zf, k + 7, col);
-    } else slab(-half, half, y, th, zf, k, col);
-    y = top; k++;
-  }
-  // fallen slabs in front of the mouth
-  for (let i = 0; i < 7; i++) {
-    const s2 = 0.5 + rnd() * 0.9, lx = (rnd() < 0.5 ? -1 : 1) * (1.2 + rnd() * 5), lz = -1.2 - rnd() * 4;
-    const gg = new THREE.BoxGeometry(s2 * 1.6, s2 * 0.45, s2 * 1.1, 2, 1, 2); jitter(gg, s2 * 0.15, 30 + i);
-    b.parts.push(prep(gg, LIME, M(lx, s2 * 0.18, lz, (rnd() - 0.5) * 0.4, rnd() * 3, (rnd() - 0.5) * 0.3), 0.1));
-  }
-  const bluff = merge(b.parts);
-  mossify(bluff);
-  const bm = new THREE.Mesh(bluff, MATS.build);
-  bm.position.set(C.x, C.floor, C.z); bm.rotation.y = yaw; bm.updateMatrix(); bm.matrixAutoUpdate = false;
-  game.scene.add(bm);
-  // ferns and moss on the ledges, the way they hang off every damp limestone face
-  const F = game.flora;
-  if (F) {
-    const ferns = new THREE.InstancedMesh(F.near.xfern, MATS.flora, 14);
-    ferns.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(14 * 3).fill(1), 3);
-    const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler();
-    for (let i = 0; i < 14; i++) {
-      const lx = (rnd() - 0.5) * 12, ly = mouthH + 0.4 + rnd() * 4, lz = -0.6 + rnd() * 0.3;
-      if (Math.abs(lx) < mouthW && ly < mouthH + 1.4) continue;
-      const [x, z] = W_(lz, -lx);
-      e4.set((rnd() - 0.5) * 0.8, rnd() * 6, (rnd() - 0.5) * 0.8); q4.setFromEuler(e4);
-      m4.compose(new THREE.Vector3(x, C.floor + ly, z), q4, new THREE.Vector3(1, 1, 1).multiplyScalar(0.7 + rnd() * 0.5));
-      m4.elements[3] = -10; // already grown (pop-in time in the past)
-      ferns.setMatrixAt(i, m4);
-    }
-    ferns.frustumCulled = false;
-    game.scene.add(ferns);
-  }
-  for (const sd of [-1, 1]) { b.collideCircle(-sd * (mouthW + 1.2), 1.0, 1.0); b.collideCircle(-sd * (mouthW + 3.4), 1.0, 1.4); }
-  // what is inside
-  const deep = len * 0.75, note = Math.floor(rnd() * CAVE_NOTES.length);
-  const props = new Build(game, C.x, C.floor, C.z, yaw);
-  if (note === 0) for (let i = 0; i < 3; i++) props.box(1.0, 0.9, 1.0, (i - 1) * 1.1 - bend(deep - 2), floorAt(deep - 2) - C.floor + 0.45, deep - 2, WOOD_D, 0, rnd() * 0.3);
-  if (note === 1) { const um = 5; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; props.geom(jitter(new THREE.IcosahedronGeometry(0.17, 0), 0.06, i), STONE, M(-bend(um) + Math.cos(a) * 0.5, floorAt(um) - C.floor + 0.08, um + Math.sin(a) * 0.5)); } }
-  // flowstone: low, rounded, wet-looking mounds where seepage has laid down calcite on the floor
-  const FORM = [0.6, 0.57, 0.5];
-  for (let i = 0; i < 5; i++) {
-    const u = 7 + rnd() * (len - 9), v = (rnd() < 0.5 ? -1 : 1) * widthAt(u) * (0.55 + rnd() * 0.25);
-    const g2 = new THREE.SphereGeometry(0.5 + rnd() * 0.4, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2); jitter(g2, 0.08, 50 + i);
-    props.geom(g2, FORM, M(-(bend(u) + v), floorAt(u) - C.floor, u, 0, rnd() * 3, 0, 1, 0.35, 1.3), 0.08);
-  }
-  if (props.parts.length) props.finish();
-  // walls of the passage
-  for (let i = 0; i < S; i++) {
-    const u0 = U0 + (i / S) * (len - U0), u1 = U0 + ((i + 1) / S) * (len - U0), u = (u0 + u1) / 2, bb = bend(u), wd = widthAt(u);
-    for (const sd of [-1, 1]) {
-      const [x, z] = W_(u, bb + sd * (wd + 0.6));
-      game.colliders.insert(boxCollider(x, z, 0.6, (u1 - u0) / 2 + 0.3, -yaw, C.floor - 6, C.floor + 5));
-    }
-  }
-  { const [x, z] = W_(len + 0.8, bend(len)); game.colliders.insert(boxCollider(x, z, 3, 0.6, -yaw, C.floor - 6, C.floor + 5)); }
-  game.caves.push({ x: C.x, z: C.z, ux, uz, vx, vz, len, u0: U0, bend, floorAt, widthAt, spring: !!C.spring });
-  const [mx, mz] = W_(len * 0.5, bend(len * 0.5));
-  game.shelters.push({ x: mx, z: mz, r: len * 0.5, level: 2 });
-  const [ix, iz] = W_(deep, bend(deep));
-  game.interactables.insert({ x: ix, y: floorAt(deep) + 0.8, z: iz, r: 1.6, kind: 'loot', id: L.id + '-cache', loot: L.loot, label: 'Feel around the back of the cave' });
-  const us = len * 0.45, [sx, sz] = W_(us, bend(us));
-  game.interactables.insert({ x: sx, y: floorAt(us) + 0.5, z: sz, r: 1.6, kind: 'sleep', label: 'Sleep in the cave (dry, out of the wind)', shelter: 2 });
-  L.note = CAVE_NOTES[note];
-}
 function mossify(g) {
   const p = g.attributes.position, c = g.attributes.color, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
   for (let i = 0; i < p.count; i += 3) {
@@ -1791,6 +1627,12 @@ function buildRailroad(game) {
   const special = (s2) => specials.find((Q) => s2 > Q.s0 - 0.2 && s2 < Q.s1 + 0.2);
   const flush = () => { if (tile) { tile.finish(); tile = null; } };
   const at = (i, f) => { const a = R[i], b = R[i + 1]; return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, h: a.h + (b.h - a.h) * f }; };
+  // the joint at point i: the way across the track there, halfway between the two lengths that meet at it
+  const joint = (i) => {
+    const p = R[i], q = R[Math.max(0, i - 1)], n = R[Math.min(R.length - 1, i + 1)], l0 = Math.hypot(p.x - q.x, p.z - q.z), l1 = Math.hypot(n.x - p.x, n.z - p.z);
+    let ax = l0 > 0.01 ? (p.x - q.x) / l0 : 0, az = l0 > 0.01 ? (p.z - q.z) / l0 : 0; const bx = l1 > 0.01 ? (n.x - p.x) / l1 : ax, bz = l1 > 0.01 ? (n.z - p.z) / l1 : az; if (l0 <= 0.01) { ax = bx; az = bz; }
+    const sx = ax + bx, sz = az + bz, k = 2 / (sx * sx + sz * sz || 4); return { x: p.x, z: p.z, h: p.h, nx: sz * k, nz: -sx * k };
+  };
   // telegraph poles: every ~42 m on the uphill side, wires sagging between them
   const poles = [];
   for (let i = 0; i < R.length - 1; i++) {
@@ -1837,10 +1679,12 @@ function buildRailroad(game) {
         }
       }
     }
-    // two rails, a segment at a time
+    // two rails, a segment at a time, each length cut to meet the next: both run to the same joint, mitred on
+    // the curve and lying on the grade (and left out of the weathering, which would warp them apart)
     for (const sd of [-1, 1]) {
-      const mx = (a.x + b.x) / 2 + tz * 0.72 * sd, mz = (a.z + b.z) / 2 - tx * 0.72 * sd, my = (a.h + b.h) / 2 + 0.2;
-      B(0.08, 0.13, L + 0.02, mx, my, mz, [0.24, 0.22, 0.21], 0, 0, yaw, 0.05);
+      const g = new THREE.BoxGeometry(0.08, 0.13, 1).toNonIndexed(), P = g.attributes.position, A = joint(i), C = joint(i + 1);
+      for (let k = 0; k < P.count; k++) { const J = P.getZ(k) < 0 ? A : C, o = 0.72 * sd + P.getX(k); P.setXYZ(k, J.x + J.nx * o - ox, J.h + 0.2 + P.getY(k) - oy, J.z + J.nz * o - oz); }
+      g.computeVertexNormals(); (tile.piers ||= new Set()).add(tile.parts.length); tile.geom(g, [0.24, 0.22, 0.21], M(), 0.05);
     }
     // a telegraph pole now and then, set back on the uphill side (none over a tunnel: the line of poles
     // stops at each portal; the wire went over the hill some other way)
@@ -1963,16 +1807,15 @@ function partsAdded(game, b) {
 // ------------------------------------------------------------- drift mines (worldgen coalMines)
 // The mouth of a drift driven into the seam: a set of timbers (two legs and a collar) at the face and
 // another a metre in, lagging boards over them for a hood and along the sides to hold the ground back,
-// the dark of the entry behind. Worked out and left: a leg kicked out and the collar sagging, roof fall
-// heaped in the mouth, the track rusting out over the bench, a car tipped off it, a warning board.
+// the entry going in behind (caverns.js buildWorkings). Worked out and left: a leg kicked out and the collar
+// sagging, the track rusting out over the bench, a car tipped off it, a warning board.
 function buildMines(game) {
   for (const M of W.mines || []) {
     const rnd = mulberry32(Math.floor(M.x * 7 + M.z * 13) >>> 0), yaw = Math.atan2(M.ux, M.uz), y = M.y - 0.12;
     AGE = { decay: 0.7 + rnd() * 0.25, seed: Math.floor(rnd() * 1e9), sag: false, lean: false };
     const b = new Build(game, M.x, y, M.z, yaw); AGE = null;
     if (b.age) b.age.ground = 0;
-    const W2 = 1.05, Ht = 1.75, DARK = [0.02, 0.018, 0.016], RUST = [0.4, 0.23, 0.14], T = [0.36, 0.3, 0.24];
-    b.box(W2 * 2, Ht, 3.4, 0, Ht / 2, -1.55, DARK, 0, 0, 0, 0.02); // the entry, going into the dark
+    const W2 = 1.25, Ht = 2.0, RUST = [0.4, 0.23, 0.14], T = [0.36, 0.3, 0.24];
     const broken = rnd() < 0.6;
     for (const [z, lean] of [[0.35, broken ? 0.22 : 0.04], [-0.7, 0]]) {
       b.cyl(0.11, 0.12, Ht + 0.15, -W2 - 0.05, (Ht + 0.15) / 2, z, T, 0, 0, z > 0 ? -lean : 0.02, 7);
@@ -1982,8 +1825,6 @@ function buildMines(game) {
     // the hood: lagging over the collars, and the sides boarded against the cut
     for (let i = 0; i < 9; i++) if (!(broken && i > 6 && rnd() < 0.6)) b.box(W2 * 2 + 0.6, 0.06, 0.2, 0, Ht + 0.27 + (rnd() - 0.5) * 0.04, 0.55 - i * 0.18, WOOD_D, 0, 0, (rnd() - 0.5) * 0.05);
     for (const sx of [-1, 1]) for (let j = 0; j < 7; j++) if (rnd() > 0.2) b.box(0.05, 0.22, 1.4, sx * (W2 + 0.22), 0.13 + j * 0.25, -0.15, WOOD_D, 0, 0, sx * (rnd() - 0.5) * 0.06);
-    // roof fall heaped in the mouth
-    for (let i = 0; i < 9; i++) b.box(0.2 + rnd() * 0.35, 0.15 + rnd() * 0.25, 0.2 + rnd() * 0.3, (rnd() - 0.5) * 1.6, 0.1 + rnd() * 0.3, -0.3 + rnd() * 0.6, rnd() < 0.5 ? [0.13, 0.12, 0.11] : STONE, rnd(), rnd() * 3, rnd());
     // the track out over the bench, ties rotted, a rail lifted; a car off the end of it
     const LT = 5 + rnd() * 2;
     for (let k = 0; k < LT / 0.6; k++) if (rnd() > 0.25) b.box(1.1, 0.08, 0.14, (rnd() - 0.5) * 0.1, 0.03, 0.4 + k * 0.6, WOOD_D, 0, (rnd() - 0.5) * 0.2, 0);
@@ -1997,10 +1838,9 @@ function buildMines(game) {
     b.box(0.9, 0.45, 0.04, W2 + 0.9, 1.25, 0.84, [0.66, 0.64, 0.58], 0, -0.3, 0.08);
     for (let k = 0; k < 6; k++) b.box(0.1, 0.18, 0.045, W2 + 0.57 + k * 0.13, 1.27, 0.84, [0.32, 0.1, 0.08], 0, -0.3, 0.08, 0.05);
     b.finish();
-    // (the entry is caved in a few metres back: not a way in)
-    b.collideBox(0, -0.6, W2 + 0.2, 1.1);
     b.collideCircle(W2 + 0.9, 0.8, 0.1);
-    b.interact(0, 1.0, 0.8, 'loot', { id: M.id, loot: rnd() < 0.5 ? { kerosene: 1 } : { matches: 3, cloth: 1 }, label: 'Search the mine mouth' });
+    b.interact(W2 + 0.4, 0.6, 0.7, 'loot', { id: M.id, loot: rnd() < 0.5 ? { kerosene: 1 } : { matches: 3, cloth: 1 }, label: 'Search the mine mouth' });
+    buildWorkings(game, M, rnd() < 0.5 ? { kerosene: 2, canned: 1 } : { lantern: 1, kerosene: 1, canned: 1 });
   }
 }
 function buildSite(game, s) {

@@ -460,12 +460,12 @@ export class Slides {
   }
   *survey(D) {
     // a grid of the ground about the dam, reaching well up the creek (where the pond will lie)
-    const r = W.rivers[D.ri], q0 = r[D.iDam], res = 4, R = 300;
+    const r = W.rivers[D.ri], q0 = r[D.iDam], res = 4, R = D.R || 300;
     let k = D.iDam, run = 0; while (k > 0 && run < 140) { run += Math.hypot(r[k].x - r[k - 1].x, r[k].z - r[k - 1].z); k--; }
     const mx = (r[k].x + q0.x) / 2, mz = (r[k].z + q0.z) / 2, nx = Math.ceil(2 * R / res), x0 = mx - R, z0 = mz - R, NN = nx * nx;
     const a0 = r[Math.max(0, D.iDam - 2)], b0 = r[Math.min(r.length - 1, D.iDam + 2)], tl = Math.hypot(b0.x - a0.x, b0.z - a0.z) || 1, tx = (b0.x - a0.x) / tl, tz = (b0.z - a0.z) / tl;
     const hg = new Float32Array(NN);
-    for (let j = 0; j < nx; j++) { for (let i = 0; i < nx; i++) hg[j * nx + i] = height(x0 + (i + 0.5) * res, z0 + (j + 0.5) * res); if (j % 5 === 4) yield; }
+    for (let j = 0; j < nx; j++) { for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) * res, z = z0 + (j + 0.5) * res; hg[j * nx + i] = D.wall ? Math.max(height(x, z), D.wall(x, z)) : height(x, z); } if (j % 5 === 4) yield; }
     const cell = (x, z) => { const i = Math.floor((x - x0) / res), j = Math.floor((z - z0) / res); return i >= 0 && j >= 0 && i < nx && j < nx ? j * nx + i : -1; };
     const edge = (c) => { const i = c % nx, j = (c / nx) | 0; return i === 0 || j === 0 || i === nx - 1 || j === nx - 1; };
     // where the water gets out: the creek below the heap, and the edge of the grid down the valley from it
@@ -488,7 +488,7 @@ export class Slides {
       if (++n % 5000 === 0) yield;
     }
     // (never more than a few metres deep, nor over the flag stop or where you woke)
-    spill = Math.min(spill ?? 1e9, D.lvl0 + 7);
+    spill = Math.min(spill ?? 1e9, D.crest ?? D.lvl0 + 7); // (or its crest, a dam that was built: beavers.js)
     for (const s2 of W.sites) if ((s2.kind === 'town' || s2.kind === 'start') && Math.abs(s2.x - mx) < R + 40 && Math.abs(s2.z - mz) < R + 40) spill = Math.min(spill, s2.h - 1.5);
     // the basin: what lies under that level, reached from the creek above (held inside the grid: if it would run
     // off the top of it, the pond stands no higher than where it would)
@@ -510,19 +510,19 @@ export class Slides {
       if (lowEdge > 1e8 && lowKeep > 1e8) break;
       spill = Math.min(lowEdge - 0.05, lowKeep - 0.3);
     }
-    if (spill - D.lvl0 < 0.6) { D.rec.dam.state = 'none'; D.dead = true; return; }
+    if (spill - D.lvl0 < (D.beaver ? 0.45 : 0.6)) { D.rec.dam.state = 'none'; D.dead = true; return; }
     const hs = []; for (let c = 0; c < NN; c++) if (mask[c]) hs.push(hg[c]);
     hs.sort((a, b) => a - b);
     // (its shore drawn a cell out, under the ground, as a lake's is; but not out over the dam, where the ground
     // falls away below the water on the far side)
-    const draw = new Uint8Array(NN); for (let c = 0; c < NN; c++) if (mask[c]) { const i = c % nx, j = (c / nx) | 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < nx && b < nx && (mask[b * nx + a] || hg[b * nx + a] >= spill)) draw[b * nx + a] = 1; } }
+    const draw = new Uint8Array(NN); for (let c = 0; c < NN; c++) if (mask[c]) { const i = c % nx, j = (c / nx) | 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < nx && b < nx && (mask[b * nx + a] || hg[b * nx + a] >= spill) && !(D.past && D.past(x0 + (a + 0.5) * res, z0 + (b + 0.5) * res))) draw[b * nx + a] = 1; } }
     D.spill = spill; D.hs = hs; D.res = res;
     D.pond = { x0, z0, x1: x0 + nx * res, z1: z0 + nx * res, res, nx, mask, level: Math.max(D.level, D.lvl0) };
     D.level = D.pond.level;
     D.mesh = this.pondMesh(D.pond, draw);
-    setPonds(this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond));
+    if (!D.beaver) this.showPonds();
     const P = this.game.player.pos;
-    if (Math.hypot(q0.x - P.x, q0.z - P.z) < 800 && D.rec.dam.state === 'filling' && D.level < D.lvl0 + 0.2) this.game.toast?.('The slide has stopped the creek. The water is backing up behind it.');
+    if (!D.beaver && Math.hypot(q0.x - P.x, q0.z - P.z) < 800 && D.rec.dam.state === 'filling' && D.level < D.lvl0 + 0.2) this.game.toast?.('The slide has stopped the creek. The water is backing up behind it.');
   }
   // still water over the basin, at the pond's level (the same sheet a lake is: water.js)
   pondMesh(P, draw) {
@@ -547,10 +547,12 @@ export class Slides {
     this.game.scene.add(m);
     return m;
   }
+  // all the water that has been backed up since the world was made: behind slides, and behind beavers
+  showPonds() { setPonds([...this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond), ...(this.game.beavers?.ponds() || [])]); }
   dropPond(D) {
     D.dead = true;
     if (D.mesh) { this.game.scene.remove(D.mesh); D.mesh.geometry.dispose(); D.mesh = null; }
-    setPonds(this.dams.filter((q) => q.pond && !q.dead).map((q) => q.pond));
+    if (!D.beaver) this.showPonds();
   }
   setLevel(D, L) { D.level = L; D.rec.dam.level = +L.toFixed(3); if (D.pond) D.pond.level = L; if (D.mesh) { D.mesh.position.y = L; D.mesh.updateMatrix(); } }
   // filling, full and spilling over, breaking out
@@ -558,13 +560,13 @@ export class Slides {
     if (D.dead) return null;
     if (D.job) { if (D.job.next().done) D.job = null; return null; }
     if (D.rec.dam.state === 'breaking') return null;
-    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0));
+    const r = W.rivers[D.ri], q = r[D.iu], wetK = Math.max(0, riseK(q.kf || 0, q.ks || 0, q.kd || 0, W.flood, q.bg || 0));
     // the creek's water: its catchment (ha) at its flow now, in game seconds (72 to each of yours)
     const Q = (q.area || 30) * 1.2e-3 * (1 + 12 * wetK), A = this.areaAt(D, D.level);
     if (D.level < D.spill - 0.04) { this.setLevel(D, Math.min(D.spill - 0.04, D.level + Q * 72 * dt / Math.max(A, 40))); if (D.level >= D.spill - 0.05) D.rec.dam.state = 'full'; return null; }
     // spilling over the top, and cutting into it: sooner in high water
     D.fullT += dt;
-    if (this.bev) return null; // (one at a time: the other holds a little longer)
+    if (this.bev || this.game.beavers?.going) return null; // (one at a time: the other holds a little longer)
     if (Math.random() < dt * (1 + 4 * wetK) / (1200 * 1.6)) return this.breakOut(D);
     return null;
   }

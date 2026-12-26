@@ -158,6 +158,7 @@ export function buildWater(scene) {
     g.setAttribute('aRise', new THREE.Float32BufferAttribute(t.rise, 3));
     g.setAttribute('aAcross', new THREE.Float32BufferAttribute(t.acr, 2));
     g.setAttribute('aStain', new THREE.Float32BufferAttribute(t.stain, 1));
+    g.setAttribute('aBurn', new THREE.Float32BufferAttribute(new Float32Array(t.n * 2), 2)); // (bare ground upstream, and ash: game/runoff.js)
     g.setAttribute('aSrc', new THREE.Float32BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
     g.setAttribute('aMouth', new THREE.Float32BufferAttribute(t.mouth, 1));
     g.userData.src = new Float32Array(t.src); // (not uploaded: debug.js reads it)

@@ -203,6 +203,7 @@ export class ChunkManager {
     g.setAttribute('color', new THREE.BufferAttribute(d.terr.col, 3));
     g.setAttribute('aTrail', new THREE.BufferAttribute(d.terr.trl, 1));
     g.setAttribute('aWay', new THREE.BufferAttribute(d.terr.way, 4, true));
+    g.setAttribute('aGeo', new THREE.BufferAttribute(d.terr.geo, 4));
     if (d.terr.hole) {
       const N = SEG + 1, idx = [];
       for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
@@ -231,6 +232,8 @@ export class ChunkManager {
     c.state = 'ready';
     this.applyBurns(c);
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
+    this.game.blowdown?.applyChunk(c); // (the stands a storm laid over: blowdown.js)
+    this.game.beavers?.applyChunk(c); // (the trees the beavers have had: beavers.js)
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }
 
@@ -247,7 +250,7 @@ export class ChunkManager {
       cp.x = cp.x0 + (cp.nx - 1) * CAP_CELL / 2; cp.z = cp.z0 + (cp.nz - 1) * CAP_CELL / 2; cp.br = Math.hypot(cp.nx, cp.nz) * CAP_CELL / 2;
       this.game.rockTops.insert(cp); c.caps.push(cp);
     }
-    for (const t of ['rock', 'mrock', 'outcrop']) {
+    for (const t of ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop']) {
       const it = d.inst[t]; if (!it) continue;
       const geo = F.near[t];
       if (!geo._parts) {
@@ -365,7 +368,7 @@ export class ChunkManager {
         const o = i * 16;
         if (m[o + 15] === 0) continue; // (gone: blown down)
         const sc = Math.hypot(m[o], m[o + 2]);
-        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: L, mat: m, mo: o, cap: null, t,
+        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: L, mat: m, mo: o, cap: null, t, tint: it.c,
           climb: CLIMB.has(t) && sc > 0.75, h: F.dims[t].h * m[o + 5] };
         game.colliders.insert(col);
         c.limbCols.push(col);

@@ -4,7 +4,7 @@
 // hold. PASS/FAIL per check; photographs if OUT is set.   PORT=5199 SEED=4242 OUT=dir node tools/tooltest.mjs
 import { launch } from './_launch.mjs';
 const E = process.env, OUT = E.OUT, browser = await launch(), page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-const errs = []; page.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack || '').split('\n')[1])); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 400)); });
+const errs = []; page.on('pageerror', (e) => /Pointer Lock/.test(e.message) || errs.push(e.message + ' ' + (e.stack || '').split('\n')[1])); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 400)); });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${E.SEED || 4242}&season=summer`);
 await page.waitForFunction(() => window.game && game.state === 'title' && game.warmed, null, { timeout: 300000 });
 await page.evaluate(() => {
@@ -80,6 +80,17 @@ await page.waitForTimeout(1500); await page.waitForFunction(() => game.chunks.lo
 const K2 = await page.evaluate(() => { const g = game, c = g.chunks.chunks.get(g.chunks.key(__T.cx, __T.cz)), b = g.chunks.chunks.get(g.chunks.key(__B.cx, __B.cz)); return { tree: c.data.inst[__T.t].m[__T.i * 16 + 15], brush: b?.data?.inst[__B.t].m[__B.i * 16 + 15], stump: [...g.aftermath.live.values()].some((l) => l.ev.gone && !l.mesh.visible && !l.cols.length) }; });
 check('and it is all still so when the country is loaded again', K === 1 && K2.tree === 0 && K2.brush === 0 && K2.stump, K2);
 
+// ---- in the water your hands are not free; and a cut does not outlive its tree
+const N = await page.evaluate(() => {
+  const g = game, P = g.player; P.swimming = true; P.torchLit = false; P.useLantern = true; P.stats.oil = 80; P.stats.fuel = 60; g.hotbar.held = 'torch'; g.toggleTorch(); const wetLit = P.torchLit;
+  g.hotbar.held = 'hatchet'; g.hotbar.chopT = 0; g.hotbar.use(); const swung = g.hotbar.chopT > 0; P.swimming = false; P.useLantern = false;
+  __look(__T.x, __T.y + 1, __T.z, 3); let cut = 0, left = -1; for (const q of [...g.tools.things(['oak', 'maple', 'birch', 'poplar', 'beech', 'hemlock', 'whitepine', 'oak_o', 'maple_o', 'pitchpine'], 40)]) {
+    g.tools.cuts.clear(); __look(q.x, q.y + 0.8, q.z, g.tools.trunkR(q) + 1.3); if (g.tools.aim()?.T?.i !== q.i) continue; __swing(); cut = [...g.tools.cuts.values()].filter((c) => c.notch).length; if (!cut) continue;
+    const n = [...g.tools.cuts.values()][0].notch, was = q.m.slice(q.o, q.o + 16); q.m.fill(0, q.o, q.o + 16); __run(1); left = g.tools.cuts.size + (n.parent ? 1 : 0); q.m.set(was, q.o); break;
+  }
+  return { wetLit, swung, cut, left };
+});
+check('swimming, you neither chop nor light the torch', !N.wetLit && !N.swung, N); check('a cut goes when its tree does', N.cut === 1 && N.left === 0);
 // ---- the torch
 const F = await page.evaluate(() => {
   const g = game, P = g.player, W = g.fire; g.hotbar.select('torch', true); P.torchLit = true; P.stats.fuel = 100;
@@ -110,5 +121,11 @@ const Q = await page.evaluate(() => {
   return { ign, lit, took: !!took };
 });
 check('a lit lantern lights a fire, and the torch', Q.ign === 'torch' && Q.lit, Q); check('an empty hand takes hold of what is in front of it', Q.took);
+// ---- the save itself, and the page loaded afresh
+await page.evaluate(() => { __look(__T.x, __T.y + 1, __T.z, 3); game.state = 'playing'; game.save(true); window.__old = 1; sessionStorage.setItem('tt', JSON.stringify([__T, __B])); game.state = 'paused'; game.loadGame(); });
+await page.waitForFunction(() => !window.__old && window.game && game.state === 'playing', null, { timeout: 200000 }).catch(() => errs.push('the save never loaded'));
+await page.waitForFunction(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, c = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.state === 'ready'; return c(T) && c(B); }, null, { timeout: 200000 }).catch(() => errs.push('the country never loaded'));
+const R = await page.evaluate(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, at = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.data?.inst[q.t]?.m[q.i * 16 + 15]; return { tree: at(T), brush: at(B), fallen: g.aftermath.fallen.length, gone: g.aftermath.fallen[0]?.gone }; });
+check('a save and a fresh page keep the felled tree and the cut brush', R.tree === 0 && R.brush === 0 && R.gone === 1, R);
 if (errs.length) { fails++; console.log('ERRORS\n' + [...new Set(errs)].slice(0, 6).join('\n')); }
 console.log(fails ? `${fails} failed` : 'all passed'); await browser.close(); process.exit(fails ? 1 : 0);

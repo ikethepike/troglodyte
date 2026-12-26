@@ -65,14 +65,14 @@ export class Debug {
       `── WATER  river d ${f(rq.d, 1)}  half-w ${f(rq.w)}  depth ${f(rq.depth)}  lvl ${f(rq.lvl, 1)}`,
       `  order ${rq.ord}  resp ${f(rq.resp)}  slope ${f(rq.slope, 3)}`,
       `  here: ${w ? `level ${f(w.level, 2)} speed ${f(w.speed)} ice ${f(w.ice, 1)}cm${w.lake ? ' (still)' : ''}` : 'dry ground'}`,
-      `  flood fast ${f(F.fast)} slow ${f(F.slow)}  drought ${f(W.drought)}  rainAccum ${f(env.rainAccum)}`,
+      `  flood fast ${f(F.fast)} bare ${f(F.bare)} slow ${f(F.slow)}  drought ${f(W.drought)}  rainAccum ${f(env.rainAccum)}`,
       `── AIR  ${env.kind}  phase ${sy.phase ?? 'event'} ${f(sy.t, 0)}/${f(sy.dur, 0)}s  front ${f(env.front, 1)}°`,
       `  T here ${f(env.tempAt(p.y), 1)}°C  valley ${f(env.valleyTemp, 1)}°C  dryness ${f(env.dryness)}`,
       `  wind ${f(env.weather.wind)} gust ${f(env.gust)} speed ${f(env.windSpeed)} from ${f((((env.windAngle * 57.3) % 360) + 360) % 360, 0)}°  terrain×${f(g.terrainWind)}`,
       `  cloud ${f(env.weather.cloud)} rain ${f(env.weather.rain)} storm ${f(env.weather.storm)} fog ${f(env.weather.fog)}`,
       `  snow ${f(env.snowCover)} ice ${f(env.ice, 1)}cm glaze ${f(env.glaze)} frost ${f(env.frost)} moon ${f(env.moonLight)}`,
       `── FIRE  fuel ${FUELN[ft] ?? ft}  moisture ${fire.north ? f(fire.moisture(k)) : '?'}  burning ${fire.burning.size}  nearest ${f(fire.nearest, 0)}m`,
-      `── LIFE  deer ${deer}  bear ${g.fauna.bear.state}  turkeys ${g.fauna.turkeys.filter((t) => t.state !== 'off').length}  trout ${g.fauna.trout.count}`,
+      `── LIFE  deer ${deer}  bear ${g.fauna.bear.state}  turkeys ${g.fauna.turkeys.filter((t) => t.state !== 'off').length}  trout ${g.fauna.trout.count} (creeks ${g.creek.census().trout} of ${g.creek.census().room})`,
       `── YOU  hp ${f(st.health, 0)} warm ${f(st.warmth, 0)} food ${f(st.hunger, 0)} water ${f(st.thirst, 0)} energy ${f(st.energy, 0)}`,
       `  wet ${f(P.wet)} chill ${f(g.chill, 0)} sick ${f(g.sick, 0)} noise ${f(P.noise)}${P.crouch ? ' crouched' : ''}${env.indoor ? ' indoors' : ''}${g.inCave ? ' in cave' : ''}`,
       `  holding ${g.hotbar?.held ?? '-'}  near: ${near}`,
@@ -146,13 +146,17 @@ export class Debug {
     // 4. caves are roofed by rock and open onto ground at their mouth
     const caveIssues = [];
     for (const C of g.caves) {
-      if (C.tunnel) continue;
-      const mx = C.x - C.ux * 1.5, mz = C.z - C.uz * 1.5;
-      if (Math.abs(height(mx, mz) - C.floorAt(0)) > 1.6) caveIssues.push(`mouth step ${(height(mx, mz) - C.floorAt(0)).toFixed(1)}m @${C.x | 0},${C.z | 0}`);
-      for (let u = 6; u < C.len; u += 3) { const x = C.x + C.ux * u + C.vx * C.bend(u), z = C.z + C.uz * u + C.vz * C.bend(u); if (height(x, z) < C.floorAt(u) + 3.4) { caveIssues.push(`thin roof at u=${u} @${C.x | 0},${C.z | 0}`); break; } }
-      if (GEO.layerAt(C.x, C.z, C.floorAt(0) + 1) !== ROCK.LIMESTONE) caveIssues.push(`not in limestone @${C.x | 0},${C.z | 0}`);
+      if (C.tunnel || !C.under) continue;
+      const mx = C.x - C.ux * 3, mz = C.z - C.uz * 3, f0 = C.under.at(-1).f;
+      if (Math.abs(height(mx, mz) - f0) > 1.6) caveIssues.push(`mouth step ${(height(mx, mz) - f0).toFixed(1)}m @${C.x | 0},${C.z | 0}`);
+      if (GEO.layerAt(C.x, C.z, f0 + 1) !== ROCK.LIMESTONE) caveIssues.push(`not in limestone @${C.x | 0},${C.z | 0}`);
     }
-    add('caves: limestone, roofed, walk-in mouths', caveIssues.length === 0, caveIssues.join('; ') || `${g.caves.filter((c) => !c.tunnel).length} caves ok`);
+    for (const U of g.unders) { // every part of it, side ways and all (tools/undergen.mjs goes into more)
+      const q = U.g; let thin = 99, tx = 0, tz = 0; for (let k = 0; k < q.wd.length; k += 3) if (q.wd[k] > 0.3 && q.al[k] > 4) { const x = q.x0 + (k % q.nx) * 0.4, z = q.z0 + ((k / q.nx) | 0) * 0.4, t = height(x, z) - q.C[k]; if (t < thin) { thin = t; tx = x; tz = z; } }
+      if (thin < 0.6) caveIssues.push(`${U.kind} roof ${thin.toFixed(1)}m thick @${tx | 0},${tz | 0}`);
+      if (U.len < (U.kind === 'mine' ? 30 : 20)) caveIssues.push(`${U.kind} only ${U.len | 0}m long @${U.x | 0},${U.z | 0}`);
+    }
+    add('caves and mines: limestone, roofed, walk-in mouths', caveIssues.length === 0, caveIssues.join('; ') || `${g.unders.filter((u) => u.kind === 'cave').length} caves, ${g.unders.filter((u) => u.kind === 'mine').length} mines ok`);
     // 5. crossings stand clear of the water at normal flow
     let drown = 0; for (const fl of g.floors) if (fl.cross) { const w = waterAt(fl.x, fl.z); if (w && w.level > fl.y - 0.02) drown++; }
     add('stepping stones / logs above water', drown === 0, `${drown} walking surfaces under water`, 'warn');
@@ -318,8 +322,8 @@ export class Debug {
     const C = 2, NX = Math.ceil(HALF * 2 / C), top = new Float32Array(NX * NX).fill(-1e4);
     try {
       for (const m of this.game.water) {
-        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, I = m.geometry.index.array;
-        const sy = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array, I = m.geometry.index.array;
+        const sy = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];
@@ -354,8 +358,8 @@ export class Debug {
         const P = m.geometry.attributes.position.array, FL = m.geometry.attributes.aFlow.array, F2 = m.geometry.attributes.aFlow2.array, I = m.geometry.index.array;
         const B = m.geometry.attributes.aBank.array;
         // exactly as the water shader places the vertex
-        const K = m.geometry.attributes.aRise.array;
-        const surf = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
+        const K = m.geometry.attributes.aRise.array, U = m.geometry.attributes.aBurn?.array;
+        const surf = (v) => { const y = P[v * 3 + 1] + riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F, U ? U[v * 2] : 0); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
           for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.7, 0.15, 0.15], [0.15, 0.7, 0.15], [0.15, 0.15, 0.7]]) {

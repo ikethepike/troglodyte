@@ -32,9 +32,11 @@ for (const seed of seeds) {
   }, H);
   ok(/Pry loose boards/.test(r.label0) && r.sticks === 6 && r.wetSticks < 0.1, `no wood: "${r.label0}" gives ${r.sticks} dry sticks`);
   ok(r.lit, `"${r.label1}" in a downpour: the hearth is lit`);
-  await page.waitForTimeout(20000);
+  // (twenty of the game's seconds: drawn slowly, it does not keep up with the clock on the wall)
+  await page.setViewportSize({ width: 320, height: 180 }); const t0 = await page.evaluate(() => game.time);
+  await page.waitForFunction((t0) => game.time - t0 >= 20, t0, { timeout: 240000 }).catch(() => ok(false, 'the clock never got to twenty seconds'));
   const r2 = await page.evaluate(() => ({ wet: game.player.wet, warmth: game.player.stats.warmth, wild: game.fire.active, note: game.notes.has('hearth') }));
-  ok(r2.wet < 0.75 && r2.warmth > 24, `twenty seconds in front of it: wet ${r2.wet.toFixed(2)} (from 1), warmth ${r2.warmth.toFixed(0)} (from 20)`);
+  ok(r2.wet < 0.75 && r2.warmth > 24, `twenty seconds in front of it: wet ${r2.wet.toFixed(2)} (from 1), warmth ${r2.warmth.toFixed(1)} (from 20)`);
   ok(!r2.wild, 'no wildfire from a hearth fire');
   ok(r2.note, 'the field note is written');
   if (process.env.OUT) await page.screenshot({ path: `${process.env.OUT}/hearth.png` });

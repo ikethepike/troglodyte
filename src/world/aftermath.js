@@ -19,6 +19,14 @@ const DEAD = new Set(['snag', 'chestnut']);
 const hashf = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _ti = new THREE.Matrix4(), _ax = new THREE.Vector3();
 
+// a standing tree taken out of its chunk: the instance hidden, and what stood with it (its trunk's collider, its limbs)
+export function unstand(g, c, it, o, x, z) {
+  it.m.fill(0, o, o + 16); g.chunks.dirty(c);
+  for (const col of [...c.colliders]) if (col.kind === 0 && !col.box && Math.hypot(col.x - x, col.z - z) < 0.25) { g.colliders.remove(col); c.colliders.splice(c.colliders.indexOf(col), 1); }
+  for (const col of c.limbCols || []) if (col.mat === it.m && col.mo === o) { g.colliders.remove(col); col.r = 0; }
+  c.interact = (c.interact || []).filter((q) => { if (!['bark', 'resin', 'deadwood'].includes(q.kind) || Math.hypot(q.x - x, q.z - z) > 0.05) return true; g.interactables.remove(q); return false; }); // (and what could be peeled or broken off it standing)
+}
+
 export class Aftermath {
   constructor(game) {
     this.game = game;
@@ -61,10 +69,10 @@ export class Aftermath {
     this.anim = this.anim.filter((A) => !A.done);
     if (this.driftQ?.length) { const c = this.driftQ.pop(); if (c.state === 'ready' && g.chunks.chunks.get(g.chunks.key(c.cx, c.cz)) === c) { c.floodsDone = null; this.applyChunk(c); } }
     // ---- floods: the stage at its crest; once it has fallen back by half, the flood has left its mark
-    const F = W.flood, stage = (F.fast || 0) + (F.slow || 0) * 0.8;
-    if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0 };
+    const F = W.flood, stage = Math.max(F.fast || 0, (W.burnMax || 0) > 0.2 ? (F.bare || 0) * W.burnMax : 0) + (F.slow || 0) * 0.8;
+    if (stage > 0.6 && (!this.peak || stage > this.peak.stage)) this.peak = { stage, fast: F.fast || 0, slow: F.slow || 0, bare: F.bare || 0 };
     if (this.peak && stage < this.peak.stage * 0.5) {
-      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, day: env.day });
+      this.floods.push({ id: (this.floods.at(-1)?.id || 0) + 1, fast: this.peak.fast, slow: this.peak.slow, bare: this.peak.bare, day: env.day });
       if (this.floods.length > 3) this.floods.shift(); // (later floods wash the older drift away)
       this.peak = null;
       // (the drift laid chunk by chunk over the next frames, the nearest first: each is a good deal of searching
@@ -239,13 +247,9 @@ export class Aftermath {
     if (!it || this.live.has(key)) return this.live.get(key);
     const F = g.chunks.flora, winter = g.season === 'winter', geo = winter && F.bare0[ev.t] ? F.bare0[ev.t] : F.near[ev.t];
     if (!geo) return null;
+    if (it.m[o + 15] === 0) return null; // (gone already)
     const orig = it.m.slice(o, o + 16);
-    // hide the standing tree, and take away what stood with it (its trunk's collider, its limbs)
-    it.m.fill(0, o, o + 16); g.chunks.dirty(c);
-    for (const col of [...c.colliders]) if (col.kind === 0 && !col.box && Math.hypot(col.x - ev.x, col.z - ev.z) < 0.25) { g.colliders.remove(col); c.colliders.splice(c.colliders.indexOf(col), 1); }
-    for (const col of c.limbCols || []) if (col.mat === it.m && col.mo === o) { g.colliders.remove(col); col.r = 0; }
-    // (and what you could have peeled or broken off it standing)
-    c.interact = (c.interact || []).filter((q) => { if (!['bark', 'resin', 'deadwood'].includes(q.kind) || Math.hypot(q.x - ev.x, q.z - ev.z) > 0.05) return true; g.interactables.remove(q); return false; });
+    unstand(g, c, it, o, ev.x, ev.z);
     const mk = (gm, mat) => {
       const m = new THREE.InstancedMesh(gm, mat, 1);
       m.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(16), 16);
@@ -308,7 +312,7 @@ export class Aftermath {
     const save = W.flood;
     for (const f of todo) {
       done.add(f.id);
-      W.flood = { fast: f.fast, slow: f.slow };
+      W.flood = { fast: f.fast, slow: f.slow, bare: f.bare };
       W.rivers.forEach((r, ri) => {
         for (let i = 2; i < r.length - 2; i += 3) {
           const p = r[i];

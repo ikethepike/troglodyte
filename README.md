@@ -58,12 +58,16 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
 
   You may start with one. If not, they turn up at homesteads and shacks.
 - **Field glasses (4):** click to raise them to your eyes (about 5× zoom; you shuffle while they're up). Looking out (Q) through them takes in country about 1.7× further away. The fire towerman always left his.
+- **Both hands (`src/game/climbswim.js`):** climbing a tree and swimming take both, so what you hold is put away for them and comes back after.
+  - **Climbing** goes limb over limb. Dead limbs stand out of the bole to left and right all the way up, a pull (about 1.15 m) apart; a hand takes one over your head, keeps it while you go up past it, and goes on to the next but one. The holds are drawn as part of the tree and the hands follow its lean in the wind, so neither slips on the other. It goes at about 3 m/s, in heaves, and a little faster down. Your view goes to the work until you move the mouse. Every pose depends only on how far up you are, so **Q** half way turns you back from where you are.
+  - **Swimming** (water over about 1.3 m, or a current that has your feet) is a breaststroke, with a slow sculling when you stay in one place. The hands are at the water's own level whichever way you look: they reach along the surface, sweep apart, go under and come up again, leaving rings, and your pace and your eye rise and fall with the stroke.
+  - `tools/climbswimtest.mjs` steps both a frame at a time, checks them and photographs them.
 - **Bare hands (5):** quiet, free, and empty unless you carry a stone, which then sits in your hand where you can see it. Click to throw a stone you are carrying (see *Living off the land*).
 - **Pole & line (6, if you carry cordage):** cast into the water in front of you and wait 25–60 minutes. Trout hold where the river makes cool, deep water:
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.
   - **Conditions:** muddy flood water spoils it. In winter you fish through a hole you chop in the ice.
-  - **Fishing out:** a pool gives up a fish or two, then needs a day.
+  - **Fishing out:** a pool gives up a fish or two, then needs a day. The creek itself holds only so many: see [the trout](#the-trout-srcgamecreekjs).
 
 ### Field notes
 The country teaches you, and you write it down the first time:
@@ -94,7 +98,7 @@ Snow lying on open ground, and the mud and gravel along the water, take prints:
 - a bear's broad pad and five toes
 - turkey crosses
 
-A deer group you come across in the snow has left its back-trail behind it. New snowfall fills old prints in, and they melt out with the snow. Snow itself melts off the south-facing slopes first and lingers in the north-facing coves.
+A deer group you come across in the snow has left its back-trail behind it. New snowfall fills old prints in, and they melt out with the snow. Snow itself lies by its own map (see [the snow](#the-snow-srcrendersnowfieldjs)): off the south-facing slopes first, deep and late in the north-facing coves.
 
 ### Water is not all the same
 The drink prompt names where the water comes from, and that decides how likely it is to make you sick:
@@ -116,7 +120,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
 - **The map does not know where you are.** It knows where you were last sure (a place you have found, a look-out, where you woke) and how you have walked since, by dead reckoning, which drifts: a small bias in your heading and a stride never quite what you think. Your mark on the map sits inside a circle that grows about twelve metres for every hundred walked, and closes again at the next place you know. **The pencil:** click the map to mark where you reckon you are (or anything else); right-click rubs a mark out. Marks are kept in the save.
 - **The depot is seen by its smoke or its lamp** (`main.js` townShows, as `beacons.js` draws them): its stove's smoke by day, tallest at the cooking hours and lost when a strong wind lays it flat, its lamp by night; neither through rain, fog or thick haze. When you climb to look out is part of finding it. `tools/navtest.mjs` checks all of this across seeds.
 - **Get up high and look out (Q).** You are really up there (`main.js` lookOut, `navigation.js` gaze):
-  - **A tree:** at the trunk of a big white pine, hemlock or red spruce the prompt says so ("Climb the hemlock and look out", and a field note the first time). Q climbs it: your eye goes up the trunk to where the crown thins, over the cove forest's 25 m if the tree is a big one, and sways with the gusts up there. It costs energy and wind, and a wet limb can snap on the way down.
+  - **A tree:** at the trunk of a big white pine, hemlock or red spruce the prompt says so ("Climb the hemlock and look out", and a field note the first time). Q climbs it, hand over hand: your eye goes up the trunk to where the crown thins, over the cove forest's 25 m if the tree is a big one, and sways with the gusts up there. It costs energy and wind, and a wet limb can snap on the way down.
   - **Open high ground:** anywhere else Q stands you up to look about where you are. Rock overlooks stand at the rim of a ledge with the trees below under your eye; fire towers (the ladder) put you over everything. In close woods you are told so, and of the nearest tree you could climb.
   - **What you look at goes on your map, and only that.** Up there you look about freely; the country in front of you is cast against the real terrain, the canopy in the way, a cone at a time, and each cell fixed in your head brightens with a pale wash of ink on the land itself and settles. Places are named as your eye crosses them, one at a time. Q again, or a step, brings you down.
   - **The field glasses** (held steady half a second: a sweep is a blur) take a narrow line of country out to five kilometres in clear air, on the ground or up top, and a far glimpse fixes the lie of the land round it (a ridge's face seen across the country tells you the ridge). From a fire tower the eye and the glasses between them take in about a third of the map.
@@ -156,7 +160,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - Hoarfrost whitens everything after a clear, freezing night and burns off in the morning sun.
   - Game trails and old roads show as packed tracks in the snow.
   - Brook trout hold in the creek pools and scatter from your shadow.
-  - Caves have stalactites, flowstone and dripping water.
+  - Caves have stalactites, columns, flowstone, rimstone pools and dripping water.
 - **Game trails:** a net of deer and bear trails, about 45 km of it, runs between meadows, springs, crossings and the gaps in the ridges, so most ground is within 200 m of one. They are routed by least effort (steep ground dear, a way already trodden cheap, so trails join and part), then eased up or down the slope to the most even going. The tread is a hand or two wide, bare of leaves and packed hard: the brush is broken through along it, and it holds your boots when the hillside won't. The tread is drawn finer than the ground's own lattice, from how far each point lies off the trail and on which side (`worldgen.js` trailSide, `materials.js`).
 - **Sign:** the animals mark the woods, so you can read them before you see anything.
   - A buck's rub line runs along a trail at the woods' edge: saplings with the bark scraped off from knee to chest height, the top broken.
@@ -330,7 +334,27 @@ The rock is modelled as Southern Appalachian sedimentary country, with a crystal
   - Creeks fall where they cross sandstone.
   - Rock shelters ("rock houses") form where shale weathers out from under a sandstone cap.
   - Caves dissolve out of limestone where it outcrops on a valley wall.
-  - Bare rock is coloured by its bed: tan sandstone, dark shale, pale limestone.
+- **Eleven rocks to look at.** Four classes (sandstone, shale, limestone, crystalline) shape the land. Within them, what you see is one of eleven, by its height in the beds and where it is in the country: sandstone, conglomerate, grey shale, red mudstone, limestone, dolomite, chert, coal, granite, gneiss and greenstone (`geology.js` kindAt).
+  - Each has its own face, drawn in the terrain shader from the world position (`render/rockface.js`): cross-bedded sandstone, pebbles in the conglomerate, fissile shale, fluted limestone with chert in it, banded and folded gneiss, jointed granite, sheared greenstone. The bed is found at each pixel's own height, so a contact is where it is, however coarse the ground's lattice.
+  - **How one passes into another** is drawn for what it is: shale and limestone in thin beds turn about till one has it all; a ragged dolomite front with chert strung along it; pale seat-earth under the coal, and old river channels scoured into the top of it; the conglomerate's pebbles thinning upward into sandstone; granite sending dikes into the gneiss and holding lumps of it.
+  - **The old core lies on the beds along a thrust** tilted at 34° (`contact`): the beds under it dragged up, then broken to rusty rubble and a skin of clay, then the core ground out into streaks. Granite lies under gneiss under greenstone. What shapes the land (`layerAt`) still goes by the old upright line, so terrain is unchanged; the two lines on the map are within some 65 m.
+  - **Joints** stand along the folds and square across them. The ledges on the cliffs are turned to them and drawn as the rock they stand out of (`materials.js` makeBedrock), so a bed runs on from the cliff through the block.
+  - `tools/contactview.mjs` finds and photographs the contacts.
+  - The soil takes some of its colour, and the boulders are the rock they lie on or fell from: slabs of the bedded rocks, rounded blocks of the crystalline ones, and a stranger here and there. A stone you pick up is named for its rock.
+  - `tools/rockview.mjs` photographs the best face of each in a world.
+
+### Under the ground (`src/world/underground.js`, `src/world/caverns.js`)
+
+Caves and coal workings are the same thing underneath: a net of passages laid out from the world's seed inside the hill as it really stands, never with less than about a metre and a half of rock overhead. A cave keeps to the limestone, going with the bed as it bends (a spring's floor may be cut a little into the shale that turned the water out).
+
+- **One plan for everything.** The net is laid on a 40 cm grid: walls, floor, roof, distance from daylight, water. You walk on it, are stopped by it and wade in it; and the rock is meshed from the same grid (surface nets), so what you see is what stops you. Where there is no headroom you go on bent double.
+- **Caves** wander 40–80 m in along the beds, opening into rooms, with a squeeze here and there and two to four lesser ways off. Drip-stone grows in clumps where the roof drips, and joins into columns; flowstone comes down the walls, rimstone rings the pools, slabs lie under the roof they fell from. The find is at the far end of the longest side way.
+  - A **spring cave** climbs along its stream to the pool it wells up in.
+  - A **dry cave** goes down to standing water.
+- **Mines** are room and pillar: in from the portal, then a heading turned to run along the seam where it lies nearest level, others beside it, crosscuts between, some closed by falls. Every mine is its own maze of some 2000 m². Timber sets, lagging, track, a coal car, cribs. The floor is the seam's own floor, wherever the folds take it, so the coal runs black along the walls with a parting of clay through it and pebbly sandstone for a roof. What lies below the portal stands in orange water, and where that would reach the roof they stopped. **Blackdamp** lies in some of the low dead ends: the flame goes blue, then out, and then it is you.
+- **Water rises in there.** A spring cave's stream backs up over a metre in a flood while it stands level with its creek at the mouth, and runs hard toward the daylight; a dry cave's pool comes up the passage as the hills fill. Where it meets the roof there is no air. The surface mirrors the walls and the torch.
+- **Light:** the day fades with the metres in from the mouth, and past that there is what you carry.
+- **Checks:** `tools/undergen.mjs` lays out a run of worlds with no browser (roof thickness, caves in limestone and mines on their seam, every way reachable, no hole in the rock, no hillside through the passage). `tools/undertest.mjs` walks every way in and out with the player's own legs, blunders into the walls, and tries the bad air, the flood and a save. `tools/underview.mjs` photographs them and draws their plans.
 
 ### Landslides (`src/world/slides.js`; sited in `terrainGen.js` siteSlides)
 
@@ -435,6 +459,7 @@ The way out is a real line, not a prop at the depot. It runs from map edge to ma
 - **Steel where it matters:**
   - Over the big river the line crosses on Pratt through trusses: panels about 6 m, verticals and diagonals, top struts with X-bracing, braced portals with a builder's plate, the floor hung between the trusses. They stand on cut-stone piers with cutwaters, in spans of up to 60 m from bank to bank. The trestle carries the approaches over the bottomland.
   - A short crossing of a creek (under about 34 m, under 10 m high) is often a pair of deck plate girders, with stiffeners and bracing between them, on stone abutments, with a pier in the middle of a long one.
+- **Rails:** two unbroken strips, each length mitred to the next on the line's own grade and curve. The flag stop's yard comes up or down to the track where the line climbs through it.
 - **Track:** hewn ties at irregular spacing, slightly crooked, creosote-dark or weathered grey, the odd one rotted out, on grey ballast darkened with cinders. Weeds grow in the cribs in patches; goldenrod, asters, briars and sumac grow on the shoulders. The right-of-way is kept clear of trees and rocks.
 - **Telegraph:** poles about every 42 m on the uphill side, with crossarms and insulators, carrying two sagging wires.
 - **The flag stop is levelled to the line.** The depot stands on whichever side of the track is clear of the river, and faces the track: a stone plinth, a brown wainscot under buff board-and-batten, sash windows, the operator's bay looking up and down the line, a deep canopy on knee braces over a plank platform, and the station name on boards at both gables. With it are the train-order signal, a bench, a baggage cart, milk cans and freight, a staved and hooped water tank with its spout on a braced tower, and the town's frame houses.
@@ -521,9 +546,10 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 - **The seam:** a metre-thick coal bed at the top of the upper shale, right under the sandstone that roofs it. Where the ground breaks to bare rock it shows as a black band at the foot of the rimrock.
 - **The mines:** near each coal camp a drift mine is driven into the hill where the seam outcrops.
   - The ground is cut level into a bench with a highwall at the portal.
-  - The portal is two sets of timbers under a lagging hood, a leg kicked out, roof fall in the mouth, rusted track out over the bench, a car tipped off the end and a grey warning board.
+  - The portal is two sets of timbers under a lagging hood, a leg kicked out, rusted track out over the bench, a car tipped off the end and a grey warning board.
   - The spoil was dumped off the end of the bench as a flat-topped gob pile at the angle of repose. It is dark slate and bony coal, burnt to red dog where it smouldered, with almost nothing growing on it.
   - These are shaped in the terrain (`sample()`), not set on it.
+  - The portal is open, and the workings behind it can be walked (see *Under the ground*).
 - **The water:** drainage still runs out of the hill, along a ditch at the side of the bench and down the fall of the ground to the nearest creek (following the drainage grid where the ground is flat). The runnel is stained orange.
 - **The stain downstream:** the creek it reaches runs iron-orange, its bed and stones coated. The stain carries on into the streams that creek joins, thinning as clean water comes in and as the iron settles out. Trout don't live in it.
 
@@ -537,6 +563,64 @@ Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|s
 
   Later floods wash the oldest drift away.
 - Both are kept in the save and laid back over each chunk as it loads, the way wildfire scars are.
+
+### The trains (`src/game/train.js`)
+Two trains a day run the whole line, one each way: a ten-wheeler, two boxcars and a coach.
+- **On the timetable, there or not.** One is at the flag stop a little after ten in the morning, one about a quarter to nine at night. You hear it blow for the crossings, and the far wall of the valley give it back, long before you see its smoke. It is one more way to find the river.
+- **It doesn't stop unless the flag is out.** Flag it at the depot: the board says which is next and how long. It pulls up with the coach at the platform and stands about three-quarters of a minute, a little longer if you are close by. Climbing on is the way out. Sleep on the platform and the whistle wakes you.
+- **A slide on the track stops the line there.** A train from the open side comes as far as it can, to the depot or the foot of the slide, stands, and backs out; you can climb on wherever one is standing.
+- Keep off the track. The engineer blows at you, and can't stop.
+- `tools/traintest.mjs` steps two days of it, then flags, boards, sleeps, buries the line and stands on the track.
+
+### The ones that hunt alone (`src/game/hunters.js`)
+A few bobcats, red foxes and great horned owls, each one animal with a country of its own, living there whether you know it or not.
+- **They live on the rabbits.** Each eats out of the same map the coyotes do, thins when it fails, starves in a crash, and sends its young off in autumn to country none of its kind holds. A fox finds the other half of its living in mice, and keeps clear of the pack's ground.
+- **The bobcat** has nearly always seen you first: it looks at you, and is gone. A big one takes a fawn, or a thin deer in deep snow, rakes leaves over what it can't finish and comes back to it.
+- **The fox** goes along at a trot, stops to listen, and comes down on a mouse with both forepaws.
+- **The owl** sits up against a trunk by day, with crows going round it, and leaves without a sound. Pairs answer each other at night, most in the dead of winter.
+- **What you mostly get is sign:** a line of round prints with no claws (or small neat ones with), a raked-over deer, a scream at the end of winter. Voices come from where the animal is.
+- `tools/hunttest.mjs` runs eight years of them against the rabbits, then stands each in front of you.
+
+### The beavers (`src/game/beavers.js`)
+A colony lives by a small slow creek while there is young hardwood in reach of the water.
+- **They build.** A dam goes up over about three days and the pond rises behind it: the ground is surveyed and flooded just as it is behind a slide. You can walk the crest.
+- **They cut** the hardwoods round the shore, near and small ones first, and leave the pencil points.
+- **They move.** When the wood is gone, a fire has been through, or floods have taken the dam three times, they go up or down the valley and begin again. Grown young leave in early summer to found their own (seven colonies at most).
+- **What they leave** goes grey and seeps, holds till high water finds it, then goes out with its pond, as a surge down the creek.
+- The beaver ponds the world is made with are part of the ground and stay; a colony may live on one or have left it. The swimmer at dusk is only on ponds with somebody home.
+- `tools/beavertest.mjs` raises a dam, moves a colony, floods a grey dam and runs six years.
+
+### The trout (`src/game/creek.js`)
+Every stream is cut into reaches of about 100 m (and at every fall). Each holds a count of brook trout against what its width, pools and bends would feed: about 7,500 in seed 7.
+- **Cold water.** A shaded headwater stays near the ground's own 11° all summer. The lower creek comes up with the air, and so does one whose shade has burned off. Over about 20° there is less room for trout, and over 22° they die.
+- **What kills a creek:** a hot dry summer, from the bottom up; a flood, in the fry; ash off a burn, in an afternoon (see [bare ground](#bare-ground-and-the-creeks-srcgamerunoffjs)). Nothing lives in mine water. For a day or so after a kill they lie belly up along the margins.
+- **How it comes back:** from the water it joins, a reach at a time, within a year. No fish goes up a fall.
+- **What goes by it:** the pole and the fish traps (which take real fish out), the shapes in the pools, the evening rise, and where a heron stands.
+- `tools/creektest.mjs` runs a year, a hot summer, a burn and the coming back.
+
+### The snow (`src/render/snowfield.js`)
+Snow is a depth at each place, on a map of 32 m cells over the whole range, and each cell has its own weather.
+- **It falls** where it is cold enough at that height: a cold rain in the valley is snow on the tops, with a line across the mountain between. Hemlocks hold a third of it up in their crowns.
+- **The wind** scours it off crests that face it and lays it down in the lee.
+- **It goes** by the warmth of the air, by the sun that place gets, and by rain falling on it. South slopes are brown while the north coves still lie deep.
+- **The melt runs off:** a warm rain on a deep pack brings the creeks up several times what the same rain does on bare ground.
+- **What it does** is by the depth where you, or it, stand: how hard the walking is, whether the ground takes a print, crust to slip on, how damp the litter lies for a fire, whether a deer flounders. Deer leave the deep ground for clear slopes, or yard under hemlock.
+- `env.snowAt(x, z)` is the cover at a place (0–1), `env.snowDepth` the depth (1 is 40 cm), and `env.snowCover` the share of the range covered; setting that lays the snow as a winter would leave it. The map is saved.
+- `tools/snowtest.mjs` runs a storm, a gale and a thaw by the clock.
+
+### Bare ground and the creeks (`src/game/runoff.js`)
+Each stream answers the land above it. The world's own drainage (which 8 m cell drains to which) is kept, and the ground a fire has blackened or a slide has skinned is summed down it, so every point of every stream knows how much of its catchment is bare.
+- **The rain** has two fast stores (`environment.js`): the woods' own, which needs soaked ground before anything runs, and the one off bare ground, which fills in under a minute on dry ground. A stream takes from each by how bare its catchment is. A burned hollow comes down in a shower its neighbour doesn't notice.
+- **The water:** a narrow hollow's banks hold the stage down, so most of it goes by in speed (1.4 to 2.7 m/s in the test creek). It runs black with ash, in the drawn water and in what you drink, and that carries down into the streams it joins until clean water thins it.
+- **It mends:** the summer the scar greens, the ash is nearly gone and the creek is about halfway back.
+- `tools/runofftest.mjs` burns one hollow, leaves its neighbour, and puts the same shower on both.
+
+### Blowdown (`src/game/blowdown.js`)
+A big storm also lays over whole stands at once, 80 to 160 m long, all one way, anywhere on the map: on slopes that face the wind, the shoulders of ridges and soaked flats where the roots are shallow. A world begins with a few old ones.
+- **As you find it:** root plates on edge upwind, trunks lying downwind, snapped stems and their logs, a tree left standing here and there, and tops to push through. The trees are the chunk's own, laid over the same way each time it loads.
+- **As fuel** (`wildfire.js` `model`): the first season it is green and holds a fire back. From the next dry season on it is the heaviest fuel in the woods, open to the sun and wind: a ground fire that creeps into it comes out as a crown fire, throwing embers. Fire uses it up; left alone it rots down over four or five years.
+- **As cover:** tops to browse, then briars and sprouts, and a tangle no coyote can run in, so rabbits thicken there and deer lie up in it (`population.js` `gap`).
+- `tools/blowtest.mjs` lays one down, photographs it, and sets the same fire to it bare, green and cured.
 
 ### Homeplaces (`src/world/landmarks.js`)
 
@@ -559,7 +643,7 @@ Shacks are board-and-batten, tar-paper, small log cabins or half collapsed, with
 
 Coal camps are rows of identical company houses with a company store and a church.
 
-Caves open under a limestone bluff: a dark mouth beneath a rock lintel, fallen blocks in front, and a passage curving into the dark.
+Caves open under a limestone bluff: a dark mouth beneath a rock lintel, fallen blocks in front, and a passage going into the dark (see *Under the ground*).
 
 ### Weather (`src/render/environment.js`)
 
@@ -893,7 +977,7 @@ A rate-of-spread model after Rothermel, the standard US fire-behaviour model, on
 - **Lit as the world is:** the shaders that light themselves (waterfall veils, foam and spray, the cave stream, footprints, falling leaves, campfire smoke) take the light about and the torch (`G.uAmb`, `G.uTorchP`), so nothing glows in a dark cave or at night.
 - **Settings** (pause menu): ink strength, colour (sepia ↔ the world's colours), contrast, hatching, and lightning flash.
 - **Valley mist:** an exponential height fog integrated along each view ray from the depth buffer, so mist pools in the hollows.
-- **Snow and rain:** snow settles on up-facing surfaces above an altitude snow line, and rain darkens surfaces.
+- **Snow and rain:** snow settles on up-facing surfaces where the snow map says it lies, and rain darkens surfaces.
 - **Performance:**
   - Everything that grows or lies on the ground is drawn from one pool (`world/florapool.js`): an instanced mesh for each kind at each level of detail, holding only what can be seen from where you stand. The lists are gone through again when you have moved a step or turned a few degrees, in about a millisecond.
   - Each tree has the detail its own distance asks for: every limb and spray to about 50 m, a model with a fifth of the triangles to about 120 m, and beyond that a picture of itself on two triangles (`render/impostors.js`: each kind drawn once at loading, from two sides, in leaf and bare). All the far trees are one draw call. The shrubs that fill the understory (laurel, rhododendron, blueberry, bramble) have a light model past about 24 m, crossed through the same stipple.
@@ -952,7 +1036,7 @@ Everything is synthesised in WebAudio; there are no samples.
   - rivers never flow uphill
   - drainage density stays in the regional range
   - buildings stand dry and on level ground
-  - caves are in limestone, roofed, with walk-in mouths
+  - caves are in limestone, caves and mines are roofed, with walk-in mouths
   - crossings stand above the water
   - lake shores stay above lake level
   - road grades stay within 22% over 20 m, and roads stay dry away from fords
@@ -1020,6 +1104,14 @@ Everything is synthesised in WebAudio; there are no samples.
 - `faunafeet.mjs`: lets the animals loose with their own AI and measures every planted foot against the drawn ground, by animal, state and gait
 - `findview.mjs`: finds placed things of any kind (`TYPES=rub,claws,oldstump`) wherever they are in the world and photographs one where it stands, framed for its size
 - `aftertest.mjs`: forces a gale and photographs a tree going over (`SOLO=1` hides the other trees), then forces a flood up and down and photographs the drift and a logjam
+- `reloadtest.mjs`: thins the animals, flags the train, saves and reloads the page, and checks that what comes back is what was left and not a fresh world
+- `traintest.mjs`: the trains, stepped by the clock: two days against the timetable, the flag, climbing on, asleep at the stop, a slide on the line, standing on the track, the save (`OUT=` photographs one by day and by night)
+- `hunttest.mjs`: the bobcats, foxes and owls: eight years against the rabbits, a crash, a cached deer, prints, how each goes when it sees you, the voices, the save (`OUT=` takes their portraits instead)
+- `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
+- `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
+- `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
+- `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)
+- `blowtest.mjs`: a stand laid over by a storm: how many went down, the same fire run into it bare, green and cured, the rabbits it holds, and the save
 - `landview.mjs`: photographs landforms at eye height (KIND=cliff: the tallest faces, square on from across the hollow; gorge: from the gorge floor looking upstream; shoal: from the bank) and reports how steep the drawn ground stands
 - `fallaudit.mjs`: every waterfall as drawn against the water and ground around it, at normal flow, in flood and in drought (veil top against the creek at the lip, foam against the pool, the veil's foot, the wet width beside the veil, the ledge's height in the ground, the pool's depth, veil inside the drawn ground), and photographs from downstream, the side and above the lip
 - `treeaudit.mjs`: every canopy tree around several kinds of place, for each detail level: trunk feet standing off the ground, trunks in water or on a road or the railroad, and each species' near, mid and far models compared in height and crown

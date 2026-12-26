@@ -54,9 +54,36 @@ function sculpt(R, dl) {
     const rad = V(p[3].x, 0, p[3].z).normalize(), tan = p[3].clone().sub(p[2]).normalize();
     nails.push({ c: p[3].clone().addScaledVector(tan, -0.004).addScaledVector(rad, fr * 0.8), tan, rad, side: UP.clone(), l: 0.017 * thick, w: 0.0135 * thick });
   });
-  // the palm and the back of the hand: one rounded slab from the wrist to the knuckles, narrower at the wrist
   const kc = knuckles[0].clone().add(knuckles[3]).multiplyScalar(0.5);
   const wrist = kc.clone().add(V(0.36, -0.3, 0.88).normalize().multiplyScalar(0.215));
+  // the thumb: out of the wrist's upper side, round the near side of the handle above the first finger
+  const rt = Math.max(R, 0.02) + 0.024;
+  const t0 = wrist.clone().lerp(knuckles[0], 0.3).add(V(-0.012, 0.045, 0.004)), t1 = at(-1.42, rt + 0.03, 0.104), t2 = at(-2.08, rt + 0.006, 0.112), t3 = at(-2.7, rt, 0.106);
+  { const rad = V(t3.x, 0, t3.z).normalize(), tan = t3.clone().sub(t2).normalize(); nails.push({ c: t3.clone().addScaledVector(tan, -0.004).addScaledVector(rad, 0.019), tan, rad, side: UP.clone(), l: 0.019, w: 0.016 }); }
+  return flesh({ fingers, knuckles, joints, nails, wrist, thumb: [t0, t1, t2, t3] }, dl);
+}
+
+// The right hand open and flat, as it goes into the water: palm down (-y), the fingers together along -z and a
+// little curled, the thumb lying alongside on the left; the knuckles' row through the origin.
+function sculptOpen(dl) {
+  const fr0 = 0.0215, fingers = [], knuckles = [], joints = [], nails = [];
+  [[-0.063, 0.002, 0.95, 1.0, 0.05], [-0.021, -0.008, 1.0, 1.02, 0.012], [0.021, -0.002, 0.94, 0.98, -0.02], [0.06, 0.014, 0.79, 0.87, -0.07]].forEach(([x, z, len, thick, splay]) => {
+    const fr = fr0 * thick, p = [V(x, 0, z)], T = [];
+    [[0.1, 0.05], [0.064, 0.17], [0.05, 0.32]].forEach(([l, curl]) => { const d = V(-Math.sin(splay) * Math.cos(curl), -Math.sin(curl), -Math.cos(splay) * Math.cos(curl)); T.push(d); p.push(p[p.length - 1].clone().addScaledVector(d, l * len)); });
+    fingers.push([seg(p[0], p[1], fr * 1.1, fr * 1.02), seg(p[1], p[2], fr * 1.02, fr * 0.95), seg(p[2], p[3], fr * 0.95, fr * 0.84)]);
+    knuckles.push(p[0]); joints.push([p[0], fr * 1.5], [p[1], fr * 1.25], [p[2], fr * 1.1]);
+    const tan = T[2], side = V(1, 0, 0).addScaledVector(tan, -tan.x).normalize(), rad = side.clone().cross(tan).normalize(); if (rad.y < 0) rad.negate();
+    nails.push({ c: p[3].clone().addScaledVector(tan, -0.004).addScaledVector(rad, fr * 0.8), tan, rad, side, l: 0.017 * thick, w: 0.0135 * thick });
+  });
+  const wrist = V(0.008, -0.004, 0.217), thumb = [V(-0.038, -0.012, 0.15), V(-0.099, -0.022, 0.072), V(-0.117, -0.027, 0.014), V(-0.112, -0.031, -0.036)];
+  { const tan = thumb[3].clone().sub(thumb[2]).normalize(), rad = V(-0.6, 0.8, 0).normalize(), side = tan.clone().cross(rad).normalize(); nails.push({ c: thumb[3].clone().addScaledVector(tan, -0.004).addScaledVector(rad, 0.019), tan, rad, side, l: 0.019, w: 0.016 }); }
+  return flesh({ fingers, knuckles, joints, nails, wrist, thumb }, dl);
+}
+
+// The one skin over a pose: the fingers, palm, thumb and wrist as a field, and what the colouring needs to know.
+function flesh({ fingers, knuckles, joints, nails, wrist, thumb: [t0, t1, t2, t3] }, dl) {
+  // the palm and the back of the hand: one rounded slab from the wrist to the knuckles, narrower at the wrist
+  const kc = knuckles[0].clone().add(knuckles[3]).multiplyScalar(0.5);
   const ax = kc.clone().sub(wrist).normalize(), row = knuckles[0].clone().sub(knuckles[3]), ay = row.addScaledVector(ax, -row.dot(ax)).normalize(), az = ax.clone().cross(ay);
   const pc = wrist.clone().lerp(kc, 0.5).addScaledVector(az, -0.012), hx = 0.095, hy = 0.064, hz = 0.012, rr = 0.021;
   const palm = (x, y, z) => {
@@ -64,13 +91,9 @@ function sculpt(R, dl) {
     const qx = Math.abs(lx) - hx, qy = Math.abs(ly) - hy, qz = Math.abs(lz) - hz;
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - rr;
   };
-  // the thumb: out of the wrist's upper side, round the near side of the handle above the first finger
-  const rt = Math.max(R, 0.02) + 0.024;
-  const t0 = wrist.clone().lerp(knuckles[0], 0.3).add(V(-0.012, 0.045, 0.004)), t1 = at(-1.42, rt + 0.03, 0.104), t2 = at(-2.08, rt + 0.006, 0.112), t3 = at(-2.7, rt, 0.106);
   const thumb = [seg(t0, t1, 0.036, 0.029), seg(t1, t2, 0.028, 0.025), seg(t2, t3, 0.025, 0.021)];
   const ball = seg(wrist.clone().lerp(t1, 0.3).add(V(-0.012, 0.004, 0)), wrist.clone().lerp(t1, 0.62).add(V(-0.01, 0.004, 0)), 0.04, 0.036); // the ball of the thumb
   joints.push([t1, 0.036], [t2, 0.03]);
-  { const rad = V(t3.x, 0, t3.z).normalize(), tan = t3.clone().sub(t2).normalize(); nails.push({ c: t3.clone().addScaledVector(tan, -0.004).addScaledVector(rad, 0.019), tan, rad, side: UP.clone(), l: 0.019, w: 0.016 }); }
   // the wrist, running into the forearm
   const arm = seg(wrist.clone().addScaledVector(ax, 0.03), wrist.clone().addScaledVector(dl, 0.12), 0.043, 0.046);
   const f = (x, y, z) => {
@@ -133,11 +156,13 @@ function skin(f, box, h) {
 }
 
 const cache = new Map();
-// the sculpted hand as a geometry (position, normal, uv, color), in the hand's own space
+// the sculpted hand as a geometry (position, normal, uv, color), in the hand's own space (R: the handle's radius, or
+// OPEN: nothing in it, held flat)
+const OPEN = -1;
 function handGeometry(R, dl) {
   const key = [R, dl.x, dl.y, dl.z].map((v) => v.toFixed(3)).join();
   if (cache.has(key)) return cache.get(key);
-  const S = sculpt(R, dl), { P, N, T } = skin(S.f, S.box, 0.005), n = T.length;
+  const S = R === OPEN ? sculptOpen(dl) : sculpt(R, dl), { P, N, T } = skin(S.f, S.box, 0.005), n = T.length;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), uv = new Float32Array(n * 2);
   const vc = new Float32Array(P.length);
   for (let v = 0; v < P.length; v += 3) {
@@ -209,6 +234,10 @@ export function leftHand(R, o = {}) {
   const mir = new THREE.Matrix4().makeScale(-1, 1, 1);
   return gripHand(R, { ...o, xf: o.xf ? mir.clone().premultiply(o.xf) : mir, elbow: o.elbow || V(-0.3, -0.62, 0.72) });
 }
+
+// the hands open and flat, palm down, fingers away from you along -z (sculptOpen): right, and left
+export function openHand(o = {}) { return gripHand(OPEN, { ...o, elbow: o.elbow || V(0.24, -0.08, 0.97) }); }
+export function openLeft(o = {}) { return leftHand(OPEN, { ...o, elbow: o.elbow || V(-0.24, -0.08, 0.97) }); }
 
 // What a hand and the thing in it are drawn with. A flame held a hand's width from your own knuckles would
 // burn them out to white: what is held never gets brighter than a fixed multiple of its own colour, so

@@ -21,7 +21,7 @@ import { TREES, UNDER, ROCKS, GROUND, PICKUPS, MAT_OF, SEASONAL } from './floraD
 // Shadows are cast by meshes of their own, drawn into the shadow map alone: the light model of each tree, only as
 // far out as the map reaches, all the way round you (what stands behind you throws its shadow in front).
 
-const ROCK_OUT = { outcrop: 245, windthrow: 200, rock: 150, mrock: 150, tornlog: 160, oldstump: 110, fencepost: 130, fencewire: 130 };
+const ROCK_OUT = { outcrop: 245, windthrow: 200, rock: 150, mrock: 150, slabrock: 150, roundrock: 150, tornlog: 160, oldstump: 110, fencepost: 130, fencewire: 130 };
 const STEP = 1.5, TURN = Math.cos(3 * Math.PI / 180), SLACK = Math.sin(4.5 * Math.PI / 180);
 const _pv = new THREE.Matrix4(), _fr = new THREE.Frustum(), _dir = new THREE.Vector3(), _eye = new THREE.Vector3();
 

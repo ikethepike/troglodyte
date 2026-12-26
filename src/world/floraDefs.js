@@ -13,7 +13,7 @@ export const TREES = [...CANOPY, ...CANOPY.map((s) => s + '_o'), 'snag', 'chestn
 export const UNDER = ['rhodo', 'laurel', 'blueberry', 'sapling', 'bramble', 'cane', 'sumac', 'cedar', 'apple', 'pawpawtree', 'persimmontree'];
 export const GROUND = ['fern', 'cfern', 'xfern', 'grass', 'goldenrod', 'aster', 'reeds', 'moss', 'mayapple', 'trillium', 'branchfall', 'log', 'stump', 'shroom', 'pebbles',
   'broomsedge', 'rub', 'scrape', 'scratching', 'bvstump', 'bvlog', 'claws', 'claws_o', 'wrack', 'logjam'];
-export const ROCKS = ['rock', 'mrock', 'outcrop', 'windthrow', 'fencepost', 'fencewire', 'oldstump', 'tornlog'];
+export const ROCKS = ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop', 'windthrow', 'fencepost', 'fencewire', 'oldstump', 'tornlog'];
 // things to gather that follow the land and the calendar (game/forage.js): each grows where it would, and shows
 // only in its season; `crawstone` is a flat stone in a riffle with (maybe) a crawfish under it
 export const FORAGE = ['ramps', 'morel', 'blackberry', 'pawpaw', 'persimmon', 'hickory', 'acorn', 'cattail', 'teaberry', 'crawstone', 'poke'];
@@ -39,7 +39,7 @@ export const MAT_OF = {
   fern: 'flora', cfern: 'tall', xfern: 'flora', grass: 'flora', goldenrod: 'tall', aster: 'flora', reeds: 'tall', moss: 'static',
   mayapple: 'flora', trillium: 'flora',
   branchfall: 'static', log: 'static', stump: 'static', shroom: 'static', pebbles: 'static',
-  rock: 'static', mrock: 'static', outcrop: 'static', windthrow: 'static',
+  rock: 'static', mrock: 'static', slabrock: 'static', roundrock: 'static', outcrop: 'bedrock', windthrow: 'static',
   sticks: 'pickup', stone: 'pickup', mushroom: 'pickup', berry: 'pickup', sang: 'pickup',
   ...Object.fromEntries(FORAGE.map((t) => [t, 'pickup'])), pawpawtree: 'young', persimmontree: 'young',
   chestnut: 'tree', sumac: 'bush', cedar: 'bush', apple: 'young', broomsedge: 'flora',

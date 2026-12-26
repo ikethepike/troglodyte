@@ -28,14 +28,13 @@ export class Tools {
     this.cuts = new Map();  // standing tree -> { n, limbs, notch }: how far through it you are
     this.brush = new Map();
     this.spots = [];        // small flames set by the torch, before the woods take them (or don't)
-    this.hintT = 0; this.hintText = '';
+    this.hintT = 0; this.hintText = ''; this.pollT = 0;
     // chips off the bit
     const N = 40; this.chipN = 0; this.chips = Array.from({ length: N }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: 0, s: 1 }));
     this.chipMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.012, 0.028), new THREE.MeshLambertMaterial({ color: 0xd8b27c }), N);
     this.chipMesh.frustumCulled = false; this.chipMesh.visible = false; game.scene.add(this.chipMesh);
     this.notchOut = new THREE.MeshLambertMaterial({ color: 0xd9b680, side: THREE.DoubleSide }); this.notchIn = new THREE.MeshLambertMaterial({ color: 0x5a3b22, side: THREE.DoubleSide });
   }
-  reset() { for (const c of this.cuts.values()) this.dropNotch(c); this.cuts.clear(); this.brush.clear(); for (const s of this.spots) s.mesh.drop(); this.spots = []; }
   dropNotch(c) { if (c.notch) { this.game.scene.remove(c.notch); for (const m of c.notch.children) m.geometry.dispose(); c.notch = null; } }
   // the drawn trunk at height y, for a cut facing the point (ex, ez): its own centre there (a trunk leans off its foot,
   // so that can be a hand's breadth or more from where the tree is planted) and how far the bark stands from it, felt
@@ -204,7 +203,7 @@ export class Tools {
     if (!c.notch) {
       c.notch = new THREE.Group(); c.notch.add(new THREE.Mesh(new THREE.BufferGeometry(), this.notchOut), new THREE.Mesh(new THREE.BufferGeometry(), this.notchIn));
       const y = clamp(p.y, T.y + 0.45, T.y + 1.1), B = this.bark(T, y, g.player.pos.x, g.player.pos.z, r);
-      c.notch.position.set(B.x, y, B.z); c.notch.rotation.y = B.yaw; c.bark = B.at; g.scene.add(c.notch);
+      c.notch.position.set(B.x, y, B.z); c.notch.rotation.y = B.yaw; c.bark = B.at; c.T = T; g.scene.add(c.notch);
     }
     const f = c.n / need, half = 0.45 + 0.55 * f, tall = 0.1 + 0.2 * f;
     c.notch.children.forEach((m, i) => { m.geometry.dispose(); m.geometry = this.lens(c.bark, i ? 0.014 : 0.008, i ? half * 0.85 : half, i ? tall * 0.4 : tall); });
@@ -263,7 +262,7 @@ export class Tools {
       for (const m of S.members) { if (m.state !== 0) continue; const t = segObb(m.obb, la, lb, 0.02); if (t >= 0 && t < bt) { bt = t; best = { S, m }; } }
     });
     if (best) return !best.m.burn && (SMATS[best.m.mat]?.fuel ?? 0) > 0.05 ? best : null;
-    if (g.env.indoor || g.inCave || f.y > -0.15) return null; // (swung level, it is a weapon: you have to put it down to the ground)
+    if (g.env.indoor || g.inCave || g.inUnder || f.y > -0.15) return null; // (swung level, it is a weapon: you have to put it down to the ground)
     for (let s = 0.6; s < 3.6; s += 0.15) {
       const x = o.x + f.x * s, y = o.y + f.y * s, z = o.z + f.z * s, gy = groundAt(x, z);
       if (y > gy + 0.1) continue;
@@ -310,6 +309,13 @@ export class Tools {
       g.toast('It has the woods now.'); g.tell?.('you put a torch to the woods.', 'fire');
       return false;
     });
+    // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has gone out
+    // of memory: its cut goes with it, not left hanging in the air)
+    if ((this.pollT -= dt) <= 0) {
+      this.pollT = 0.5;
+      for (const [k, c] of this.cuts) if (c.notch && (c.T.m[c.T.o + 15] === 0 || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) { this.dropNotch(c); this.cuts.delete(k); }
+    }
+    if (!this.chipMesh.visible && !this.chips.some((c) => c.on)) return;
     let any = false;
     this.chips.forEach((c, i) => {
       if (c.on) {
@@ -320,7 +326,7 @@ export class Tools {
       any ||= c.on;
       _q.setFromEuler(_e.set(c.r + Math.min(c.t || 0, 0.6) * 14, c.r * 2, 0)); _m.compose(_c.copy(c.p), _q, _s.setScalar(c.on ? c.s : 0)); this.chipMesh.setMatrixAt(i, _m);
     });
-    if (any || this.chipMesh.visible) this.chipMesh.instanceMatrix.needsUpdate = true;
+    this.chipMesh.instanceMatrix.needsUpdate = true;
     this.chipMesh.visible = any;
   }
 }

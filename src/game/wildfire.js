@@ -127,6 +127,17 @@ export class Wildfire {
   // per model: base spread rate R0 (m/s, game-scaled), load (relative), residence time (s), moisture of extinction
   static MODELS = [null, { R0: 1.1, load: 0.35, res: 14, Mx: 0.25 }, { R0: 0.3, load: 1.0, res: 55, Mx: 0.3 },
     { R0: 0.45, load: 1.25, res: 60, Mx: 0.35 }, { R0: 0.5, load: 2.4, res: 95, Mx: 0.4 }, { R0: 0.16, load: 1.5, res: 70, Mx: 0.22 }];
+  // a cured blowdown (game/blowdown.js): tops, limbs and trunks heaped a man's height deep, open to sun and wind
+  static SLASH = { R0: 0.8, load: 5.5, res: 190, Mx: 0.36 };
+  // the model a cell burns by: its own fuel, and whatever has been blown down on it. (one object, written over each call)
+  model(k, t = this.fuel(k)) {
+    const M = Wildfire.MODELS[t || 2], B = this.game.blowdown, d = B ? B.left(k) : 0, O = this._M || (this._M = {});
+    if (d <= 0) { O.R0 = M.R0; O.load = M.load; O.res = M.res; O.Mx = M.Mx; return O; }
+    // (green, it holds a fire back; cured, it carries one)
+    const S = Wildfire.SLASH, c = B.cured(k), w = d * c, g = d * (1 - c);
+    O.R0 = (M.R0 + (S.R0 - M.R0) * w) * (1 - g * 0.6); O.load = M.load + (S.load - M.load) * w; O.res = M.res + (S.res - M.res) * w; O.Mx = M.Mx + (S.Mx - M.Mx) * w;
+    return O;
+  }
   buildFuels() {
     const N = GRID, H = W.H;
     this.fuelType = new Uint8Array(N * N);
@@ -160,12 +171,15 @@ export class Wildfire {
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
     const env = this.game.env;
-    const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowCover * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
+    const base = 0.05 + (1 - (env.dryness ?? 0.6)) * 0.24 + env.weather.rain * 0.25 + env.snowAt(-HALF + ((k % GRID) + 0.5) * CELL, -HALF + (((k / GRID) | 0) + 0.5) * CELL) * 0.35 + (env.dayFactor < 0.3 ? 0.04 : 0) + env.weather.fog * 0.06;
     // the sun itself: litter the light is on dries through the day, and what lies in a ridge's shadow keeps
     // its damp, so a fire works round a mountain with the sun; with the leaves down nothing shades the
     // floor at all, which is why the fire seasons here are the fall and the early spring
     const sun = (env.sunField?.ready ? env.sunField.data[k * 4] / 255 : 1) * env.dayFactor * (1 - env.weather.cloud * 0.7);
-    return Math.max(0.02, base + W.moist[k] * 0.08 + this.north[k] * 0.05 - sun * (0.02 + 0.035 * G.uBare.value));
+    // (blown down: green tops hold their sap a season; cured, up off the wet ground with nothing over them, they
+    // are the first thing in the woods to dry)
+    const B = this.game.blowdown, d = B ? B.left(k) : 0, c = d ? B.cured(k) : 0;
+    return Math.max(0.02, base + W.moist[k] * 0.08 * (1 - d * c) + this.north[k] * 0.05 - sun * (0.02 + 0.035 * Math.max(G.uBare.value, d * c)) + d * (1 - c) * 0.09 - d * c * 0.02);
   }
 
   // a small flame of its own, in the same fire as the front's: n tongues round a point, laid by the caller's size k
@@ -190,11 +204,11 @@ export class Wildfire {
     if (this.state[k] !== 0 && this.state[k] !== 3) return false;
     const t = this.fuel(k);
     if (!t && !force) return false;
-    const M = Wildfire.MODELS[t || 2];
+    const M = this.model(k, t);
     if (!force && this.moisture(k) > M.Mx * 1.05) return false;
     this.state[k] = 1; this.ver++; if (this.prog) this.prog[k] = 0; // (what it took to catch is spent: a greened scar has to be lit afresh)
     const cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
-    this.burning.set(k, { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: M.load / 2.4, model: t || 2, flame: 1 });
+    this.burning.set(k, { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: Math.min(1.6, M.load / 2.4), model: t || 2, load: M.load, slash: M.load > 3, flame: 1 });
     return true;
   }
 
@@ -211,11 +225,11 @@ export class Wildfire {
       const toBurnt = [];
       for (const [k, b] of this.burning) {
         // rain shortens the burn and finally drowns it
-        b.t += step * (1 + rain * 4 + env.snowCover);
+        b.t += step * (1 + rain * 4 + env.snowAt(b.x, b.z));
         if (b.t > b.life) { toBurnt.push(k); continue; }
         if (this.burning.size > 3500) continue;
         const x = k % GRID, y = (k / GRID) | 0;
-        const dens = forestDensity(b.x, b.z);
+        const dens = forestDensity(b.x, b.z) * (1 - (this.game.blowdown?.left(k) || 0) * 0.8); // (a blowdown is a hole in the canopy)
         // wind at flame height: stronger over ridges, sheltered in coves, slowed by the canopy
         const Umid = U * (1 - dens * 0.55) * (0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
         let maxR = 0;
@@ -227,7 +241,7 @@ export class Wildfire {
           if (this.state[q] !== 0 && this.state[q] !== 3) continue;
           const t = this.fuel(q);
           if (!t) continue;
-          const M = Wildfire.MODELS[t];
+          const M = this.model(q, t);
           const mf = Math.max(0, 1 - this.moisture(q) / M.Mx);
           if (mf <= 0) continue;
           const dl = Math.hypot(dx, dy), dist = dl * CELL;
@@ -243,9 +257,9 @@ export class Wildfire {
           if (this.prog[q] >= 1) this.ignite(-HALF + (nx + 0.5) * CELL, -HALF + (ny + 0.5) * CELL, true);
         }
         // fireline intensity (Byram) -> flame length; hot runs torch into the crowns and throw embers
-        const I = Wildfire.MODELS[b.model].load * maxR * 900;
+        const I = b.load * maxR * 900;
         b.flame = Math.min(16, 0.6 + 0.0775 * Math.pow(I, 0.46) * 2.2);
-        b.crown = b.flame > 6 && Umid > 0.8 && (b.model === 3 || b.model === 4 || dens > 0.75);
+        b.crown = b.flame > 6 && Umid > 0.8 && (b.slash || b.model === 3 || b.model === 4 || dens > 0.75);
         if (b.crown) b.flame = Math.min(22, b.flame * 1.6);
         if (b.flame > 4 && U > 0.6 && Math.random() < step * 0.012 * b.flame * U) {
           const d = 15 + Math.random() * U * 30 * b.flame / 4;
@@ -253,7 +267,7 @@ export class Wildfire {
         }
       }
       for (const k of toBurnt) {
-        this.burning.delete(k); this.state[k] = 2; this.ver++;
+        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k);
         this.game.chunks.charCell(k);
       }
     }

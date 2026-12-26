@@ -21,6 +21,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { ClimbSwim } from './game/climbswim.js';
 import { Navigator, dirWord, CLIMB_NAME } from './game/navigation.js';
 import { Nature } from './render/nature.js';
 import { Tracks } from './render/tracks.js';
@@ -33,6 +34,7 @@ import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks } from './world/landmarks.js';
+import { updateUnders } from './world/caverns.js';
 import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
 import { SpatialHash, rockTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
@@ -43,7 +45,13 @@ import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
 import { Slides } from './game/slides.js';
+import { Hunters } from './game/hunters.js';
+import { Train } from './game/train.js';
+import { Beavers } from './game/beavers.js';
+import { Creek } from './game/creek.js';
+import { Runoff } from './game/runoff.js';
 import { Wildfire } from './game/wildfire.js';
+import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
 import { UI, SITE_NAME } from './game/ui.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
@@ -138,7 +146,7 @@ class Game {
     this.colliders = new SpatialHash(8);
     this.rockTops = new SpatialHash(8); // (rocks, stumps and fallen trunks as drawn: ground you stand on, flanks that stop you - world/rocktops.js)
     this.interactables = new SpatialHash(6);
-    this.floors = []; this.indoors = []; this.caves = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
+    this.floors = []; this.indoors = []; this.caves = []; this.unders = []; this.crossings = []; this.shelters = []; this.fireRings = []; this.lightSources = [];
     this.fires = []; this.smokes = []; this.snares = []; this.trail = [];
     this.picked = new Set(); this.harvested = new Set(); this.looted = new Set(); this.discovered = new Set(); this.worn = new Set();
     this.inv = new Inventory();
@@ -154,10 +162,13 @@ class Game {
     this.chunks = new ChunkManager(this);
     this.post.before = (camera) => this.chunks.sync(camera); // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
+    this.climbswim = new ClimbSwim(this);
     this.nature = new Nature(this.scene);
     this.player = new Player(this);
     this.eco = new Ecology(this);
     this.fauna = new Fauna(this);
+    this.train = new Train(this); // the railroad, on its timetable (game/train.js)
+    this.hunters = new Hunters(this); // the bobcat, the fox, the horned owl (game/hunters.js)
     this.aftermath = new Aftermath(this);
     this.structures = new Structures(this); // every building, member by member (world/structure/structure.js)
     this.debris = new Debris(this);         // what falls out of them (game/debris.js)
@@ -168,6 +179,10 @@ class Game {
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
     this.fire = new Wildfire(this);
+    this.beavers = new Beavers(this); // the dams they raise, leave and lose (game/beavers.js)
+    this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
+    this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
+    this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
     this.far = new FarLand(this);
     this.beacons = new Beacons(this);
     this.ui = new UI(this);
@@ -214,13 +229,13 @@ class Game {
     w.addEventListener('error', (e) => console.error('worker failed:', e.message || e.type, e.filename || '', e.lineno || '')); // (a module worker that fails to load says nothing otherwise)
     w.onmessage = (e) => {
       if (e.data.type === 'progress') ld.textContent = `${e.data.label}… ${Math.round(e.data.p * 100)}%`;
-      else if (e.data.type === 'done') { w.terminate(); this.onWorld(e.data.world); }
+      else if (e.data.type === 'done') { w.terminate(); this.onWorld(e.data.world, e.data.recv); }
     };
     w.postMessage({ seed });
   }
 
-  onWorld(world) {
-    initWorld(world);
+  onWorld(world, recv) {
+    initWorld(world); G.uStrike.value.set(Math.cos(WG.GEO.strike), Math.sin(WG.GEO.strike));
     this.seed = world.seed;
     this.chunks.init(world);
     this.nav.init();
@@ -238,7 +253,12 @@ class Game {
     }
     this.env.sunField.init();
     this.fire.buildFuels(); // (now, while the world is being made: the first time anything burns is no time to work out the whole range's fuels)
+    this.blowdown.old();
+    this.runoff.init(recv);
     this.far.init();
+    this.env.snow.init(this.env);
+    this.creek.init();
+    this.beavers.init(); this.hunters.init(); this.train.init();
     this.beacons.init();
     this.work.init();
     this.folk.init();
@@ -329,6 +349,7 @@ class Game {
   setFly(on) {
     const P = this.player;
     if (on && !this.fly) {
+      this.dropLook();
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
@@ -425,11 +446,31 @@ class Game {
     this.applyQuality();
   }
 
+  // Under the ground: the first look at a mine, water on the rise round your feet, a roof the water has met, and the
+  // air that lies in a mine's low dead ends (blackdamp: a flame dies in it before you do)
+  underTick(dt) {
+    const I = this.inUnder, P = this.player, w = I ? I.cave.water(P.pos.x, P.pos.z) : null, S = (this.under ||= { bad: 0, warn: 0, rise: 0 });
+    if (!I) { S.bad = Math.max(0, S.bad - dt * 2); S.rise = 0; return; }
+    const U = I.cave;
+    if (U.kind === 'mine' && I.u > 1.5 && !U.seen) { U.seen = true; this.toast('An old drift mine. Timber and rust and dripping water. The rails run back to the daylight.'); }
+    if (w && U.stream && U.rise > 0.35 && !S.rise) { S.rise = 1; this.toast('The stream in here is up, and brown, and coming up yet. Get out while there is floor to walk on.'); }
+    else if (w && !U.stream && U.kind !== 'mine' && U.rise > 0.5 && !S.rise) { S.rise = 1; this.toast('The water has come up the passage since the rain. What was floor is under it.'); }
+    if (w && w.level > I.ceil - 0.35 && !this.godMode) { P.hurt(dt * 14, 'drown'); P.stats.stamina = Math.max(0, P.stats.stamina - dt * 20); } // (no air left between the water and the roof)
+    if (I.bad > 0.5) {
+      S.bad += dt;
+      if (S.bad > 2.5 && S.warn < 1) { S.warn = 1; this.toast(P.lightLevel ? 'The flame draws down to a blue bead. The air is bad in here.' : 'Your breath comes short. The air is dead in here.'); }
+      if (S.bad > 7) { if (P.torchLit) { P.torchLit = false; this.audio.hiss(); this.toast('The light goes out as if it had been pinched. Blackdamp. Get back the way you came.'); } if (P.lanternLit) { P.useLantern = false; this.toast('The lantern dies. Blackdamp. Get back the way you came.'); } }
+      if (S.bad > 14 && !this.godMode) { P.stats.stamina = Math.max(0, P.stats.stamina - dt * 14); P.hurt(dt * 3.5, 'blackdamp'); }
+    } else { S.bad = Math.max(0, S.bad - dt * 2); if (S.bad === 0) S.warn = 0; }
+    if (U.kind === 'mine' && Math.random() < dt * 0.05) this.audio.creak?.(); // (the timber, taking the weight)
+  }
   // ===================================================================== world queries
   groundY(x, z) { return groundAt(x, z); }
   // inside a cave passage (and at its height), the floor is the cave floor, not the hill above
   caveAt(x, z, y = 1e9) {
+    for (const U of this.unders) { const q = U.query(x, z, y); if (q) return q; }
     for (const C of this.caves) {
+      if (C.under) continue;
       const dx = x - C.x, dz = z - C.z, u = dx * C.ux + dz * C.uz;
       if (u < C.u0 - 0.5 || u > C.len) continue;
       const v = dx * C.vx + dz * C.vz - C.bend(u);
@@ -441,7 +482,7 @@ class Game {
   }
   surfaceInfo(x, z, y = 1e9) {
     if (this.boat?.aboard && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.boat.deckY, onFloor: true, boat: true }; // (you are sitting in it)
-    const cv = this.caves.length ? this.caveAt(x, z, y) : null;
+    const cv = this.caves.length || this.unders.length ? this.caveAt(x, z, y) : null;
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
     let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
     // ice thick enough to hold you is ground; where it has broken, it isn't
@@ -485,6 +526,8 @@ class Game {
     return { kind: 'salvage', x: p.x, y: p.y, z: p.z, r: 1, S: best.S, m: best.m, label: best.m.kind === 'floor' ? 'Pry up a floorboard' : best.m.kind === 'roofing' ? 'Pull off loose shakes' : 'Pry a board loose' };
   }
   waterAt(x, z) { return waterAt(x, z); }
+  // the water where you are: under the hill it is the cave's or the mine's own, not a creek's running over the top
+  waterHere(x, z, y) { const cv = this.unders.length ? this.caveAt(x, z, y) : null; return cv?.cave.water && cv.u > 0 ? cv.cave.water(x, z) : waterAt(x, z); }
   canopyAt(x, z) { return forestDensity(x, z); }
   nearRiver(x, z) { return nearestWaterDist(x, z); }
   safeRadiusAt(x, z) { for (const f of this.fires) if (f.burn > 0 && Math.hypot(x - f.x, z - f.z) < f.r) return f.r; return 0; }
@@ -499,7 +542,7 @@ class Game {
 
   // ===================================================================== game flow
   newGame() {
-    this.snakes.fromJSON(null);
+    this.snakes.fromJSON(null); this.train.fromJSON(null);
     const rnd = mulberry32(this.seed + 5);
     // what you happen to have on you is part of the challenge
     this.inv.add('matches', 3 + Math.floor(rnd() * 5));
@@ -516,7 +559,7 @@ class Game {
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
     this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
-    { const dens = this.caves.filter((c) => !c.tunnel); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
+    { const dens = this.caves.filter((c) => c.under); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
     this.story = []; this.tell(`you woke by a dead fire, ${this.season === 'winter' ? 'in the snow' : 'in the ' + this.season}, deep in the mountains.`, 'begin');
     this.save(true);
@@ -540,7 +583,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead';
+    this.state = 'dead'; this.climbswim.hide();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }
@@ -612,7 +655,7 @@ class Game {
 
   // ===================================================================== reading the country
   // Looking out. Q takes you up: a tall conifer you stand at is climbed for real (the eye goes up the trunk, and it
-  // sways in the wind up there); anywhere else you straighten up where you stand. Up there you look about as you
+  // sways in the wind up there), hand over hand (game/climbswim.js); anywhere else you straighten up where you stand. Up there you look about as you
   // please, and what you look at goes on your map (Navigator.gaze), named as your eye crosses it. Q again, or a
   // step, brings you down (a wet limb may snap on the way).
   lookOut(fromTower = false) {
@@ -630,6 +673,7 @@ class Game {
     }
     const lift = tree ? Math.max(4, Math.min(34, tree.h - 2.5) - (P.eyeH ?? P.height)) : 0; // (up to where the crown thins: over the cove forest's 25 m, if the tree is a big one)
     this.look = { t: 0, phase: 'up', tree, lift, up: 0, named: new Set(), cells: 0, said: 0, sway: 0 };
+    if (tree) this.climbswim.start(tree, lift);
     // straightened up in close woods: nothing to see but the next trunk; say so, and what you might climb
     if (!tree && !fromTower && (this.nav.canopy?.[cellIndexOf(P.pos.x, P.pos.z)] || 0) > 8) {
       const c = this.nav.nearestClimb(P.pos, 45);
@@ -672,26 +716,33 @@ class Game {
     const L = this.look; if (!L || L.phase === 'down') return;
     L.phase = 'down'; L.t = 0;
   }
+  // done with at once, wherever you had got to: set down somewhere else, taken off flying, the tree gone from under you
+  dropLook() {
+    if (!this.look) return;
+    this.climbswim.endClimb(); this.look = null; G.uHideR.value = 0;
+    const P = this.player; P.liftY = P.swayX = P.swayZ = 0;
+  }
   updateLook(dt) {
     const L = this.look, P = this.player, hb = this.hotbar;
+    if (L.tree && !L.tree.r) { this.dropLook(); this.toast('The tree goes from under you.'); return; } // (blown down, or gone with the hillside: aftermath.js, slides.js)
     L.t += dt;
-    const climbT = L.tree ? 2.2 : 0.3;
-    if (L.phase === 'up') { L.up = Math.min(1, L.t / climbT); if (L.up >= 1) { L.phase = 'top'; L.t = 0; } }
+    const CS = L.tree ? this.climbswim : null;
+    if (CS) CS.step(L, dt);
+    if (L.phase === 'up') { if (!CS) L.up = Math.min(1, L.t / 0.3); if (L.up >= 1) { L.phase = 'top'; L.t = 0; } }
     else if (L.phase === 'down') {
-      L.up = Math.max(0, 1 - L.t / climbT);
+      if (!CS) L.up = Math.max(0, 1 - L.t / 0.3);
       if (L.up <= 0) {
-        this.look = null; P.liftY = 0; G.uHideR.value = 0;
+        this.dropLook();
         if (L.tree && (G.uWet.value > 0.3 || this.env.weather.wind > 0.7) && Math.random() < 0.25) { P.hurt(12, 'fall'); this.toast('A wet limb snaps on the way down. You land hard.'); }
         else if (L.cells > 0) this.toast(L.cells * WG.CELL * WG.CELL / 1e6 < 0.005 ? 'Nothing new from up there.' : `You fix the lie of the land in your head (${(L.cells * WG.CELL * WG.CELL / 1e6).toFixed(2)} km² on your map).`);
         return;
       }
     }
-    // the eye: up the trunk, eased, and swaying with the gusts once it is up there
-    const e = L.up * L.up * (3 - 2 * L.up);
+    // the eye: swaying with the gusts once it is up there (and up the trunk by the hands: CS.step, above)
     L.sway += dt * (0.9 + this.env.weather.wind * 1.4);
-    const sw = L.tree ? e * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
-    P.liftY = L.lift * e; P.swayX = Math.sin(L.sway) * sw; P.swayZ = Math.cos(L.sway * 0.83) * sw * 0.6;
-    if (L.tree) G.uHideR.value = 16 * e; // (up in the crown you see past the limbs about you and the crowns at arm's length: they are under you)
+    const sw = CS ? (1 - L.held) * clamp(L.up * 4 - 3, 0, 1) * (0.08 + this.env.weather.wind * 0.35) * (1 + (this.env.gust || 0)) : 0;
+    if (!CS) P.liftY = P.swayX = P.swayZ = 0;
+    P.swayX += Math.sin(L.sway) * sw; P.swayZ += Math.cos(L.sway * 0.83) * sw * 0.6;
     if (L.phase !== 'top') return;
     if (!L.fixed && L.t > 1.5 && L.cells > 20) { L.fixed = true; this.fixHere(); } // (from up here you can place yourself among what you know)
     // a step, a jump or the light going out brings you down
@@ -739,22 +790,24 @@ class Game {
     this.waterFocus = null;
     if (!best && !P.swimming) {
       const ax = P.pos.x - Math.sin(P.yaw) * 1.8, az = P.pos.z - Math.cos(P.yaw) * 1.8;
-      const w = waterAt(ax, az);
-      if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
-      else if (P.crouch && G.uSnow.value > 0.25 && P.pos.y > G.uSnowLine.value && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
+      const cw = this.inUnder?.cave.water(ax, az), w = this.inUnder ? cw : waterAt(ax, az);
+      if (cw && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = cw.mine ? { kind: 'mine', risk: 0.5, stain: 1, text: 'Mine water, orange and sour as pennies.' } : cw.flood ? { kind: 'flood', risk: 0.2, text: 'Brown floodwater, down through the sinkholes from everything above.' } : { kind: 'spring', risk: 0, text: 'Water straight out of the rock: so cold it aches, and clean.' }; }
+      else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
+      else if (P.crouch && !this.inUnder && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     const hint = !this.waterFocus && !this.look && !this.fly && (!best || best.kind === 'resin' || best.kind === 'bark') ? this.tools.hint() : '';
-    if (hint) { this.ui.prompt(hint, 'CLICK'); return; }
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.boat.aboard ? this.nav.climbableTree(P.pos) : null;
-    if (climb) { this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 }); this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
+    if (climb) this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 });
+    if (hint) { this.ui.prompt(hint + (climb ? ' · Q to climb it' : ''), 'CLICK'); return; }
+    if (climb) { this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
-    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+    this.ui.prompt(this.boat.aboard ? this.boat.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
   labelFor(o) {
     const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o); if (wl != null) return wl;
     switch (o.kind) {
-      case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
+      case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone (' + WG.rockName(o.x, o.z) + ')', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
       case 'resin': return 'Cut boughs and scrape pitch';
       case 'bark': return 'Peel birch bark (tinder)';
       case 'deadwood': return 'Break off dry wood';
@@ -824,7 +877,8 @@ class Game {
         this.toast('A trapper\'s pencil map of these hollows: the creeks, a trail, an X by a spring. You fix it in your head.');
         break;
       }
-      case 'flag': this.win(); break;
+      case 'flag': this.train.putOut(); break;
+      case 'board': this.train.board(); break;
       case 'salvage': {
         // a board off the old place for the fire: dry if a roof kept it; and what it held may come with it
         const { S, m } = o, n = Math.max(1, Math.min(5, Math.round(m.mass / 6))), dry = m.layer !== 'outer' && m.kind !== 'roofing';
@@ -897,11 +951,11 @@ class Game {
   // a rock house. A fire kept up through a wet night is one somebody fed, or built where it was dry.
   weatherFire(f, dt) {
     if (f.burn <= 0 || f === this.titleFire) return;
-    const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = waterAt(f.x, f.z);
+    const P = this.player.pos, near = Math.hypot(f.x - P.x, f.z - P.z) < 40, w = this.waterHere(f.x, f.z, f.y);
     if (w && w.level > f.y + 0.1) { f.burn = 0; if (near && !f.folk) this.toast('Floodwater swamps your fire.'); return; }
     const rain = this.env.weather.rain;
     if (rain < 0.2 || f.folk) return; // (other people know where to build one)
-    if (this.work.covered(f.x, f.z)) return;
+    if (this.work.covered(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return;
     f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
     if (f.burn <= 0) { f.burn = 0; if (near) { this.toast(this.sleeping ? 'The rain has beaten your fire out while you slept.' : 'The rain has beaten your fire out.'); this.learn('rainfire'); } }
   }
@@ -951,8 +1005,9 @@ class Game {
         if (room ? R2 === room && this.inside([{ ...room, hx: room.hx - 0.3, hz: room.hz - 0.3 }], fx, fz) : !R2) break;
       }
       const fy = this.surfaceInfo(fx, fz, P.pos.y + 0.3).ground; // (the floor it is built on, not the ground under the house)
-      const w = waterAt(fx, fz);
-      if (w && w.level > height(fx, fz) - 0.1) { this.toast('Not in the water.'); return; }
+      if (this.inUnder && !(this.caveAt(fx, fz, P.pos.y)?.wall > 0.4)) { this.toast('Not against the rock. Turn into the open.'); return; }
+      const w = this.waterHere(fx, fz, P.pos.y);
+      if (w && w.level > (this.inUnder ? fy : height(fx, fz)) - 0.1) { this.toast('Not in the water.'); return; }
       const how = id === 'bowdrill' ? 'drill' : this.ignition();
       if (!how) { this.toast('You have nothing to light it with.' + (this.inv.has('cordage') && this.inv.count('sticks') >= 6 ? ' You could try a bow drill (TAB), if the wood is dry.' : this.inv.has('chert') && !this.inv.has('charcloth') ? ' The chert wants char cloth to catch its spark: a rag baked in a can at a fire.' : '')); return; }
       const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
@@ -1042,7 +1097,7 @@ class Game {
   // does the ground here take a print? snow lying on open ground, or the mud and sand by the water
   printable(x, z, y) {
     if (this.inCave) return false;
-    if ((this.env.snowCover || 0) > 0.25 && y > (this.env.snowLineY ?? 1e9)) return true;
+    if (this.env.snowAt(x, z) > 0.25) return true;
     const info = this._pi || (this._pi = {});
     sample(x, z, info);
     return info.bar > 0.25 || (info.wet > 0.35 && info.riverD > -0.2 && info.riverD < 3);
@@ -1064,7 +1119,7 @@ class Game {
   glanceAt(at) {
     const P = this.player, p = at.pos || at;
     if (this.settings.glance === false || this.state !== 'playing' || this.glance || this.ui.mode) return false;
-    if (P.swimming || P.slide || P.hurtT > 0.2 || Math.hypot(P.vel.x, P.vel.z) > 4.5 || this.boat?.roughNow || this.fly) return false;
+    if (P.swimming || P.slide || P.hurtT > 0.2 || Math.hypot(P.vel.x, P.vel.z) > 4.5 || this.boat?.roughNow || this.fly || this.climbswim.busy) return false;
     const x = p.x, z = p.z, y = p.y ?? (groundAt(x, z) + 0.6);
     const ex = this.camera.position.x, ey = this.camera.position.y, ez = this.camera.position.z, d = Math.hypot(x - ex, z - ez);
     if (d < 1.4 || d > 2500) return false;
@@ -1141,7 +1196,7 @@ class Game {
   }
   toggleTorch() {
     const P = this.player;
-    if (P.lanternLit && this.hotbar.held === 'torch' && P.stats.fuel > 0) { P.useLantern = false; P.torchLit = true; this.toast('You light the torch at the lantern, and put the lantern out.'); this.audio.ignite(); return; }
+    if (P.lanternLit && !P.torchLit && !P.swimming && this.hotbar.held === 'torch' && P.stats.fuel > 0) { P.useLantern = false; P.torchLit = true; this.toast('You light the torch at the lantern, and put the lantern out.'); this.audio.ignite(); return; }
     if (P.useLantern && this.inv.has('lantern')) { P.useLantern = false; this.toast('Lantern out.'); return; }
     if (P.torchLit) { P.torchLit = false; this.toast('You snuff the torch.'); this.audio.hiss(); return; }
     if (P.swimming) return;
@@ -1198,7 +1253,7 @@ class Game {
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
         for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); }
-        this.fire.update(dt);
+        this.fire.update(dt); this.runoff.update(dt); this.creek.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
@@ -1206,6 +1261,10 @@ class Game {
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
+        if ((woke = this.blowdown.update(dt))) break;
+        if ((woke = this.beavers.update(dt))) break;
+        this.hunters.update(dt);
+        if ((woke = this.train.update(dt))) break;
       }
       this.sleeping = false;
       this.audio.ready = wasReady;
@@ -1295,11 +1354,15 @@ class Game {
   // are down by a small creek in a hollow, you hear it coming (not before it is so)
   watchFlood() {
     const F = W.flood, P = this.player.pos, D = this.dir;
-    const rise = F.fast - (D.lastFast ?? F.fast); D.lastFast = F.fast;
-    if (rise > 0.08 && F.fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
+    // (the creek nearest you: under a burn it answers sooner, and harder)
+    const r = WG.riverRaw(P.x, P.z), Q = r.d < 60 ? this.runoff.at(r.ri, r.i) : { fast: F.fast, b: 0, ash: 0 }, fast = Q.fast;
+    const rise = D.lastRi === r.ri ? fast - (D.lastFast ?? fast) : 0; D.lastFast = fast; D.lastRi = r.ri;
+    if (rise > 0.08 && fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
       D.floodT = this.time; this.audio.roar(); this.moment('flood');
-      this.toast('A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
-      this.tell('the creek came down the hollow in a brown flood.', 'flood');
+      const black = Q.b > 0.3 && Q.ash > 0.2;
+      this.toast(black ? 'A roar comes down off the burn, and the creek is rising black with ash. Get up out of the bottom!' : 'A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
+      this.tell(black ? 'the creek came down off the burn in a black flood.' : 'the creek came down the hollow in a brown flood.', 'flood');
+      if (black) this.learn('burnflood');
     }
   }
   fireEvent(ev) {
@@ -1360,11 +1423,11 @@ class Game {
     for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k); else if (this.fire.state[k] === 3) burnt.push(-k - 1); // (negative: greened over)
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
-      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), slides: this.slides.toJSON(),
+      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
-    d.eco = this.eco.toJSON();
+    d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
@@ -1388,7 +1451,7 @@ class Game {
     d.worn.forEach((k) => this.worn.add(k));
     Object.assign(P.stats, d.stats); // (as you were: a rest that left you weak leaves you weak)
     this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
-    this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
+    if (d.snowMap) this.env.snow.fromJSON(d.snowMap); else this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
@@ -1399,12 +1462,19 @@ class Game {
     const openIds = Array.isArray(d.doors) ? new Set(d.doors) : null;
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = openIds ? openIds.has(D.id) : d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
+    // (under the ground when it was kept: set down in there, not on the hill over it; and if there is rock there now, a
+    // walk kept before the caves were dug as they are, at the nearest mouth)
+    if (d.pos[1] < this.groundY(d.pos[0], d.pos[2]) - 1.2) {
+      const q = this.caveAt(d.pos[0], d.pos[2], d.pos[1] + 0.2);
+      if (q) P.pos.y = q.floor + 0.02;
+      else { let U = null, b = 90; for (const u of this.unders) { const r = Math.hypot(u.x - d.pos[0], u.z - d.pos[2]); if (r < b) { b = r; U = u; } } if (U) { const [x, z] = U.P(-3); P.spawn(x, z, d.yaw); } }
+    }
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
-    this.eco.fromJSON(d.eco);
+    this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
     for (const o of d.snares || []) this.setSnare(o);
@@ -1575,7 +1645,9 @@ class Game {
     }
     this.hotbar.update(dt); this.tools.update(dt);
 
-    const cv = this.caves.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
+    const cv = this.caves.length || this.unders.length ? this.caveAt(P.pos.x, P.pos.z, P.pos.y) : null;
+    this.inUnder = cv && cv.cave.water && cv.u > -0.6 ? cv : null; this.env.dayIn = this.inUnder ? this.inUnder.cave.dayAt(cv.u) : cv && cv.u > 4 ? 0 : 1;
+    updateUnders(this.unders, P.pos); this.underTick(dt);
     this.inCave = cv && cv.u > 1.5 ? cv : null;
     this.env.underground = !!(cv && cv.u > 4);
     this.env.indoor = this.roofedAt(P.pos.x, P.pos.z) || !!this.inCave; // (in a room with its roof still over you: a hole lets the weather in)
@@ -1587,13 +1659,14 @@ class Game {
     this.nature.cam = this.camera; this.nature.temp = this.inCave ? 12 : this.env.tempAt(P.pos.y);
     this.nature.lit = this.player.lightLevel;
     this.nature.update(dt, this.env, this.env.indoor, this.caves, this.player.pos);
-    this.tracks.update(dt, this.env);
+    this.tracks.update(dt, this.env, this.env.snowAt(this.player.pos.x, this.player.pos.z));
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + W.flood.slow * 0.8 - (W.drought || 0) * 0.7; for (const sp of this.spinners) { sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, W.flood.fast + W.flood.slow, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); P.update(dt, inp); this.boat.late(); }
+    this.climbswim.update(dt);
     this.powers.update(dt); this.powers.tickFlood(dt);
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);
     if (moved < 5) this.distanceWalked += moved;
@@ -1607,8 +1680,9 @@ class Game {
     this.eco.update(dt);
     this.birds.update(dt);
     this.snakes.update(dt);
-    this.fauna.update(dt);
+    this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.aftermath.update(dt);
+    this.blowdown.update(dt); this.beavers.update(dt);
     this.structures.update(dt);
     this.collapse.update(dt);
     this.floodWreck.update(dt);
@@ -1618,7 +1692,7 @@ class Game {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
-    this.fire.update(dt);
+    this.fire.update(dt); this.runoff.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
@@ -1664,7 +1738,6 @@ class Game {
     const day = this.env.dayFactor > 0.5;
     if (day && this.env.season !== 'winter') { if (Math.random() < 0.5) this.audio.crow(); else this.audio.woodpecker(); }
     else if (day) this.audio.crow();
-    else if (Math.random() < 0.15) this.audio.bobcat();
   }
 
   // how far to still water: ponds, millponds, beaver ponds, flooded quarries (frogs live there)
@@ -1672,6 +1745,7 @@ class Game {
     if (!this._still) {
       this._still = [];
       for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
+      for (const P of this.beavers.dams) if (P.S && P.up > 0.3) this._still.push([P.x - P.dx * 12, P.z - P.dz * 12]);
       for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % 512) + 0.5) * 8; sz += -HALF + (((c / 512) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
       for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
     }
@@ -1685,7 +1759,7 @@ class Game {
     return {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
-      riverDist: Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: W.flood.fast * 0.5 + W.flood.slow,
+      riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
@@ -1760,7 +1834,7 @@ class Game {
     else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
     else if (this.fire.nearest < 80 && Math.random() < dt * 0.15) this.audio.cough();
     if (P.swimming) {
-      const w = waterAt(P.pos.x, P.pos.z);
+      const w = this.waterHere(P.pos.x, P.pos.z, P.pos.y);
       if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
     }
 
@@ -1830,7 +1904,7 @@ class Game {
     // smoke from a wildfire drifts and settles into the hollows
     const smoke = this.fire.active ? clamp(1 - this.fire.nearest / 600, 0, 1) * clamp(this.fire.burning.size / 40, 0.2, 1) : 0;
     const target = clamp(0.12 + dawn * 0.6 + calmClear * nightish * 1.1 + humid * 0.35 + env.weather.fog * 2.2 + (env.isNight ? 0.15 : 0) + (env.season === 'autumn' ? 0.15 : 0) + smoke * 1.8, 0, 3.5);
-    u.uMist.value += (target - u.uMist.value) * 0.01;
+    u.uMist.value += (target - u.uMist.value) * 0.01; if (env.underground) u.uMist.value = 0; // (none of it gets in here; it gathers again as you come out)
     u.uMistY.value = W.lo + 22 + humid * 25 + env.weather.fog * 60 + smoke * 120 - calmClear * nightish * 6;
     // cloud on the ridges: moist air ahead of a front, in the rain, and for a while after it
     const ph = env.syn?.phase, wet = clamp(env.weather.cloud * 1.2 - 0.5, 0, 1) * (0.4 + 0.6 * Math.max(humid, env.weather.rain, ph === 'warmfront' || ph === 'prefront' ? 0.8 : 0));

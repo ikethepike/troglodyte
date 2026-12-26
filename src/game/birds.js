@@ -247,7 +247,7 @@ export class Birds {
         for (let s = 0; s < 8; s++) {
           const px = x + Math.cos(a + 2) * s * 1.5, pz = z + Math.sin(a + 2) * s * 1.5, w = waterAt(px, pz); if (!w) continue;
           const dep = w.level - groundAt(px, pz);
-          if (dep > 0.08 && dep < 0.4 && (w.lake ? 0 : w.vel ?? w.speed - 0.5) < 0.6) { R.state = 'stand'; R.x = px; R.z = pz; R.y = w.level - dep; R.yaw = Math.random() * TAU; R.dx = w.fx || Math.cos(a); R.dz = w.fz || Math.sin(a); i = 99; break; }
+          if (dep > 0.08 && dep < 0.4 && (w.lake ? 0 : w.vel ?? w.speed - 0.5) < 0.6 && g.creek.thick(px, pz) > 0.3 + Math.random() * 0.4) { R.state = 'stand'; R.x = px; R.z = pz; R.y = w.level - dep; R.yaw = Math.random() * TAU; R.dx = w.fx || Math.cos(a); R.dz = w.fz || Math.sin(a); i = 99; break; }
         }
       }
     } else if (R.state === 'stand') {

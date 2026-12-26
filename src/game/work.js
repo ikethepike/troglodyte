@@ -179,7 +179,7 @@ export class Work {
     if (this.acc < 1) return;
     const el = this.acc, env = g.env, Wd = env.weather, days = el / DAY_SECONDS; this.acc = 0;
     // --- the wood on the ground: an hour's rain soaks it; it dries over a day or so of sun and wind
-    const raining = Wd.rain > 0.08 && !env.precipSnow, melt = env.snowCover > 0.2 && env.valleyTemp > 1 ? 0.5 : 0;
+    const raining = Wd.rain > 0.08 && !env.precipSnow, melt = env.snowAt(g.player.pos.x, g.player.pos.z) > 0.2 && env.valleyTemp > 1 ? 0.5 : 0;
     if (raining) this.damp = Math.min(1, this.damp + el / (DAY_SECONDS / 24) * Wd.rain * 1.2);
     else this.damp = Math.max(melt, this.damp - days * (0.45 + env.dayFactor * (1 - Wd.cloud) * 0.9 + Wd.wind * 0.6 + (env.dryness ?? 0.5) * 0.4));
     this.carry(el);

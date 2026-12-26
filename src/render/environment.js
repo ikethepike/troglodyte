@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { G, CLOUD_GLSL } from './materials.js';
+import { SnowField } from './snowfield.js';
 import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
 import { W } from '../world/worldgen.js';
@@ -191,7 +192,6 @@ export class Environment {
     this.S = { ...SEASONS.autumn }; this.year = 2.5;
     this.front = 0;          // slow temperature swing from passing weather fronts (°C)
     this.rainAccum = 0;
-    this.snowCover = 0;
     this.dryness = 0.6;
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x443322, 1);
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -209,7 +209,7 @@ export class Environment {
       uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uDusk: { value: 0 }, uCirrus: { value: 0 }, uHalo: { value: 0 }, uBow: { value: 0 },
       uCloudK: G.uCloudK, uCloudAlt: G.uCloudAlt,
     };
-    this.sunField = new SunField();
+    this.sunField = new SunField(); this.snow = new SnowField(); this.snow.env = this;
     this.lightDir = new THREE.Vector3(0.3, 0.8, 0.3);
     this.shadowReach = 0; this.shadowEvery = 2; this.shadowTick = 0;
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 12),
@@ -351,6 +351,12 @@ export class Environment {
     return this.S.mean + diurnal + this.front - W_.rain * 2 - W_.storm * 2 - W_.cloud * (this.dayFactor > 0.5 ? 2 : -1.5) - (y - lo) * 0.012 - inversion;
   }
   get valleyTemp() { return this.tempAt(W ? W.lo : 0); }
+  // how much of the range lies under snow (0..1); set, it is laid as a winter leaves it. At a place: snowAt (0..1),
+  // and how deep, snowDepth (1 = 40 cm)
+  get snowCover() { return this.snow.mean; }
+  set snowCover(v) { this.snow.seed(v); }
+  snowAt(x, z) { return Math.min(1, this.snow.at(x, z)); }
+  snowDepth(x, z) { return this.snow.at(x, z); }
   get snowing() { return this.weather.rain > 0.05 && this.precipSnow; }
 
   setWeatherTarget(kind) {
@@ -473,18 +479,14 @@ export class Environment {
     // and the ground is still below freezing (warm-front overrunning in winter)
     this.precipSnow = tp < 0.8 && !(this.syn?.phase === 'warmfront' && tp > -3.5 && this.season === 'winter' && (this.syn.strength ?? 0) > 0.75);
     const snowing = this.precipSnow && W_.rain > 0.05;
-    if (snowing) this.snowCover = Math.min(1, this.snowCover + W_.rain * dt / 160);
     const tv = this.valleyTemp;
-    if (tv > 1.5) this.snowCover = Math.max(0, this.snowCover - (tv - 1.5) * dt / 1400);
-    G.uSnow.value = this.snowCover;
+    this.snow.update(dt); // (each place its own: snowfield.js)
     // ice: grows with freezing degree-time, melts with warmth and rain (cm on still water)
     const ice = this.ice ?? 0;
     if (tv < 0) this.ice = Math.min(40, ice - tv * dt * 0.0006);
     else this.ice = Math.max(0, ice - (tv * 0.0012 + W_.rain * 0.002) * dt);
     G.uIce.value = this.ice / 10;
     W.ice = this.ice;
-    G.uSnowLine.value = (W ? W.lo : 0) + (tv - 0.5) / 0.012;
-    this.snowLineY = G.uSnowLine.value - 30;
     G.uWet.value += ((W_.rain > 0.1 && !snowing ? W_.rain : 0) - G.uWet.value) * dt * 0.05;
     // freezing rain: rain falling through a warm layer aloft onto ground below freezing glazes
     // everything it touches (the classic Appalachian ice storm). It breaks limbs and coats the ground.
@@ -499,18 +501,22 @@ export class Environment {
     if (freezing && this.glaze > 0.25 && Math.random() < dt * 0.04 * this.glaze) this.game.audio?.crash?.(); // limbs letting go in the woods
 
     // water: rain soaks in, then the rivers come up; snowmelt adds to it
-    const melt = tv > 2 ? this.snowCover * 0.3 : 0;
-    this.rainAccum = this.rainAccum * Math.exp(-dt / 700) + ((snowing ? 0.15 : 1) * W_.rain + melt) * dt / 60;
+    // (what falls as snow stays where it is till it melts; a warm rain on a deep pack is the worst flood of the year)
+    const melt = Math.min(0.7, this.snow.melt * 110), rained = W_.rain * (1 - this.snow.share * 0.9);
+    this.rainAccum = this.rainAccum * Math.exp(-dt / 700) + (rained + melt) * dt / 60;
     // runoff: soil saturates as rain accumulates; excess drains through a fast (headwater, ~2 min)
     // and a slow (mainstem, ~20 min) reservoir — small creeks flash, big rivers swell late and stay up
     const F = W.flood;
-    const runoff = Math.max(0, (snowing ? 0.15 : 1) * W_.rain + melt) * smoothstep(0.6, 3.5, this.rainAccum);
+    const runoff = Math.max(0, rained + melt) * smoothstep(0.6, 3.5, this.rainAccum);
     F.fast += (runoff * 1.1 - F.fast) * dt / 110 + (F.surge || 0) * dt;
+    // (and off ground a fire has baked, or a slide has skinned: nearly all of it, almost at once; game/runoff.js)
+    const offBare = Math.max(0, rained + melt * 1.5) * smoothstep(0.05, 0.9, this.rainAccum) * 1.9;
+    F.bare = clamp(Math.max(F.fast, (F.bare || 0) + (offBare - (F.bare || 0)) * dt / (offBare > (F.bare || 0) ? 55 : 110) + (F.surge || 0) * dt), 0, 1.4);
     F.surge = Math.max(0, (F.surge || 0) - dt * 0.02);
     F.slow += (F.fast * 0.9 - F.slow) * dt / 1100;
     F.fast = clamp(F.fast, 0, 1.4); F.slow = clamp(F.slow, 0, 1.2);
     G.uFlood.value = F.slow;
-    G.uFlash.value = F.fast;
+    G.uFlash.value = F.fast; F.bare = Math.max(F.bare, F.fast); G.uFlashB.value = F.bare;
     this.dryness = clamp(S_DRY(this) - this.rainAccum * 0.18 - this.snowCover, 0.05, 1);
     // a dry spell in the warm months: the small creeks shrink back to their stones
     const drought = (this.season === 'summer' || this.season === 'autumn') ? clamp((this.dryness - 0.65) * 3, 0, 1) * (1 - clamp(this.rainAccum, 0, 1)) : 0;
@@ -705,7 +711,8 @@ export class Environment {
     // the light about, for the shaders that light themselves (waterfalls), and the torch
     const tl = player.torchLight;
     G.uTorchP.value.set(tl ? tl.position.x : 0, tl ? tl.position.y : 0, tl ? tl.position.z : 0, tl && tl.visible !== false ? Math.min(1, tl.intensity / 20) : 0);
-    if (this.underground) {
+    const dayIn = this.dayIn ?? 1; // (what of the day reaches where you stand, inside a hill)
+    if (this.underground && dayIn < 0.02) {
       G.uAmb.value = 0;
       this.hemi.intensity = 0.0;
       this.sun.intensity = 0;
@@ -717,8 +724,8 @@ export class Environment {
       return;
     }
     this.sky.visible = true;
-    this.rain.visible = W.rain > 0.02 && !this.precipSnow;
-    this.snowPts.visible = W.rain > 0.02 && this.precipSnow;
+    this.rain.visible = W.rain > 0.02 && !this.precipSnow && !this.underground;
+    this.snowPts.visible = W.rain > 0.02 && this.precipSnow && !this.underground;
 
     const dayCol = new THREE.Color(1.0, 0.86, 0.66), duskCol = new THREE.Color(1.0, 0.45, 0.16), moonCol = new THREE.Color(0.78, 0.72, 0.62);
     const sunCol = dayCol.clone().lerp(duskCol, clamp(dusk, 0, 1));
@@ -749,6 +756,8 @@ export class Environment {
     if (this.game.post) { const wb = this.game.post.uniforms.uWB.value, k = clamp(day - clamp(dusk, 0, 1), 0, 1) * 0.45; wb.set(lerp(1, 1 / 1.0, k), lerp(1, 1 / 0.86, k), lerp(1, 1 / 0.66, k)); }
     this.hemi.groundColor.setRGB(0.46, 0.37, 0.26);
     this.hemi.intensity = (0.05 + 0.09 * this.moonLight * night + 1.55 * day + 0.35 * dusk) * (1 - W.cloud * 0.15 - W.storm * 0.3) + flash * 4.5; // (cloud scatters the light more than it stops it)
+    // (going in, the hand and the tool in it dim with the daylight; the walls do by their own: materials.js byDay)
+    this.hemi.intensity *= 0.2 + 0.8 * dayIn; this.sun.intensity *= 0.35 + 0.65 * dayIn;
     G.uAmb.value = clamp((this.hemi.intensity + this.sun.intensity * 0.35) / 2.3, 0, 1.2);
 
     // fog & sky colours
