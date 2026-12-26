@@ -11,6 +11,7 @@ import { obbFromMatrix } from './structure/obb.js';
 import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
+import * as RU from './ruins.js';
 import { buildCave, buildWorkings } from './caverns.js';
 
 
@@ -24,9 +25,10 @@ const ROOF = [0.3, 0.27, 0.24], IRON = [0.2, 0.19, 0.18], COPPER = [0.85, 0.45, 
 // peels off grey boards, timber silvers and darkens, iron rusts, the damp creeps up from the ground and
 // moss over the roofs; boards warp, split and go missing; a ridge sags, a span sags, the whole lean.
 const NOAGE = typeof location !== 'undefined' && /[?&]noage/.test(location.search); // (debug: everything new)
+export function withAge(A, fn) { const p = AGE; AGE = A; try { return fn(); } finally { AGE = p; } }
 let AGE = null; // { decay, seed, sag, lean, span }: set around each site's building (buildLandmarks)
 function ageFor(kind, rnd) {
-  const R = { homestead: [0.35, 0.9], ghosttown: [0.6, 1], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8] }[kind] || [0.3, 0.7];
+  const R = { homestead: [0.35, 0.9], ghosttown: [0.6, 1], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8], schoolhouse: [0.3, 0.8], cokeovens: [0.3, 0.6], tobaccobarn: [0.25, 0.65] }[kind] || [0.3, 0.7];
   const u = rnd(), decay = R[0] + (R[1] - R[0]) * (u * 0.6 + rnd() * 0.4); // (skewed: most a middling age, a few far gone)
   return { decay, seed: Math.floor(rnd() * 1e9), sag: true, lean: true };
 }
@@ -138,7 +140,7 @@ function mossPatch(g, k, rnd) {
   }
 }
 
-class Build {
+export class Build {
   constructor(game, x, y, z, yaw) {
     this.game = game; this.x = x; this.y = y; this.z = z; this.yaw = yaw;
     this.age = AGE && !NOAGE ? { ...AGE, seed: (AGE.seed + Math.floor(x * 31 + z * 17)) >>> 0 } : null;
@@ -280,6 +282,7 @@ class Build {
     for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined }); }
     // (built with the kit: its years are lived through after everything is built, world/structure/age.js)
     if (this.parts.some((g) => g.userData.meta)) { S.age = this.age; S.burned = this.burned; }
+    S.years = this.age?.decay ?? null; if (this.green != null) S.green = this.green; // (what has grown over it: world/overgrowth.js)
     for (const D of this.doors || []) D.S = S;
     return S.finish(mat);
   }
@@ -471,7 +474,7 @@ function lootTables(seed, sites) {
 // buildings stand round a swept yard, a springhouse sits over the spring, a worm fence keeps the
 // stock out of the garden, and the family is buried on the rise behind.
 const RED = [0.46, 0.22, 0.16], GREY = [0.44, 0.41, 0.37], WHITE2 = [0.7, 0.68, 0.62];
-function facingDownhill(x, z) {
+export function facingDownhill(x, z) {
   const gx = height(x + 26, z) - height(x - 26, z), gz = height(x, z + 26) - height(x, z - 26);
   return Math.abs(gx) + Math.abs(gz) < 0.3 ? null : Math.atan2(-gx, -gz);
 }
@@ -582,7 +585,7 @@ function wormFence(game, L, x0, z0, x1, z1, rnd) {
     }
   });
 }
-function cemetery(game, L, lx, lz, rnd) {
+export function cemetery(game, L, lx, lz, rnd) {
   place(game, L, lx, lz, (b) => {
     const n = 3 + Math.floor(rnd() * 5);
     for (let i = 0; i < n; i++) {
@@ -638,6 +641,8 @@ function buildHomestead(game, L) {
   if (rnd() < 0.6) wormFence(game, L, -11, 7, -11, 17, rnd);
   // the family plot on the rise behind
   if (rnd() < 0.65) cemetery(game, L, -side * 4, -24, rnd);
+  // a root cellar, dug in beside some of them
+  { const cr = mulberry32(Math.floor(L.x * 23 + L.z * 41) >>> 0); if (cr() < 0.28) for (const [cx, cz] of [[-side * 12, 1], [side * 12, 4], [-side * 13, -4], [-side * 5, 13]]) if (RU.buildRootCellar(game, L, cx, cz, cr)) break; }
   L.note = kind === 'burned' ? 'Only the chimney stands. Charred sills, a few foundation stones, and the yard gone to briars.'
     : kind === 'dogtrot' ? 'A dogtrot house: two log pens and the open hall between them, where the breeze came through.'
     : kind === 'ihouse' ? 'A two-story farmhouse, chimneys at both ends — somebody here did well, once.'
@@ -834,7 +839,7 @@ function buildTown(game, L) {
 // ------------------------------------------------------------- abandoned coal camps
 const COMPANY_PAINT = [[0.62, 0.58, 0.5], [0.6, 0.56, 0.5], [0.55, 0.42, 0.33], [0.5, 0.48, 0.44]];
 const TOWN_POOL = ['canned', 'canned', 'canned', 'matches', 'cloth', 'cloth', 'cordage', 'tincan', 'jerky', 'kerosene', 'bandage', 'coat', 'boots', 'gloves', 'cap', 'blanket', 'coffee', 'salve'];
-function townLoot(rnd, n) {
+export function townLoot(rnd, n) {
   const L = {};
   for (let k = 0; k < n; k++) {
     const it = TOWN_POOL[Math.floor(rnd() * TOWN_POOL.length)];
@@ -1221,7 +1226,7 @@ function wlAt(x, z) { const w = waterAt(x, z); return w && !w.flood ? w.level : 
 function buildCrossings(game) {
   const WET = [0.36, 0.34, 0.3], MOSS = [0.28, 0.32, 0.17];
   for (const c of W.crossings || []) {
-    if ((W.roadBridges || []).some((B) => Math.hypot(B.x - c.x, B.z - c.z) < B.span / 2 + 25)) continue; // (the road's bridge is the way over here)
+    if ((W.roadBridges || []).some((B) => Math.hypot(B.x - c.x, B.z - c.z) < (B.out ? 14 : B.span / 2 + 25))) continue; // (the road's bridge is the way over here)
     const rnd = mulberry32(Math.floor(c.x * 7 + c.z * 11) >>> 0);
     const ax = -c.dz, az = c.dx; // across the creek
     const b = new Build(game, c.x, 0, c.z, 0);
@@ -1334,7 +1339,7 @@ function buildCrossings(game) {
         }
       }
     }
-    const m = b.finish();
+    const m = b.finish(); b.S.frail = 0.75;
     m.position.set(B.x, 0, B.z); m.rotation.set(0, 0, 0); m.updateMatrix();
   }
 }
@@ -1408,6 +1413,7 @@ function buildRoadBridges(game) {
       // the wing walls hold the road's fill back from the creek
       if (!crib) for (const x of [-2.9, 2.9]) { const g0 = gy(x, sd * (H2 + 1.6)) - 0.4; b.box(0.6, seat - g0 + 0.2, 2.4, x, (seat + g0) / 2 + 0.1, sd * (H2 + 1.6), STONE, 0, 0, 0, 0.18); }
     }
+    if (B.out) { b.finish(); RU.wreckedSpan(game, B, kind, rnd); continue; } // (the span has gone down the creek: the stone is what is left)
     // a pier in the stream under a long span
     const piers = S > 25 ? [0] : [];
     for (const z of piers) {
@@ -1511,6 +1517,9 @@ function buildRoadBridges(game) {
     // walked on: the deck, a metre or so at a time (a floor you can also pass under, in the creek)
     for (let z = -deckL / 2 + 0.5; z < deckL / 2; z += 1.0) { if (hole !== null && Math.abs(z - hole) < 0.6) continue; const [wx, wz] = b.w(0, z), f = boxCollider(wx, wz, plankW / 2, 0.55, -yaw); f.y = B.deck - sagAt(z); f.cross = true; game.floors.push(f); }
     b.finish();
+    // how far gone it is under your feet (game/footfall.js); the worst of the timber ones, over a creek you could wade, in what holds the deck up too
+    b.S.frail = kind === 'covered' ? decay * 0.35 : decay * 0.9;
+    if (decay > 0.8 && B.w < 5 && (kind === 'stringer' || kind === 'kingpost' || kind === 'queenpost')) b.S.span = { half: H2, weak: 0.75 + (decay - 0.8) * 4 };
   }
 }
 
@@ -1840,9 +1849,11 @@ function buildMines(game) {
     b.finish();
     b.collideCircle(W2 + 0.9, 0.8, 0.1);
     b.interact(W2 + 0.4, 0.6, 0.7, 'loot', { id: M.id, loot: rnd() < 0.5 ? { kerosene: 1 } : { matches: 3, cloth: 1 }, label: 'Search the mine mouth' });
+    if (mulberry32(Math.floor(M.x * 19 + M.z * 31) >>> 0)() < 0.4) RU.buildTipple(game, M);
     buildWorkings(game, M, rnd() < 0.5 ? { kerosene: 2, canned: 1 } : { lantern: 1, kerosene: 1, canned: 1 });
   }
 }
+const RUINS = { reservoir: RU.buildReservoir, splashdam: RU.buildSplashDam, cokeovens: RU.buildCokeOvens, schoolhouse: RU.buildSchoolhouse, tobaccobarn: RU.buildTobaccoBarn, carbank: RU.buildCarBank, fallenbridge: RU.buildFallenBridge, cablecar: RU.buildCableCar };
 function buildSite(game, s) {
   {
     if (s.kind === 'homestead') buildHomestead(game, s);
@@ -1860,5 +1871,6 @@ function buildSite(game, s) {
     else if (s.kind === 'shelter') buildRockShelter(game, s);
     else if (s.kind === 'mill') buildMill(game, s);
     else if (s.kind === 'beaver') buildBeaver(game, s);
+    else RUINS[s.kind]?.(game, s);
   }
 }

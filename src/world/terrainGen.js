@@ -4,11 +4,10 @@ import { makeSimplex, mulberry32, clamp, smoothstep, lerp } from '../util/noise.
 import { makeGeology, ROCK } from './geology.js';
 import { evolve, finer, Drainage } from './erosion.js';
 import { slideDist } from './slides.js';
+import { GRID, WORLD, CELL, HALF } from './worldconst.js';
+import { placeReservoir, placeRuins, byReservoir } from './ruinsites.js';
 
-export const GRID = 512;          // cells per side
-export const WORLD = 4096;        // metres per side
-export const CELL = WORLD / GRID; // 8 m
-export const HALF = WORLD / 2;
+export { GRID, WORLD, CELL, HALF };
 
 function fbm(n, x, z, oct, freq) {
   let sum = 0, amp = 1, norm = 0;
@@ -809,7 +808,7 @@ export function generateWorld(seed, progress) {
   // (nothing is built in a creek: neither where the drainage has it nor where it has swung to since)
   const inCreek = Uint8Array.from(chan); for (const r of out) for (const p of r) inCreek[clamp(Math.floor((p.z + HALF) / CELL), 0, N - 1) * N + clamp(Math.floor((p.x + HALF) / CELL), 0, N - 1)] = 1;
   const { sites, settle } = pickSites(H, F, acc, lakeId, tpi, seed, inCreek, bigRiver);
-  const feat = features(H, acc, chan, flat, headCells, out, sites, settle, tpi, seed, geo, lakeId, D);
+  const feat = features(H, acc, chan, flat, headCells, out, sites, settle, tpi, seed, geo, lakeId, D, lakeOut);
   progress?.('drawing the map', 0.96);
   return { seed, recv, H, H0, D, moist, tpi, lakeId, lakes: lakeOut, rivers: out, sites, graded, ...feat };
 }
@@ -939,7 +938,7 @@ function chamfer(D) {
 
 // --------------------------------------------------------- where people would have built
 // ------------------------------------------------------- natural features that follow from the land
-function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, seed, geo, lakeId, fine) {
+function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, seed, geo, lakeId, fine, lakes) {
   const N = GRID, rnd = mulberry32(seed + 909);
   const start = sites.find((s) => s.kind === 'start');
   const pos = (k) => ({ x: -HALF + ((k % N) + 0.5) * CELL, z: -HALF + (((k / N) | 0) + 0.5) * CELL, h: H[k] });
@@ -1148,6 +1147,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     });
   }
 
+  // a company's dam, in some worlds, and the lake behind it (ruinsites.js): before anything is laid out along the creeks
+  const reservoir = placeReservoir({ H, rivers, trunk, lakeId, lakes, sites, rail, seed });
+
   // waterfalls: where an established creek crosses a caprock ledge the drop concentrates at the lip
   // (the hard layer holds up the stream above it; the soft rock below is undercut into a plunge pool)
   const cands = [];
@@ -1252,6 +1254,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const hc = headCells.slice().map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
     for (const k of hc) {
       if (caves.length >= 2) break;
+      if (byReservoir(reservoir, lakeId, k)) continue; // (passed over here and not before: the shuffle, and so the caves, stay as they would be with no dam)
       const x = k % N, y = (k / N) | 0; if (x < 10 || y < 10 || x > N - 11 || y > N - 11) continue;
       const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz); if (gl < 0.12) continue;
       const ux = gx / gl, uz = gz / gl, p = pos(k);
@@ -1274,7 +1277,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   for (let n = 0; n < 160000 && (shelters.length < 5 || caves.length < 2); n++) {
     const x = 8 + Math.floor(rnd() * (N - 16)), y = 8 + Math.floor(rnd() * (N - 16)), k = y * N + x;
     const S = slopeAt(k);
-    if (S < 0.75 || acc[k] > 30) continue;
+    if (S < 0.75 || acc[k] > 30 || byReservoir(reservoir, lakeId, k)) continue;
     const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz);
     const ux = gx / gl, uz = gz / gl; // uphill
     const p = pos(k);
@@ -1298,6 +1301,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   const springs = [];
   for (const k of headCells.map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1])) {
     if (springs.length >= 9) break;
+    if (byReservoir(reservoir, lakeId, k)) continue;
     const p = pos(k);
     if (slopeAt(k) > 0.45 || !clearOf(p, 60) || !clearOf(p, 400, springs)) continue;
     springs.push(p);
@@ -1307,6 +1311,9 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   for (const p of caves) sites.push({ kind: 'cave', x: p.x, z: p.z, h: p.floor, id: 'cave' + sites.length, cave: p });
   for (const p of shelters) sites.push({ kind: 'shelter', x: p.x, z: p.z, h: p.floor, id: 'shelter' + sites.length, sh: p });
   for (const p of fords) sites.push({ kind: 'ford', x: p.x, z: p.z, h: 0, id: 'ford' + sites.length });
+
+  // (the company dam's spillway: the lake goes over its lip into the creek that begins at its foot)
+  if (reservoir) { const R = reservoir; falls.push({ x: R.x + R.dx * 1.1, z: R.z + R.dz * 1.1, x2: R.x + R.dx * 4, z2: R.z + R.dz * 4, top: R.level + 0.04, bottom: R.bottom, w: Math.min(3.2, Math.max(1.4, R.w)), area: R.area, dam: 'company' }); }
 
   // open ground: beaver meadows on slow, flat reaches of mid-size creeks, and heath "sods"
   // on high, flat, wet ground — grass, sedge and blueberry, a few spruce, dead snags
@@ -1896,8 +1903,10 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     // they come in clusters along the same bed
     for (let c = 0; c < 2; c++) if (rnd() < 0.5) { const a = rnd() * 6.28, dd = r * 2.5 + rnd() * 20; sinks.push({ x: p.x + Math.cos(a) * dd, z: p.z + Math.sin(a) * dd, r: r * (0.5 + rnd() * 0.5), d: r * 0.25 }); }
   }
+  placeRuins({ H, rivers, trunk, lakeId, sites, rail, seed, fords, crossings, dams, falls, roads, roadBridges, bridge, open, caves, shelters, sinks, res: reservoir });
+  if (reservoir && reservoir.road.length > 6) roads.push(Object.assign(reservoir.road, { drowned: true }));
   const { slides, slideSites } = siteSlides();
-  return { falls, fords, caves, shelters, open, crossings, bridge, trails, roads, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
+  return { reservoir, falls, fords, caves, shelters, open, crossings, bridge, trails, roads, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
 
   // Landslides (shape: slides.js). Where they go: steep hollows (29-42° on the grid) whose soil lies on
   // shale or the old crystalline rock, not on the sandstone that holds up the cliffs, down a fall line
@@ -2028,8 +2037,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         }
       return null;
     };
-    const BUILT = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);
-    const avoid = [...caves, ...shelters, ...falls, ...dams, ...fords, ...crossings, ...roadBridges, ...(bridge ? [bridge] : []), ...sites.filter((q) => q.kind === 'quarry' || q.kind === 'mill' || q.kind === 'beaver' || q.kind === 'lookout' || q.kind === 'overlook')];
+    const BUILT = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still', 'cokeovens', 'schoolhouse', 'tobaccobarn']);
+    const avoid = [...caves, ...shelters, ...falls, ...dams, ...fords, ...crossings, ...roadBridges, ...(bridge ? [bridge] : []), ...sites.filter((q) => q.kind === 'quarry' || q.kind === 'mill' || q.kind === 'beaver' || q.kind === 'lookout' || q.kind === 'overlook' || q.kind === 'reservoir' || q.kind === 'splashdam' || q.kind === 'carbank')];
     const town = sites.find((q) => q.kind === 'town');
     const tan = (d) => Math.tan(d * Math.PI / 180);
     const mids = taken.map((S) => ({ x: S.x + S.ux * (S.Ls + S.Ld) * 0.5, z: S.z + S.uz * (S.Ls + S.Ld) * 0.5 }));

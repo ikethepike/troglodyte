@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt } from './worldgen.js';
+import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 import { smoothstep } from '../util/noise.js';
 
@@ -74,7 +74,7 @@ export function buildWater(scene) {
             const hg = inCh ? 0 : height(x, z), q = inCh ? riverRaw(x, z) : lastRiver();
             // stop short of: a lower reach's water (below a fall, the trunk at a confluence); a bigger stream's
             // channel at about this level (it draws that water: one sheet there, not two); a lake at this level
-            const gi = Math.floor((x + HALF) / CELL), gj = Math.floor((z + HALF) / CELL), lid = gi >= 0 && gj >= 0 && gi < GRID && gj < GRID ? W.lakeId[gj * GRID + gi] : -1;
+            const lid = Math.abs(x) < HALF && Math.abs(z) < HALF ? lakeAt(x, z) : -1;
             if (q.d < 1e8 && q.lvl < p.lvl - 0.4 || s2 > 0 && pastCut(cl, x, z) || q.d < 0.5 && q.ri !== ri && q.w > p.w * 1.2 && Math.abs(q.lvl - p.lvl) < 0.3 || lid >= 0 && Math.abs(W.lakes[lid].level - p.lvl) < 0.5) { stop = o = Math.max(prev, s2 - 2); break; }
             if (inCh) continue;
             crest = Math.max(crest, hg); low = Math.min(low, hg);
@@ -115,6 +115,7 @@ export function buildWater(scene) {
   });
   // lakes
   for (const L of W.lakes) {
+    const R = L.dam ? W.reservoir : null; // (the company's lake ends inside its dam)
     const cells = new Set();
     for (const c of L.cells) {
       const x = c % GRID, y = (c / GRID) | 0;
@@ -123,9 +124,11 @@ export function buildWater(scene) {
     for (const c of cells) {
       const x = c % GRID, y = (c / GRID) | 0;
       const x0 = -HALF + x * CELL, z0 = -HALF + y * CELL;
+      const cs = [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]];
+      if (R) { let over = 0; for (const c2 of cs) { const u = (c2[0] - R.x) * R.dx + (c2[1] - R.z) * R.dz - 0.6; if (u > 0) { over++; c2[0] -= R.dx * u; c2[1] -= R.dz * u; } } if (over === 4) continue; }
       const t = tile(x0 + CELL / 2, z0 + CELL / 2);
       const b = t.n;
-      for (const [px, pz] of [[x0, z0], [x0 + CELL, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL]]) {
+      for (const [px, pz] of cs) {
         t.pos.push(px, L.level, pz);
         t.flow.push(px * 0.3, 0.5, 0.7);
         // (along x, 'across' z: still water's ripples need two axes, or they draw as stripes)
