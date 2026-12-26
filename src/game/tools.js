@@ -45,6 +45,13 @@ export class Tools {
     this.cuts.delete(k); const A = this.game.chunks.pool.aside, set = A.get(c.T.m); set?.delete(c.T.o); if (set && !set.size) A.delete(c.T.m);
     c.K.drop(); this.game.chunks.pool.touch();
   }
+  // still standing where it was, its chunk built again or not? (a slide lays out what it missed as it was): then it is still the one cut
+  kept(T) {
+    const m = T.c.data?.inst[T.t]?.m, o = T.o; if (m === T.m) return true;
+    if (!m || !m[o + 15] || Math.abs(m[o + 12] - T.x) + Math.abs(m[o + 13] - T.y) + Math.abs(m[o + 14] - T.z) > 0.02) return false;
+    const A = this.game.chunks.pool.aside, set = A.get(T.m); set?.delete(o); if (set && !set.size) A.delete(T.m);
+    if (!A.has(m)) A.set(m, new Set()); A.get(m).add(o); T.m = m; this.game.chunks.pool.touch(); return true;
+  }
   get eye() { const cam = this.game.camera; return { o: cam.position, f: new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion) }; }
 
   // ------------------------------------------------------------------ what the bit would meet
@@ -289,10 +296,10 @@ export class Tools {
       return false;
     });
     // (a tree half cut through that something else has taken, a storm, a slide, the beavers, or whose ground has been laid
-    // again or gone out of memory: its cut goes with it, not left hanging in the air)
+    // again without it or gone out of memory: its cut goes with it, not left hanging in the air)
     if ((this.pollT -= dt) <= 0) {
       this.pollT = 0.5;
-      for (const [k, c] of this.cuts) if ((c.T.m[c.T.o + 15] === 0 || c.T.c.data?.inst[c.T.t]?.m !== c.T.m || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c)) this.heal(k);
+      for (const [k, c] of this.cuts) if (c.T.m[c.T.o + 15] === 0 || g.chunks.chunks.get(g.chunks.key(c.T.c.cx, c.T.c.cz)) !== c.T.c || !this.kept(c.T)) this.heal(k);
     }
     if (!this.chipMesh.visible && !this.chips.some((c) => c.on)) return;
     let any = false;
