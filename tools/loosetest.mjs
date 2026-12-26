@@ -10,7 +10,7 @@ await page.evaluate(() => {
 });
 const frames = (n) => page.evaluate(async (n) => { for (let i = 0; i < n; i++) { game.last = 0; game.frame(performance.now()); await new Promise((r) => setTimeout(r, 40)); } }, n);
 const settle = async (f) => { for (let k = 0; k < 40; k++) { await frames(3); if (await page.evaluate(f)) return true; } return false; };
-const here = '(() => { const c = (x, z) => game.loose.chunk(Math.floor(x / 80), Math.floor(z / 80)); for (const u of [-80, 0, 80]) for (const v of [-80, 0, 80]) { const q = c(__p.x + u, __p.z + v); if (!q || q.next) return false; } return true; })()';
+const here = '(() => { const c = (x, z) => game.loose.chunk(Math.floor(x / 80), Math.floor(z / 80)); for (const u of [-80, 0, 80]) for (const v of [-80, 0, 80]) { const q = c(__p.x + u, __p.z + v); if (!q || q.next || q.refresh) return false; } for (const q of game.chunks.chunks.values()) if (q.terrain && (q.next || q.refresh)) return false; return true; })()';
 ok('the ground is there', await settle(here)); if (SHOT) await page.screenshot({ path: `${SHOT}/l0.png` });
 const a = await page.evaluate(() => {
   window.__seam = () => { let seam = 0, w = null; for (const [k, q] of game.chunks.chunks) { if (!q.terrain) continue; const e = game.loose.chunk(q.cx + 1, q.cz); if (!e) continue; const A = q.terrain.geometry.attributes.position.array, B = e.terrain.geometry.attributes.position.array; for (let n = 0; n < 49; n++) { const d = Math.abs(A[(n * 49 + 48) * 3 + 1] - B[n * 49 * 3 + 1]); if (d > seam) { seam = d; w = [q.cx, q.cz, n]; } } } return [seam, w]; }; window.__s0 = __seam();
