@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { groundAt } from '../world/worldgen.js';
+import { groundAt, waterNear } from '../world/worldgen.js';
 import { STANDING, FALLEN, GONE, colours, MATS as SMATS } from '../world/structure/structure.js';
-import { obbAabb, obbContainsXZ, obbDist } from '../world/structure/obb.js';
+import { obbAabb, obbContainsXZ, obbCorners, obbDist, obbTouch } from '../world/structure/obb.js';
 import { makeFlame, Smoke } from '../render/fx.js';
 import { G } from '../render/materials.js';
 
@@ -18,6 +18,7 @@ import { G } from '../render/materials.js';
 // while); a hearth whose chimney has gone bad (it smokes back into the room and throws sparks onto the
 // shakes); a wildfire coming up to it (game/wildfire.js) or one it starts; lightning on something tall.
 const FIRE_COL = new THREE.Color(1, 0.5, 0.18), CHAR = [0.07, 0.065, 0.06];
+const lasts = (m) => 20 + Math.sqrt(Math.max(5, m.mass)) * 9; // (seconds it burns: a board, a minute; a sill log, several)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
 export class HouseFire {
@@ -36,11 +37,16 @@ export class HouseFire {
     for (const i of S.restCell2(lp.x, lp.z)) { const m = S.members[i]; if (m.state !== STANDING) continue; const A = obbAabb(m.obb); if (A.y1 > lp.y + 0.15 || A.y1 < lp.y - 0.5) continue; if (obbContainsXZ(m.obb, lp.x, lp.z, 0.45)) out.push(m); } // (the boards the fire's bed covers)
     return out;
   }
+  // a building's fire: what is alight in it, standing (set) and fallen (down)
+  on(S) {
+    let B = this.burning.get(S); if (!B) { B = { S, set: new Set(), down: new Set(), t0: this.game.time, told: false, light: { pos: new THREE.Vector3(), color: FIRE_COL.clone(), intensity: 0, flicker: 0.45, range: 30 } }; this.burning.set(S, B); this.lights.push(B.light); }
+    return B;
+  }
   // ---------------------------------------------------------------- setting a member alight
   ignite(S, m, why) {
     if (m.state !== STANDING || m.burn > 0 || (SMATS[m.mat]?.fuel ?? 0) <= 0.05) return false;
     m.burn = 1; m.burnT = 0; m.heat = 0;
-    let B = this.burning.get(S); if (!B) { B = { S, set: new Set(), t0: this.game.time, told: false, light: { pos: new THREE.Vector3(), color: FIRE_COL.clone(), intensity: 0, flicker: 0.45, range: 30 } }; this.burning.set(S, B); this.lights.push(B.light); }
+    const B = this.on(S);
     B.set.add(m);
     if (!B.told && why) { B.told = true; this.onStart(S, why); }
     return true;
@@ -54,12 +60,47 @@ export class HouseFire {
   // ---------------------------------------------------------------- each tick
   update(dt0) {
     const g = this.game, dt = dt0 * this.speed;
+    this.step(dt);
+    this.draw(dt);
+    this.onPlayer(dt);
+  }
+  step(dt) {
     this.t += dt;
     this.campfires(dt);
     this.spread(dt);
     if ((this.wt = (this.wt || 0) - dt) <= 0) { this.wt = 2; this.fromWildfire(); }
-    this.draw(dt);
-    this.onPlayer(dt);
+  }
+  // asleep the hours go by in long steps: taken in short ones here, with nothing drawn. Returns a reason to wake
+  sleepTick(dt0) {
+    const g = this.game, P = g.player.pos, D = g.debris, hot = new Set(this.burning.keys());
+    for (let left = dt0 * this.speed; left > 1e-6; left -= 0.5) {
+      const dt = Math.min(0.5, left);
+      for (const f of g.fires) if (f.hearth && f.burn > 0) this.hearth(f, dt);
+      this.step(dt);
+    }
+    // (what a fire brought down is laid where it fell: nobody saw it fall)
+    for (const S of this.burning.keys()) hot.add(S);
+    for (const S of hot) if (S.pend?.length) S.flush();
+    if (D && hot.size) for (const p of D.live.filter((q) => hot.has(q.S))) { D.live.splice(D.live.indexOf(p), 1); D.settleNow(p); }
+    const r = this.roomAt(P.x, P.z, P.y);
+    if (r && this.burning.has(r.S)) return 'You wake to the crack of burning boards. The house is on fire!';
+    for (const S of this.burning.keys()) if (Math.hypot(S.center.x - P.x, S.center.z - P.z) < S.radius + 15) return 'You wake with firelight on your eyelids: the old house beside you is burning.';
+    if (r && (this.rooms.get(r.R)?.level || 0) > 0.45) return 'You wake choking. The room is full of smoke.';
+    return null;
+  }
+  // what is alight in each building, standing or down (how charred it is, and where it lies, the structures keep)
+  toJSON() {
+    const out = {}, r = (v) => +v.toFixed(3);
+    for (const [S, B] of this.burning) { const L = [...B.set, ...B.down].filter((m) => m.state !== GONE && m.burn > 0).map((m) => [m.i, r(m.burn), r(m.burnT), r(m.cond)]); if (L.length) out[S.id] = L; }
+    return out;
+  }
+  fromJSON(d) {
+    for (const [id, L] of Object.entries(d || {})) {
+      const S = this.game.structures.byId(id); if (!S) continue;
+      S.prepare();
+      const B = this.on(S); B.told = true;
+      for (const [i, burn, burnT, cond] of L) { const m = S.members[i]; if (!m || m.state === GONE) continue; Object.assign(m, { burn, burnT, cond, heat: 0 }); (m.state === FALLEN ? B.down : B.set).add(m); }
+    }
   }
   // fires built in a house (not on a hearth): the smoke, and the floor under them
   campfires(dt) {
@@ -117,11 +158,11 @@ export class HouseFire {
     for (const [S, B] of this.burning) {
       const add = [], rain = g.env.rainAt(S.center.x, S.center.z) * (g.env.precipSnow ? 0.6 : 1);
       for (const m of B.set) {
-        if (m.state !== STANDING) { B.set.delete(m); if (m.state === FALLEN) m.burn = 0; continue; }
+        if (m.state !== STANDING) { B.set.delete(m); if (m.state === FALLEN) B.down.add(m); continue; } // (it goes down burning)
         // rain on what it reaches beats it down
         const exposed = m.layer === 'outer' || S.roofAt(...this.xz(S, m)) === 0;
         if (exposed && rain > 0.2) { m.burn -= dt * rain * 0.05; if (m.burn <= 0.05) { m.burn = 0; m.heat = 0.5; B.set.delete(m); continue; } }
-        const mass = Math.max(5, m.mass), dur = 20 + Math.sqrt(mass) * 9; // (a board, a minute; a sill log, several)
+        const dur = lasts(m);
         m.burnT += dt; m.char = Math.min(1, m.burnT / dur * 1.4);
         m.cond -= dt / dur;
         // the heat it gives to what it touches: up most, then beside, a little down
@@ -132,16 +173,49 @@ export class HouseFire {
           n.heat = (n.heat || 0) + dt * 0.03 * k * f * (1 - (n.wet || 0)) * (0.7 + n.wx * 0.6);
           if (n.heat > 1) add.push(n);
         }
-        if (m.cond <= 0.08) { B.set.delete(m); m.burn = 0; if (Math.random() < 0.45) S.remove(m, 'fire'); else { m.char = 1; S.fall(m, 'fire'); } B.changed = true; }
+        if (m.cond <= 0.08) { B.set.delete(m); m.burn = 0; if (Math.random() < 0.45) S.remove(m, 'fire'); else { m.char = 1; m.burn = 0.5; m.cond = 0.2; B.down.add(m); S.fall(m, 'fire'); } B.changed = true; } // (burnt through, it falls as a brand, with a little fire in it yet)
       }
+      this.brands(S, B, dt, rain, add);
       for (const n of add) this.ignite(S, n);
       if (B.changed) { B.changed = false; S.settle('fire'); }
       // the char comes into the colours (every second or so)
       if ((B.ct = (B.ct || 0) - dt) <= 0) { B.ct = 1.2; this.charColours(S, B); }
       // a house afire lights the woods round it
       if (B.set.size > 25 && (B.wt = (B.wt || 0) - dt) <= 0) { B.wt = 6; const c = S.center; g.fire?.ignite(c.x + (Math.random() - 0.5) * 14, c.z + (Math.random() - 0.5) * 14); }
-      if (!B.set.size) { this.burning.delete(S); this.lights.splice(this.lights.indexOf(B.light), 1); S.dirty = true; if (!B.outTold && Math.hypot(S.center.x - g.player.pos.x, S.center.z - g.player.pos.z) < 120) { B.outTold = true; g.toast?.('The fire has burned itself out. The chimney stands over the ashes.'); } }
+      if (!B.set.size && !B.down.size) { this.burning.delete(S); this.lights.splice(this.lights.indexOf(B.light), 1); S.dirty = true; if (!B.outTold && Math.hypot(S.center.x - g.player.pos.x, S.center.z - g.player.pos.z) < 120) { B.outTold = true; g.toast?.('The fire has burned itself out. The chimney stands over the ashes.'); } }
     }
+  }
+  // What has come down alight: it burns on where it lies, and what it lies on or against takes the heat
+  brands(S, B, dt, rain, add) {
+    const D = this.game.debris;
+    for (const m of B.down) {
+      if (m.state === STANDING) { B.down.delete(m); if (m.burn > 0) B.set.add(m); continue; } // (it only shifted, and stands yet: game/collapse.js)
+      if (m.state !== FALLEN) { B.down.delete(m); m.burn = 0; continue; }
+      m.burnT += dt; m.cond -= dt / lasts(m);
+      if (m.rest) {
+        const [x, y, z] = m.rest.p, w = waterNear(x, z);
+        if (w && w.level > y) m.burn = 0; // (the water puts it out)
+        else if (rain > 0.2 && S.roofAt(x, z) === 0) m.burn -= dt * rain * 0.05;
+        for (const n of this.against(S, m)) {
+          if (n.state !== STANDING || n.burn > 0) continue;
+          n.heat = (n.heat || 0) + dt * 0.045 * m.burn * SMATS[n.mat].fuel * (1 - (n.wet || 0)) * (0.7 + n.wx * 0.6);
+          if (n.heat > 1) add.push(n);
+        }
+      }
+      if (m.burn <= 0.05 || m.cond <= 0.08) { m.burn = 0; m.char = 1; m.lies = null; S.charMember(m); B.down.delete(m); const K = D?.wrecks.get(S); if (K) B.wreck = K; }
+    }
+    // (the wreck is one mesh: made again with its new black now and then, not for every stick)
+    if (B.wreck && ((B.kt = (B.kt || 0) - dt) <= 0 || !B.set.size && !B.down.size)) { B.kt = 3; B.wreck.dirty = true; B.wreck = null; }
+  }
+  // what will burn of the members standing that a fallen one lies on or against (worked out once: it has come to rest)
+  against(S, m) {
+    if (m.lies) return m.lies;
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(S.Mi)).multiply(new THREE.Quaternion(...m.rest.q));
+    const o = { c: S.toLocal(_v.set(...m.rest.p)), u: m.obb.u.map((u) => u.clone().applyQuaternion(q)), h: m.obb.h.map((v) => v + 0.08) };
+    const k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, n = Math.ceil(o.h[k] / 0.25), pts = obbCorners(o, []).map((p) => p.clone()), hit = new Set();
+    for (let i = -n; i <= n; i++) pts.push(o.c.clone().addScaledVector(o.u[k], i / n * o.h[k]));
+    for (const p of pts) for (const i of S.restCell2(p.x, p.z)) { const b = S.members[i]; if (!hit.has(b) && b.state === STANDING && (SMATS[b.mat]?.fuel ?? 0) > 0.05 && obbTouch(o, b.obb, 0)) hit.add(b); }
+    return (m.lies = [...hit]);
   }
   xz(S, m) { const p = S.toWorld(_v.copy(m.obb.c)); return [p.x, p.z]; }
   charColours(S, B) {
@@ -206,6 +280,7 @@ export class HouseFire {
           all.push([p.distanceToSquared(P) * vis, p, m]);
         }
       }
+      for (const m of B.down) if (m.rest) { const p = new THREE.Vector3(...m.rest.p); p.y += Math.min(...m.obb.h); _w.add(p); n++; all.push([p.distanceToSquared(P), p, m]); }
       if (n) { B.light.pos.copy(_w.multiplyScalar(1 / n)).y += 1; B.light.intensity = Math.min(60, 10 + n * 1.2); }
     }
     all.sort((a, b) => a[0] - b[0]);
@@ -240,7 +315,7 @@ export class HouseFire {
       }
     }
     // the heat off burning members close to you
-    for (const [S, B] of this.burning) { if (Math.hypot(S.center.x - P.pos.x, S.center.z - P.pos.z) > S.radius + 4) continue; const lp = S.toLocal(_v.set(P.pos.x, P.pos.y + 1, P.pos.z)); for (const m of B.set) if (obbDist(m.obb, lp) < 0.9) { P.hurt(dt * 6, 'fire'); break; } }
+    for (const [S, B] of this.burning) { if (Math.hypot(S.center.x - P.pos.x, S.center.z - P.pos.z) > S.radius + 4) continue; const lp = S.toLocal(_v.set(P.pos.x, P.pos.y + 1, P.pos.z)); for (const m of B.set) if (obbDist(m.obb, lp) < 0.9) { P.hurt(dt * 6, 'fire'); break; } for (const m of B.down) if (m.rest && Math.hypot(m.rest.p[0] - P.pos.x, m.rest.p[1] - P.pos.y - 0.3, m.rest.p[2] - P.pos.z) < 0.7) { P.hurt(dt * 4, 'fire'); break; } }
     G.uSmokeRoom && (G.uSmokeRoom.value = this.inSmoke);
   }
 }

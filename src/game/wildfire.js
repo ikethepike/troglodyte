@@ -80,12 +80,18 @@ void main(){
   gl_FragColor = vec4(mix(vec3(0.55, 0.12, 0.02), vec3(1.15, 0.45, 0.08), smoothstep(0.18, 0.8, glow)), 1.0);
 }`;
 
+const STEP = 0.5;       // the fire is worked out in steps of this many seconds, however long the frame (asleep, four)
+const FLAME0 = 0.6;     // the flame (m) of a cell with nothing left round it to run into
+const COOL = 60;        // ground that was warming, and is no longer heated, loses half its heat in this many seconds
+
 export class Wildfire {
   constructor(game) {
     this.game = game;
     this.state = new Uint8Array(GRID * GRID);   // 0 fuel, 1 burning, 2 burnt
     this.ver = 0;                               // (counts every change to state: farland.js looks again only then)
     this.burning = new Map();                   // k -> { t, life, y, x, z }
+    this.warm = new Map();                      // ground taking heat that has not caught: k -> the step it was last heated in
+    this.steps = 0; this.pass = null;           // the step being worked through (begin, work, finish)
     this.tick = 0;
     this.MAX = 1100;
     const g = new THREE.PlaneGeometry(1, 1, 1, 4);
@@ -114,7 +120,8 @@ export class Wildfire {
   reset() {
     this.state.fill(0);
     this.prog?.fill(0);
-    this.burning.clear();
+    this.burning.clear(); this.warm.clear(); this.tick = 0; this.pass = null;
+    this.nearest = 1e9; this.nearestCell = null;
     this.mesh.count = 0;
     for (const s of this.smokes) s.dispose(this.game.scene);
     this.smokes = [];
@@ -204,73 +211,119 @@ export class Wildfire {
     if (this.state[k] !== 0 && this.state[k] !== 3) return false;
     const t = this.fuel(k);
     if (!t && !force) return false;
-    const M = this.model(k, t);
-    if (!force && this.moisture(k) > M.Mx * 1.05) return false;
-    this.state[k] = 1; this.ver++; if (this.prog) this.prog[k] = 0; // (what it took to catch is spent: a greened scar has to be lit afresh)
-    const cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
-    this.burning.set(k, { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: Math.min(1.6, M.load / 2.4), model: t || 2, load: M.load, slash: M.load > 3, flame: 1 });
+    if (!force && this.moisture(k) > this.model(k, t).Mx * 1.05) return false;
+    this.kindle(k, t);
     return true;
+  }
+  // a cell alight, burning by the model t
+  kindle(k, t) {
+    const M = this.model(k, t);
+    this.state[k] = 1; this.ver++; if (this.prog) this.prog[k] = 0; this.warm.delete(k); // (what it took to catch is spent: a greened scar has to be lit afresh)
+    const cx = -HALF + ((k % GRID) + 0.5) * CELL, cz = -HALF + (((k / GRID) | 0) + 0.5) * CELL;
+    const b = { t: 0, life: M.res * (0.7 + Math.random() * 0.6), x: cx, z: cz, y: height(cx, cz), f: Math.min(1.6, M.load / 2.4), model: t || 2, load: M.load, slash: M.load > 3, flame: 1 };
+    this.burning.set(k, b);
+    return b;
+  }
+
+  // what is alight, and the ground warming in front of it (the burnt and the greened are kept by main.js save)
+  toJSON() {
+    const r = (v) => +v.toFixed(2);
+    return { b: [...this.burning].map(([k, b]) => [k, r(b.t), r(b.life), b.model, r(b.flame)]), w: [...this.warm.keys()].map((k) => [k, r(this.prog[k])]) };
+  }
+  // (after the blowdowns are laid: they are part of what burns)
+  fromJSON(d) {
+    if (!d) return;
+    if (!this.fuelType) this.buildFuels();
+    for (const [k, t, life, model, flame] of d.b || []) Object.assign(this.kindle(k, model), { t, life, flame });
+    for (const [k, p] of d.w || []) { this.prog[k] = p; this.warm.set(k, this.steps); }
+    this.renderT = 0;
   }
 
   get active() { return this.burning.size > 0; }
 
   update(dt) {
-    const env = this.game.env;
-    this.tick += dt;
-    if (this.tick >= 0.5 && this.burning.size) {
-      const step = this.tick; this.tick = 0;
-      const all = this.game.windVec || { x: 0, z: 0 }, air = env.air, own = { x: 0, z: 0, k: 1 };
-      const toBurnt = [];
-      for (const [k, b] of this.burning) {
-        // rain shortens the burn and finally drowns it
-        b.t += step * (1 + env.rainAt(b.x, b.z) * (env.precipSnow ? 0.6 : 1) * 4 + env.snowAt(b.x, b.z));
-        if (b.t > b.life) { toBurnt.push(k); continue; }
-        if (this.burning.size > 3500) continue;
-        const x = k % GRID, y = (k / GRID) | 0;
-        const dens = forestDensity(b.x, b.z) * (1 - (this.game.blowdown?.left(k) || 0) * 0.8); // (a blowdown is a hole in the canopy)
-        // the wind where it burns (terrainwind.js: over the ridges, along the hollows, in to the fire itself), slowed by the canopy
-        const wind = air ? air.at(b.x, b.z, own) : all, U = Math.hypot(wind.x, wind.z), Umid = U * (1 - dens * 0.55) * (air ? 1 : 0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
-        let maxR = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = x + dx, ny = y + dy;
-          if (nx < 1 || ny < 1 || nx >= GRID - 1 || ny >= GRID - 1) continue;
-          const q = ny * GRID + nx;
-          if (this.state[q] !== 0 && this.state[q] !== 3) continue;
-          const t = this.fuel(q);
-          if (!t) continue;
-          const M = this.model(q, t);
-          const mf = Math.max(0, 1 - this.moisture(q) / M.Mx);
-          if (mf <= 0) continue;
-          const dl = Math.hypot(dx, dy), dist = dl * CELL;
-          // wind: heading fire runs, backing fire creeps
-          const along = U > 0.01 ? (dx * wind.x + dy * wind.z) / (dl * U) * Umid : 0;
-          const phiW = along > 0 ? 0.9 * Math.pow(along * 2.2, 1.4) : -0.5 * Math.min(1, -along);
-          // slope: Rothermel's tan² upslope; downhill slows
-          const tanT = (W.H[q] - W.H[k]) / dist;
-          const phiS = tanT > 0 ? 5.3 * tanT * tanT : -Math.min(0.6, -tanT * 1.5);
-          const R = M.R0 * mf * mf * Math.max(0.12, 1 + phiW + phiS);
-          maxR = Math.max(maxR, R);
-          this.prog[q] += R * step / dist;
-          if (this.prog[q] >= 1) this.ignite(-HALF + (nx + 0.5) * CELL, -HALF + (ny + 0.5) * CELL, true);
-        }
-        // fireline intensity (Byram) -> flame length; hot runs torch into the crowns and throw embers
-        const I = b.load * maxR * 900;
-        b.flame = Math.min(16, 0.6 + 0.0775 * Math.pow(I, 0.46) * 2.2);
-        b.crown = b.flame > 6 && Umid > 0.8 && (b.slash || b.model === 3 || b.model === 4 || dens > 0.75);
-        if (b.crown) b.flame = Math.min(22, b.flame * 1.6);
-        if (b.flame > 4 && U > 0.6 && Math.random() < step * 0.012 * b.flame * U) {
-          const d = 15 + Math.random() * U * 30 * b.flame / 4;
-          this.ignite(b.x + wind.x / U * d + (Math.random() - 0.5) * d * 0.4, b.z + wind.z / U * d + (Math.random() - 0.5) * d * 0.4);
-        }
-      }
-      for (const k of toBurnt) {
-        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k);
-        this.game.chunks.charCell(k);
-      }
-    }
+    // (with nothing alight or warm the clock stands: a fire that starts now is not as old as the quiet before it)
+    if (this.burning.size || this.warm.size || this.pass) this.tick += dt; else this.tick = 0;
+    while (this.tick >= STEP) { this.tick -= STEP; if (this.pass) this.work(Infinity); this.begin(); }
+    if (this.pass) this.work(this.tick / STEP);
     this.renderT -= dt;
     if (this.renderT <= 0) { this.renderT = 0.25; this.draw(); }
+  }
+
+  // A step of the fire over the ground, begun on the half second and worked through over the frames before the next: however
+  // much is alight, no one frame has it all to do
+  begin() {
+    if (this.pass) this.finish();
+    this.steps++;
+    this.pass = { cells: [...this.burning.keys()], i: 0, lit: [] }; // (lit: what catches in this step burns from the next, so fire can't run on through several cells in one)
+  }
+  finish() {
+    const { lit } = this.pass; this.pass = null;
+    for (const [x, z, force] of lit) this.ignite(x, z, force);
+    // ground the fire has left off heating cools again
+    const keep = Math.pow(0.5, STEP / COOL);
+    for (const [k, last] of this.warm) if (last !== this.steps && (this.prog[k] *= keep) < 0.02) { this.prog[k] = 0; this.warm.delete(k); }
+  }
+  // the base rate of spread into a cell in this step, before wind and slope (several burning cells ask it of the same one)
+  rate(q) {
+    if (!this.rateAt) { this.rateAt = new Uint32Array(GRID * GRID); this.rates = new Float32Array(GRID * GRID); }
+    if (this.rateAt[q] !== this.steps) {
+      this.rateAt[q] = this.steps;
+      const t = this.fuel(q), M = t ? this.model(q, t) : null, R0 = M ? M.R0 : 0, mf = M ? Math.max(0, 1 - this.moisture(q) / M.Mx) : 0;
+      this.rates[q] = R0 * mf * mf;
+    }
+    return this.rates[q];
+  }
+  // the step's cells, up to this share of them (Infinity: all of them, and the end of the step)
+  work(share) {
+    const env = this.game.env, P = this.pass, to = Math.min(P.cells.length, Math.ceil(P.cells.length * share));
+    const all = this.game.windVec || { x: 0, z: 0 }, air = env.air, own = { x: 0, z: 0, k: 1 };
+    for (; P.i < to; P.i++) {
+      const k = P.cells[P.i], b = this.burning.get(k); if (!b) continue; // (put out since)
+      // rain shortens the burn and finally drowns it
+      b.t += STEP * (1 + env.rainAt(b.x, b.z) * (env.precipSnow ? 0.6 : 1) * 4 + env.snowAt(b.x, b.z));
+      if (b.t > b.life) {
+        this.burning.delete(k); this.state[k] = 2; this.ver++; this.game.blowdown?.burn(k);
+        this.game.chunks.charCell(k);
+        continue;
+      }
+      // what there is round it to burn (behind the front nothing, and it only burns down)
+      const x = k % GRID, y = (k / GRID) | 0, next = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, q = ny * GRID + nx;
+        if (!dx && !dy || nx < 1 || ny < 1 || nx >= GRID - 1 || ny >= GRID - 1 || (this.state[q] !== 0 && this.state[q] !== 3)) continue;
+        if (this.rate(q) > 0) next.push(q);
+      }
+      if (!next.length) { b.flame = FLAME0; b.crown = false; continue; }
+      const dens = forestDensity(b.x, b.z) * (1 - (this.game.blowdown?.left(k) || 0) * 0.8); // (a blowdown is a hole in the canopy)
+      // the wind where it burns (terrainwind.js: over the ridges, along the hollows, in to the fire itself), slowed by the canopy
+      const wind = air ? air.at(b.x, b.z, own) : all, U = Math.hypot(wind.x, wind.z), Umid = U * (1 - dens * 0.55) * (air ? 1 : 0.6 + 0.8 * smoothstep(-6, 12, W.tpi[k]));
+      let maxR = 0;
+      for (const q of next) {
+        const nx = q % GRID, ny = (q / GRID) | 0, dx = nx - x, dy = ny - y;
+        const dl = Math.hypot(dx, dy), dist = dl * CELL;
+        // wind: heading fire runs, backing fire creeps
+        const along = U > 0.01 ? (dx * wind.x + dy * wind.z) / (dl * U) * Umid : 0;
+        const phiW = along > 0 ? 0.9 * Math.pow(along * 2.2, 1.4) : -0.5 * Math.min(1, -along);
+        // slope: Rothermel's tan² upslope; downhill slows
+        const tanT = (W.H[q] - W.H[k]) / dist;
+        const phiS = tanT > 0 ? 5.3 * tanT * tanT : -Math.min(0.6, -tanT * 1.5);
+        const R = this.rate(q) * Math.max(0.12, 1 + phiW + phiS);
+        maxR = Math.max(maxR, R);
+        this.prog[q] += R * STEP / dist; this.warm.set(q, this.steps);
+        if (this.prog[q] >= 1) P.lit.push([-HALF + (nx + 0.5) * CELL, -HALF + (ny + 0.5) * CELL, true]);
+      }
+      // fireline intensity (Byram) -> flame length; hot runs torch into the crowns and throw embers
+      const I = b.load * maxR * 900;
+      b.flame = Math.min(16, FLAME0 + 0.0775 * Math.pow(I, 0.46) * 2.2);
+      b.crown = b.flame > 6 && Umid > 0.8 && (b.slash || b.model === 3 || b.model === 4 || dens > 0.75);
+      if (b.crown) b.flame = Math.min(22, b.flame * 1.6);
+      if (b.flame > 4 && U > 0.6 && Math.random() < STEP * 0.012 * b.flame * U) {
+        const d = 15 + Math.random() * U * 30 * b.flame / 4;
+        P.lit.push([b.x + wind.x / U * d + (Math.random() - 0.5) * d * 0.4, b.z + wind.z / U * d + (Math.random() - 0.5) * d * 0.4, false]);
+      }
+    }
+    if (share === Infinity) this.finish();
   }
 
   // radiant heat at a point (0..), from the burning cells nearby

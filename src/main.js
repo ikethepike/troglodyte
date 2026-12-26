@@ -995,6 +995,12 @@ class Game {
     f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
     if (f.burn <= 0) { f.burn = 0; if (near) { this.toast(this.sleeping ? 'The rain has beaten your fire out while you slept.' : 'The rain has beaten your fire out.'); this.learn('rainfire'); } }
   }
+  // a fire of yours in the open, in a dry wind, throws sparks into the leaves (awake or asleep)
+  sparks(f, dt) {
+    if (f.burn <= 0 || f === this.titleFire || f.folk || f.hearth || Math.random() >= dt * 0.0015 * this.env.drynessAt(f.x, f.z) * this.env.weather.wind) return;
+    if (f.inside || this.roofedAt(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return; // (under a roof or rock they go nowhere)
+    if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
+  }
   // a snare standing in the world (new, or out of a save: s carries what is known of it)
   setSnare(s) {
     const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : s.caught ? 0xb08a60 : 0x8a7a60 }));
@@ -1289,13 +1295,14 @@ class Game {
         const dt = Math.min(4, secs); secs -= dt;
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
-        for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); }
+        for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); this.sparks(f, dt); }
         this.fire.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
         if (this.player.dead) break;
         if (this.fire.nearest < 40) { woke = 'You wake choking on smoke — fire!'; break; }
+        if ((woke = this.houseFire.sleepTick(dt))) break; // (the boards under a fire, a room filling with smoke)
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
         if ((woke = this.blowdown.update(dt))) break;
@@ -1470,6 +1477,7 @@ class Game {
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
+    d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); // (what is alight as you lie down is alight when you wake)
     d.work = this.work.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
@@ -1513,7 +1521,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
+    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1747,9 +1755,7 @@ class Game {
       updateFire(f, dt);
       this.weatherFire(f, dt);
       if (f.hearth && f.burn > 0) this.houseFire.hearth(f, dt);
-      if (f.burn > 0 && f !== this.titleFire && !f.folk && !f.hearth && Math.random() < dt * 0.0015 * this.env.drynessAt(f.x, f.z) * this.env.weather.wind) {
-        if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
-      }
+      this.sparks(f, dt);
     }
     this.work.update(dt); // (after the fires: it has the last word on their smoke; and it runs the snares)
     if (this.falling) {
