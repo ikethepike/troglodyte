@@ -238,6 +238,12 @@ export class Hotbar {
     }
   }
 
+  // the glasses down this instant, with no lowering of them (you have died, or taken to the air)
+  lower() {
+    this.raised = false; this.raise = 0; this.overlay.style.opacity = 0; this.glass.update(0, 0);
+    const cam = this.game.camera; if (cam.fov !== 74) { cam.fov = 74; cam.updateProjectionMatrix(); this.game.lookScale = 1; }
+  }
+
   update(dt) {
     const g = this.game, P = g.player, cam = g.camera;
     if (!this.owned(this.held)) this.held = 'hands';

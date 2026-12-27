@@ -27,7 +27,7 @@ export class FarWoods {
     this.U = { uFarR: U.uFarR, uReach: { value: 1000 } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uWet: G.uWet, uBare: G.uBare, uWash: G.uWash });
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uWet: G.uWet, uBare: G.uBare });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec4 aP, aC; uniform float uFarR, uReach; uniform vec3 uEye;
@@ -43,7 +43,7 @@ export class FarWoods {
           vWPos = transformed;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform vec3 uLeafTint; uniform float uAutumn, uSnow, uWet, uBare; uniform sampler2D uWash;${SNOW_GLSL}
+          uniform vec3 uLeafTint; uniform float uAutumn, uSnow, uWet, uBare; ${SNOW_GLSL}
           varying vec3 vWPos; varying vec2 vQ; varying vec4 vC;
           uniform sampler2D tNoise;
           float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; } // (materials.js)
@@ -65,11 +65,10 @@ export class FarWoods {
           c *= 1.0 - uWet * 0.2;
           diffuseColor.rgb = c;`)
         // (lit as a dome: the card's own left and right, up, and toward you)
-        .replace('#include <normal_fragment_maps>', `normal = normalize(vec3(vQ.x * 0.85, 0.0, 0.55) + (viewMatrix * vec4(0.0, 0.35 + vQ.y * 0.7, 0.0, 0.0)).xyz);`)
-        .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3(0.95, 0.84, 0.62) * texture2D(uWash, vWPos.xz / ${(2 * HALF).toFixed(1)} + 0.5).r * 0.7; // (country just fixed in your head)`);
+        .replace('#include <normal_fragment_maps>', `normal = normalize(vec3(vQ.x * 0.85, 0.0, 0.55) + (viewMatrix * vec4(0.0, 0.35 + vQ.y * 0.7, 0.0, 0.0)).xyz);`);
       sunPatch(sh);
     };
-    mat.customProgramCacheKey = () => 'farwoods1';
+    mat.customProgramCacheKey = () => 'farwoods2';
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false; this.mesh.renderOrder = 4;
     this.game.scene.add(this.mesh);
   }

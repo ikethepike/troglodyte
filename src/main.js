@@ -374,7 +374,7 @@ class Game {
   setFly(on) {
     const P = this.player;
     if (on && !this.fly) {
-      this.dropLook();
+      this.dropLook(); this.hotbar.lower();
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
@@ -630,7 +630,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead'; this.climbswim.hide();
+    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }

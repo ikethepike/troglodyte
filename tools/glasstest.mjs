@@ -61,6 +61,17 @@ const B = await page.evaluate(async () => {
 });
 ok('a deer in the middle is named', !!B && /^A (doe|buck|fawn), grazing · \d+ m$/.test(B.said), B && `"${B.said}" / "${B.line}" at ${B.d} m`);
 ok('not with the ground between, nor off to the side', !!B && !B.hid && !B.away);
+// what they fix is drawn in on the land, at once; and they come down when you take to the air, or die
+const C = await page.evaluate(() => {
+  const g = game, N = g.nav, keep = N.seen.slice(), w = N.wash; N.seen.fill(0); w.born.fill(-1); w.live.length = 0; GL.ox = undefined; GL.done.fill(0);
+  g.player.pitch = -0.05; for (let i = 0; i < 20; i++) { g.player.yaw += 0.314; GL.survey(1 / 30, g.player.pos.y + 14); N.updateWash(1 / 30); } for (let i = 0; i < 10; i++) N.updateWash(1 / 30); let lit = 0, blocks = w.live.length; for (const b of w.live) if (w.data[b * 2] > 20 || w.data[b * 2 + 1] > 20) lit++; N.seen.set(keep);
+  const look = () => ({ fov: g.camera.fov, dark: +H.overlay.style.opacity, scale: +GL.scale.style.opacity }), up = () => { H.raised = true; step(40); return g.camera.fov; };
+  const u1 = up(); g.setFly(true); const fly = look(); g.setFly(false); const u2 = up(), od = g.ui.openDeath; g.ui.openDeath = () => {}; g.onDeath('fall'); const dead = look(); g.state = 'playing'; g.ui.openDeath = od;
+  return { blocks, lit, u1, fly, u2, dead };
+});
+ok('the country they fix is drawn in quickly', C.blocks > 20 && C.lit > C.blocks * 0.6, `${C.lit} of ${C.blocks} blocks lit, a third of a second after a look right round`);
+const down = (v) => v.fov === 74 && !v.dark && !v.scale;
+ok('down when you fly', C.u1 < 20 && down(C.fly), JSON.stringify(C.fly)); ok('and when you die', C.u2 < 20 && down(C.dead), JSON.stringify(C.dead));
 if (OUT) { // from a rock overlook, down its most open line, at each power as the survey runs out; then the map
   await page.evaluate(async () => {
     const { W } = await import('/src/world/worldgen.js'), g = game, P = g.player, s = W.sites.find((q) => q.kind === 'lookout') || W.sites.find((q) => q.kind === 'overlook'); P.spawn(s.x + 4, s.z, 0); g.fixHere();

@@ -129,7 +129,7 @@ export class FarLand {
     this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF }, tForm: { value: this.form(H) }, uPx: { value: 0.0021 } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare, uWash: G.uWash });
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tLand; uniform float uFarR, uHalf; uniform vec3 uEye;
@@ -148,7 +148,7 @@ export class FarLand {
           vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D tLand, tSunMap, uWash; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare; uniform vec2 uSnowOut;${SNOW_GLSL}
+          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare; uniform vec2 uSnowOut;${SNOW_GLSL}
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
           uniform sampler2D tNoise, tForm; uniform float uPx;
@@ -231,14 +231,13 @@ export class FarLand {
           if (vOut < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(-form.x * 1.3, 1.0, -form.y * 1.3)), 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           totalEmissiveRadiance += uSkyCol * 0.75 * smoothstep(0.25, 0.6, water);
-          totalEmissiveRadiance += vec3(0.95, 0.84, 0.62) * texture2D(uWash, vLUv).r * 0.7 * (1.0 - vOut); // (country just fixed in your head)
           // the fire's line, seen from across the valley
           totalEmissiveRadiance += vec3(2.6, 0.9, 0.18) * smoothstep(0.7, 0.95, burn) * (0.6 + 0.4 * vn(vWPos.xz * 0.2 + uTime * 1.7));`);
       sunPatch(sh);
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland6';
+    mat.customProgramCacheKey = () => 'farland7';
     // (in square pieces that share the one set of points, so that only the country in front of you is drawn)
     this.mesh = new THREE.Group(); this.mesh.matrixAutoUpdate = false;
     const P = 40;

@@ -1,13 +1,14 @@
 // tools/farview.mjs — the far range as you see it: from a fire tower or a rock overlook, down its longest view, to the bare
 // eye and through each power of the field glasses, with nothing else on the screen. For judging render/farland.js.
+// RAIN=0..1, FOG=0..1; BURN=1: the hillside in the middle of the view burnt over.
 // PORT=5199 SEED=4242 SEASON=autumn TIME=0.4 ZOOMS=1,4,10 W=720 H=450 OUT=dir TAG=name node tools/farview.mjs
 import { open } from './_page.mjs';
 const E = process.env, OUT = E.OUT || '.', TAG = E.TAG || 'far';
 const { browser, page, logs } = await open(`seed=${E.SEED || 4242}&season=${E.SEASON || 'autumn'}`, { frames: true, w: +(E.W || 720), h: +(E.H || 450) });
 await page.addStyleTag({ content: '#hud, #clickToPlay, #panel, .screen { display: none !important; }' });
-const at = await page.evaluate(async (time) => {
+const at = await page.evaluate(async ([time, rain, fog, burn]) => {
   const { W, height } = await import('/src/world/worldgen.js'), g = game, P = g.player;
-  g.newGame(); g.ui.hide(); g.locked = true; g.settings.glance = false; g.env.time = time; g.env.holdYear = true; g.env.nextWeather = 1e9; g.eventT = 1e9; Object.assign(g.env.weather, { fog: 0, rain: 0, storm: 0, wind: 0.2 });
+  g.newGame(); g.ui.hide(); g.locked = true; g.settings.glance = false; g.env.time = time; g.env.holdYear = true; g.env.nextWeather = 1e9; g.eventT = 1e9; Object.assign(g.env.weather, { fog, rain, storm: 0, wind: 0.2 });
   // the high place and the way with the most far ground in plain sight
   let best = null;
   for (const s of W.sites) if (s.kind === 'lookout' || s.kind === 'overlook') for (let i = 0; i < 24; i++) {
@@ -19,8 +20,10 @@ const at = await page.evaluate(async (time) => {
   const u = P.update.bind(P); P.update = (d, i) => { u(d, i); P.pos.x = best.x; P.pos.z = best.z; g.camera.position.y += 14; g.camera.rotation.set(-0.05, best.a, 0, 'YXZ'); g.camera.updateMatrixWorld(true); };
   g.zoomTo = 1; g.hotbar.update = () => { g.camera.fov = 2 * Math.atan(Math.tan(37 * Math.PI / 180) / g.zoomTo) * 180 / Math.PI; g.camera.updateProjectionMatrix(); };
   g.adaptResolution = () => {}; g.post.scale = 1; g.post.resize?.(innerWidth, innerHeight, 1); // (drawn whole, however slow)
+  // (written into the far range's own map of the land, a disc 200 m across)
+  if (burn) { const d = 700, cx = best.x - Math.sin(best.a) * d, cz = best.z - Math.cos(best.a) * d, L = g.far.land; for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) if (Math.hypot(i * 8 - 2044 - cx, j * 8 - 2044 - cz) < 100) L[(j * 512 + i) * 4 + 3] = 128; g.far.landTex.needsUpdate = true; g.far.woods.dirty = true; g.far.fireVer = g.fire?.ver; }
   return best;
-}, +(E.TIME || 0.4));
+}, [+(E.TIME || 0.4), +(E.RAIN || 0), +(E.FOG || 0), !!E.BURN]);
 console.log(`from a ${at.kind} at ${at.x | 0}, ${at.z | 0}`);
 await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95, null, { timeout: 25000 }).catch(() => {});
 const frames = (n) => page.evaluate((n) => new Promise((ok) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : ok()); f(); }), n); // (frames, not seconds: with no GPU one can take a second)
