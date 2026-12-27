@@ -251,7 +251,7 @@ function layChunk(cx, cz) {
     const th = noiseD(x * 0.018 + 11, z * 0.018 - 7);
     const rockiness = noiseC(x * 0.02 - 3, z * 0.02 + 9);
     eco(x, z);
-    if (e.road > 0.05 || e.railD < 7.5) continue; // (nothing overhangs the railroad: the section gang saw to that)
+    if (e.road > 0.05 || e.railD < 7.5 || WORLD.power && powerDist(x, z) < 8.5) continue; // (nothing overhangs the railroad: the section gang saw to that)
     // cliff bands: the ground itself is the face wherever it breaks steeper than ~45° (the strata, at
     // full resolution: worldgen sample()), bare rock coloured by its bed; here and there a block juts
     // from it (a fall's amphitheatre is cliff too, though its site is kept clear of everything else)

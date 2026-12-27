@@ -152,7 +152,7 @@ export class LinePoles {
     }
     const tip = this.where(p, new THREE.Vector3(0, p.h, 0)); F.at.push([tip.x, groundAt(tip.x, tip.z) + 0.1, tip.z, 0]);
     F.dry = F.at.every(([x, , z]) => !this.earths(x, z)); if (F.until === null) F.until = env.day + env.time + (1 + Math.random() * 1.5) / 24;
-    this.faults.push(F); g.learn?.('powerline');
+    this.faults.push(F); this.warned = false; g.learn?.('powerline');
     if (until === null && Math.hypot(p.x - g.player.pos.x, p.z - g.player.pos.z) < 250) { this.bang(F); if (F.dry) g.toast?.('The wires come down spitting blue in the dry grass, and go on spitting. They are live. Keep well back.', true); }
   }
   // does the ground there take the current? Water, snow, rain on it, or litter too damp to burn
@@ -197,7 +197,7 @@ export class LinePoles {
     let touch = 1e9, at = null, step = 1e9;
     for (const F of this.faults) {
       for (const [x, y, z] of F.low) { const d = Math.hypot(x - P.pos.x, z - P.pos.z), up = y - P.pos.y; if (up > -0.6 && up < 2 && d < touch) { touch = d; at = [x, z]; } }
-      for (const q of F.at) step = Math.min(step, Math.hypot(q[0] - P.pos.x, q[2] - P.pos.z));
+      for (const q of F.at) if (Math.abs(q[1] - P.pos.y) < 4) step = Math.min(step, Math.hypot(q[0] - P.pos.x, q[2] - P.pos.z));
     }
     const back = (v) => { const dx = P.pos.x - at[0], dz = P.pos.z - at[1], l = Math.hypot(dx, dz) || 1; P.vel.x += dx / l * v; P.vel.z += dz / l * v; };
     if (touch < 0.6) { this.shockT = 1.6; g.audio?.arc?.(null, null, 1); g.toast?.('The wire has you.', true); P.hurt(92, 'power'); back(9); }
@@ -233,6 +233,8 @@ export class LinePoles {
     }
     return false;
   }
+  // the lake has come down the valley past (x, z), going (dx, dz), as high as top: the poles it reaches go with it
+  flood(x, z, dx, dz, top) { for (const p of this.list) { const u = (p.x - x) * dx + (p.z - z) * dz, v = Math.abs((p.z - z) * dx - (p.x - x) * dz); if (p.hv && !p.down && u > 0 && u < 130 && v < 45 && p.y < top) this.snap(p, dx, dz); } }
   hot(p) { return this.live && this.faults.some((F) => F.p === p); }
   // sticks split off one that is down: how many
   split(p) { const n = Math.min(3, p.wood); p.wood -= n; if (p.wood <= 0) p.mesh.visible = false; if (p.wood <= 0) this.unstring(p); return n; }
@@ -240,7 +242,7 @@ export class LinePoles {
   // ------------------------------------------------------------------ kept with the save: only those touched
   // the line's own state: dead, or the poles it is down at and till when it arcs
   powerJSON() { return this.list.some((p) => p.hv) ? { live: this.live ? 1 : 0, f: this.faults.map((F) => [F.p.id, +F.until.toFixed(4)]) } : null; }
-  powerFrom(d) { if (!d) return; this.faults = []; if (!d.live) { this.live = false; return; } for (const [id, t] of d.f || []) if (this.list[id]?.down) this.short(this.list[id], t); }
+  powerFrom(d) { if (!d) return; this.faults = []; if (!d.live) { this.live = false; return; } for (const [id, t] of d.f || []) if (this.list[id]?.down) this.short(this.list[id], t); for (const p of this.list) if (p.hv && p.down && !d.f?.some(([id]) => id === p.id) && p.wood > 0) this.short(p, this.game.env.day + this.game.env.time + 1.5 / 24); } // (and one saved as it was falling: down now)
   toJSON() { const r = (v) => +v.toFixed(3); return this.list.filter((p) => p.n).map((p) => [p.id, p.n, r(p.dx), r(p.dz), r(p.face), r(p.back), r(p.cy ?? 0.8), p.down ? [r(p.down.fx), r(p.down.fz), r(p.down.rest)] : 0, p.wood]); }
   fromJSON(d) {
     for (const [id, n, dx, dz, face, back, cy, down, wood] of d || []) {

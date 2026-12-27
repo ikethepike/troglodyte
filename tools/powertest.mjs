@@ -49,8 +49,12 @@ if (OUT) {
   const e = await page.evaluate(() => { const G = game.poles; game.save(true); return { id: __p.id, until: G.faults[0].until, J: G.powerJSON() }; });
   await page.reload(); await page.waitForFunction(() => window.game && game.state === 'title', null, { timeout: 110000 });
   const l = await page.evaluate((id) => { window.__hold = true; game.loadGame(); const G = game.poles; const r = { down: !!G.list[id].down, live: G.live, f: G.faults.length }; G.earths = () => false; game.env.day += 1; G.update(0.1); r.later = G.live; 
+    // (as a save made while one was still falling has it: down, and no fault)
+    G.live = true; G.faults = []; G.powerFrom({ live: 1, f: [] }); r.mid = G.faults.length; const F = G.faults[0], P = game.player; P.stats.health = 100; P.spawn(F.at[0][0], F.at[0][2], 0); P.pos.y -= 20; G.shockT = 0; G.shock(0.1); r.cave = P.stats.health; G.faults = [];
+    const R = WG.W().reservoir, up = G.list.filter((q) => q.hv && !q.down).length; G.flood(R.x, R.z, R.dx, R.dz, R.bottom + 5); r.flood = up - G.list.filter((q) => q.hv && !q.down).length; G.faults = [];
     // a tree across it
     G.live = true; const s = G.spans.find((q) => q.a.hv && !q.a.down && !q.b.down), mx = s.a.x * 0.6 + s.b.x * 0.4, mz = s.a.z * 0.6 + s.b.z * 0.4, nx = s.a.tz, nz = -s.a.tx; r.short = G.tree(mx - nx * 12, mz - nz * 12, nx, nz, 5); r.tree = G.tree(mx - nx * 10, mz - nz * 10, nx, nz, 26); r.pole = !!s.a.down; return r; }, e.id);
+  ok('saved as it falls, it is live on the ground when you come back; none of it reaches a cave below', l.mid === 1 && l.cave === 100, JSON.stringify([l.mid, l.cave])); ok('the dam going takes the pole by it', l.flood > 0, l.flood);
   ok('kept with a save; switched off by the next day', l.down && l.live && l.f === 1 && !l.later, JSON.stringify([e, l])); ok('a tall tree across it takes a pole; one too short does not', !l.short && l.tree && l.pole);
 }
 console.log(logs.join('\n') || 'no errors'); await browser.close(); process.exit(failed() || logs.length ? 1 : 0);
