@@ -563,7 +563,9 @@ The types are the single-pen cabin, the dogtrot, the I-house, the company house,
 - the sills and the bottom logs rot from the damp of the ground;
 - daub falls out, paint goes, glass breaks.
 
-Whatever rots through gives way and brings down what it held. What fell lies where it fell, and most of what lay longest is gone. A ridge sags as its rafters go soft, and a house racks as its sills do. The colours of age come last. A homeplace "burned" years ago is the same house with everything that burns gone; the chimney stands. `?noage` builds everything new.
+Whatever rots through gives way and brings down what it held. Rot is harder on a house than a blow is (`structure.js`, cause `rot`): a wall whose sill has gone from under it comes down once its own boards and studs are soft (`footless`), an upper floor needs a wall under both ends of its joists (`lofts`), a soft roof can't hang out past what bears it or span as far, and a gable goes with its rafters.
+
+What fell lies where it fell, and most of what lay longest is gone. Each piece is laid on what is highest under it either side of its middle (`debris.js` `layPiece`): the ground, a floor, the top of a wall, or the pieces that fell before it. So it slopes with the hill and leans in the heap, lying roughly the way it was built. A ridge sags as its rafters go soft, and a house racks as its sills do. The colours of age come last. A homeplace "burned" years ago is the same house with everything that burns gone; the chimney stands. `?noage` builds everything new.
 
 **What brings them down now:**
 - **Trees** (`aftermath.js`): a falling trunk is swept against the members it passes through, breaks what it can, and lies on what holds it. Storms favour the trees over a roof, and homeplaces keep their old yard trees.

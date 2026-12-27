@@ -124,6 +124,7 @@ export function compact(parts) {
 // (every part is painted from one plain texel of the atlas; one that ever isn't keeps its own geometry)
 function flatUv(g) { const u = g.attributes.uv?.array; if (!u || g.index || !g.attributes.color) return false; for (let k = 2; k < u.length; k++) if (u[k] !== u[k & 1]) return false; return true; }
 const _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const FOOT = { sill: 1, pier: 1, foundation: 1, log: 1, beam: 1 }; // (what a wall stands on)
 let SID = 0;
 export class Structure {
   constructor(game, x, y, z, yaw, o = {}) {
@@ -378,11 +379,44 @@ export class Structure {
         const logs = L.some((m) => m.kind === 'log');
         if (logs) go = share(L, (m) => m.kind === 'log') < 0.5;
         else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
+        if (!go && cause === 'rot') go = this.footless(L);
       } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
       if (!go) continue;
       for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
     }
+    if (cause === 'rot') this.lofts(cause, fell);
     if (cause !== 'audit') this.roofs(cause, fell);
+  }
+  // what bears a roof or an upper floor: the posts and studs, the logs, the stone
+  bearers() { return (this._bears ||= this.members.filter((m) => (m.upright || m.kind === 'log' || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''))); }
+  // An upper floor (or a ceiling's joists) needs a wall under both ends of each joist: nailed to everything round it, the
+  // whole of one hung on a strip of sheathing and one stud, or on the stovepipe.
+  lofts(cause, fell) {
+    const ms = this.members, up = (m) => m.state === STANDING;
+    if (!this._lofts) {
+      this._lofts = []; const B = this.bearers().map((m) => { const o = m.obb, k = m.upright ? 1 : o.h[0] >= o.h[2] ? 0 : 2, A = obbAabb(o); return { m, y1: A.y1, x: o.c.x, z: o.c.z, ux: m.upright ? 0 : o.u[k].x, uz: m.upright ? 0 : o.u[k].z, h: o.h[k] }; });
+      for (const m of ms) {
+        if (m.kind !== 'joist' || m.long < 1.4 || m.y0 < 1.6) continue;
+        const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2; if (Math.abs(o.u[k].y) > 0.3) continue;
+        const ends = [-1, 1].map((s) => { const x = o.c.x + o.u[k].x * o.h[k] * s, z = o.c.z + o.u[k].z * o.h[k] * s; return B.filter((b) => { if (b.y1 < m.y0 - 0.5 || b.m.y0 > m.y0) return false; const t = Math.max(-b.h, Math.min(b.h, (x - b.x) * b.ux + (z - b.z) * b.uz)); return Math.hypot(x - b.x - b.ux * t, z - b.z - b.uz * t) < 1.5; }).map((b) => b.m); });
+        if (ends[0].length && ends[1].length) this._lofts.push([m, ends]); // (only what was built so)
+      }
+    }
+    for (const [m, ends] of this._lofts) if (up(m) && !m.anchor && !ends.every((L) => L.some(up))) { this.fall(m, cause); fell.push(m); }
+  }
+  gablesOf(k, sides) {
+    const G = (this._gables ||= new Map()); if (G.has(k)) return G.get(k);
+    const A = sides.flat().filter((m) => m.kind === 'rafter').map((m) => obbAabb(m.obb)), x0 = Math.min(...A.map((a) => a.x0)) - 0.5, x1 = Math.max(...A.map((a) => a.x1)) + 0.5, z0 = Math.min(...A.map((a) => a.z0)), z1 = Math.max(...A.map((a) => a.z1)), y0 = Math.min(...A.map((a) => a.y0)) - 0.6;
+    const L = this.members.filter((m) => m.kind === 'gable' && m.obb.c.x > x0 && m.obb.c.x < x1 && m.obb.c.z > z0 && m.obb.c.z < z1 && m.obb.c.y > y0); G.set(k, L); return L;
+  }
+  // A wall whose sill has rotted from under it: the boards nailed over it carry it a while, reaching the ground as they do,
+  // and it comes down when they and the studs have gone soft too (the less that is left under its foot, the sooner).
+  footless(L) {
+    const ms = this.members, up = L.filter((m) => m.state === STANDING && m.kind !== 'glass' && m.kind !== 'daub'), frame = L.filter((m) => m.kind === 'stud' || m.kind === 'log'); if (!frame.length || !up.length) return false;
+    const y = Math.min(...frame.map((m) => m.y0)), foot = frame.filter((m) => m.y0 < y + 0.15);
+    const on = (m) => { let had = false; for (const j of m.links) { const n = ms[j]; if (!FOOT[n.kind] || n.obb.c.y > m.obb.c.y - 0.05) continue; if (n.state === STANDING) return 1; had = true; } return m.anchor ? (had ? 0.5 : 1) : 0; }; // (its sill gone, a stud's end in the dirt is half a footing)
+    const borne = foot.reduce((a, m) => a + (m.state === STANDING ? on(m) : 0), 0) / foot.length;
+    return borne < 0.6 && up.reduce((a, m) => a + m.cond, 0) / L.length < 0.62 - 0.4 * borne;
   }
   // A roof has to have something under it on more than one side. Everything in it is nailed to everything else, so what
   // holds any of it held all of it: a whole roof stood on one post. It comes down if its weight is not over what bears it
@@ -390,13 +424,15 @@ export class Structure {
   // its eave runs more than six and a half metres over nothing. Returns what is wrong with them, if only asked (cause null).
   roofs(cause, fell) {
     const ms = this.members, up = (m) => m.state === STANDING, bad = [];
-    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
+    this.bearers();
     if (!this._roofs) { this._roofs = new Map(); for (const [id, L] of this.groups()) if (/^[rs]/.test(id) && L.some((m) => m.kind === 'rafter')) { const k = id.replace(/[+-]$/, ''); if (!this._roofs.has(k)) this._roofs.set(k, []); this._roofs.get(k).push(L); } }
     if (!this._roofs.size) return bad;
     const sig = this._bears.reduce((n, m) => n + up(m), 0);
     for (const [k, sides] of this._roofs) {
-      const all = sides.flat().filter(up), raf = all.filter((m) => m.kind === 'rafter'); if (!raf.length) continue;
-      const key = sig * 10000 + all.length; if ((this._roofOk ||= new Map()).get(k) === key) continue; // (looked at, and nothing has gone since)
+      const all = sides.flat().filter(up), raf = all.filter((m) => m.kind === 'rafter');
+      if (!raf.length) { if (cause === 'rot') for (const m of this.gablesOf(k, sides)) if (up(m) && !m.anchor) { this.fall(m, cause); fell.push(m); } continue; } // (a gable's boards are nailed to its rafters)
+      const soft = cause === 'rot' ? 1 - raf.reduce((n, m) => n + m.cond, 0) / raf.length : 0, key = sig * 10000 + all.length + Math.floor(soft * 10) / 20 + (cause === 'rot' ? 0.01 : 0); // (rotten, it bears less: it can't hang out past what is under it, nor span as far)
+      if ((this._roofOk ||= new Map()).get(k) === key) continue; // (looked at, and nothing has gone since)
       // (each rafter as a line in plan, along z: where it is and how high its underside is)
       const line = raf.map((m) => { const o = m.obb, i = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, u = o.u[i], h = o.h[i], s = u.z < 0 ? -1 : 1; return { m, x: o.c.x, z0: o.c.z - Math.abs(u.z) * h, z1: o.c.z + Math.abs(u.z) * h, y: o.c.y, zc: o.c.z, p: u.y * s / (Math.abs(u.z) || 1e-3) }; });
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const r of line) { x0 = Math.min(x0, r.x); x1 = Math.max(x1, r.x); z0 = Math.min(z0, r.z0); z1 = Math.max(z1, r.z1); }
@@ -408,8 +444,8 @@ export class Structure {
         const i = o.h[0] >= o.h[2] ? 0 : 2, n = Math.max(1, Math.round(o.h[i] / 0.4)); for (let q = -n; q <= n; q++) B(o.c.x + o.u[i].x * o.h[i] * q / n, o.c.z + o.u[i].z * o.h[i] * q / n, A.y1);
       }
       let cx = 0, cz = 0, w = 0; for (const m of all) { cx += m.obb.c.x * m.mass; cz += m.obb.c.z * m.mass; w += m.mass; } cx /= w; cz /= w;
-      let go = !pts.length;
-      for (let a = 0; a < 12 && !go; a++) { const c = Math.cos(a * Math.PI / 12), s = Math.sin(a * Math.PI / 12); let lo = 1e9, hi = -1e9; for (const [x, z] of pts) { const d = x * c + z * s; lo = Math.min(lo, d); hi = Math.max(hi, d); } const d = cx * c + cz * s; go = hi - lo < 0.8 || d > hi + 0.35 || d < lo - 0.35; }
+      let go = !pts.length; const lap = cause === 'rot' ? 0.35 - soft * 2 : 0.35;
+      for (let a = 0; a < 12 && !go; a++) { const c = Math.cos(a * Math.PI / 12), s = Math.sin(a * Math.PI / 12); let lo = 1e9, hi = -1e9; for (const [x, z] of pts) { const d = x * c + z * s; lo = Math.min(lo, d); hi = Math.max(hi, d); } const d = cx * c + cz * s; go = hi - lo < 0.8 || d > hi + lap || d < lo - lap; }
       const down = new Set(go ? all : []);
       if (!go) for (const L of sides) {
         const R = line.filter((r) => L.includes(r.m)); if (!R.length) continue;
@@ -417,7 +453,7 @@ export class Structure {
         const near = Math.max(1.1, 0.45 * Math.max(...R.map((r) => r.z1 - r.z0))); // (a deep overhang's wall stands well in from it)
         const xs = pts.filter((p) => Math.abs(p[1] - eave) < near).map((p) => p[0]).sort((p, q) => p - q); let gap = xs.length ? Math.max((xs[0] - a) * 2, (e - xs[xs.length - 1]) * 2) : 99;
         for (let i = 1; i < xs.length; i++) gap = Math.max(gap, xs[i] - xs[i - 1]);
-        if (gap > 6.5) for (const m of L) if (up(m)) down.add(m);
+        if (gap > 6.5 - soft * 4) for (const m of L) if (up(m)) down.add(m);
       }
       if (!down.size) { this._roofOk.set(k, key); continue; }
       bad.push([k, go ? 'over nothing' : 'eave', pts.length, down.size]); if (cause === null) continue;

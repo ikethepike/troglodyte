@@ -86,6 +86,7 @@ export function ageStructure(game, S, A) {
   for (const m of S.quietFell) if (rnd() < goneP(m)) m.state = GONE;
   // the colours of what is left of it
   for (const m of ms) if (m.state !== GONE) colour(m, S, rnd, d);
+  if (game.debris) game.debris.heap = new Map(); // (each lies on those that fell before it)
   for (const m of S.quietFell) if (m.state !== GONE) { m.state = FALLEN; game.debris?.lay(S, m, rnd); }
   S.quietFell = null;
   S.derive(); S.repack(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
@@ -94,6 +95,7 @@ export function ageStructure(game, S, A) {
     const c = D.mesh.geometry.attributes.color; if (c) { for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) + (GREY[0] - c.getX(k)) * d * 0.6, c.getY(k) + (GREY[1] - c.getY(k)) * d * 0.6, c.getZ(k) + (GREY[2] - c.getZ(k)) * d * 0.6); c.needsUpdate = true; }
     if (d > 0.55 && rnd() < (d - 0.55) * 1.3) game.debris?.dropDoor(D, rnd);
   }
+  if (game.debris) game.debris.heap = null;
 }
 
 // burned out: everything that burns has, years ago; what doesn't stands or lies in the cellar hole

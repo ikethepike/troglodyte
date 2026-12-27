@@ -4,7 +4,7 @@ import { boxCollider } from '../util/spatial.js';
 import { rockTop, fileTop } from '../world/rocktops.js';
 import { merge } from '../world/geometries.js';
 import { MATS as SMATS, STANDING, compact } from '../world/structure/structure.js';
-import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../world/structure/obb.js';
+import { obbAabb, obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../world/structure/obb.js';
 
 // What comes down: every member that falls out of a building (a rafter, a course of shakes, a door, a stone
 // of the chimney) becomes a piece that falls, strikes, tumbles and comes to rest: on the ground, on the floor
@@ -19,7 +19,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vect
 
 export class Debris {
   constructor(game) {
-    this.game = game; this.live = []; this.wrecks = new Map(); this.hurtCool = 0;
+    this.game = game; this.live = []; this.wrecks = new Map(); this.heap = null; this.hurtCool = 0;
   }
   // a member of S falls out of it, with whatever it was given (a velocity, a spin)
   spawn(S, m, vel = null, spin = null) {
@@ -41,32 +41,61 @@ export class Debris {
     p.oc = o.c.clone();
     return p;
   }
-  // laid where it fell, years ago (world/structure/age.js): lying down (its thin side down), turned, off the
-  // walls a little, on whatever is under it
+  // laid where it fell, years ago (world/structure/age.js): on its flat, off the walls a little
   lay(S, m, rnd) {
     const c = m.obb.c, g = m.geo.clone(); g.translate(-c.x, -c.y, -c.z);
     const pos = S.toWorld(c.clone()), qS = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(S.M));
     this.layPiece({ S, m, g, mat: S.mat, pos, qS, u: m.obb.u, h: m.obb.h, mass: m.mass, outward: m.layer === 'outer' ? 0.9 : 0.25, center: S.center }, rnd);
   }
+  // (as a thing dropped lies: along something like the way it was built, an upright the way it went over; on whatever
+  // is highest under it either side of its middle, so it slopes with the ground, leans on the heap or on the top of a wall)
   layPiece(o, rnd) {
-    const k = o.h[0] <= o.h[1] && o.h[0] <= o.h[2] ? 0 : o.h[1] <= o.h[2] ? 1 : 2;
-    const qL = new THREE.Quaternion().setFromUnitVectors(o.u[k].clone().multiplyScalar(rnd() < 0.5 ? 1 : -1), new THREE.Vector3(0, 1, 0));
-    // (lying nearly flat, every which way across the others)
-    const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.12, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12), 'YXZ');
-    const q = o.qS.clone().multiply(tilt).multiply(qL);
-    const pos = o.pos.clone();
-    const away = new THREE.Vector3(pos.x - o.center.x, 0, pos.z - o.center.z); if (away.lengthSq() > 1e-4) away.normalize();
+    const h = o.h, k = h[0] >= h[1] && h[0] >= h[2] ? 0 : h[1] >= h[2] ? 1 : 2, a = (k + 1) % 3, b = (k + 2) % 3, t = h[a] <= h[b] ? a : b, w = t === a ? b : a;
+    const tries = (o.tries = (o.tries || 0) + 1), pos = o.pos.clone(), away = new THREE.Vector3(pos.x - o.center.x, 0, pos.z - o.center.z); if (away.lengthSq() > 1e-4) away.normalize();
     pos.addScaledVector(away, o.outward * rnd()).add(new THREE.Vector3((rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.4));
-    const p = { S: o.S, m: o.m, g: o.g, mat: o.mat, pos, q, u: o.u, h: o.h, mass: o.mass, burn: 0 };
+    const was = o.u[k].clone().applyQuaternion(o.qS), up = Math.abs(was.y) > 0.8, turn = (rnd() + rnd() - 1) * (0.5 + tries * 0.35);
+    const yaw = (up ? Math.atan2(away.z, away.x) : Math.atan2(was.z, was.x)) + turn, cx = Math.cos(yaw), cz = Math.sin(yaw);
+    // (the first try may come to rest on the top of anything still standing; after that, floors and what is lower)
+    const low = tries > 1 || rnd() < 0.4, H = h[k], n = Math.max(1, Math.min(5, Math.ceil(H / 0.45))), L = [], R = [];
+    let pitch = 0, roll = 0, y = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const c = Math.cos(pitch); let y0 = -1e9, m = 0, tilt = 0;
+      for (let i = -n; i <= n; i++) {
+        const s = i / n * H * c, x = pos.x + cx * s, z = pos.z + cz * s, W = pass ? h[w] * 0.9 : 0; // (first along its middle, then along both edges)
+        L[i + n] = this.under(o.S, x - cz * W, z + cx * W, o.pos.y, o.m, low); R[i + n] = pass ? this.under(o.S, x + cz * W, z - cx * W, o.pos.y, o.m, low) : L[i + n];
+      }
+      const T = (i) => Math.max(L[i + n], R[i + n]), d = H * c / n;
+      for (let i = -n; i <= 0; i++) for (let j = i ? 0 : 1; j <= n; j++) { const g = (T(j) - T(i)) / (j - i), v = T(i) - g * i; if (v > y0) { y0 = v; m = g / d; tilt = (L[i + n] - R[i + n] + L[j + n] - R[j + n]) / 2; } }
+      pitch = Math.atan(m); roll = Math.max(-0.35, Math.min(0.35, Math.atan(tilt / (1.8 * h[w] + 0.02)))); y = y0;
+    }
+    // (too steep to stay: it would have slid down)
+    const steep = Math.abs(pitch) > (low ? 0.6 : 0.95);
+    const X = new THREE.Vector3(cx * Math.cos(pitch), Math.sin(pitch), cz * Math.cos(pitch)), Y0 = new THREE.Vector3(-cx * Math.sin(pitch), Math.cos(pitch), -cz * Math.sin(pitch)), Z0 = new THREE.Vector3().crossVectors(X, Y0);
+    const N = Y0.multiplyScalar(Math.cos(roll)).addScaledVector(Z0, Math.sin(roll)), Z = new THREE.Vector3().crossVectors(X, N);
+    if (rnd() < 0.5) { N.negate(); Z.negate(); } // (either face up)
+    const from = new THREE.Matrix4().makeBasis(o.u[k], o.u[t], new THREE.Vector3().crossVectors(o.u[k], o.u[t])), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, N, Z).multiply(from.transpose()));
+    pos.y = y + h[t] / Math.max(0.5, Math.abs(N.y)) + 0.004;
+    const p = { S: o.S, m: o.m, g: o.g, mat: o.mat, pos, q, u: o.u, h, mass: o.mass, burn: 0 };
+    // (not through a wall or a bed: turned another way, or a little nearer the middle of the room; else it went to rot)
+    if (steep || this.clips(p)) {
+      if (tries < 8) { o.outward *= 0.6; if (tries > 2) o.pos = o.pos.clone().lerp(o.center, 0.12 * rnd()).setY(o.pos.y); return this.layPiece(o, rnd); }
+      if (o.m) o.m.state = 2; return;
+    }
     p.mesh = new THREE.Mesh(o.g, o.mat); p.mesh.position.copy(pos); p.mesh.quaternion.copy(q);
-    const box = { c: pos, u: o.u.map((u) => u.clone().applyQuaternion(q)), h: o.h }; obbCorners(box, _c);
-    let lo = 1e9, top = -1e9; for (const cc of _c) lo = Math.min(lo, cc.y);
-    for (const cc of _c) top = Math.max(top, this.support(cc.x, cc.z, o.pos.y, o.m, true)); // (onto a floor under where it was)
-    p.pos.y += top - lo; p.mesh.position.copy(p.pos);
-    // (not through a wall or a bed: turned another way, or nearer the middle of the room; else it went to rot)
-    if (this.clips(p) && (o.tries = (o.tries || 0) + 1) < 7) { o.outward *= 0.4; o.pos = o.pos.clone().lerp(o.center, 0.25).setY(o.pos.y); return this.layPiece(o, rnd); }
-    if (this.clips(p)) { if (o.m) o.m.state = 2; return; }
+    this.heapAdd(p);
     this.rest(p);
+  }
+  // what a laid piece comes down on: as support, and the pieces laid before it (kept only while a building is being aged)
+  under(S, x, z, y, self, low) {
+    let top = this.support(x, z, y, self, low);
+    const L = this.heap?.get(Math.floor(x * 2) * 65536 + Math.floor(z * 2)); if (!L) return top;
+    let most = top; for (const B of L) { if (B.top <= most) continue; _a.set(x, y + 0.3, z); _b.set(x, top, z); const t = segObb(B, _a, _b); if (t >= 0) most = Math.max(most, y + 0.3 + (top - y - 0.3) * t); }
+    return top + (most - top) * 0.7; // (a heap beds down into itself)
+  }
+  heapAdd(p) {
+    if (!this.heap) return;
+    const B = { c: p.pos, u: p.u.map((u) => u.clone().applyQuaternion(p.q)), h: p.h }, A = obbAabb(B); B.top = A.y1;
+    for (let i = Math.floor(A.x0 * 2); i <= Math.floor(A.x1 * 2); i++) for (let j = Math.floor(A.z0 * 2); j <= Math.floor(A.z1 * 2); j++) { if (!obbContainsXZ(B, (i + 0.5) / 2, (j + 0.5) / 2, 0.36)) continue; const key = i * 65536 + j, L = this.heap.get(key); if (L) L.push(B); else this.heap.set(key, [B]); }
   }
   // back where it lay when the game was saved
   placeAt(S, m, pose) {
