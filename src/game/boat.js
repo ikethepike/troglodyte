@@ -6,7 +6,10 @@
 //   - it grounds on bars and shoals and has to be shoved off; banks and rocks stop it;
 //   - white water throws it about and ships water over the side; enough of that, or the lip of a fall,
 //     and it goes over: you are in the river, and the boat fetches up on a bank somewhere below;
-//   - ice holds it where it lies.
+//   - a bank turns it along itself, and a tree down across the current (strainers.js) holds it;
+//   - ice holds it where it lies;
+//   - pulled up, it is tied to a tree if there is one in reach of its line. Tied, it rides out high water where it is;
+//     not tied, the river takes it when it comes up that far, and leaves it on some bank below.
 // The player is not rewritten for this: aboard, the boat's floor is the surface you stand on
 // (main.js surfaceInfo), your feet are still (player.js), and the boat carries your position.
 import * as THREE from 'three';
@@ -18,6 +21,8 @@ import { clamp, lerp } from '../util/noise.js';
 
 const LEN = 3.7, BEAM = 1.15, DRAFT = 0.1, FLOOR = 0.06; // (m) the hull; how deep it sits; the floor above the water
 const GREY = [0.29, 0.26, 0.22], DARK = [0.19, 0.165, 0.14], PALE = [0.35, 0.32, 0.27], POLE = [0.42, 0.3, 0.18];
+const LINE = 12, UP = 0.22; // (m) the length of her line; how deep the water has to be round her, pulled up, to lift her
+const deep = (x, z) => { const w = waterAt(x, z); return w ? w.level - height(x, z) : -1; };
 const finite = (v) => Number.isFinite(v);
 
 function hull() {
@@ -72,12 +77,13 @@ export class Boat {
   }
 
   init() {
-    const g = this.game, geo = hull(), mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    for (const b of this.boats) { g.scene.remove(b.mesh); g.interactables.remove(b.io); }
+    const g = this.game, geo = hull(), line = prep(new THREE.CylinderGeometry(0.014, 0.014, 1, 4), PALE, M(0, 0.5, 0)), post = prep(new THREE.CylinderGeometry(0.045, 0.05, 0.9, 6), GREY, M(0, 0.1, 0)), mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    for (const b of this.boats) { g.scene.remove(b.mesh, b.rope, b.post); g.interactables.remove(b.io); }
     this.boats = this.place().map((p, id) => {
-      const b = { id, x: p.x, z: p.z, yaw: p.yaw, y: height(p.x, p.z), afloat: false, adrift: 0, bilge: 0, ux: 0, uz: 0, mesh: new THREE.Mesh(geo, mat) };
+      const b = { id, x: p.x, z: p.z, yaw: p.yaw, y: height(p.x, p.z), afloat: false, adrift: 0, bilge: 0, ux: 0, uz: 0, mesh: new THREE.Mesh(geo, mat), rope: new THREE.Mesh(line, mat), post: new THREE.Mesh(post, mat) };
+      b.tie = this.stake(b);
       b.io = { x: b.x, y: b.y + 0.4, z: b.z, r: 2.2, kind: 'boat', boat: b };
-      g.scene.add(b.mesh); g.interactables.insert(b.io);
+      g.scene.add(b.mesh, b.rope, b.post); g.interactables.insert(b.io);
       return b;
     });
     this.aboard = null;
@@ -89,18 +95,37 @@ export class Boat {
     for (const b of this.boats) this.set(b);
   }
 
+  // where she is tied when a walk begins: to a stake in the bank above her (the trees there are not made yet)
+  stake(b) { const x = b.x - Math.sin(b.yaw) * 4.5, z = b.z - Math.cos(b.yaw) * 4.5; return [x, z, height(x, z) + 0.25]; }
+  // what there is to tie her to from here: a tree or a post, within reach of her line
+  tree(b) {
+    let best = null, bd = LINE; const y = height(b.x, b.z);
+    this.game.colliders.query(b.x, b.z, LINE, (c) => { if (c.kind === 2 || c.kind === 1 || c.box || c.r > 1.2 || c.under || (c.y1 !== undefined && c.y1 < y + 2)) return; const d = Math.hypot(c.x - b.x, c.z - b.z); if (d < bd && deep(c.x, c.z) <= 0) { bd = d; best = c; } });
+    return best ? [best.x, best.z, height(best.x, best.z) + 0.6] : null;
+  }
+
   // put the drawn boat and its handle where the boat is
   set(b) {
     const g = this.game, w = b.afloat ? waterAt(b.x, b.z) : null;
     if (w) b.y = w.level;
-    const t = this.t, live = b.afloat ? 1 : 0;
-    b.mesh.position.set(b.x, b.y + (b.afloat ? Math.sin(t * 1.3 + b.id) * 0.012 : 0.1), b.z);
-    b.mesh.rotation.set(live ? Math.sin(t * 0.9) * 0.012 : 0.06, b.yaw, live ? Math.sin(t * 1.15 + 1) * 0.02 + (b.lean || 0) : 0.05, 'YXZ');
+    const t = this.t, m = b.mesh, sy = Math.sin(b.yaw), cy = Math.cos(b.yaw), hb = b.bilge * 0.09;
+    if (b.afloat) { m.position.set(b.x, b.y + Math.sin(t * 1.3 + b.id) * 0.012 - hb, b.z); m.rotation.set(Math.sin(t * 0.9) * 0.012, b.yaw, Math.sin(t * 1.15 + 1) * 0.02 + (b.lean || 0) * (1 + b.bilge), 'YXZ'); }
+    else { // pulled up, she lies as the ground lies under her: bow (-z), stern, and side to side
+      const f = height(b.x - sy * 1.5, b.z - cy * 1.5), a = height(b.x + sy * 1.5, b.z + cy * 1.5), R = height(b.x + cy * 0.5, b.z - sy * 0.5), L = height(b.x - cy * 0.5, b.z + sy * 0.5);
+      m.position.set(b.x, Math.max((f + a) / 2, (R + L) / 2, b.y) + (b.turned ? 0.3 : 0.12), b.z); m.rotation.set(clamp(Math.atan2(f - a, 3), -0.5, 0.5), b.yaw, clamp(Math.atan2(R - L, 1), -0.4, 0.4), 'YXZ');
+    }
+    if (b.turned) m.rotateZ(Math.PI);
+    const k = b.rope; k.visible = !!b.tie && this.aboard !== b; b.post.visible = k.visible && b.tie[2] - height(b.tie[0], b.tie[1]) < 0.4; // (a stake, or a tree)
+    if (b.post.visible) b.post.position.set(b.tie[0], b.tie[2] - 0.1, b.tie[1]);
+    if (k.visible) { const v = new THREE.Vector3(0, 0.24, -LEN / 2 + 0.06).applyEuler(m.rotation).add(m.position), d = new THREE.Vector3(b.tie[0], b.tie[2], b.tie[1]).sub(v), l = d.length() || 1; k.position.copy(v); k.scale.set(1, l, 1); k.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(l)); }
     if (Math.hypot(b.io.x - b.x, b.io.z - b.z) > 0.5) { g.interactables.remove(b.io); b.io.x = b.x; b.io.z = b.z; b.io.y = b.y + 0.4; g.interactables.insert(b.io); }
   }
 
-  label(o) { return o.kind === 'boat' ? (o.boat.afloat ? 'Wade out and climb into the boat' : 'Push the boat out and step in') : null; }
-  prompt() { return this.bank() ? 'Step out and pull the boat up' : this.aboard.aground ? 'Aground. Push off with the pole (W)' : ''; }
+  label(o) { return o.kind === 'boat' ? (o.boat.turned ? 'Right the boat, push her out and step in' : o.boat.afloat ? 'Wade out and climb into the boat' : 'Push the boat out and step in') : null; }
+  prompt() {
+    const keys = this.told > 0 ? '' : 'W poles, S backs her, A and D turn';
+    return this.bank() ? 'Step out and pull the boat up' + (keys && ' · ' + keys) : this.aboard.aground ? 'Aground. Push off with the pole (W)' : keys;
+  }
 
   interact(o) {
     if (o.kind !== 'boat') return false;
@@ -117,34 +142,36 @@ export class Boat {
       g.audio?.splash?.();
       g.toast('You shove her down the bank and step in over the side. She floats.');
     } else g.toast('You wade out, get a leg over the side and roll in.');
-    b.afloat = true; b.adrift = 0; b.ux = b.uz = 0; b.aground = false;
+    b.afloat = true; b.adrift = 0; b.ux = b.uz = 0; b.aground = b.turned = false; b.tie = null; if (this.told === undefined) this.told = -20; // (the keys, on the prompt, till you have used them a while)
     this.aboard = b; P.yaw = b.yaw; P.vel.set(0, 0, 0);
     g.learn?.('boat');
     this.set(b); this.seat();
     return true;
   }
 
-  // the bank you could step out onto from here, if there is one in reach
+  // the bank you could step out onto from here, if there is one in reach: the nearest, but sooner one you are looking at
   bank() {
     const b = this.aboard; if (!b) return null;
-    const w = waterAt(b.x, b.z), lvl = w ? w.level : b.y;
-    for (let r = 1.2; r <= 4.2; r += 0.6) for (let a = 0; a < 12; a++) {
-      const x = b.x + Math.cos(a / 12 * 6.283) * r, z = b.z + Math.sin(a / 12 * 6.283) * r, h = height(x, z);
-      if (h > lvl + 0.1 && h < lvl + 1.6 && !(waterAt(x, z)?.level > h)) return { x, z, h, r };
-    }
-    return null;
+    const w = waterAt(b.x, b.z), lvl = w ? w.level : b.y, y = this.game.player.yaw; let best = null, bs = 1e9;
+    for (let a = 0; a < 16; a++) { const c = Math.cos(a / 16 * 6.283), s = Math.sin(a / 16 * 6.283); for (let r = 1.2; r <= 4.2; r += 0.6) {
+      const x = b.x + c * r, z = b.z + s * r, h = height(x, z); if (!(h > lvl + 0.1 && h < lvl + 1.6 && deep(x, z) <= 0)) continue;
+      const q = r - 1.6 * (-Math.sin(y) * c - Math.cos(y) * s); if (q < bs) { bs = q; best = { x, z, h, r }; } break;
+    } }
+    return best;
   }
   land() {
     const g = this.game, b = this.aboard, P = g.player, k = this.bank();
     if (!b) return;
     if (!k) { g.toast(b.aground ? 'She is hard aground out here, and it is a wade to either bank. Shove off, or bring her in closer.' : 'No bank in reach. Bring her in closer.'); return; }
-    // the boat goes up onto the edge, you a step beyond it
-    const dx = k.x - b.x, dz = k.z - b.z, L = Math.hypot(dx, dz) || 1;
-    let t = 0; while (t < L && !(height(b.x + dx / L * t, b.z + dz / L * t) > (waterAt(b.x, b.z)?.level ?? b.y) + 0.02)) t += 0.2;
-    b.x += dx / L * (t + 0.5); b.z += dz / L * (t + 0.5); b.y = height(b.x, b.z); b.yaw = Math.atan2(-dx, -dz) + 0.4; b.afloat = false; b.ux = b.uz = 0; b.bilge = 0;
-    this.aboard = null; this.vm.visible = false;
-    P.pos.set(k.x + dx / L * 0.6, 0, k.z + dz / L * 0.6); if (!(height(P.pos.x, P.pos.z) > k.h - 0.3)) P.pos.set(k.x, 0, k.z); P.pos.y = height(P.pos.x, P.pos.z);
-    g.toast('You step out and drag her up clear of the water.');
+    // the boat goes up onto the edge, and on till she is a hand clear of the water if the bank allows; you a step beyond her
+    const dx = (k.x - b.x) / k.r, dz = (k.z - b.z) / k.r, lvl = waterAt(b.x, b.z)?.level ?? b.y, x0 = b.x, z0 = b.z, H = (t) => height(x0 + dx * t, z0 + dz * t);
+    let t = 0; while (t < k.r && !(H(t) > lvl + 0.02)) t += 0.2; const e = t; t += 0.5;
+    while (t < e + 3 && H(t) < lvl + 0.3 && H(t + 0.2) < H(t) + 0.2 && deep(x0 + dx * (t + 0.2), z0 + dz * (t + 0.2)) <= 0) t += 0.2;
+    b.x = x0 + dx * t; b.z = z0 + dz * t; b.y = height(b.x, b.z); b.yaw = Math.atan2(-dx, -dz) + 0.4; b.afloat = b.aground = false; b.ux = b.uz = 0; b.bilge = 0; b.lean = 0;
+    this.aboard = null; this.vm.visible = false; b.tie = this.tree(b);
+    // (beside her bow, not in her)
+    P.pos.set(b.x + dx * 0.9 - dz * 1.2, 0, b.z + dz * 0.9 + dx * 1.2); if (!(height(P.pos.x, P.pos.z) > lvl + 0.05) || Math.abs(height(P.pos.x, P.pos.z) - b.y) > 1 || deep(P.pos.x, P.pos.z) > 0) P.pos.set(k.x, 0, k.z); P.pos.y = height(P.pos.x, P.pos.z);
+    g.toast(b.tie ? 'You step out, drag her up clear of the water and tie her off.' : 'You step out and drag her up. There is nothing here her line will reach: if the river comes up, it will have her.'); if (!b.tie) g.learn?.('boattie');
     this.set(b);
   }
 
@@ -157,7 +184,7 @@ export class Boat {
 
   over(b, why) {
     const g = this.game, P = g.player;
-    this.aboard = null; this.vm.visible = false; b.adrift = 1e-3; b.bilge = 0; b.ux = b.uz = 0;
+    this.aboard = null; this.vm.visible = false; b.adrift = 1e-3; b.bilge = 0; b.ux = b.uz = 0; b.turned = true;
     P.pos.y = b.y - 0.6; P.wet = 1; g.audio?.splash?.(); g.shake = Math.max(g.shake || 0, 0.25);
     g.toast(why + ' You are in the river.');
     g.later?.(3, () => g.toast('The boat goes on down without you, bottom up.'));
@@ -168,11 +195,12 @@ export class Boat {
   update(dt, input) {
     const g = this.game, P = g.player; this.t += dt;
     for (const b of this.boats) if (b.adrift) this.drift(b, dt);
+    this.lying(dt);
     const b = this.aboard;
     if (!b) { this.vm.visible = false; return; }
     if (P.dead) { this.aboard = null; b.adrift = 1e-3; return; }
     const key = (k, k2) => (input?.key(k) || input?.key(k2)) ? 1 : 0;
-    const fwd = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') * 0.6, turn = key('KeyA', 'ArrowLeft') - key('KeyD', 'ArrowRight');
+    const fwd = key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') * 0.6, turn = key('KeyA', 'ArrowLeft') - key('KeyD', 'ArrowRight'); if (this.told <= 0 && (fwd || turn)) this.told += dt;
     const w = waterAt(b.x, b.z), depth = w ? w.level - height(b.x, b.z) : 0;
     const iced = w && w.ice >= 1.5;
     if (iced && !b.iced) g.toast('Ice has her. She will not move again until it goes out.');
@@ -187,11 +215,15 @@ export class Boat {
     const hx = -Math.sin(b.yaw), hz = -Math.cos(b.yaw);
     const aground = !w || depth < DRAFT + 0.04;
     if (aground !== !!b.aground) { b.aground = aground; if (aground) { g.toast('She grinds onto the gravel and stops.'); g.learn?.('aground'); g.audio?.thud?.(); b.ux = b.uz = 0; } }
+    // (her bow comes round off a bank as you lean on the pole, till it points a little out from it, unless you are turning her yourself)
+    const swing = (o) => { const h = hx * o.x + hz * o.z; if (turn || fwd <= 0 || h > 0.4 || !(o.x || o.z)) return; let c = hz * o.x - hx * o.z; if (h < -0.95) c = (hz * (w?.fx || 0) - hx * (w?.fz || 0)); // (square on to it: round downstream)
+      const d = (c < 0 ? -1 : 1) * Math.min(1, 0.7 - h) * 0.6 * dt; b.yaw += d; P.yaw += d; };
     if (iced) { b.ux = b.uz = 0; }
-    else if (aground) { // shoved along the bottom, a hand's width at a time
-      b.ux = hx * fwd * stroke * 0.9; b.uz = hz * fwd * stroke * 0.9;
+    else if (aground) { // shoved along the bottom, a hand's width at a time: the way she points, and off toward deeper water
+      const o = this.off(b), k = fwd * stroke * 0.9, a = Math.abs(fwd) * stroke * 1.15; swing(o); b.ux = hx * k + o.x * a; b.uz = hz * k + o.z * a;
       if (fwd) P.stats.stamina = Math.max(0, P.stats.stamina - dt * 1.5);
     } else {
+      if (depth < 0.35 && fwd > 0) swing(this.off(b));
       const acc = fwd * stroke * 1.5 * reach * (P.stats.stamina > 3 ? 1 : 0.4);
       b.ux += hx * acc * dt; b.uz += hz * acc * dt;
       // the water's hold on the hull: strong across it, light along it
@@ -202,17 +234,21 @@ export class Boat {
     const cv = iced || !w ? 0 : (w.vel ?? 0) * (aground ? 0 : 1), cx = (w?.fx || 0), cz = (w?.fz || 0), cl = Math.hypot(cx, cz) || 1;
     let vx = b.ux + cx / cl * cv, vz = b.uz + cz / cl * cv;
     b.speed = Math.hypot(vx, vz); b.current = cv;
-    // move, if there is water to move onto; rocks and trunks stop her
-    const can = (x, z) => { const q = waterAt(x, z); return q && q.level - height(x, z) > (aground ? 0.03 : DRAFT - 0.02); };
+    // move, if there is water to move onto; a bank turns her along itself, rocks and trunks stop whichever end of her meets them
+    const can = (x, z) => deep(x, z) > (aground ? 0.03 : DRAFT - 0.02);
     let nx = b.x + vx * dt, nz = b.z + vz * dt;
     if (!can(nx, nz)) {
-      if (can(nx, b.z)) { nz = b.z; b.uz *= 0.3; } else if (can(b.x, nz)) { nx = b.x; b.ux *= 0.3; } else { nx = b.x; nz = b.z; }
+      const o = this.off(b), into = Math.min(0, vx * o.x + vz * o.z), sx = vx - o.x * into, sz = vz - o.z * into;
       if (b.speed > 0.8 && !b.bumpT) { g.audio?.thud?.(); b.bumpT = 1; }
-      if (nx === b.x && nz === b.z && !aground) { b.ux *= 0.2; b.uz *= 0.2; }
+      nx = b.x + (sx + o.x * 0.12) * dt; nz = b.z + (sz + o.z * 0.12) * dt; if (!can(nx, nz)) { nx = b.x + o.x * 0.25 * dt; nz = b.z + o.z * 0.25 * dt; if (!can(nx, nz)) { nx = b.x; nz = b.z; } }
+      const q = Math.min(0, b.ux * o.x + b.uz * o.z); b.ux -= o.x * q; b.uz -= o.z * q;
+      swing(o);
     }
     b.bumpT = Math.max(0, (b.bumpT || 0) - dt);
-    const rc = resolveCircle(g.colliders, nx, nz, 0.8, b.y);
-    if (rc && finite(rc.x) && finite(rc.z) && (rc.x !== nx || rc.z !== nz)) { if (can(rc.x, rc.z)) { nx = rc.x; nz = rc.z; } else { nx = b.x; nz = b.z; } b.ux *= 0.5; b.uz *= 0.5; }
+    for (const e of [-1.25, 0, 1.25]) { const ex = hx * e, ez = hz * e, rc = resolveCircle(g.colliders, nx + ex, nz + ez, 0.6, b.y); if (!rc || !finite(rc.x) || !finite(rc.z)) continue;
+      const mx = rc.x - nx - ex, mz = rc.z - nz - ez; if (Math.hypot(mx, mz) < 1e-4) continue;
+      const d = e ? clamp((ez * mx - ex * mz) / (e * e), -0.04, 0.04) * 0.5 : 0; b.yaw += d; P.yaw += d * 0.6; // (caught by one end, she swings on it)
+      if (can(nx + mx, nz + mz)) { nx += mx; nz += mz; } else { nx = b.x; nz = b.z; } if (b.speed > 0.8 && !b.bumpT) { g.audio?.thud?.(); b.bumpT = 1; } const f = Math.exp(-dt * 8); b.ux *= f; b.uz *= f; }
     // a tree down across the current stops her; if there is weight in the water behind her, it lays her over against it
     const tree = g.strainers.boat(b, nx, nz, cv, dt);
     if (tree?.roll) { b.pinT = 0; b.x = tree.x; b.z = tree.z; return this.over(b, 'The current lays her broadside on the fallen tree and rolls her under it.'); }
@@ -225,7 +261,7 @@ export class Boat {
       b.bilge += dt * rough * rough * 0.06; g.shake = Math.max(g.shake || 0, rough * 0.05);
       if (!b.roughT || g.time - b.roughT > 30) { b.roughT = g.time; g.toast('White water. She bucks and slews, and it comes in over the side.'); g.learn?.('whitewater'); }
       if (Math.random() < dt * rough * 0.5) g.audio?.splash?.();
-    } else b.bilge = Math.max(0, b.bilge - dt * 0.02); // (you bail with your hands when it is quiet)
+    } else b.bilge = Math.max(0, b.bilge - dt * (g.inv.has('tincan') ? 0.05 : 0.02)); // (you bail when it is quiet, with your hands or a can)
     const seg = w && w.ri != null ? W.rivers[w.ri]?.[w.i] : null, lip = seg?.fall || (w && w.ri != null && W.rivers[w.ri]?.[w.i + 1]?.fall && cv > 0.6);
     this.set(b);
     if (lip && seg?.fall) { P.hurt?.(12 + Math.random() * 10, 'fall'); return this.over(b, 'The river drops out from under the boat and she goes over the fall.'); }
@@ -247,6 +283,24 @@ export class Boat {
     const cam = this.game.camera; cam.rotation.z += b.mesh.rotation.z * 0.8; cam.position.y += Math.sin(this.t * 1.3 + b.id) * 0.012;
   }
 
+  // toward deeper water from where she is, a unit vector (nothing, on a level bottom)
+  off(b) {
+    let x = 0, z = 0; for (const r of [0.8, 2]) { for (let a = 0; a < 8; a++) { const c = Math.cos(a * 0.7854), s = Math.sin(a * 0.7854), d = clamp(deep(b.x + c * r, b.z + s * r), -0.5, 1.2); x += c * d; z += s * d; } if (Math.hypot(x, z) > 0.15) break; }
+    const l = Math.hypot(x, z); return l > 0.02 ? { x: x / l, z: z / l } : { x: 0, z: 0 };
+  }
+
+  // the boats nobody is in. The river comes up round one that was pulled up: tied, she lifts and lies to her line, and
+  // settles again as it goes down; not tied, it has her
+  lying(dt) {
+    if ((this.lieT = (this.lieT || 0) - dt) > 0) return; this.lieT = 1; const g = this.game, P = g.player.pos;
+    for (const b of this.boats) { if (b === this.aboard || b.adrift || b.turned) continue;
+      const d = deep(b.x, b.z);
+      if (!b.afloat && d > UP) { b.afloat = true; if (!b.tie) { b.adrift = 1e-3; if (Math.hypot(P.x - b.x, P.z - b.z) < 60) g.toast('The river has come up under the boat, and lifts her off the bank and away.'); } this.set(b); }
+      else if (b.afloat && b.tie && d < DRAFT) { b.afloat = false; b.y = height(b.x, b.z); this.set(b); }
+      else if (b.afloat) this.set(b);
+    }
+  }
+
   // an empty boat goes where the river takes it, until it grounds or the river slackens under it
   drift(b, dt) {
     const w = waterAt(b.x, b.z), depth = w ? w.level - height(b.x, b.z) : 0;
@@ -255,21 +309,26 @@ export class Boat {
       let best = null;
       for (let r = 0.5; r <= 14 && !best; r += 0.5) for (let a = 0; a < 16; a++) { const x = b.x + Math.cos(a / 16 * 6.283) * r, z = b.z + Math.sin(a / 16 * 6.283) * r, h = height(x, z); if (h > (w?.level ?? b.y) + 0.05 && !(waterAt(x, z)?.level > h)) { best = { x, z, h }; break; } }
       if (best) { b.x = best.x; b.z = best.z; b.y = best.h; b.afloat = false; } // (else she lies afloat in the slack, to be waded out to)
-      b.adrift = 0; b.ux = b.uz = 0; this.set(b);
+      b.adrift = 0; b.ux = b.uz = 0; b.tie = null; this.set(b);
     };
-    if (!w || depth < DRAFT + 0.05 || w.ice >= 1.5 || b.adrift > 240) return stop();
+    if (!w || depth < DRAFT || w.ice >= 1.5 || b.adrift > 240) return stop();
     const v = w.vel ?? 0, cl = Math.hypot(w.fx || 0, w.fz || 0) || 1;
-    if (v < 0.12 && b.adrift > 20) return stop();
-    const nx = b.x + (w.fx || 0) / cl * v * dt, nz = b.z + (w.fz || 0) / cl * v * dt, q = waterAt(nx, nz);
-    if (!q || q.level - height(nx, nz) < DRAFT || Math.abs(nx) > 2020 || Math.abs(nz) > 2020) return stop();
+    if (v < 0.12 && b.adrift > 75) return stop();
+    const go = v * clamp((depth - DRAFT) / 0.6, 0.1, 1); let nx = b.x + (w.fx || 0) / cl * go * dt, nz = b.z + (w.fz || 0) / cl * go * dt; // (barely afloat, she drags)
+    // (she works out off the shallows into the stream, and it is a minute or so before a bank keeps her)
+    const thin = (x, z) => !(deep(x, z) >= DRAFT + 0.05), early = b.adrift < 75, c = W.rivers[w.ri]?.[w.i];
+    if (early && c && (depth < 0.9 || v < 0.3)) { const l = Math.hypot(c.x - b.x, c.z - b.z); if (l > 2) { nx += (c.x - b.x) / l * 0.5 * dt; nz += (c.z - b.z) / l * 0.5 * dt; } }
+    if (early && thin(nx, nz)) { const o = this.off(b); nx = b.x + o.x * 0.35 * dt; nz = b.z + o.z * 0.35 * dt; if (thin(nx, nz)) { nx = b.x; nz = b.z; } }
+    const t = this.game.strainers.empty(b, nx, nz, dt); if (t) { nx = t.x; nz = t.z; } // (a fallen tree combs her out along it till she is round the end)
+    if (thin(nx, nz) || Math.abs(nx) > 2020 || Math.abs(nz) > 2020) { if (!early) return stop(); nx = b.x; nz = b.z; }
     b.x = nx; b.z = nz; b.yaw += dt * 0.25; this.set(b);
   }
 
-  toJSON() { return { b: this.boats.map((b) => [Math.round(b.x * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw * 100) / 100, b.afloat ? 1 : 0, Math.round(b.bilge * 100) / 100]), on: this.aboard ? this.aboard.id : -1 }; }
+  toJSON() { return { b: this.boats.map((b) => [Math.round(b.x * 100) / 100, Math.round(b.z * 100) / 100, Math.round(b.yaw * 100) / 100, b.afloat ? 1 : 0, Math.round(b.bilge * 100) / 100, b.turned ? 1 : 0, b.adrift ? 1 : 0, ...(b.tie || []).map((v) => Math.round(v * 100) / 100)]), on: this.aboard ? this.aboard.id : -1 }; }
   fromJSON(d) {
     this.aboard = null; if (this.vm) this.vm.visible = false;
     if (!d || !d.b) { for (const b of this.boats) this.set(b); return; }
-    d.b.forEach((s, i) => { const b = this.boats[i]; if (!b || !s.every(finite)) return; b.x = s[0]; b.z = s[1]; b.yaw = s[2]; b.afloat = !!s[3]; b.bilge = s[4] || 0; b.adrift = 0; b.aground = false; b.ux = b.uz = 0; if (!b.afloat) b.y = height(b.x, b.z); this.set(b); });
+    d.b.forEach((s, i) => { const b = this.boats[i]; if (!b || !s.every(finite)) return; b.x = s[0]; b.z = s[1]; b.yaw = s[2]; b.afloat = !!s[3]; b.bilge = s[4] || 0; b.turned = !!s[5]; b.adrift = s[6] ? 1e-3 : 0; b.tie = s.length > 9 ? [s[7], s[8], s[9]] : s.length > 5 ? null : this.tree(b) || (s[3] ? null : this.stake(b)); /* (a save from before her line: tied) */ b.aground = false; b.ux = b.uz = 0; if (!b.afloat) b.y = height(b.x, b.z); this.set(b); });
     const on = this.boats[d.on]; if (on && on.afloat) { this.aboard = on; this.seat(); }
   }
 }

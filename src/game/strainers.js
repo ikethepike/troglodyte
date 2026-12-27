@@ -140,4 +140,11 @@ export class Strainers {
     }
     b.pinT = Math.max(0, (b.pinT || 0) - dt); return null;
   }
+  // an empty boat adrift on one, however far off you are: where it goes instead, out along the tree toward the end of it
+  empty(b, nx, nz, dt) {
+    for (const q of this.list) { if (Math.abs(q.mx - nx) > 40 || Math.abs(q.mz - nz) > 40) continue;
+      const h = this.at(q, nx, nz, 1.2); if (!h) continue; const v0 = (b.x - q.x) * q.vx + (b.z - q.z) * q.vz; if (v0 > 0) continue;
+      return { x: nx + q.vx * (v0 - h.v) + q.dx * 0.3 * dt, z: nz + q.vz * (v0 - h.v) + q.dz * 0.3 * dt }; }
+    return null;
+  }
 }
