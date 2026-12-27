@@ -1390,7 +1390,8 @@ class Game {
       let did = false;
       if (k === 'front') { sy.dur = sy.t + 60; did = true; } // (the next one comes on sooner: the sky shows it a good while before)
       else if (k === 'slide') did = !!this.slides.goNear(P.pos.x, P.pos.z);
-      else { const p = ahead(k === 'bear' ? 260 : 180); did = !!this.eco.lure(k, p.x, p.z); }
+      else { const bed = k === 'bear' && this.creek.bedNear(P.pos.x, P.pos.z, 450, 6), p = bed ? { x: bed.bx, z: bed.bz } : ahead(k === 'bear' ? 260 : 180); // (a bear, while the trout are running, comes to them)
+        did = !!this.eco.lure(k, p.x, p.z); }
       if (did) { D.quiet = 0; D.log.push({ k, day: env.day, hr: +hr.toFixed(1) }); if (D.log.length > 40) D.log.shift(); }
       break;
     }

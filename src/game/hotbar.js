@@ -251,6 +251,8 @@ export class Hotbar {
     // trout up and feeding on a hatch take almost anything put over them (render/hatch.js)
     const rising = g.hatch?.risingAt(spot.x, spot.z) || 0;
     if (rising > 0.12) { p *= 1 + 1.6 * rising; why = 'Rings on the water: they are up and feeding. You drop the bait above the nearest rise.'; }
+    // trout on the gravel are not hungry, but they are many, and they strike at what comes between them
+    const bed = g.creek.bedNear(spot.x, spot.z, 9); if (bed) { p *= 1.5; why = 'They lie side by side over the gravel, red as leaves. You drift the bait down among them.'; }
     const tw = env.valleyTemp;
     p *= (hr > 5 && hr < 8.5) || (hr > 17 && hr < 20.5) ? 1.6 : (hr > 11 && hr < 15.5 && env.season === 'summer') ? 0.55 : 1;
     p *= env.season === 'winter' ? 0.5 : tw > 24 ? 0.6 : 1;                         // warm water holds little oxygen

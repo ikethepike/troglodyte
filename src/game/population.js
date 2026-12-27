@@ -104,7 +104,7 @@ export class Web {
     else if (k === 'bear') {
       if (S.season === 'spring') s = o + w * 0.5 + hem * 0.4;                // first green, the wet coves
       else if (S.season === 'summer') s = o * 0.8 + b + e * 0.6 + w * 0.2;   // berries: openings, edges, last year's burn
-      else s = ac * 2.4 + (1 - S.mastLast) * (o * 0.9 + e * 0.4);           // under the oaks; when they fail, wandering, and bold
+      else s = ac * 2.4 + (1 - S.mastLast) * (o * 0.9 + e * 0.4) + this.runAt(c) * (1.0 + 1.6 * (1 - S.mastLast));   // under the oaks; when they fail, wandering, and bold; and at the trout on their beds, the more if there are no acorns
     } else s = Math.min(this.rab[c], 3) * 0.45 + o * 0.25 + e * 0.25 + b * 0.2;   // coyote: where the rabbits are, and ground to run them on
     if (S.flood > 0.3) s -= w * S.flood * 1.5;
     return s;
@@ -335,7 +335,7 @@ export class Web {
     let I;
     if (se === 'spring') I = clamp((o + this.wat[c] * 0.5 + this.hem[c] * 0.4) * 0.6, 0, 0.7);
     else if (se === 'summer') I = clamp(o * 0.6 + Math.min(this.burn[c], 1.6) * 0.7 + e * 0.3, 0, 0.8);
-    else { const need = 2.5 * days; this.graze(G, need, 1, false, false); I = clamp(this._ateA / need + (1 - S.mastLast) * (o * 0.3 + e * 0.15), 0, 1); }   // (when the oaks fail, there is nothing much else)
+    else { const need = 2.5 * days; this.graze(G, need, 1, false, false); I = clamp(this._ateA / need + (1 - S.mastLast) * (o * 0.3 + e * 0.15) + this.runAt(c) * 0.5, 0, 1); this.fishFor(G, days); }   // (when the oaks fail, there is nothing much else but the trout)
     const gain = { spring: 0.05, summer: 0.07, autumn: 0.17 }[se];
     G.fat = clamp(G.fat + (gain * I - 0.03) * days, 0, 1);
     // fawns, lying hidden in the grass in their first weeks: a bear quarters the openings for them
@@ -447,6 +447,8 @@ export class Web {
     const d = hyp(tx, tz, G.x, G.z), step = Math.min(d, sp * dt);
     if (d > 1) { G.x = clamp(G.x + (tx - G.x) / d * step, -H + 60, H - 60); G.z = clamp(G.z + (tz - G.z) / d * step, -H + 60, H - 60); }
   }
+  runAt() { return 0; }      // (ecology.js: trout spawning, 0..1: creek.js)
+  fishFor() {}               // (ecology.js: what a bear takes off a bed)
   pressure() { return 1; }   // (ecology.js: the cats, foxes and owls really about, on a herd's fawns or a flock's poults)
   reach() { return null; }   // (ecology.js: your scent, your hung bag)
   lured() { return false; }  // (ecology.js: the director's nudge)

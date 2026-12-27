@@ -600,6 +600,13 @@ export class Audio {
   rustle() { if (!this.ready) return; for (let i = 0; i < 4; i++) this.burst(rnd(0.04, 0.09), rnd(2000, 4500), 1.2, 0.05, 'bandpass', null, this.pink, i * rnd(0.02, 0.05), 0.01); }
   brush() { if (!this.ready) return; this.burst(0.35, 2500, 0.6, 0.06, 'bandpass', this.out(1, rnd(-0.5, 0.5), 0.05), this.pink, 0, 0.08); this.rustle(); } // (pushing through brush)
   splash() { if (!this.ready) return; const o = this.out(1, rnd(-0.5, 0.5), 0.3); this.burst(0.5, 900, 0.6, 0.3, 'bandpass', o, this.pink, 0, 0.003); for (let i = 0; i < 6; i++) this.bubble(rnd(300, 1000), 0.08, o, rnd(0.02, 0.35)); }
+  // a fish back into the water, or something bigger going in after it (k: how big)
+  plop(pos, from, k = 0.5) {
+    if (!this.ready) return;
+    const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out((0.25 + 0.6 * Math.min(1.4, k)) * g + 0.01, p, 0.25, d);
+    this.burst(0.09 + 0.25 * k, 1300 - 350 * k, 0.7, 0.45, 'bandpass', o, this.pink, 0, 0.003); this.burst(0.07, 240, 1, 0.3 * k, 'lowpass', o, this.brown, 0, 0.003);
+    for (let i = 0; i < 2 + k * 4; i++) this.bubble(rnd(350, 1100), 0.1, o, rnd(0.02, 0.1 + 0.25 * k));
+  }
   thud() { if (!this.ready) return; this.burst(0.3, 120, 0.7, 0.6, 'lowpass', null, this.brown, 0, 0.004); this.burst(0.08, 700, 1, 0.15, 'bandpass', null, null, 0, 0.002); }
   hurt() { if (!this.ready) return; this.burst(0.2, 150, 0.7, 0.5, 'lowpass', null, this.brown, 0, 0.003); this.voice({ f0: 170, f1: 120, dur: 0.35, formants: [[600, 3, 1], [1100, 4, 0.4]], gain: 0.2, at: 0.03, jitter: 0.05, breath: 1.2, attack: 0.02 }); }
   glass() { if (!this.ready) return; for (let i = 0; i < 6; i++) this.tone(rnd(3000, 6000), 2000, 0.25, 'sine', 0.08, null, 0.002, i * 0.03); this.burst(0.4, 5000, 1, 0.25, 'highpass', null, null, 0, 0.001); }

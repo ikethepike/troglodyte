@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { resolveCircle } from '../util/spatial.js';
-import { riverRaw, forestDensity, nearestWaterDist, HALF, W, trailDist, openAt, cellIndex, stainAt } from '../world/worldgen.js';
+import { riverRaw, forestDensity, nearestWaterDist, HALF, W, trailDist, openAt, cellIndex } from '../world/worldgen.js';
 import { clamp, lerp } from '../util/noise.js';
 import { MASK_LAYER } from '../render/post.js';
 // (on the mask layer: the ink pass outlines animals harder and hatches them less - post.js)
 const marked = (o) => { o.traverse((c) => { if (c.isMesh && !c.userData.noMask) c.layers.enable(MASK_LAYER); }); return o; };
 import { roster, menace } from './wary.js';
-import { makeDeer, makeBear, makeTurkey, makeSquirrel, makeRabbit, makeCoyote, makeRaccoon, makeBeaver, CUB, bonesGeometry, GAITS, gait, stride, pose, tube, blob, mix, hash3 } from './creatures.js';
+import { Trout } from './trout.js';
+import { makeDeer, makeBear, makeTurkey, makeSquirrel, makeRabbit, makeCoyote, makeRaccoon, makeBeaver, CUB, bonesGeometry, GAITS, gait, stride, pose, tube, blob, mix } from './creatures.js';
 
 const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
@@ -71,28 +72,6 @@ function makeBirdMesh(n) {
   return mesh;
 }
 const mergeGeoms = (parts) => { const out = new THREE.BufferGeometry(); const P = [], C = []; for (const g of parts) { P.push(...g.attributes.position.array); C.push(...g.attributes.color.array); } out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return out; };
-
-const DEAD = new THREE.Euler();
-// brook trout: dark olive back marbled pale, red-orange belly, the lower fins edged white
-function troutGeometry() {
-  const OL = [0.2, 0.22, 0.13], PALE = [0.55, 0.52, 0.36], BELLY = [0.72, 0.36, 0.16];
-  const body = tube([
-    { x: 0, y: 0, z: -0.12, w: 0.008, t: 0.012, b: 0.012 },
-    { x: 0, y: 0, z: -0.07, w: 0.018, t: 0.026, b: 0.026 },
-    { x: 0, y: 0.002, z: 0.0, w: 0.026, t: 0.036, b: 0.034 },
-    { x: 0, y: 0.002, z: 0.07, w: 0.024, t: 0.032, b: 0.03 },
-    { x: 0, y: 0, z: 0.11, w: 0.014, t: 0.018, b: 0.018 },
-    { x: 0, y: -0.002, z: 0.13, w: 0.004, t: 0.006, b: 0.005 },
-  ], (u, a, sx, c) => (Math.abs(a) > 2.1 ? BELLY : Math.abs(a) < 1.4 && hash3(c[0] * 60, c[1] * 60, c[2] * 60, 9) > 0.62 ? PALE : OL), { n: 8, capA: 0, capB: 0, vary: 0.08 });
-  const P = [], C = [];
-  const T = (a, b, c, k) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...k); };
-  T([0, 0, -0.11], [0, 0.04, -0.17], [0, -0.04, -0.17], OL);                       // tail
-  T([0, 0.03, 0.02], [0, 0.065, -0.02], [0, 0.03, -0.04], OL);                      // dorsal
-  for (const s of [-1, 1]) T([s * 0.02, -0.025, 0.06], [s * 0.05, -0.04, 0.03], [s * 0.02, -0.03, 0.03], [0.85, 0.8, 0.7]); // pectorals
-  const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); f.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  const g = mergeGeoms([body, f]); g.computeVertexNormals(); g.scale(1.6, 1.6, 1.6);
-  return g;
-}
 
 // ------------------------------------------------------------------ getting about
 // Animals pick a heading by probing the ground ahead: no running off ledges, no wading into deep
@@ -189,9 +168,10 @@ export class Fauna {
       m.add(wake); m.visible = false; s.add(marked(m));
       this.beaver = { m, bv, br, wake, state: 'off', t: 0, a: 0, dive: 0, pond: null, pos: m.position, lap: 0 };
     }
-    // brook trout holding in the creek pools
-    this.trout = new THREE.InstancedMesh(troutGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 10); this.trout.count = 0; this.trout.frustumCulled = false; s.add(this.trout);
-    this.fish = []; this.fishT = 0;
+    // the trout in the creeks (trout.js), and the one a bear or a raccoon has in its mouth
+    this.shoal = new Trout(game); this.trout = this.shoal.mesh;
+    this.bear.fish = this.shoal.carried(1); this.bear.fish.position.set(0, -0.1, 0.34); this.bear.m.userData.head.add(this.bear.fish);
+    this.coon.fish = this.shoal.carried(0.62); this.coon.fish.position.set(0, -0.02, 0.09); this.coon.m.userData.head.add(this.coon.fish);
     this.NB = 40;
     this.birdMesh = makeBirdMesh(this.NB);
     s.add(this.birdMesh);
@@ -217,10 +197,10 @@ export class Fauna {
   reset() {
     for (const d of this.deer) { d.state = 'off'; d.m.visible = false; }
     for (const t of this.turkeys) { t.state = 'off'; t.m.visible = false; }
-    this.bear.state = 'off'; this.bear.m.visible = false; this.den = null;
+    this.bear.state = 'off'; this.bear.m.visible = false; this.den = null; this.dropFish(this.bear);
     for (const c of this.critters) { c.state = 'off'; c.m.visible = false; }
     if (this.pack.mode !== 'off') this.packOff();
-    this.coon.state = 'off'; this.coon.m.visible = false;
+    this.coon.state = 'off'; this.coon.m.visible = false; this.shoal.clear(); this.shoal.fresh = true;
     this.release();
   }
   // give the groups that had bodies back to the map, where they stand now
@@ -568,7 +548,7 @@ export class Fauna {
     B.rr = lerp(B.rr ?? 0, rear, Math.min(1, dt * 5));
     const R = B.rr, rock = run * 0.12 * Math.sin(ph + 0.5);
     u.body.position.y = u.body.userData.p0[1] + (-drop + (B.fix || 0) * (1 - D)) / sk - D * 0.36;
-    B.fdT = lerp(B.fdT ?? 0, B.state === 'forage' && B.speed < 0.3 ? 1 : 0, Math.min(1, dt * 3)); const fdB = B.fdT * (0.16 + (B.low || 0) * 0.3);
+    B.fdT = lerp(B.fdT ?? 0, B.state === 'forage' && (B.speed < 0.3 && B.fp !== 'carry' || B.fp === 'rush') ? 1 : 0, Math.min(1, dt * 3)); const fdB = B.fdT * (0.16 + (B.low || 0) * 0.3);
     pose(u.body, -B.pitch - R * 1.12 + rock + fdB, 0, walk * 0.04 * Math.sin(ph) + B.roll * (1 - R));
     const comp = B.pitch + R * 1.12 - rock - fdB;
     u.legs.forEach((J, i) => {
@@ -591,7 +571,7 @@ export class Fauna {
     pose(u.neck, fn + 0.05 + R * 0.75 + D * 0.5 + run * 0.1 * Math.sin(ph + 2), walk * 0.14 * Math.sin(ph) + (B.twK === 0 ? tw * 0.4 : 0));
     pose(u.head, sniff + (B.eat ? Math.sin(B.t * 5) * 0.1 : 0) + B.fdT * (1.0 - 0.27 - fn + comp) + R * 0.4 - D * 0.3 - run * 0.25);
     pose(u.tail, R * -0.6);
-    if (B.fdT > 0.6) this.mouth(B, u, (B.eat ? 0.12 : 0.03) * sk, dt, -0.7, 0.8);
+    if (B.fdT > 0.6) this.mouth(B, u, B.fp === 'stand' ? 0.42 : (B.eat ? 0.12 : 0.03) * sk, dt, -0.7, 0.8); // (over the water, watching it, and not in it)
     const shine = g.env.dayFactor < 0.3 && g.player.lightLevel > 0 && D < 0.5 ? 1 : 0; u.eyeMat.color.setRGB(shine * 2.1, shine * 1.3, shine * 0.7);   // (a bear's eyes come back red-orange)
     if (D < 0.1) this.settle(B, R > 0.1 ? [2, 3] : [0, 1, 2, 3], 0.05, dt); else B.fix = 0;
   }
@@ -636,7 +616,9 @@ export class Fauna {
           if (C && this.pack.mode === 'feed' && this.pack.tgt === C && dist < 130 && !this.robSaid) { this.robSaid = true; g.toast('The coyotes lift their heads from the carcass, all at once. A bear is walking in on them, and not hurrying.'); }
           if (B.camp && !B.told && dist < 90) { B.told = true; g.toast('A bear, nose up, working the wind toward you. It smells what you are carrying.'); g.learn?.('scent', { x: B.pos.x, y: B.pos.y + 0.8, z: B.pos.z }); }
         }
+        // trout on their beds: down into the water after them (creek.js)
         let eating = false;
+        if (!B.goal && !B.fawn) { const F = this.bearFish(B, dt, dist); if (F) { want = F.want; spd = F.spd; eating = true; } } else this.dropFish(B);
         if (B.goal) {
           const gd = Math.hypot(B.gx - B.pos.x, B.gz - B.pos.z);
           want = Math.atan2(B.gx - B.pos.x, B.gz - B.pos.z);
@@ -644,7 +626,7 @@ export class Fauna {
           else { spd = 0; eating = !B.camp; B.eat = eating && !B.atBag; if (B.atBag && (B.bagT = (B.bagT || 0) + dt) > 18) { B.state = 'leave'; B.t = 0; B.bagT = 0; } }   // (it cannot reach the bag, and gives it up)
         }
         // early summer: it quarters the grass for fawns lying up in it, and runs at one that gets up
-        if (!B.goal && this.lying && (B.fawnT = (B.fawnT ?? 15) - dt) <= 0) {
+        if (!B.goal && !B.bed && this.lying && (B.fawnT = (B.fawnT ?? 15) - dt) <= 0) {
           let F = B.fawn; if (!F || !alive(F) || hyp(F.pos, B.pos) > 60) { F = B.fawn = this.deer.find((D) => alive(D) && D.m.userData.kind === 'fawn' && hyp(D.pos, B.pos) < 45) || null; B.runT = 0; if (!F) B.fawnT = 6; }
           if (F) {
             const fd = hyp(F.pos, B.pos), run = F.state === 'flee'; want = Math.atan2(F.pos.x - B.pos.x, F.pos.z - B.pos.z) + (run || fd < 6 ? 0 : Math.sin(B.t * 0.5) * 0.7); spd = run ? 9.5 : 1.4;
@@ -665,11 +647,11 @@ export class Fauna {
           break;
         }
         // a bear with something to lose, or something to gain, does not give way so easily
-        if (dist < (B.camp ? 11 : 22 * this.scentFactor(P.pos, B.pos))) {
+        if (dist < (B.camp ? 11 : 22 * this.scentFactor(P.pos, B.pos) * (B.bed && !P.torchLit ? 0.7 : 1))) { // (its head down over loud water, it is slow to know you are there)
           B.state = Math.random() < (B.camp || eating ? 0.75 : dist < 12 ? 0.55 : 0.25) && !fireNear ? 'huff' : 'leave'; B.t = 0;
           B.defend = eating; B.lastD = dist; // (on a carcass it has something to keep: come on at it and it comes for you)
           g.audio?.bearHuff(B.pos, P.pos);
-          if (B.state === 'huff') g.toast('A black bear rears up, popping its jaws. Stand your ground — don\'t run.');
+          if (B.state === 'huff') g.toast(B.bed ? 'The bear comes up out of the creek with water pouring off it, and pops its jaws. It means to keep its fishing. Back away — don\'t run.' : 'A black bear rears up, popping its jaws. Stand your ground — don\'t run.');
         }
         if (g.fire.nearest < 180) { B.state = 'leave'; B.t = 0; }
         break;
@@ -683,7 +665,7 @@ export class Fauna {
       case 'huff':
         want = toP;
         if (P.noise > 0.8 && dist < 30) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); }
-        else if (B.defend && dist < (B.cubs > 0 ? 24 : 9) && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast(B.cubs > 0 ? 'She comes for you, low and fast!' : 'It will not give up its meat. It comes for you!', true); }
+        else if (B.defend && dist < (B.cubs > 0 ? 24 : 9) && dist < (B.lastD = Math.max(B.lastD ?? dist, dist)) - 0.4) { B.state = 'charge'; B.t = 0; g.audio?.bearRoar(B.pos, P.pos); g.toast(B.cubs > 0 ? 'She comes for you, low and fast!' : B.bed ? 'It will not be moved off its fishing. It comes for you!' : 'It will not give up its meat. It comes for you!', true); }
         else if (B.defend && B.cubs > 0 && dist > 40 && B.t > 2.5) { B.state = 'forage'; B.t = 0; B.defend = false; } // (you have backed off: she lets you go, and till then she stands)
         else if (B.t > 3 + Math.random() * 2 && !(B.defend && B.cubs > 0)) { B.state = Math.random() < 0.35 ? 'bluff' : 'leave'; B.t = 0; if (B.state === 'bluff') g.audio?.bearRoar(B.pos, P.pos); }
         break;
@@ -709,8 +691,9 @@ export class Fauna {
         break;
     }
     if (spd > 0.3) { B.decide = (B.decide || 0) - dt; if (B.decide <= 0) { B.decide = 0.3; B.steerYaw = steer(g, B, want, spd, { trail: B.state === 'forage' || B.state === 'leave', wade: 1.2 }); } want = B.steerYaw ?? want; }
+    if (B.bed && B.state !== 'forage' && B.state !== 'huff' && B.state !== 'bluff' && B.state !== 'charge') this.dropFish(B);
     B.yaw = lerpAngle(B.yaw, want, dt * 4);
-    B.speed = lerp(B.speed, spd, dt * 3);
+    B.speed = lerp(B.speed, spd, dt * (B.fp === 'rush' ? 10 : 3));
     let nx = B.pos.x + Math.sin(B.yaw) * B.speed * dt, nz = B.pos.z + Math.cos(B.yaw) * B.speed * dt;
     const r = resolveCircle(g.colliders, nx, nz, 0.7, B.pos.y);
     B.pos.x = r.x; B.pos.z = r.z; B.pos.y = g.groundY(B.pos.x, B.pos.z);
@@ -718,6 +701,57 @@ export class Fauna {
     if (dist > 260) { B.state = 'off'; B.m.visible = false; return; }
     this.animBear(B, dt);
   }
+  // A bear on the spawning beds: it wades in and stands over the gravel with its head low, rushes, and one time in a few
+  // comes up with a trout, which it carries out to the bank to eat. Every one is a fish out of the creek; when they are
+  // thinned, or it has had its fill, it goes on. → where it wants to go and how fast, or null
+  bearFish(B, dt, dist) {
+    const g = this.game, C = g.creek, S = this.shoal, P = g.player.pos;
+    B.fishCool = (B.fishCool || 0) - dt;
+    if (!B.bed) {
+      if (B.fishCool > 0) return null; B.fishCool = 3;
+      const q = C.bedNear(B.pos.x, B.pos.z, 170, 4); if (!q || q === B.badBed || g.env.ice > 1 || g.runoff.near(q.bx, q.bz).up > 0.7) return null; // (not in a flood)
+      B.bed = q; B.fp = 'go'; B.ft = 0; B.had = 0;
+    }
+    const q = B.bed; B.ft += dt; let want = B.yaw, spd = 0;
+    if (dist < 75 && !g.sleeping && B.fp !== 'go') g.learn?.('bearfish', { x: B.pos.x, y: B.pos.y + 0.8, z: B.pos.z });
+    if (B.fp === 'go') {
+      const d = Math.hypot(q.bx - B.pos.x, q.bz - B.pos.z), r = W.rivers[q.ri];
+      // straight there; and if a bank or a ledge has it stopped, down to the creek where it can and along the bed of it
+      if (B.ft < dt * 1.5) { B.via = -1; B.stk = 0; B.sx = B.pos.x; B.sz = B.pos.z; }
+      if ((B.stk += dt) > 9) {
+        if (Math.hypot(B.sx - B.pos.x, B.sz - B.pos.z) < 3 && d > 1.3) {
+          let b = 1e9, bi = -1; for (let i = Math.max(0, q.bi - 40); i < Math.min(r.length, q.bi + 40); i++) { const e = Math.hypot(r[i].x - B.pos.x, r[i].z - B.pos.z), up = Math.abs(g.groundY(r[i].x, r[i].z) - B.pos.y) / Math.max(e, 1), s = e + Math.max(0, up - 0.4) * 80 + Math.random() * 12; if (s < b && Math.hypot(r[i].x - q.bx, r[i].z - q.bz) < 60) { b = s; bi = i; } } B.via = bi;
+        }
+        B.stk = 0; B.sx = B.pos.x; B.sz = B.pos.z;
+      }
+      let tx = q.bx, tz = q.bz; if (B.via >= 0) { const p = r[B.via]; tx = p.x; tz = p.z; if (Math.hypot(tx - B.pos.x, tz - B.pos.z) < 2) { if (B.via === q.bi) B.via = -1; else B.via += Math.sign(q.bi - B.via); } }
+      want = Math.atan2(tx - B.pos.x, tz - B.pos.z); spd = Math.min(1.7, 0.5 + d * 0.3);
+      if (d < 1.3 || (d < 5 && B.ft > 45 && g.waterAt(B.pos.x, B.pos.z))) { B.fp = 'stand'; B.ft = 0; B.wait = 3 + Math.random() * 5; S.scatter(B.pos.x, B.pos.z, 1.6); }
+      else if (B.ft > 140) { B.badBed = q; this.dropFish(B); B.fishCool = 200; return null; } // (no way down to it)
+    } else if (B.fp === 'stand') {
+      const f = S.nearest(B.pos.x, B.pos.z, 5); if (f) { const a = Math.atan2(f.x - B.pos.x, f.z - B.pos.z); want = B.yaw + clamp(lerpAngle(0, a - B.yaw, 1), -0.6, 0.6); B.at = a; } else B.at = B.yaw + (Math.random() - 0.5) * 0.4;
+      if (B.ft > B.wait) { B.fp = 'rush'; B.ft = 0; B.wet = false; }
+    } else if (B.fp === 'rush') {
+      want = B.at; spd = B.ft < 0.55 ? 5 : 0;
+      if (B.ft > 0.25 && !B.wet) {
+        B.wet = true; const w = g.waterAt(B.pos.x, B.pos.z); g.audio?.plop?.(B.pos, P, 1.6);
+        if (w) for (let i = 0; i < 4; i++) g.hatch?.ring(B.pos.x + (Math.random() - 0.5) * 1.6, w.level, B.pos.z + (Math.random() - 0.5) * 1.6, 0.7 + Math.random() * 0.6);
+      }
+      if (B.ft > 0.8) {
+        const x = B.pos.x + Math.sin(B.yaw), z = B.pos.z + Math.cos(B.yaw), got = Math.random() < 0.1 + 0.4 * clamp(q.n / 16, 0, 1); B.ft = 0;
+        if (got) { q.n = Math.max(0, q.n - 1); S.taken(x, z, 4); B.had++; B.fish.visible = true; B.fp = 'carry'; if (B.grp) B.grp.fat = Math.min(1, (B.grp.fat ?? 0.5) + 0.012); } else B.fp = 'go';
+        S.scatter(x, z, 3.2);
+      }
+    } else if (B.fp === 'carry') {
+      // out to dry ground by it (looked for all round, the flattest near side first), and down with it there
+      if (!B.bank) { let b = 1e9; for (let a = 0; a < TAU; a += 0.5) for (let r = 2.5; r < 9; r += 1.5) { const x = B.pos.x + Math.sin(a) * r, z = B.pos.z + Math.cos(a) * r; if (g.waterAt(x, z)) continue; const s = r + Math.abs(g.groundY(x, z) - B.pos.y) * 4 + (Math.hypot(x - P.x, z - P.z) < 15 ? 20 : 0); if (s < b) { b = s; B.bank = { x, z }; } } if (!B.bank) B.bank = { x: B.pos.x, z: B.pos.z }; }
+      const d = Math.hypot(B.bank.x - B.pos.x, B.bank.z - B.pos.z); want = Math.atan2(B.bank.x - B.pos.x, B.bank.z - B.pos.z); spd = 1.5; if (d < 0.8 || B.ft > 9) { B.fp = 'eat'; B.ft = 0; B.bank = null; }
+    } else if (B.fp === 'eat') {
+      B.eat = true; if (B.ft > 7) { B.fish.visible = false; B.fp = 'go'; B.ft = 0; if (B.had >= 5 + (B.seed % 3) || q.n < 3) { this.dropFish(B); B.fishCool = 240; return null; } }
+    }
+    return { want, spd };
+  }
+  dropFish(B) { if (!B.bed) return; B.bed = null; B.fp = null; B.bank = null; B.fish.visible = false; }
   // near: an encounter dealt by the country (the nearest of the map's bears is brought in behind you);
   // otherwise one whose own wandering has brought it close gets its body where it stands
   spawnBear(near = false) {
@@ -742,7 +776,7 @@ export class Fauna {
     const [x, z] = best;
     B.pos.set(x, g.groundY(x, z), z);
     B.yaw = Math.random() * 6.28; B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null;
-    B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0; this.game.moment?.("bear");
+    B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0; this.dropFish(B); B.fishCool = 0; this.game.moment?.("bear");
     this.cubsOut(G);
   }
   // A sow (some of the map's bears: ecology.js cubsOf) has her cubs with her from spring to autumn
@@ -1157,49 +1191,6 @@ export class Fauna {
     if (F < 0.1 && Q < 0.1) this.settle(T, [0, 1], 0, dt); else T.fix = 0;
   }
 
-  updateTrout(dt) {
-    const g = this.game, P = g.player.pos;
-    this.fishT -= dt;
-    if (this.fishT <= 0) {
-      // look for a pool: deep enough, slow, unfrozen, near the player
-      this.fishT = 4;
-      this.fish = this.fish.filter((f) => !f.gone && Math.hypot(f.x - P.x, f.z - P.z) < 45);
-      if (this.fish.length < 3 && (g.env.ice || 0) < 1) {
-        for (let t = 0; t < 12; t++) {
-          const a = Math.random() * 6.28, d = 8 + Math.random() * 22, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
-          const w = g.waterAt(x, z);
-          if (!w || w.lake || (w.w || 0) > 6 || w.speed > 1.2) continue;
-          if (stainAt(x, z) > 0.12) continue; // (nothing lives in mine water)
-          const depth = w.level - g.groundY(x, z);
-          if (depth < 0.25) continue;
-          const q = g.creek.reachAt(x, z), th = g.creek.thick(x, z);
-          if (q && q.dead > 0.5) { // (a kill: belly up in the slack, till the coons have them)
-            for (let i = 0; i < Math.min(5, q.dead); i++) this.fish.push({ x: x + (Math.random() - 0.5) * 3, z: z + (Math.random() - 0.5) * 3, y: w.level + 0.01, yaw: Math.random() * 6.28, ph: 0, vx: 0, vz: 0, dart: 0, dead: true });
-            break;
-          }
-          if (Math.random() > th * 1.5) continue;
-          const n = 1 + Math.round(Math.random() * 3 * Math.min(1, th));
-          for (let i = 0; i < n; i++) this.fish.push({ x: x + (Math.random() - 0.5) * 1.2, z: z + (Math.random() - 0.5) * 1.2, y: w.level - Math.min(depth * 0.6, 0.35), yaw: Math.atan2(-(w.fx || 0), -(w.fz || 1)), ph: Math.random() * 6, vx: 0, vz: 0, dart: 0, gone: false });
-          break;
-        }
-      }
-    }
-    let n = 0;
-    for (const f of this.fish) {
-      if (f.gone) continue;
-      const d = Math.hypot(f.x - P.x, f.z - P.z);
-      if (f.dead) { this.m4.makeRotationFromEuler(DEAD.set(0, f.yaw, 2.9)).setPosition(f.x, f.y, f.z); this.trout.setMatrixAt(n++, this.m4); if (n >= 10) break; continue; }
-      if (!f.dart && d < (g.player.noise > 0.3 ? 6 : 3.5)) { f.dart = 0.01; const a = Math.atan2(f.x - P.x, f.z - P.z) + (Math.random() - 0.5); f.vx = Math.sin(a) * 4; f.vz = Math.cos(a) * 4; f.yaw = a; }
-      if (f.dart) { f.dart += dt; f.x += f.vx * dt; f.z += f.vz * dt; if (f.dart > 0.6) { f.gone = true; continue; } }
-      f.ph += dt * 6;
-      const sway = Math.sin(f.ph) * 0.12;
-      this.m4.makeRotationY(f.yaw + sway).setPosition(f.x + Math.sin(f.ph * 0.3) * 0.05, f.y, f.z);
-      this.trout.setMatrixAt(n++, this.m4);
-      if (n >= 10) break;
-    }
-    this.trout.count = n;
-    this.trout.instanceMatrix.needsUpdate = true;
-  }
 
   // (tools/faunaview.mjs: one animal held in a state, in place, with its animation running)
   stage(s, dt) {
@@ -1227,7 +1218,7 @@ export class Fauna {
 
   update(dt) {
     this.dress(this.game.season); this.wild = roster(this.game, this.wild || []);
-    this.updateTrout(dt);
+    this.shoal.update(dt);
     this.updateTurkeys(dt);
     this.updateDeer(dt);
     this.updateBear(dt); this.updateCubs(dt);
@@ -1539,7 +1530,8 @@ export class Fauna {
       if (g.env.dayFactor > 0.25 || g.season === 'winter' || g.env.indoor) return;       // (denned up through the cold months)
       if (!(bag || (eco.still > 25 && eco.scent > 0.2)) || Math.random() > 0.3) {
         // or about its own business: along the edge of the water, feeling under the stones for crayfish
-        if (Math.random() < 0.25 && nearestWaterDist(P.pos.x, P.pos.z) < 45) for (let t = 0; t < 14; t++) { const a = Math.random() * 6.28, d = 24 + Math.random() * 22, x = P.pos.x + Math.sin(a) * d, z = P.pos.z + Math.cos(a) * d; if (g.waterAt(x, z) || nearestWaterDist(x, z) > 2.2) continue; R.pos.set(x, g.groundY(x, z), z); R.yaw = a; R.state = 'dabble'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = false; R.m.visible = true; R.hd = a; break; }
+        const bed = g.creek.bedNear(P.pos.x, P.pos.z, 55); // (or, while the trout are on their beds, for something better)
+        if (Math.random() < (bed ? 0.7 : 0.25) && nearestWaterDist(P.pos.x, P.pos.z) < 45) for (let t = 0; t < 14; t++) { const a = Math.random() * 6.28, d = bed ? 1 + Math.random() * 5 : 24 + Math.random() * 22, x = (bed ? bed.bx : P.pos.x) + Math.sin(a) * d, z = (bed ? bed.bz : P.pos.z) + Math.cos(a) * d; if (bed && Math.hypot(x - P.pos.x, z - P.pos.z) < 14) continue; if (g.waterAt(x, z) || nearestWaterDist(x, z) > 2.2) continue; R.pos.set(x, g.groundY(x, z), z); R.yaw = a; R.state = 'dabble'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = false; R.m.visible = true; R.hd = a; break; }
         return;
       }
       const tx = bag ? bag.x : P.pos.x, tz = bag ? bag.z : P.pos.z;
@@ -1557,9 +1549,12 @@ export class Fauna {
     const seen = P.noise > 0.3 && dist < 9;
     let want = R.yaw, spd = 0; const M = R.state === 'run' ? null : this.menace(R.pos, 'raccoon');
     if (M && M.d < M.bolt) { this.coonRun(); R.from = M.A; }
+    if (R.state !== 'dabble' && R.ate > 0) { R.ate = 0; R.fish.visible = false; }
     if (R.state === 'dabble') {
       // a few steps along the bank, then hands in the water, looking at nothing
-      const on = Math.sin(R.t * 0.55 + R.seed) > 0.25; R.feel = !on;
+      const q = g.creek.bedNear(R.pos.x, R.pos.z, 9), on = R.ate > 0 ? false : Math.sin(R.t * 0.55 + R.seed) > (q ? 0.7 : 0.25); R.feel = !on;
+      if (R.ate > 0) { if ((R.ate -= dt) <= 0) R.fish.visible = false; }
+      else if (q && R.feel && Math.random() < dt * 0.07) { q.n = Math.max(0, q.n - 1); this.shoal.taken(R.pos.x, R.pos.z, 4); this.shoal.scatter(R.pos.x, R.pos.z, 2.5); g.audio?.plop?.(R.pos, P.pos, 0.5); R.ate = 9; R.fish.visible = true; }
       if (on) { spd = 0.7; if ((R.hdT = (R.hdT || 0) - dt) < 0) { R.hdT = 0.7; let b = 1e9; for (const o of [0, 0.5, -0.5, 1.1, -1.1, 2, -2]) { const h = R.hd + o, x = R.pos.x + Math.sin(h) * 2, z = R.pos.z + Math.cos(h) * 2, s = (g.waterAt(x, z) ? 4 : 0) + Math.abs(nearestWaterDist(x, z) - 0.6) + Math.abs(o) * 0.5; if (s < b) { b = s; R.nh = h; } } R.hd = R.nh; } want = R.hd; }
       if (seen || dist < 5) this.coonRun(); else if (R.t > 90 || dist > 70) { R.state = 'off'; R.m.visible = false; R.cool = 90; return; }
       else if (bag || (eco.still > 25 && eco.scent > 0.2)) { R.state = 'sneak'; R.t = 0; R.bag = !!bag; }

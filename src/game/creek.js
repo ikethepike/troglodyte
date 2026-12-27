@@ -5,14 +5,21 @@
 // them, a flood scours out the fry, ash off a burn kills a creek in an afternoon, and nothing lives in mine water.
 // What is emptied fills again from the water it joins, a reach at a time; but no fish goes up a fall, so a
 // headwater killed out above one has only what comes down to it. The pole, the traps, the rise at evening, the
-// shapes in the pools and the heron all go by how many are really there.
-import { W, cellIndex, riverRaw, waterAt } from '../world/worldgen.js';
+// shapes in the pools (trout.js) and the heron all go by how many are really there.
+//
+// The run. In the middle of autumn they spawn: they leave the pools and go up to beds of clean gravel in small cold
+// water, one reach in a few, and lie there by the dozen in a foot of it; under a fall they pile up, for they can go no
+// further. They are the same fish, so the water they left is empty. What eats fish knows it: the beds are laid on the
+// map the bears live by (map, ecology.js runAt), and a bear, a raccoon or a heron on one takes fish out of it.
+import { W, cellIndex, riverRaw, waterAt, groundAt, HALF } from '../world/worldgen.js';
 import { clamp, smoothstep } from '../util/noise.js';
 import { DAY_SECONDS } from '../render/environment.js';
+import { EN } from './population.js';
 
 const LEN = 100, STEP = 6;
+const CROWD = 3.2, SMELL = 6;   // (how many times its own a bed holds over and above; how many 64 m cells off a bear has wind of one)
 export class Creek {
-  constructor(game) { this.game = game; this.reaches = []; this.by = []; this.t = 0; this.kills = []; this.shadeV = ''; }
+  constructor(game) { this.game = game; this.reaches = []; this.by = []; this.t = 0; this.kills = []; this.shadeV = ''; this.beds = []; this.run = 0; this.map = new Float32Array(EN * EN); }
 
   init() {
     const R = this.reaches = [], by = this.by = [];
@@ -36,10 +43,53 @@ export class Creek {
       if (nx && nx.ri === q.ri) q.dn = nx.id; else { const to = mouth.get(q.ri); if (to) q.dn = by[to[0]][to[1]]; }
       if (q.dn >= 0) R[q.dn].up.push(q.id);
     }
+    this.gravel();
     this.shade();
     const S = this.game.env.S?.mean ?? 12;
     for (const q of R) { q.T = this.warm(q, S); q.n = this.cap(q) * 0.9; }
-    this.df = new Float32Array(R.length);
+    this.df = new Float32Array(R.length); this.settled = false;
+  }
+  // where they spawn: small water with a quick, even fall over gravel, the best of it for a few hundred metres either
+  // way; and the pool under a fall, where the ones going up are stopped
+  gravel() {
+    const R = this.reaches, near = (q, f) => { const d = R[q.dn]; if (d) { f(d); if (R[d.dn]) f(R[d.dn]); } for (const u of q.up) { f(R[u]); for (const v of R[u].up) f(R[v]); } };
+    for (const q of R) {
+      const r = W.rivers[q.ri]; let st = 0; for (let i = q.a; i <= q.b; i++) st += r[i].steep || 0; st /= q.b - q.a + 1;
+      q.under = q.up.some((u) => R[u].fall && R[u].ri === q.ri);
+      q.gr = q.base < 0.8 ? 0 : smoothstep(0.5, 0.95, q.w) * (1 - smoothstep(2.4, 4.5, q.w)) * (1 - 0.6 * smoothstep(0.1, 0.3, st)) * (q.under ? 1.7 : 1) + (q.id % 97) * 1e-5; // (the last: no ties)
+    }
+    this.beds = R.filter((q) => { if (q.gr < 0.3) return false; let top = true; near(q, (o) => { if (o.gr > q.gr) top = false; }); return top; });
+    for (const q of this.beds) {
+      const r = W.rivers[q.ri]; let bi = q.a, bs = -1e9;
+for (let i = q.a; i <= q.b; i++) { // (a foot of water, as it really stands there, and a quiet slope; clear of the mouth, where it runs out into something bigger)
+        const p = r[i], w = waterAt(p.x, p.z); if (!w || w.lake || w.ri !== undefined && w.ri !== q.ri) continue;
+        const s = -Math.abs(w.level - groundAt(p.x, p.z) - 0.32) * 4 - (p.steep || 0) * 3 + Math.min(p.w, 2) * 0.3 - (q.under ? Math.hypot(p.x - r[q.a].x, p.z - r[q.a].z) * 0.06 : 0); if (s > bs) { bs = s; bi = i; q.bd = w.level - groundAt(p.x, p.z); }
+      }
+      q.bi = bi; q.bx = r[bi].x; q.bz = r[bi].z; q.bed = q.bd > 0.15 && q.bd < 0.6 && Math.max(Math.abs(q.bx), Math.abs(q.bz)) < HALF - 80;
+    }
+    this.beds = this.beds.filter((q) => q.bed);
+  }
+  // how far on the run is: up from the first of October, over by the end of November (the year: environment.js)
+  runLevel() { const y = this.game.env.year ?? 0; return smoothstep(2.25, 2.48, y) * (1 - smoothstep(2.78, 2.96, y)); }
+  // what a reach draws while it is on: a bed holds several times its own, and the rest of the creek is left thin
+  // (water still summer-warm, or frozen over, draws none)
+  draw(q) { return this.run * (1 - smoothstep(13, 16, q.T)); }
+  hold(q) { const k = this.run > 0 ? this.draw(q) : 0; return this.cap(q) * (q.bed ? 1 + CROWD * k : 1 - 0.55 * k); }
+  // the nearest bed with fish on it → the reach (bx, bz: the gravel), or null
+  bedNear(x, z, r = 150, least = 3) {
+    if (this.run < 0.2) return null;
+    let best = null, bd = r; for (const q of this.beds) { if (q.n < least) continue; const d = Math.hypot(q.bx - x, q.bz - z); if (d < bd) { bd = d; best = q; } }
+    return best;
+  }
+  // the beds as the bears have them: strongest at the gravel, and on the wind for a few hundred metres round
+  scentMap() {
+    const M = this.map; if (this.run < 0.2) { if (this.mapped) { M.fill(0); this.mapped = false; } return; }
+    M.fill(0); this.mapped = true; const H = this.game.eco.HALF, E = this.game.eco.ECELL;
+    for (const q of this.beds) {
+      const v = this.run * clamp(q.n / 10, 0, 1); if (v < 0.1) continue;
+      const i0 = Math.floor((q.bx + H) / E), j0 = Math.floor((q.bz + H) / E);
+      for (let j = Math.max(0, j0 - SMELL); j <= Math.min(EN - 1, j0 + SMELL); j++) for (let i = Math.max(0, i0 - SMELL); i <= Math.min(EN - 1, i0 + SMELL); i++) { const s = v * (1 - Math.hypot(i - i0, j - j0) / (SMELL + 1)), k = j * EN + i; if (s > M[k]) M[k] = s; }
+    }
   }
   // how much of the stream is in the shade: woods over it, still standing
   shade() {
@@ -52,35 +102,42 @@ export class Creek {
   cap(q) { return q.base * (1 - (W.drought || 0) * clamp(q.kd * 2.2, 0, 0.75)) * (1 - 0.85 * smoothstep(19.5, 23, q.T)); }
 
   update(dt) {
-    if (!this.reaches.length || (this.t += dt) < STEP) return;
+    if (!this.reaches.length) return;
+    // (you wake in the middle of it: they have been going up for days)
+    if (!this.settled) { this.settled = true; if (this.runLevel() > 0.2) for (let i = 0; i < 60; i++) this.move(0.05); this.scentMap(); }
+    if ((this.t += dt) < STEP) return;
     const days = this.t / DAY_SECONDS; this.t = 0; this.step(days);
   }
   step(days) {
     const g = this.game, env = g.env, R = this.reaches, df = this.df, se = env.season, F = W.flood, slow = F.slow || 0;
     const key = g.fire.ver + ',' + env.day; if (key !== this.shadeV && !g.fire.active) { this.shadeV = key; this.shade(); }
     const air = (env.S?.mean ?? 12) + (env.front || 0) + (env.dayFactor - 0.5) * 3, breed = { spring: 0.55, summer: 0.16, autumn: 0.1, winter: 0 }[se], hot = 1 - Math.exp(-days / 0.35), flat = Math.min(1, days);
-    df.fill(0);
+    this.run = this.runLevel();
     for (const q of R) {
       q.T += (this.warm(q, air) - q.T) * hot;
       if (q.base < 0.2) continue;
       const K = this.cap(q), p = q.m, A = g.runoff.at(q.ri, (q.a + q.b) >> 1);
       let n = q.n; const n0 = n;
       if (n > 0.02 && K > 0) n += breed * n * (1 - n / Math.max(K, 0.1)) * flat * (n < K ? 1 : 0);
-      if (n > K) n -= (n - K) * (1 - Math.exp(-0.9 * days));                                        // no room, no food, no cold
+      const Kr = this.run > 0 ? this.hold(q) : K, room = Math.max(K, Kr); if (n > room) n -= (n - room) * (1 - Math.exp(-(se === 'autumn' || se === 'winter' ? 0.05 : 0.9) * days)); // no room, no food, no cold (in cold water they want little)
       const heat = Math.max(0, q.T - 22) * 0.9, scour = Math.max(0, A.fast - 0.75) * 4 * (q.w < 5 ? 1 : 0.3) * (se === 'spring' ? 1.6 : 1), ash = (p.ash || 0) > 0.05 ? A.ash * 22 : 0;
       n *= Math.exp(-(heat + scour + ash + 0.02) * days);
       const lost = n0 - n; if (lost > 0) { q.lost = (q.lost || 0) * Math.exp(-days * 4) + lost; q.by = ash > scour && ash > heat ? 'ash' : heat > scour ? 'heat' : 'flood'; if (q.lost > 1 && q.lost > (q.n + q.lost) * 0.3 && (ash > 1 || heat > 0.8)) this.kill(q); }
       q.n = Math.max(0, n); q.dead *= Math.exp(-days * 1.5);
     }
+    this.move(days); this.scentMap();
+  }
+  move(days) {
+    const R = this.reaches, df = this.df; df.fill(0); this.run = this.runLevel();
     // the fish move: from crowded water to empty, down over a fall but never up it, and out of the warm into the cold
     for (const q of R) {
       if (q.dn < 0) continue; const d = R[q.dn]; if (q.base < 0.2 && d.base < 0.2) continue;
-      const Kq = Math.max(this.cap(q), 0.3), Kd = Math.max(this.cap(d), 0.3), a = q.n / Kq, b = d.n / Kd, wq = Math.max(0, q.T - 19), wd = Math.max(0, d.T - 19);
-      const m = Math.min(0.3, days * 1.4), sz = Math.min(Kq, Kd);
-      if (a > b && q.n > 0) df_(df, q, d, Math.min(q.n * 0.4, (a - b) * sz * m * (wd > wq ? 0.2 : 1)));
+      const Kq = Math.max(this.hold(q), 0.3), Kd = Math.max(this.hold(d), 0.3), a = q.n / Kq, b = d.n / Kd, wq = Math.max(0, q.T - 19), wd = Math.max(0, d.T - 19);
+      const m = Math.min(0.3, days * (1.4 + 7 * this.run)), sz = Math.min(Kq, Kd);
+      if (a > b && q.n > 0) df_(df, q, d, Math.min(q.n * 0.4, (a - b) * sz * m * (wd > wq ? 0.2 : 1) * (q.fall ? 1 - 0.8 * this.run : 1)));
       else if (b > a && !q.fall && q.base >= 0.2) df_(df, d, q, Math.min(d.n * 0.3, (b - a) * sz * m * (1 + Math.min(2, wd - wq > 0 ? wd - wq : 0))));
     }
-    for (const q of R) if (df[q.id]) q.n = clamp(q.n + df[q.id], 0, Math.max(q.base * 1.5, 1));
+    for (const q of R) if (df[q.id]) q.n = clamp(q.n + df[q.id], 0, Math.max(q.base * 1.5, 1) * (1 + 2 * CROWD));
   }
   // a fish kill: belly up along the margins, for whoever comes by in the next day or so
   kill(q) {
@@ -103,10 +160,11 @@ export class Creek {
       g.learn('fishkill'); g.tell?.(q.by === 'ash' ? 'ash off the burn killed the trout in the creek.' : 'the trout died in the warm creek.', 'fishkill');
     } else if (q.dead <= 0.5) q.seen = false;
   }
-  census() { let n = 0, k = 0, e = 0; for (const q of this.reaches) { n += q.n; k += q.base; if (q.base > 1 && q.n < q.base * 0.1) e++; } return { trout: Math.round(n), room: Math.round(k), empty: e, reaches: this.reaches.length, kills: this.kills.length }; }
+  census() { let n = 0, k = 0, e = 0; for (const q of this.reaches) { n += q.n; k += q.base; if (q.base > 1 && q.n < q.base * 0.1) e++; } return { trout: Math.round(n), room: Math.round(k), empty: e, run: +this.run.toFixed(2), beds: this.beds.length, reaches: this.reaches.length, kills: this.kills.length }; }
   toJSON() { return { n: this.reaches.map((q) => +q.n.toFixed(1)), T: this.reaches.map((q) => Math.round(q.T * 2)), kills: this.kills, dead: this.reaches.filter((q) => q.dead > 0.5).map((q) => [q.id, +q.dead.toFixed(1), q.by]) }; }
   fromJSON(d) {
     if (!d || d.n?.length !== this.reaches.length) return;
+    this.settled = true; this.run = this.runLevel(); this.t = STEP; // (as they were; the map drawn again at once)
     this.reaches.forEach((q, i) => { q.n = d.n[i]; q.T = d.T[i] / 2; q.dead = 0; }); this.kills = d.kills || [];
     for (const [i, n, by] of d.dead || []) { this.reaches[i].dead = n; this.reaches[i].by = by; }
   }
