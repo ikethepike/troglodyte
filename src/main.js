@@ -39,7 +39,7 @@ import { buildWater } from './world/water.js';
 import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
 import { updateUnders } from './world/caverns.js';
 import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
-import { SpatialHash, rockTopAt } from './util/spatial.js';
+import { SpatialHash, rockTopAt, solidTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
@@ -518,7 +518,8 @@ class Game {
   }
   // what you are sitting in, if anything: the johnboat, or the cable car
   get riding() { return this.boat?.aboard ? this.boat : this.cable?.aboard ? this.cable : null; }
-  surfaceInfo(x, z, y = 1e9) {
+  // (bare: the ground itself, without what lies on it: how steep the hill is has nothing to do with the log beside you)
+  surfaceInfo(x, z, y = 1e9, bare = false) {
     if (this.riding && Math.hypot(x - this.player.pos.x, z - this.player.pos.z) < 0.5) return { ground: this.riding.deckY, onFloor: true, boat: true }; // (you are sitting in it)
     const cv = this.caves.length || this.unders.length ? this.caveAt(x, z, y) : null;
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
@@ -534,7 +535,13 @@ class Game {
       if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65 && (!f.solid || f.solid(x, z))) { gnd = f.y; onFloor = true; } // (a floor with boards gone: only where one is left)
     }
     // a boulder's top is ground when your feet are within a step of it (or above it, coming down); a stump's, a log's
-    if (!onFloor) { const r = rockTopAt(this.rockTops, x, z, y); if (r > gnd) return { ground: r, onFloor: false, rock: true, wood: rockTopAt.wood }; }
+    // (and so is the top of anything else solid that you come down on; on a building's floor, only what lies loose on it)
+    if (bare) return { ground: gnd, onFloor };
+    const r = rockTopAt(this.rockTops, x, z, y, 0.5, onFloor), rw = rockTopAt.wood;
+    if (r > gnd) { gnd = r; onFloor = false; }
+    const s = onFloor || y > 1e8 ? -Infinity : solidTopAt(this.colliders, x, z, y);
+    if (s > gnd) return { ground: s, onFloor: false, rock: true, wood: true };
+    if (r === gnd) return { ground: r, onFloor: false, rock: true, wood: rw };
     return { ground: gnd, onFloor };
   }
   inside(list, x, z) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CHUNK, SEG, GRID, CELL, HALF, groundAt } from './worldgen.js';
 import { CAP_CELL } from '../util/spatial.js';
-import { TOPPED } from './rocktops.js';
+import { TOPPED, solidOf, fileTop } from './rocktops.js';
 import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
 import { FloraPool } from './florapool.js';
@@ -38,7 +38,7 @@ export class ChunkManager {
     }
     // the models whose tops are ground (rocks, stumps, fallen trunks): the workers rasterise each instance (rocktops.js)
     const geo = {};
-    for (const t of TOPPED) { const g = this.flora.near[t]; if (g) geo[t] = { p: new Float32Array(g.attributes.position.array), i: g.index ? new Uint32Array(g.index.array) : null }; }
+    for (const t of TOPPED) { const g = this.flora.near[t]; if (g) geo[t] = solidOf(g); }
     for (const w of this.workers) w.postMessage({ type: 'geo', geo });
     this.mapCallbacks = [];
     const N = SEG + 1;
@@ -233,6 +233,7 @@ export class ChunkManager {
     const col = d.colliders;
     for (let i = 0; i < col.length; i += 6) {
       const o = { x: col[i], z: col[i + 1], r: col[i + 2], kind: col[i + 3], nat: true }; // (nat: grown or lying there, not built)
+      if (o.r < 0) { o.r = -o.r; o.topped = true; } // (it has a top as drawn, rocktops.js, and that is what the player meets: this is for everything else that walks)
       if (o.kind === 1) { if (Number.isFinite(col[i + 4])) o.slowAmt = col[i + 4]; } // (brush: how hard it drags at you)
       else if (Number.isFinite(col[i + 4])) { o.y0 = col[i + 4]; o.y1 = col[i + 5]; }
       this.game.colliders.insert(o);
@@ -256,10 +257,7 @@ export class ChunkManager {
     const F = this.flora;
     c.caps = c.caps || [];
     // the tops (built in the worker: rocktops.js), filed for surfaceInfo and the player
-    for (const cp of d.caps || []) {
-      cp.x = cp.x0 + (cp.nx - 1) * CAP_CELL / 2; cp.z = cp.z0 + (cp.nz - 1) * CAP_CELL / 2; cp.br = Math.hypot(cp.nx, cp.nz) * CAP_CELL / 2;
-      this.game.rockTops.insert(cp); c.caps.push(cp);
-    }
+    for (const cp of d.caps || []) fileTop(this.game, cp, c.caps);
     for (const t of ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop']) {
       const it = d.inst[t]; if (!it) continue;
       const geo = F.near[t];
@@ -310,7 +308,7 @@ export class ChunkManager {
           const hw = Math.max(0.15, (bmax - bmin) / 2), L = amax - amin, bc = (bmin + bmax) / 2;
           const add = (a, r) => {
             const x = mx + ux * a - uz * bc, z = mz + uz * a + ux * bc;
-            const col = { x, z, r, kind: 0, nat: true, rock: true, y0: gy - 1, y1: top, rx: tx, rz: tz }; // (rx, rz: the rock it belongs to)
+            const col = { x, z, r, kind: 0, nat: true, rock: true, topped: true, y0: gy - 1, y1: top, rx: tx, rz: tz }; // (rx, rz: the rock it belongs to)
             this.game.colliders.insert(col); c.colliders.push(col);
           };
           // (rock tapers to its corners: the circles sit a little inside the outline, so brushing a corner
