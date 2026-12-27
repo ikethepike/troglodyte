@@ -27,7 +27,7 @@ await page.waitForTimeout(2000);
 await page.evaluate(([yaw, tower]) => { game.glance = null; game.lookOut(tower); if (tower) Object.defineProperty(game.player, 'liftY', { get: () => 20, set() {} }); game.climbswim.free(); for (let i = 0; i < 900 && game.look.phase !== 'top'; i++) run(1 / 30); game.player.yaw = yaw; game.player.pitch = -0.08; game.nav.seen.fill(0); }, [at.yaw, !!SITE]);
 await page.addStyleTag({ content: '#hud, #hud * { visibility: hidden !important; }' });
 const shot = async (name) => { await page.evaluate(() => new Promise((r) => { let n = 3; const f = () => (n-- ? requestAnimationFrame(f) : r()); f(); })); await page.screenshot({ path: `${OUT}/${name}.png` }); };
-await page.waitForTimeout(4000); await shot('still_0'); // (the woods in, the eye adapted)
+await page.waitForTimeout(+(process.env.SETTLE || 4000)); await shot('still_0'); // (the woods in, the eye adapted)
 let t = 0;
 for (const a of AT.split(',').map(Number)) { await page.evaluate((s) => run(s), a - t); t = a; await shot(`still_${a}`); }
 for (let i = 1; i <= +TURN; i++) { await page.evaluate(() => run(0.5, 0.9)); await shot(`turn_${i}`); }

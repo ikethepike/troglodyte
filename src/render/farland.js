@@ -54,6 +54,9 @@ export class FarLand {
       out[k * 4] = hf((H[j * N + i1] - H[j * N + i0]) / ((i1 - i0) * CELL)); out[k * 4 + 1] = hf((H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL));
       out[k * 4 + 2] = hf(H[k] - mean(i, j, 3)); out[k * 4 + 3] = hf(H[k] - mean(i, j, 12));
     }
+    const h = new Uint16Array(N * N); for (let k = 0; k < N * N; k++) h[k] = hf(H[k]);
+    G.tHgt.value.dispose(); G.tHgt.value = new THREE.DataTexture(h, N, N, THREE.RedFormat, THREE.HalfFloatType);
+    G.tHgt.value.minFilter = G.tHgt.value.magFilter = THREE.LinearFilter; G.tHgt.value.needsUpdate = true;
     this.formTex?.dispose();
     const t = this.formTex = new THREE.DataTexture(out, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
     t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
