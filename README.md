@@ -77,7 +77,11 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
   - **Swimming** (water over about 1.3 m, or a current that has your feet) is a breaststroke, with a slow sculling when you stay in one place. The hands are at the water's own level whichever way you look: they reach along the surface, sweep apart, go under and come up again, leaving rings, and your pace and your eye rise and fall with the stroke.
   - `tools/climbswimtest.mjs` steps both a frame at a time, checks them and photographs them.
 - **Bare hands (5):** at a fire, they beat or stamp it out, or throw a bucket of water (see *Wildfire*). Otherwise quiet, free, and empty unless you carry a stone, which then sits in your hand where you can see it. Click to throw a stone you are carrying (see *Living off the land*).
-- **Pole & line (6, if you carry cordage):** cast into the water in front of you and wait 25–60 minutes. Trout hold where the river makes cool, deep water:
+- **Pole & line (6, if you carry cordage):** click to cast where you are looking, 2 to 9 m out, and watch the cork (`src/game/angling.js`). It is all played where you stand, with the clock running as usual and nothing about you waiting for it.
+  - **The bite:** the cork rides down the current. A fish mouthing the bait makes it dip and come up: strike then and you pull it away. When it goes under and stays, click, within about a second.
+  - **The fight:** hold the button to bring it in, let go when it runs. Hold through a run and the line parts; leave it slack for more than two seconds and it shakes the hook. The pole bends and the line creaks before it goes.
+  - **The fish you see are the ones you catch.** The one that comes is the nearest lying by the bait, and a bait with none near it waits longer. Drop it on their heads, or walk up on them, and they are gone.
+  - Trout hold where the river makes cool, deep water:
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.
   - **Conditions:** muddy flood water spoils it. In winter you fish through a hole you chop in the ice.
@@ -1219,6 +1223,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `warmtest.mjs`: that no shader is compiled as you walk: the houses most grown over, by water, the top, each season, and any program there was not at the title
 - `bestiary.mjs`: every animal in every pose on contact sheets, in a bare studio with no world to load, in a few seconds (`ONLY=graze,feeding,deer,bear,turkey,dogs,small`, `OUT=`; the poses are in `bestiary.sheets.js`)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
+- `angletest.mjs`: the pole and line: the cast, the bite, struck too soon and too late, the line parted and the hook thrown, fish landed and counted out of the creek, dead water, a hole in the ice
 - `trouttest.mjs`: the trout you can see and the run: gathering on the beds and going again with none made or lost, drawn through the water, darting and coming back, a bear and a raccoon fishing a bed
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)

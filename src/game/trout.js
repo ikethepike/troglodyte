@@ -153,7 +153,7 @@ export class Trout {
 
   // everything within r of a point goes
   scatter(x, z, r = 3, from = null) {
-    for (const f of this.fish) if (!f.dead && f.st !== 'leap' && f.st !== 'hide' && hyp(f.x, f.z, x, z) < r) this.dart(f, from || { x, z });
+    for (const f of this.fish) if (!f.dead && f.st !== 'leap' && f.st !== 'hide' && f.st !== 'hook' && hyp(f.x, f.z, x, z) < r) this.dart(f, from || { x, z });
   }
   dart(f, from) {
     // up or down the current, whichever is away; and off to the side of it
@@ -179,14 +179,14 @@ export class Trout {
     for (const f of F) {
       if (f.gone) continue;
       f.t += dt; f.in = Math.min(1, f.in + dt * 1.2);
-      if ((f.look -= dt) < 0 && f.st !== 'leap') { // (the water it is in, looked up a couple of times a second)
+      if ((f.look -= dt) < 0 && f.st !== 'leap' && f.st !== 'hook') { // (the water it is in, looked up a couple of times a second)
         f.look = 0.5; const w = waterAt(f.x, f.z); if (!w || w.ice > 0.8) { f.gone = true; continue; }
         f.lv = w.level; f.dep = w.level - g.groundY(f.x, f.z); f.vel = w.vel ?? 0.1; if (!f.lake && (w.fx || w.fz)) { f.fx = w.fx; f.fz = w.fz; }
       }
       const dx = P.pos.x - f.x, dz = P.pos.z - f.z, d = Math.hypot(dx, dz);
       let beat = 7 + f.vel * 5, amp = 0.014 + f.vel * 0.008, y = this.deep(f), roll = 0, pitch = 0;
       if (f.dead) { y = f.lv + 0.015; roll = 2.9; amp = 0; }
-      else if (f.st === 'hold' || f.st === 'run') {
+      else if (f.st === 'hold' || f.st === 'run' || f.st === 'take') {
         const behind = !f.lake && d > 0.1 && (dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw)) / d < -0.45;
         const wary = (P.crouch ? 2.1 : P.noise > 0.3 ? 6 : 4) * (behind ? 0.62 : 1) * (f.red > 0.3 ? 0.6 : 1);
         if (d < wary) { this.dart(f, P.pos); this.scatter(f.x, f.z, 1.8, P.pos); }
@@ -219,6 +219,13 @@ export class Trout {
           else { f.x += ex / l * sp * dt; f.z += ez / l * sp * dt; }
           beat = 17; amp = 0.035;
         }
+      } else if (f.st === 'take') {
+        // to a bait (angling.js), up under it, and there with its nose to it
+        const ex = f.tx - f.x, ez = f.tz - f.z, l = Math.hypot(ex, ez), sp = Math.min(0.9, l * 2.5); if (l > 0.14) { f.x += ex / l * sp * dt; f.z += ez / l * sp * dt; f.yaw = turn(f.yaw, Math.atan2(ex, ez), dt * 7); }
+        amp += sp * 0.03; beat += sp * 6; if (l < 0.8) { y = lerp(f.lv - 0.1, y, l / 0.8); pitch = 0.3 * (1 - l / 0.8); }
+      } else if (f.st === 'hook') {
+        // on the line: where that has it, thrashing; or hung from it, out of the water
+        beat = 26; amp = 0.05 + (f.tug || 0) * 0.03; y = f.air ? f.ay : f.lv - 0.07; roll = Math.sin(f.t * 9) * 0.7 * (f.tug || 0.5); if (f.air) pitch = 1.25;
       } else if (f.st === 'dart') {
         const sp = f.dv * (1 - f.t * 0.7); f.yaw = turn(f.yaw, f.dy, dt * 16);
         const x = f.x + Math.sin(f.dy) * sp * dt, z = f.z + Math.cos(f.dy) * sp * dt, w = waterAt(x + Math.sin(f.dy) * 0.25, z + Math.cos(f.dy) * 0.25);
@@ -234,11 +241,11 @@ export class Trout {
         if (u >= 1) { f.lv = f.y1; this.splash(f, 0.5); f.look = 0; const go = f.i > (f.q?.bi ?? 1e9) + 1; f.st = go ? 'run' : 'hold'; f.t = 0; f.mv = 2 + Math.random() * 6; }
       }
       f.ph += dt * beat; f.beat = lerp(f.beat, amp, Math.min(1, dt * 8));
-      f.y = f.st === 'leap' || f.dead ? y : lerp(f.y, y, Math.min(1, dt * 6)); f.roll = lerp(f.roll, roll, f.dead ? 1 : Math.min(1, dt * 9)); f.pitch = lerp(f.pitch, pitch, Math.min(1, dt * 12));
+      f.y = f.st === 'leap' || f.air || f.dead ? y : lerp(f.y, y, Math.min(1, dt * 6)); f.roll = lerp(f.roll, roll, f.dead ? 1 : Math.min(1, dt * 9)); f.pitch = lerp(f.pitch, pitch, Math.min(1, dt * 12));
       if (n >= MAX) break;
       const k = f.k * (f.st === 'hide' ? 1 - f.t * 2 : f.in);
       this.m4.compose(this.p.set(f.x, f.y, f.z), this.q.setFromEuler(this.e.set(-f.pitch, f.yaw, f.roll)), this.s.setScalar(Math.max(0.01, k)));
-      this.mesh.setMatrixAt(n, this.m4); A[n * 4] = f.ph; A[n * 4 + 1] = f.beat; A[n * 4 + 2] = f.dead || f.st === 'leap' ? -1e4 : f.lv; A[n * 4 + 3] = f.red; n++;
+      this.mesh.setMatrixAt(n, this.m4); A[n * 4] = f.ph; A[n * 4 + 1] = f.beat; A[n * 4 + 2] = f.dead || f.air || f.st === 'leap' ? -1e4 : f.lv; A[n * 4 + 3] = f.red; n++;
     }
     this.mesh.count = this.line.count = n; if (n) { this.mesh.instanceMatrix.needsUpdate = true; this.a.needsUpdate = true; }
     // what you learn from it
