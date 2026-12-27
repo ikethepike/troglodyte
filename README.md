@@ -482,8 +482,8 @@ The way out is a real line, not a prop at the depot. It runs from map edge to ma
   - A short crossing of a creek (under about 34 m, under 10 m high) is often a pair of deck plate girders, with stiffeners and bracing between them, on stone abutments, with a pier in the middle of a long one.
 - **Rails:** two unbroken strips, each length mitred to the next on the line's own grade and curve. The flag stop's yard comes up or down to the track where the line climbs through it.
 - **Track:** hewn ties at irregular spacing, slightly crooked, creosote-dark or weathered grey, the odd one rotted out, on grey ballast darkened with cinders. Weeds grow in the cribs in patches; goldenrod, asters, briars and sumac grow on the shoulders. The right-of-way is kept clear of trees and rocks.
-- **Telegraph:** poles about every 42 m on the uphill side, with crossarms and insulators, carrying two sagging wires.
-- **The flag stop is levelled to the line.** The depot stands on whichever side of the track is clear of the river, and faces the track: a stone plinth, a brown wainscot under buff board-and-batten, sash windows, the operator's bay looking up and down the line, a deep canopy on knee braces over a plank platform, and the station name on boards at both gables. With it are the train-order signal, a bench, a baggage cart, milk cans and freight, a staved and hooped water tank with its spout on a braced tower, and the town's frame houses.
+- **Telegraph** (`world/linepoles.js`): poles about every 42 m on the uphill side, with crossarms and insulators, carrying two sagging wires; a camp's street has a telephone line of its own. A pole is felled like a tree: notch the side it should fall to, go round and cut the back. Its wires come down with it, and it splits into dry sticks (`tools/poletest.mjs`).
+- **The flag stop is levelled to the line.** The depot (`world/structure/depot.js`) stands on whichever side of the track is clear of the river, and faces the track: a stone plinth, a brown wainscot under buff board-and-batten, sash windows, the operator's bay looking up and down the line, one roof run out on bowed brackets over a plank platform, and the station name on boards at both gables and on the platform. It is framed like the houses and you can go in: a waiting room with its stove and ticket window, the agent's office, the freight room. With it are the train-order signal, a bench, a baggage cart, milk cans and freight, a staved and hooped water tank with its spout on a braced tower, and the town's frame houses.
 - The map shows the line.
 
 ### Road bridges (`terrainGen.js` roads, `worldgen.js` bridgeAt, `landmarks.js` buildRoadBridges)
@@ -552,6 +552,12 @@ Whatever rots through gives way and brings down what it held. What fell lies whe
 What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumble, float and drift. They come to rest on the ground or on what still stands, and the big ones lie in your way. A save keeps only what has changed since the world was made (`Structures.toJSON`).
 
 - **What it holds in memory.** A world has some ninety thousand members. Each structure keeps their corners and colours packed end to end (`structure.js` Member: `m.view` is a member's own corners and colours in place, `m.geo` a whole geometry made on the spot), and what rotted away is dropped. The drawn mesh of a building, and of its wreck, is made when it comes near enough to be seen and let go when it is not (`farland.js` sight, `debris.js` flush), nearest first, a few milliseconds a frame. `tools/memtest.mjs` measures it.
+
+**Getting about in them** (`dwellings.js`, `structure.js`, `game/player.js`):
+- A two-storey house has a stair up along the hall to a floor you can stand on, and a cabin with the height for it has a ladder to its loft. You stoop by yourself where the head is low.
+- **A hole in a wall is a way through.** Pry enough boards off between two studs and the wall is open there: step through it, or Space to climb over what is left of the sill.
+- **A roof needs something under it on more than one side.** It comes down if its weight isn't over the walls and posts still standing, or if they stand all in a line; one side of it goes where its eave runs more than 6.5 m over nothing.
+- `tools/housetest.mjs` walks the stairs, lofts and depot, climbs through walls, and takes the walls out from under roofs; `tools/creationtest.mjs` walks the swinging bridge and checks the lean-to; `tools/creationview.mjs` photographs them.
 
 Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|slide`), `housefiretest.mjs`, `buildperf.mjs`, `destructionfilm.mjs`.
 

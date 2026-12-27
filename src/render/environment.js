@@ -3,7 +3,7 @@ import { G, CLOUD_GLSL } from './materials.js';
 import { SnowField } from './snowfield.js';
 import { SunField } from './light.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
-import { W, HALF, GRID, CELL } from '../world/worldgen.js';
+import { W, HALF, GRID, CELL, groundAt, waterAt } from '../world/worldgen.js';
 import { TerrainWind } from '../game/terrainwind.js';
 import { RainField } from '../game/rainfield.js';
 import { MASK_LAYER } from './post.js';
@@ -110,32 +110,35 @@ void main(){
 
 const RAIN_V = /* glsl */`
 attribute vec4 aSeed; attribute vec2 aCorner;
-uniform float uTime, uRain; uniform vec2 uWind, uWindOff; uniform vec3 uTorch, uAir; uniform float uFlash; uniform vec2 uRes;
+uniform float uTime, uRain; uniform vec2 uWind, uWindOff; uniform vec3 uTorch, uAir; uniform vec4 uRoof; uniform float uFlash; uniform vec2 uRes;
 varying float vA, vS, vT; varying vec3 vC;
 void main(){
-  vec3 box = vec3(44.0, 26.0, 44.0);
+  vec3 box = vec3(30.0, 17.0, 30.0);
   vec3 p = aSeed.xyz * box;
-  float sp = 20.0 + aSeed.w * 8.0;
+  // (big drops fall faster than small ones, and are fewer)
+  float big = fract(aSeed.w * 91.7); big *= big;
+  float sp = 13.0 + big * 9.0;
   p.y -= uTime * sp;
   p.xz += uWindOff * 3.0;
   vec3 c = cameraPosition;
   p = mod(p - c + box * 0.5, box) + c - box * 0.5;
-  // a stroke is the drop's own motion blur: laid along its velocity, the fall plus the wind's push
+  // a stroke is the drop's own motion blur, the fall plus the wind's push in a thirtieth of a second: short, and
+  // many of them, not a few long wires
   vec3 v = vec3(uWind.x * 3.0, -sp, uWind.y * 3.0);
-  vec3 tail = p - normalize(v) * (1.1 + aSeed.x * 0.7);
+  vec3 tail = p - v * (0.03 + aSeed.x * 0.014);
   vec4 h = projectionMatrix * viewMatrix * vec4(p, 1.0), tl = projectionMatrix * viewMatrix * vec4(tail, 1.0);
   vec4 me = aCorner.x < 0.5 ? h : tl;
-  // a pen stroke a pixel and a half wide, across its own direction on screen (not a 1px aliased line)
+  // as wide as the drop is near, between a hair and a pen stroke; what is too thin to draw is drawn fainter instead
   vec2 d = (h.xy / max(h.w, 1e-3) - tl.xy / max(tl.w, 1e-3)) * uRes;
   float L = length(d); d = L > 1e-4 ? d / L : vec2(0.0, 1.0);
-  me.xy += vec2(-d.y, d.x) * aCorner.y * (1.6 / uRes) * me.w;
-  // coloured as the lit air it falls through, so it shows paler over dark ground and darker over a
-  // bright sky; it glints where the torch or the lightning catches it; fewer drops than there were
-  float on = step(aSeed.w, uRain * 0.32);
+  float px = (0.0035 + big * 0.0035) * projectionMatrix[1][1] * uRes.y * 0.5 / max(h.w, 0.1), w = clamp(px, 0.9, 2.2);
+  me.xy += vec2(-d.y, d.x) * aCorner.y * (2.0 * w / uRes) * me.w;
+  // coloured as the lit air it falls through; it glints where the torch or the lightning catches it
+  float on = step(aSeed.w, uRain) * step(uRoof.z, distance(p.xz, uRoof.xy));
   float dt = distance(p, uTorch), dc = distance(p, c);
   float glint = 0.9 / (1.0 + dt * dt * 0.25) + uFlash * 0.6;
-  vC = uAir * 1.45 + 0.02 + vec3(0.6, 0.5, 0.36) * glint;
-  vA = on * (0.42 + glint * 0.35) * smoothstep(2.5, 6.0, dc) * (1.0 - smoothstep(15.0, 22.0, dc));
+  vC = uAir * 1.4 + 0.02 + vec3(0.6, 0.5, 0.36) * glint;
+  vA = on * (0.62 + glint * 0.3) * mix(0.72, 1.0, clamp(px / 0.9, 0.0, 1.0)) * smoothstep(1.0, 2.6, dc) * (1.0 - smoothstep(10.5, 15.0, dc));
   vS = aCorner.y; vT = aCorner.x;
   gl_Position = me;
   if (on < 0.5 || h.w < 0.1 || tl.w < 0.1) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -143,8 +146,42 @@ void main(){
 `;
 const RAIN_F = /* glsl */`
 varying float vA, vS, vT; varying vec3 vC;
-void main(){ gl_FragColor = vec4(vC, vA * (1.0 - smoothstep(0.35, 1.0, abs(vS))) * (1.0 - vT * 0.55)); }
+void main(){ float e = abs(vS) / (1.0 - vT * 0.7); gl_FragColor = vec4(vC, vA * (1.0 - smoothstep(0.4, 1.0, e)) * (1.0 - vT * 0.8)); }
 `;
+// where the drops come down: on the ground a little crown of spray thrown up, on water a ring going out
+const SPLASH_V = /* glsl */`
+attribute vec4 aSpot; attribute vec2 aCorner; attribute float aWater;
+uniform float uTime; uniform vec3 uTorch, uAir; uniform float uFlash;
+varying vec2 vU; varying float vK, vA, vW; varying vec3 vC;
+void main(){
+  float k = (uTime - aSpot.w) / mix(0.2, 0.55, aWater);
+  vec3 p = aSpot.xyz, r = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
+  if (aWater > 0.5) p += vec3(aCorner.x * 0.16, 0.012, aCorner.y * 0.16);
+  else p += r * aCorner.x * 0.085 + vec3(0.0, (aCorner.y * 0.5 + 0.5) * 0.11, 0.0);
+  float dc = distance(p, cameraPosition), dt = distance(p, uTorch), glint = 0.8 / (1.0 + dt * dt * 0.25) + uFlash * 0.6;
+  vU = aCorner; vK = k; vW = aWater; vC = uAir * 1.45 + 0.03 + vec3(0.6, 0.5, 0.36) * glint;
+  // (soft: any brighter and the ink rings each one into a bubble)
+  vA = (0.3 + glint * 0.2) * (1.0 - k) * (1.0 - smoothstep(8.0, 12.0, dc));
+  gl_Position = k < 0.0 || k > 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
+}
+`;
+const SPLASH_F = /* glsl */`
+varying vec2 vU; varying float vK, vA, vW; varying vec3 vC;
+void main(){
+  float a;
+  if (vW > 0.5) { float r = length(vU), R = 0.15 + vK * 0.75; a = 1.0 - smoothstep(0.05, 0.14, abs(r - R)); }
+  else {
+    // four droplets on their arcs, out and up and down again
+    float x = abs(vU.x), y = vU.y * 0.5 + 0.5; a = 0.0;
+    for (int i = 0; i < 2; i++) { float s = i == 0 ? 0.85 : 0.35, u = i == 0 ? 0.55 : 0.95; vec2 q = vec2(s * (0.15 + 0.85 * vK), u * 4.0 * (vK * 0.8 + 0.1) * (1.0 - (vK * 0.8 + 0.1))); a = max(a, 1.0 - smoothstep(0.08, 0.17, length((vec2(x, y) - q) * vec2(1.0, 1.25)))); }
+  }
+  if (a * vA < 0.02) discard;
+  gl_FragColor = vec4(vC, a * vA);
+}
+`;
+const SPLASHES = 260;
+// (blended over the picture but not into its alpha, which marks what is water: post.js)
+const RAIN_BLEND = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
 
 const SNOW_V = /* glsl */`
 attribute vec4 aSeed;
@@ -221,7 +258,7 @@ export class Environment {
     scene.add(this.sky);
 
     // rain: a stroke per drop (two triangles: head and tail, either side)
-    const N = 7000;
+    const N = 7500;
     const seed = new Float32Array(N * 4 * 4), corner = new Float32Array(N * 4 * 2), idx = new Uint32Array(N * 6);
     for (let i = 0; i < N; i++) {
       const a = Math.random(), b = Math.random(), c = Math.random(), d = Math.random();
@@ -233,10 +270,19 @@ export class Environment {
     rg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
     rg.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
     rg.setIndex(new THREE.BufferAttribute(idx, 1));
-    this.rainU = { uTime: G.uTime, uRain: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: { value: new THREE.Vector3() }, uFlash: { value: 0 }, uAir: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(1, 1) } };
-    this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: RAIN_V, fragmentShader: RAIN_F, uniforms: this.rainU, depthWrite: false, transparent: true, side: THREE.DoubleSide }));
+    this.rainU = { uTime: G.uTime, uRain: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: { value: new THREE.Vector3() }, uFlash: { value: 0 }, uAir: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(1, 1) }, uRoof: { value: new THREE.Vector4(0, 0, -1, 0) } };
+    this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: RAIN_V, fragmentShader: RAIN_F, uniforms: this.rainU, ...RAIN_BLEND }));
     this.rain.frustumCulled = false;
     scene.add(this.rain);
+    {
+      const g = new THREE.BufferGeometry(), at = (name, k) => { const a = new THREE.BufferAttribute(new Float32Array(SPLASHES * 4 * k), k); g.setAttribute(name, a); return a; };
+      at('position', 3); const co = at('aCorner', 2), id = []; this.spSpot = at('aSpot', 4); this.spWater = at('aWater', 1); this.spSpot.array.fill(-99);
+      this.spSpot.setUsage(THREE.DynamicDrawUsage); this.spWater.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < SPLASHES; i++) { const v = i * 4; co.array.set([-1, -1, 1, -1, -1, 1, 1, 1], v * 2); id.push(v, v + 1, v + 2, v + 2, v + 1, v + 3); }
+      g.setIndex(id);
+      this.splash = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: SPLASH_V, fragmentShader: SPLASH_F, uniforms: this.rainU, ...RAIN_BLEND }));
+      this.splash.frustumCulled = false; scene.add(this.splash); this.spNext = 0; this.spDue = 0;
+    }
     // snowfall
     const SN = 20000;
     const ss = new Float32Array(SN * 4);
@@ -747,12 +793,12 @@ export class Environment {
       this.game.scene.fog.color.setRGB(0, 0, 0);
       this.game.scene.fog.density = 0.07;
       this.sky.visible = false;
-      this.rain.visible = false;
+      this.rain.visible = this.splash.visible = false;
       G.uShadowK.value.y = 0; G.uEye.value.copy(this.game.camera.position);
       return;
     }
     this.sky.visible = true;
-    this.rain.visible = W.rain > 0.02 && !this.precipSnow && !this.underground;
+    this.rain.visible = this.splash.visible = W.rain > 0.02 && !this.precipSnow && !this.underground;
     this.snowPts.visible = W.rain > 0.02 && this.precipSnow && !this.underground;
 
     const dayCol = new THREE.Color(1.0, 0.86, 0.66), duskCol = new THREE.Color(1.0, 0.45, 0.16), moonCol = new THREE.Color(0.78, 0.72, 0.62);
@@ -826,11 +872,27 @@ export class Environment {
 
     this.rainU.uRain.value = this.indoor ? 0 : W.rain;
     this.snowU.uSnowFall.value = this.indoor ? 0 : W.rain;
+    if (this.rain.visible) this.rainLands(this._ldt || 0);
     this.snowU.uDay.value = day;
     this.rainU.uFlash.value = flash;
     this.rainU.uAir.value.copy(C.fog);
     if (this.game.post) this.rainU.uRes.value.copy(this.game.post.uniforms.uRes.value);
     this.rainU.uTorch.value.copy(player.torchWorld || player.pos);
     this.sky.position.copy(this.game.camera.position);
+  }
+
+  // the drops landing round you, in front mostly; and the roof nearest you (a lean-to, a camp), which no drop falls through
+  rainLands(dt) {
+    const g = this.game, c = g.camera.position, e = g.camera.matrixWorld.elements, now = G.uTime.value, R = this.rainU.uRoof.value;
+    let b = 20; R.z = -1; for (const s of g.shelters || []) { const d = Math.hypot(s.x - c.x, s.z - c.z); if (d < b) { b = d; R.set(s.x, s.z, s.r * 0.75, 0); } }
+    this.spDue = Math.min(16, this.spDue + dt * SPLASHES * 3.2 * this.rainU.uRain.value);
+    for (; this.spDue >= 1; this.spDue--) {
+      const a = Math.atan2(-e[10], -e[8]) + (Math.random() - 0.5) * 2.2, r = 1.2 + Math.random() * 10, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      if (g.shelterAt(x, z) || g.roofedAt(x, z)) continue;
+      const gy = groundAt(x, z), w = waterAt(x, z), wet = w && w.level > gy ? 1 : 0, y = wet ? w.level : gy;
+      const i = this.spNext; this.spNext = (i + 1) % SPLASHES;
+      for (let k = 0; k < 4; k++) { this.spSpot.setXYZW(i * 4 + k, x, y, z, now); this.spWater.setX(i * 4 + k, wet); }
+      this.spSpot.needsUpdate = this.spWater.needsUpdate = true;
+    }
   }
 }

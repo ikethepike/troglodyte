@@ -43,21 +43,27 @@ function piersRound(b, x0, x1, z0, z1, top) {
   for (let j = 1; j < nz; j++) for (const x of [x0, x1]) stonePier(b, x, z0 + (z1 - z0) * j / nz, top);
 }
 // a ceiling of boards on joists at y (underside), inside the walls
-function ceiling(b, x0, x1, z0, z1, y, o = {}) {
+export function ceiling(b, x0, x1, z0, z1, y, o = {}) {
   const rnd = b.rnd;
   b.as({ mat: 'board', kind: 'joist' });
   const nj = Math.max(2, Math.round((x1 - x0) / 0.6));
-  for (let i = 0; i <= nj; i++) b.box(0.06, 0.15, z1 - z0, x0 + (x1 - x0) * i / nj, y + 0.095, (z0 + z1) / 2, C.frame, 0, 0, 0, 0.05);
+  // (o.hole: { x0, x1, z0, z1 }, a stairwell: the joists over it stop at a header, front and back, the boards at its edges)
+  const Q = o.hole;
+  for (let i = 0; i <= nj; i++) { const x = x0 + (x1 - x0) * i / nj; for (const [a, e] of Q && x > Q.x0 - 0.04 && x < Q.x1 + 0.04 ? spans(z0, z1, [[Q.z0, Q.z1]]) : [[z0, z1]]) b.box(0.06, 0.15, e - a, x, y + 0.095, (a + e) / 2, C.frame, 0, 0, 0, 0.05); }
+  if (Q) { for (const x of [Q.x0 - 0.03, Q.x1 + 0.03]) b.box(0.06, 0.15, z1 - z0, x, y + 0.095, (z0 + z1) / 2, C.frame, 0, 0, 0, 0.05); for (const [z, sd] of [[Q.z0, -1], [Q.z1, 1]]) b.box(Q.x1 - Q.x0, 0.15, 0.06, (Q.x0 + Q.x1) / 2, y + 0.095, z + sd * 0.03, C.frame, 0, 0, 0, 0.05); }
   b.as({ mat: 'board', kind: o.loft ? 'floor' : 'ceiling', layer: 'inner', salvage: true });
   const n = Math.ceil((z1 - z0) / 0.2);
   // (a ceiling's boards are nailed up under the joists; a loft's floor is laid on top of them)
   const by = o.loft ? y + 0.17 + 0.011 : y + 0.011;
-  for (let i = 0; i < n; i++) b.box(x1 - x0, 0.022, (z1 - z0) / n + 0.004, (x0 + x1) / 2, by, z0 + (i + 0.5) * (z1 - z0) / n, tint(o.col || C.inner, 0.9 + rnd() * 0.15), 0, 0, 0, 0.04);
+  for (let i = 0; i < n; i++) {
+    const w = (z1 - z0) / n, z = z0 + (i + 0.5) * w, col = tint(o.col || C.inner, 0.9 + rnd() * 0.15);
+    for (const [a, e] of Q && z + w / 2 > Q.z0 + 0.03 && z - w / 2 < Q.z1 - 0.03 ? spans(x0, x1, [[Q.x0, Q.x1]]) : [[x0, x1]]) b.box(e - a, 0.022, w + 0.004, (a + e) / 2, by, z, col, 0, 0, 0, 0.04);
+  }
   b.as(null);
 }
 // a partition across the house at x (or z), with a doorway: studs and boards both sides
-function partition(b, axis, fixed, a0, a1, y0, y1, door) {
-  const rnd = b.rnd, f = wallFrame(axis, fixed, a0, a1, 1), ops = door ? [door] : [];
+export function partition(b, axis, fixed, a0, a1, y0, y1, door) {
+  const rnd = b.rnd, f = wallFrame(axis, fixed, a0, a1, 1), ops = [].concat(door || []); // (shut: a hatch in it, not a way through)
   b.as({ mat: 'board', kind: 'stud' });
   for (let t = a0 + 0.3; t < a1 - 0.1; t += 0.6) if (!ops.some((o) => Math.abs(t - o.c) < o.w / 2 + 0.03)) f.boxAt(b, t - 0.025, t + 0.025, y0, y1, -0.05, 0.05, C.frame, 0.04);
   b.as({ mat: 'board', kind: 'sheathing', layer: 'inner', salvage: true });
@@ -67,7 +73,7 @@ function partition(b, axis, fixed, a0, a1, y0, y1, door) {
   }
   b.as(null);
   // (what you bump into: the partition, its doorway open)
-  for (const [s0, s1] of spans(a0, a1, ops.map((o) => [o.c - o.w / 2 + 0.05, o.c + o.w / 2 - 0.05]))) { const m = (s0 + s1) / 2, h = (s1 - s0) / 2; if (axis === 'x') b.collideBox(m, fixed, h, 0.1, 0, b.y - 1, b.y + y1 + 0.2); else b.collideBox(fixed, m, 0.1, h, 0, b.y - 1, b.y + y1 + 0.2); }
+  for (const [s0, s1] of spans(a0, a1, ops.filter((o) => !o.shut).map((o) => [o.c - o.w / 2 + 0.05, o.c + o.w / 2 - 0.05]))) { const m = (s0 + s1) / 2, h = (s1 - s0) / 2; if (axis === 'x') b.collideBox(m, fixed, h, 0.1, 0, b.y - 1, b.y + y1 + 0.2); else b.collideBox(fixed, m, 0.1, h, 0, b.y - 1, b.y + y1 + 0.2); }
   return { f, ops };
 }
 
@@ -97,12 +103,15 @@ export function logHouse(b, o = {}) {
   for (const W of walls) for (const op of W.ops) { if (op.door) { doorCasing(b, W.f, op, T); hangDoor(b, W.f, op, { col: tint(C.sill, 1.1), jambs: true }); } else if (!op.fire) windowUnit(b, W.f, op, T, { trim: null, rows: 2, cols: 2, shutters: rnd() < 0.3 }); }
   // the loft over the back half, a ladder up to it
   const top = pen.top;
+  const loft = HD > 2.1; // (a one-man cabin has no room under the rafters for one)
+  if (loft) {
   ceiling(b, x0 + T / 2, x1 - T / 2, z0 + T / 2, -0.2, top - 0.36, { loft: true, col: C.floor }); // (its boards under the rafters' feet)
   b.as({ mat: 'board', kind: 'ladder', layer: 'content' });
   const lx = side < 0 ? x1 - 0.7 : x0 + 0.7;
   for (const s of [-0.2, 0.2]) beam(b, new THREE.Vector3(lx + s, FY, 0.4), new THREE.Vector3(lx + s, top - 0.15, -0.15), 0.05, 0.06, C.frame);
-  for (let k = 1; k < 7; k++) { const t = k / 7; b.box(0.44, 0.04, 0.04, lx, FY + (top - 0.33 - FY) * t, 0.4 - 0.55 * t, C.frame, 0, 0, 0, 0.05); }
+  for (let k = 1; k < 7; k++) { const t = k / 7, y = FY + (top - 0.33 - FY) * t, z = 0.4 - 0.55 * t; b.box(0.44, 0.04, 0.04, lx, y, z, C.frame, 0, 0, 0, 0.05); b.floor(lx, z, 0.3, 0.045, y + 0.02); } // (walked up, a rung at a time)
   b.as(null);
+  }
   // the roof: ridge along x, gables boarded
   const p = o.pitch ?? 0.7 + rnd() * 0.2, half = HD + T / 2;
   const roofing = o.roofing ?? (rnd() < 0.72 ? 'shake' : 'tin');
@@ -129,6 +138,8 @@ export function logHouse(b, o = {}) {
   if ((o.decay || 0) > 0.45) furnish(b, 'leaves', 0, FY, 0.8, 0, { w: HW * 1.6, d: HD * 1.4 });
   // gameplay
   b.floor(0, 0, HW, HD, FY);
+  // (and the loft it goes up to: as far back as you can still crawl under the rafters)
+  const zl = -(half - Math.max(0.3, 0.95 / p)); if (loft && zl < -0.6) { b.floor(0, (zl - 0.2) / 2, HW - T / 2, (-0.2 - zl) / 2, top - 0.168); b.collideBox(0, (z0 + zl) / 2, HW, (zl - z0) / 2, 0, b.y + top - 0.1, b.y + top + 0.5); }
   b.indoor(0, 0, HW - T / 2 - 0.05, HD - T / 2 - 0.05);
   wallColliders(b, walls, T, b.y - 1, b.y + top + 0.5);
   if (side) b.collideBox(side < 0 ? x0 - T / 2 - 0.5 : x1 + T / 2 + 0.5, 0, 0.5, 0.86);
@@ -196,7 +207,7 @@ export function frameHouse(b, o = {}) {
   const ops = { front: [door], back: [], left: [], right: [] };
   const wy0 = FY + 0.8, wy1 = FY + 2.05, ww = o.store ? 1.5 : 0.8;
   if (o.church) { for (const s of ['left', 'right']) for (const c of [-HD * 0.55, 0, HD * 0.55]) ops[s].push({ c, w: 0.85, y0: FY + 1.0, y1: FY + 3.0 }); }
-  else if (o.rooms === 'hall') { for (const c of [-HW * 0.62, HW * 0.62]) ops.front.push({ c, w: 0.85, y0: wy0, y1: wy1 }); ops.back.push({ c: 0, w: 1.0, y0: FY, y1: FY + 2.0, door: true }); }
+  else if (o.rooms === 'hall') { for (const c of [-HW * 0.62, HW * 0.62]) ops.front.push({ c, w: 0.85, y0: wy0, y1: wy1 }); ops.back.push({ c: 0.44, w: 0.9, y0: FY, y1: FY + 2.0, door: true }); } // (the back door beside the stair, not under it)
   else {
     const n = Math.max(1, Math.round(HW * 2 / 3.2));
     for (let i = 0; i < n; i++) { const c = -HW + (i + 0.5) * HW * 2 / n; if (Math.abs(c - door.c) > ww / 2 + door.w / 2 + 0.35) ops.front.push({ c, w: ww, y0: o.store ? FY + 0.55 : wy0, y1: wy1 }); }
@@ -225,7 +236,7 @@ export function frameHouse(b, o = {}) {
   const rooms = [];
   if (o.rooms === 'hall') {
     // a centre hall, a room each side; the stair up in the hall
-    for (const sd of [-1, 1]) partition(b, 'z', sd * 1.0, ins.z0, ins.z1, FY, two ? FY + H / 2 : yW1 - 0.1, { c: sd * 0.6 + 0.0, w: 0.9, y0: FY, y1: FY + 2.0 });
+    for (const sd of [-1, 1]) partition(b, 'z', sd * 1.0, ins.z0, ins.z1, FY, two ? FY + H / 2 - 0.2 : yW1 - 0.1, { c: sd < 0 && two ? HD - 0.58 : 0.6, w: 0.9, y0: FY, y1: FY + 2.0 }); // (the stair goes up along the left one: its door is in front of the stair's foot)
     rooms.push({ x: -(HW + 1) / 2, z: 0, hx: (HW - 1) / 2, hz: HD }, { x: (HW + 1) / 2, z: 0, hx: (HW - 1) / 2, hz: HD }, { x: 0, z: 0, hx: 1, hz: HD });
   } else if (o.rooms === 'two' && HD > 2.2) {
     partition(b, 'x', 0, ins.x0, ins.x1, FY, yW1 - 0.1, { c: (rnd() - 0.5) * HW, w: 0.9, y0: FY, y1: FY + 2.0 });
@@ -233,14 +244,33 @@ export function frameHouse(b, o = {}) {
   } else rooms.push({ x: 0, z: 0, hx: HW, hz: HD });
   if (two) {
     const yU = FY + H / 2;
-    ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yU - 0.2, { col: C.floor, loft: true });
-    b.floor(0, 0, HW - 0.15, HD - 0.15, yU - 0.2 + 0.192);
-    // the stair, up the hall from the front door to the back wall
+    // The stair: up along the left side of the hall, its foot a step in from the front door, through a well in the floor
+    // over it onto the landing at the back; the way to the back door goes by beside it.
+    const yF2 = yU - 0.008, n = Math.round((yF2 - FY) / 0.205), rise = (yF2 - FY) / n, run = 0.26, zf = HD - 1.1, zt = zf - (n - 1) * run, sx0 = -0.93, sx1 = -0.03, cx = (sx0 + sx1) / 2, sw = sx1 - sx0;
+    const well = { x0: sx0 - 0.02, x1: sx1 + 0.02, z0: zt, z1: zf - run * Math.max(1, Math.floor((yU - 0.2 - FY - 1.95) / rise)) };
+    ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yU - 0.2, { col: C.floor, loft: true, hole: well });
+    const slab = (a, e, c, d) => b.floor((a + e) / 2, (c + d) / 2, (e - a) / 2, (d - c) / 2, yF2), X = HW - 0.15, Z = HD - 0.15;
+    slab(-X, well.x0, -Z, Z); slab(well.x1, X, -Z, Z); slab(well.x0, well.x1, -Z, well.z0); slab(well.x0, well.x1, well.z1, Z);
     b.as({ mat: 'board', kind: 'stair', layer: 'content' });
-    const n = 13, rise = (yU - 0.2 + 0.192 - FY) / n, run = (HD * 2 - 1.6) / n;
-    for (let k = 1; k <= n; k++) { const zz = HD - 1.3 - k * run, yy = FY + k * rise; b.box(0.9, 0.04, run + 0.03, -0.45, yy - 0.02, zz, C.floor, 0, 0, 0, 0.05); b.floor(-0.45, zz, 0.45, run / 2, yy); }
-    beam(b, new THREE.Vector3(-0.92, FY, HD - 1.3), new THREE.Vector3(-0.92, yU, HD - 1.3 - n * run), 0.05, 0.25, C.frame);
+    for (let k = 1; k < n; k++) {
+      const z = zf - (k - 0.5) * run, y = FY + k * rise;
+      b.box(sw, 0.035, run + 0.03, cx, y - 0.0175, z + 0.015, tint(C.floor, 0.95 + rnd() * 0.1), 0, 0, 0, 0.05); // the tread, its nose over the riser under it
+      b.box(sw - 0.06, rise - 0.03, 0.02, cx, y - rise / 2 - 0.02, z + run / 2 - 0.01, tint(C.inner, 0.95), 0, 0, 0, 0.04);
+      b.floor(cx, z, sw / 2, run / 2 + 0.01, y);
+      if (k > 2) { b.box(0.025, y - FY - 0.04, run, sx1 - 0.015, FY + (y - 0.04 - FY) / 2, z, tint(C.inner, 0.88 + rnd() * 0.1), 0, 0, 0, 0.04); b.collideBox(cx, z, sw / 2, run / 2, 0, b.y - 1, b.y + y - 0.05); } // boarded in underneath
+    }
+    for (const x of [sx0 + 0.02, sx1 + 0.005]) beam(b, new THREE.Vector3(x, FY + rise * 0.4, zf + 0.02), new THREE.Vector3(x, yF2 - rise * 0.6, zt + 0.02), 0.035, 0.24, C.frame); // the strings
+    b.box(sw - 0.06, rise - 0.03, 0.02, cx, yF2 - rise / 2 - 0.02, zt + 0.01, C.inner, 0, 0, 0, 0.04);
+    // a newel at the foot and a handrail up the open side; over it a rail round the well, open at the head of the stair
+    const hx = sx1 + 0.02, rail = (a, e) => beam(b, a, e, 0.05, 0.06, C.sill), V = (x, y, z) => new THREE.Vector3(x, y, z), ze = zt + 0.32, zr = well.z1 + 0.05;
+    b.box(0.09, 1.05, 0.09, hx, FY + 0.525, zf + 0.06, C.sill); rail(V(hx, FY + 0.98, zf + 0.06), V(hx, yF2 - 0.25, zf + 0.06 - (yF2 - FY - 1.23) / rise * run));
+    for (const [x, z] of [[hx + 0.03, ze], [hx + 0.03, (ze + zr) / 2], [hx + 0.03, zr], [well.x0 + 0.05, zr]]) b.box(0.07, 0.95, 0.07, x, yF2 + 0.475, z, C.sill);
+    for (const h of [0.5, 0.92]) { rail(V(hx + 0.03, yF2 + h, ze), V(hx + 0.03, yF2 + h, zr)); rail(V(well.x0 + 0.03, yF2 + h, zr), V(hx + 0.03, yF2 + h, zr)); }
+    b.collideBox(hx + 0.04, (ze + zr) / 2, 0.03, (zr - ze) / 2, 0, b.y + yF2, b.y + yF2 + 0.95); b.collideBox(cx, zr + 0.02, sw / 2 + 0.05, 0.03, 0, b.y + yF2, b.y + yF2 + 0.95);
     b.as(null);
+    // what is up there: a bed under the window, a trunk, a chair
+    furnish(b, 'bed', ins.x1 - 0.9, yF2, ins.z0 + 1.05, 0); furnish(b, 'trunk', ins.x1 - 0.55, yF2, ins.z1 - 0.45, Math.PI / 2); furnish(b, 'chair', -HW * 0.55, yF2, 0.5, Math.PI + 0.6);
+    b.collideBox(ins.x1 - 0.9, ins.z0 + 1.05, 0.5, 0.95, 0, b.y + yF2, b.y + yF2 + 0.5);
     ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
   } else ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
   // roof
@@ -262,9 +292,9 @@ export function frameHouse(b, o = {}) {
   }
   const yR = o._R ? o._R.yR : yW1 + 1;
   // chimneys
-  let hearth = null;
+  let hearth = null; const flueX = HW * (o.rooms === 'hall' ? 0.55 : 0.2); // (not in the hall)
   if (endChim) { for (const sd of [-1, 1]) { const h = stoneChimney(b, sd * (HW + T / 2), sd, 0, FY, yR + 0.7, { w: 1.6, d: 0.9 }).hearth; if (sd < 0) hearth = h; } }
-  else if (o.chimney === 'flue') brickFlue(b, HW * 0.2, -0.2, yW1 - 0.1, yR + 0.6);
+  else if (o.chimney === 'flue') brickFlue(b, flueX, -0.2, yW1 - 0.1, yR + 0.6);
   else if (o.chimney === 'pipe') stovepipe(b, HW - 0.6, -HD * 0.3, yW1 - 0.2, yW1 + (o.shed ? 1.6 : 1.9));
   // the porch
   if (o.porch) porch(b, x0 - T / 2, x1 + T / 2, z1 + T / 2, o.porchD || 1.8, FY - 0.08, yW1 - (two ? H / 2 + 0.05 : 0.08), { roofing: o.porchRoof || roofing });
@@ -304,7 +334,7 @@ export function frameHouse(b, o = {}) {
     const back = Math.min(ins.z0 + 1.05, bedR.z + bedR.hz - 1.0);
     const bx = bedR.x + (bedR.hx - 0.75) * (door.c > 0 ? -1 : 1);
     F('bed', Math.max(ins.x0 + 0.55, Math.min(ins.x1 - 0.55, bx)), back, 0);
-    if (o.chimney === 'pipe' || o.chimney === 'flue') F('stove', o.chimney === 'flue' ? HW * 0.2 + 0.25 : HW - 0.35, o.chimney === 'flue' ? -0.2 + 0.15 : -HD * 0.3 + 0.15, Math.PI, { pipeTo: o.chimney === 'pipe' ? yW1 - 0.2 : yW1 - 0.1 });
+    if (o.chimney === 'pipe' || o.chimney === 'flue') F('stove', o.chimney === 'flue' ? flueX + 0.25 : HW - 0.35, o.chimney === 'flue' ? -0.2 + 0.15 : -HD * 0.3 + 0.15, Math.PI, { pipeTo: o.chimney === 'pipe' ? yW1 - 0.2 : yW1 - 0.1 });
     const tX = o.rooms === 'hall' ? R0.x : R0.x * 0.3 + (rnd() - 0.5) * 0.6; // (in its room: the I-house's hall is the stair's)
     F('table', tX, R0.z + 0.3, rnd() * 0.3);
     F('chair', tX + 0.4, R0.z + 0.95, Math.PI + (rnd() - 0.5) * 0.6, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });

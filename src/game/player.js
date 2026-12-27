@@ -160,6 +160,26 @@ export class Player {
     this.pitch = clamp(this.pitch - dy * s, -1.45, 1.45);
   }
 
+  // A hole in a wall (boards pried off it, a window with its sash out: world/structure holes) by you: duck, how high your
+  // eye may be under its head, if you are in one low enough to duck for; climb, the way through one in front of you whose
+  // foot is too high to step over ({ x0, z0, y0 } to { x1, z1 } over y). (fx, fz: the way you are pressing, else you look)
+  gapHere(fx = 0, fz = -1) {
+    const g = this.game, P = this.pos; if (g.riding || g.inUnder || this.swimming || !g.structures) return null;
+    if (!fx && !fz) fz = -1;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), wx = fx * c + fz * s, wz = -fx * s + fz * c; let duck = 0, climb = null, bd = 1e9;
+    g.structures.near(P.x, P.z, 1.5, (S) => S.gapNear(P.x, P.z, 1.05, (G) => {
+      const foot = G.y0 - P.y, dx = P.x - G.x, dz = P.z - G.z, o = dx * -G.tz + dz * G.tx, t = dx * G.tx + dz * G.tz, sd = Math.sign(o) || 1;
+      if (foot <= 0.5) { if (Math.abs(o) < G.T + 0.5 && G.y1 > P.y && G.y1 - P.y < 1.8) duck = Math.max(0.5, G.y1 - P.y - 0.15); return; }
+      if (foot > 1.5 || (wx * -G.tz + wz * G.tx) * -sd < 0.55 || Math.abs(o) > bd) return;
+      const e = Math.max(0, G.half - 0.3), tt = clamp(t, -e, e), far = -sd * (G.T + this.radius + 0.12), x1 = G.x + G.tx * tt - G.tz * far, z1 = G.z + G.tz * tt + G.tx * far;
+      const r = resolveCircle(g.colliders, x1, z1, this.radius * 0.8, P.y, true); if (Math.hypot(r.x - x1, r.z - z1) > 0.45) return; // (something stands behind it)
+      bd = Math.abs(o); climb = { x0: P.x, z0: P.z, y0: P.y, x1, z1, y: G.y0 - 0.02, room: Math.max(0.5, G.y1 - G.y0 - 0.12), T: 0.55 + foot * 0.25 };
+    }));
+    // (and under a low roof, a loft's, or what is left of one, you go bent)
+    g.structures.near(P.x, P.z, 0.5, (S) => { if (S.kind !== 'building' && !S.age || !S.prepared) return; const h = S.headroom(P.x, P.y, P.z) - 0.12; if (h < 1.68) duck = Math.min(duck || 9, Math.max(0.5, h)); });
+    return duck || climb ? { duck, climb } : null;
+  }
+
   update(dt, input) {
     const g = this.game, st = this.stats;
     if (this.dead) return;
@@ -174,7 +194,8 @@ export class Player {
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
-    const low = g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
+    const gap = this.gapHere(fx, fz), V = this.vault;
+    const low = !!V || gap?.duck || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
     this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
     let speed = 3.6;
@@ -333,7 +354,8 @@ export class Player {
     else if (!(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
     // jump & gravity
-    if (this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 8 && !this.swimming && this.groundSlope < 0.84) { // (no footing to spring from on ground over ~40°)
+    if (gap?.climb && !V && this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 6 && !this.swimming) { this.vault = { ...gap.climb, t: 0 }; this.vel.y = 0; st.stamina -= 6; g.audio?.rustle?.(); }
+    else if (!V && this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 8 && !this.swimming && this.groundSlope < 0.84) { // (no footing to spring from on ground over ~40°)
       this.vel.y = 5.2; this.onGround = false; st.stamina -= 8;
     }
     if (this.swimming) {
@@ -348,20 +370,27 @@ export class Player {
     let ny = this.pos.y + this.vel.y * dt;
     const wantX = nx, wantZ = nz;
 
+    // through a hole in a wall: up onto its foot, over it bent double, and down on the other side
+    if (this.vault) {
+      const Q = this.vault, k = Math.min(1, (Q.t += dt / Q.T)), e = k * k * (3 - 2 * k), up = Math.min(1, k / 0.4);
+      nx = lerp(Q.x0, Q.x1, e); nz = lerp(Q.z0, Q.z1, e); ny = Q.y0 + (Q.y - Q.y0) * up * (2 - up); this.vel.set((Q.x1 - Q.x0) * 0.8, 0, (Q.z1 - Q.z0) * 0.8);
+      if (k >= 1) this.vault = null;
+    }
+    const over = !!V || !!this.vault;
     // limbs first (they only nudge), then trunks, rocks and walls have the final say
     const within = g.inUnder; // (inside the hill: the woods on top of it are nothing to you)
-    const lr = within ? { x: nx, z: nz, hits: 0, ceil: false } : resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
+    const lr = within || over ? { x: nx, z: nz, hits: 0, ceil: false } : resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
     nx = lr.x; nz = lr.z;
     if (lr.ceil && this.vel.y > 0) { this.vel.y = 0; ny = Math.min(ny, this.pos.y); }
     if (lr.hits && Math.hypot(this.vel.x, this.vel.z) > 2.5 && Math.random() < dt * 3) g.audio?.brush?.();
-    const res = resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y, true, !!within);
+    const res = over ? { x: nx, z: nz, slow: 0 } : resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y, true, !!within);
     nx = res.x; nz = res.z;
     this.slow = this.slide ? 0 : res.slow;
     if (res.slow > 0.25 && Math.hypot(this.vel.x, this.vel.z) > 1.2 && Math.random() < dt * 2.5) g.audio?.brush?.(); // (shouldering through brush)
     // rocks (stumps, fallen trunks), by the shape they are drawn: no move takes you further into one than you are
     // (you slide round it along its flank); against one (stepped off its top and dropped down beside it, set down
     // there), you are eased out of it
-    if (g.rockTops && !within) {
+    if (g.rockTops && !within && !over) {
       const rr = this.radius * 0.95, y = this.pos.y, p0 = rockBlocked(g.rockTops, this.pos.x, this.pos.z, y, rr) + 1e-4;
       if (rockBlocked(g.rockTops, nx, nz, y, rr, _out) > p0) {
         // along its flank: the move less what of it goes in (the way out of where it would put you is the flank's normal)
@@ -448,6 +477,7 @@ export class Player {
       if (this.fallStartY === null) this.fallStartY = this.pos.y;
       this.fallStartY = Math.max(this.fallStartY, ny);
     }
+    if (this.vault) { this.onGround = false; this.fallStartY = null; }
     if (this.swimming) { this.onGround = false; this.fallStartY = null; }
     // Stuck: pressing on and going nowhere against something you can't see a way round (not a face: that is
     // the ground's doing and you can see it) puts you at the nearest free spot, and says where (F4)
@@ -479,7 +509,7 @@ export class Player {
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
     // on your back going down the hill, or getting up out of the dirt, your eye is low
-    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : this.crouch ? 1.05 : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
+    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : over ? Math.min(0.8, (V || this.vault).room) : this.crouch ? Math.min(1.05, gap?.duck || 9) : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }

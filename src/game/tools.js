@@ -22,7 +22,7 @@ const TREE_NAME = { hemlock: 'hemlock', whitepine: 'white pine', pitchpine: 'pit
 export const treeName = (t) => TREE_NAME[t.replace('_o', '')] || 'tree';
 // brush: [what it is called, strokes, sticks it gives]
 const BRUSH = { sapling: ['sapling', 2, 2], rhodo: ['rhododendron', 3, 2], laurel: ['laurel', 3, 2], bramble: ['brambles', 2, 0], cane: ['cane', 2, 1], sumac: ['sumac', 2, 1], cedar: ['cedar', 3, 2], blueberry: ['blueberry bush', 1, 0] };
-const REACH = 2.3, STEER = 0.2; // (how deep a face has to be, of the trunk's thickness, for the tree to go its way)
+const NEED_POLE = 9, REACH = 2.3, STEER = 0.2; // (how deep a face has to be, of the trunk's thickness, for the tree to go its way)
 const _c = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 export class Tools {
@@ -92,6 +92,18 @@ export class Tools {
         }
       }
     });
+    // the poles of the telegraph and the camp's telephone (world/linepoles.js): standing, or down and not yet split
+    for (const p of g.poles?.list || []) {
+      const dx = p.x - o.x, dz = p.z - o.z; if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue;
+      if (!p.down) {
+        const along = (dx * f.x + dz * f.z) / fl, side = Math.abs(dx * f.z - dz * f.x) / fl, d = Math.max(0.1, along - p.r) / fl, y = o.y + f.y * d, l = Math.hypot(dx, dz) || 1;
+        if (along < 0 || side > p.r + 0.22 || along - p.r > REACH || y < p.y - 0.6 || y > p.y + 3.2) continue;
+        take({ kind: 'pole', d: side < p.r ? d - 0.5 : d, P: p, p: new THREE.Vector3(p.x - dx / l * p.r, y, p.z - dz / l * p.r) });
+      } else if (p.wood > 0 && p.down.th >= p.down.rest) {
+        const a = g.poles.where(p, new THREE.Vector3(0, 0.9, 0)), e = g.poles.where(p, new THREE.Vector3(0, p.h, 0)).sub(a), LL = e.lengthSq();
+        for (let s = 0.5; s <= REACH + 0.3; s += 0.15) { const q = o.clone().addScaledVector(f, s), t = clamp(q.clone().sub(a).dot(e) / LL, 0, 1); if (a.clone().addScaledVector(e, t).distanceTo(q) < p.r + 0.25) { take({ kind: 'pole', d: s, P: p, p: q }); break; } }
+      }
+    }
     for (const L of g.aftermath.live.values()) {
       if (L.ev.gone || !L.cols.length) continue; // (still falling, or cut up)
       const ev = L.ev, len = 9 * Math.hypot(L.orig[0], L.orig[2]);
@@ -125,6 +137,8 @@ export class Tools {
       if (h?.kind === 'trunk') { const c = this.cuts.get(this.key(h.T)), left = this.need(h.T, h.r) - (c?.n || 0), S = this.side(c, h.T), name = treeName(h.T.t), end = ` (${left} stroke${left > 1 ? 's' : ''})`;
         if (!c) s = `Notch the ${name}, to fall ${this.whither(S.x, S.z)}${end}`;
         else { const to = this.whither(...this.goes(c)); s = (S.back ? `Cut the back of the ${name}: it falls ` : c.face < STEER ? 'Deepen the notch: it falls ' : `Go round and cut the back: it falls `) + to + end; } }
+      else if (h?.kind === 'pole') { const p = h.P, left = NEED_POLE - p.n, S = this.side(p.n ? p : null, p);
+        if (p.down) s = 'Split the pole for the fire'; else { const to = this.whither(...(p.n ? this.goes(p) : [S.x, S.z])), end = `${to} (${left} stroke${left > 1 ? 's' : ''})`; s = !p.n ? `Notch the pole, to fall ${end}` : S.back ? `Cut the back of the pole: it falls ${end}` : p.face < STEER ? `Deepen the notch: it falls ${end}` : `Go round and cut the back: it falls ${end}`; } }
       else if (h?.kind === 'limb') s = `Lop a limb off the ${treeName(h.col.t)}`;
       else if (h?.kind === 'log') s = 'Cut firewood from the trunk';
       else if (h?.kind === 'brush') s = `Clear the ${BRUSH[h.T.t][0]}`;
@@ -153,7 +167,7 @@ export class Tools {
     }
     if (!h) return g.firefight.rake();
     this.hit(h.p);
-    if (h.kind === 'trunk') this.chopTrunk(h); else if (h.kind === 'limb') this.lop(h); else if (h.kind === 'log') this.buck(h); else this.clear(h);
+    if (h.kind === 'trunk') this.chopTrunk(h); else if (h.kind === 'pole') this.chopPole(h); else if (h.kind === 'limb') this.lop(h); else if (h.kind === 'log') this.buck(h); else this.clear(h);
     return true;
   }
   hit(p) {
@@ -208,6 +222,22 @@ export class Tools {
       else if (BIRCH.test(t)) { g.inv.add('tinder', 1); g.toast('The bark comes away in curls: it burns even wet. +1 tinder.'); }
       else if (t === 'snag') { g.inv.add('tinder', 1); g.toast('Dry punk out of the heart of it. +1 tinder.'); }
     }
+  }
+  // a line pole goes the way a tree does: toward the notch, once it is cut from behind (or through)
+  chopPole({ P: p, p: at }) {
+    const g = this.game;
+    if (p.down) {
+      p.hits = (p.hits || 0) + 1; if (p.hits % 2) return;
+      const n = g.poles.split(p); g.work.dryWood(n); g.inv.add('sticks', n);
+      g.toast(p.wood > 0 ? `+${n} sticks, dry: it has stood seasoning thirty years. (${p.wood} left in it)` : `+${n} sticks. That is the last of the pole.`); return;
+    }
+    const S = this.side(p.n ? p : null, p), step = THROUGH / NEED_POLE;
+    if (!p.n) { p.dx = S.x; p.dz = S.z; p.cy = clamp(at.y - p.y, 0.45, 1.1); }
+    p.n++; if (S.back) p.back += step; else p.face += step;
+    if (p.n >= NEED_POLE) { const [fx, fz] = this.goes(p); g.poles.fell(p, fx, fz); g.audio?.crash?.(); g.toast(`The pole cracks, and the wires sing as it goes over to the ${dirWord(fx, fz)}.`); return; }
+    g.poles.cut(p);
+    if (p.n === 1) g.toast('Old chestnut, hard as horn on the outside. This is the side it will fall to.');
+    if (p.n === NEED_POLE - 2) { g.audio?.creak?.(); g.toast('It ticks and leans on its wires. A stroke or two more.'); }
   }
   lop({ col }) {
     const g = this.game, t = col.t, n = (col.lops = (col.lops || 0) + 1);

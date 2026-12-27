@@ -36,7 +36,7 @@ import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
-import { buildLandmarks } from './world/landmarks.js';
+import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
 import { updateUnders } from './world/caverns.js';
 import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
 import { SpatialHash, rockTopAt } from './util/spatial.js';
@@ -838,6 +838,7 @@ class Game {
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.riding ? this.nav.climbableTree(P.pos) : null;
     if (climb) this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 });
     if (hint) { this.ui.prompt(hint + (climb ? ' · Q to climb it' : ''), 'CLICK'); return; }
+    if (!best && !this.waterFocus && P.onGround && P.gapHere()?.climb) { this.ui.prompt('Climb through', 'SPACE'); return; }
     if (climb) { this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
     this.ui.prompt(this.riding ? this.riding.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', lake: 'lake', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
@@ -1092,19 +1093,14 @@ class Game {
     }
   }
 
-  buildLeanTo(x, z, yaw) {
-    const y = height(x, z);
-    const grp = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: 0x3a3a24, flatShading: true });
-    const frame = new THREE.MeshLambertMaterial({ color: 0x4a3828, flatShading: true });
-    const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.8, 5), frame); ridge.rotation.z = Math.PI / 2; ridge.position.set(0, 1.5, 0); grp.add(ridge);
-    for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.6, 5), frame); p.position.set(s * 1.3, 0.75, 0); grp.add(p); }
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 2.2), mat); roof.rotation.x = 0.75; roof.position.set(0, 0.8, -0.75); grp.add(roof);
-    grp.position.set(x, y, z); grp.rotation.y = yaw + Math.PI;
-    this.scene.add(grp);
+  // (or out of a save: quiet)
+  buildLeanTo(x, z, yaw, quiet = false) {
+    const y = groundAt(x, z);
+    makeLeanTo(this, x, z, yaw);
+    (this.leantos ||= []).push([+x.toFixed(2), +z.toFixed(2), +yaw.toFixed(3)]);
     this.shelters.push({ x, z, r: 2.2, level: 1 });
     this.interactables.insert({ x, y: y + 0.6, z, r: 1.6, kind: 'sleep', shelter: 1, label: 'Rest under the lean-to' });
-    this.toast('A lean-to. Build a fire in front of it and it will hold the heat.');
+    if (!quiet) this.toast('A lean-to. Build a fire in front of it and it will hold the heat.');
   }
 
   useItem(k) {
@@ -1483,7 +1479,7 @@ class Game {
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
-    d.work = this.work.toJSON();
+    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
@@ -1531,6 +1527,8 @@ class Game {
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
+    this.poles.fromJSON(d.poles);
+    for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
     this.snakes.fromJSON(d.snakes);
@@ -1744,7 +1742,7 @@ class Game {
     this.birds.update(dt);
     this.snakes.update(dt);
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
-    this.aftermath.update(dt);
+    this.aftermath.update(dt); this.poles?.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt);
     this.structures.update(dt); this.overgrowth.update();
     this.collapse.update(dt);
