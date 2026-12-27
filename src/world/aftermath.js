@@ -154,7 +154,7 @@ export class Aftermath {
         const T = 2.4 + (ev.th - 1.5) * 0.6;
         if (A.t < T) A.th = 0.04 + (ev.th - 0.04) * (A.t / T) ** 2.2; else { A.rest = true; A.k = 0; }
       }
-      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); }
+      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); this.game.poles?.tree(ev.x, ev.z, ev.fx, ev.fz, this.height(A)); }
     } else {
       // a small rebound where it lands, then still
       A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);

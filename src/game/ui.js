@@ -258,7 +258,7 @@ export class UI {
       cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
       thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.',
       lightning: 'Lightning found you on the ridge.', coyote: 'The pack came in out of the dark, and you had nothing left to keep them off.', slide: 'The hillside let go under you and took you down with it.', drown: 'The water took you downstream.', blackdamp: 'The air in the old workings had nothing in it. You sat down to get your breath.', rapids: 'The river beat you against its rocks.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
-      fire: 'The fire came up the slope faster than you could run.', smoke: 'The smoke had you before the fire could. You lay down in it to get your breath.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.', felled: 'The tree you cut came down where you stood.', train: 'You had come all that way to find the railroad, and it found you.',
+      fire: 'The fire came up the slope faster than you could run.', smoke: 'The smoke had you before the fire could. You lay down in it to get your breath.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.', felled: 'The tree you cut came down where you stood.', power: 'The wire was live.', train: 'You had come all that way to find the railroad, and it found you.',
     }[cause] || 'The mountains kept you.';
     const told = g.telling?.() || [];
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>
@@ -342,6 +342,11 @@ You came ${(g.distanceWalked / 1000).toFixed(1)} kilometres through the mountain
       cx.setLineDash([]);
       cx.lineWidth = 1;
       for (let i = 1; i < P.length - 1; i += 3) { if (W.rail[i].tun) continue; const [x0, y0] = P[i - 1], [x1, y1] = P[i + 1], l = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / l * 2.2, ny = (x1 - x0) / l * 2.2; cx.beginPath(); cx.moveTo(P[i][0] - nx, P[i][1] - ny); cx.lineTo(P[i][0] + nx, P[i][1] + ny); cx.stroke(); }
+    }
+    // the power line: a thin straight line, a dot at each pole
+    if (W.power) {
+      const S = (v) => (v + HALF) / (HALF * 2) * res; cx.strokeStyle = 'rgba(40,28,18,0.6)'; cx.fillStyle = 'rgba(40,28,18,0.85)'; cx.lineWidth = 0.7;
+      cx.beginPath(); W.power.pts.forEach((p, i) => (i ? cx.lineTo(S(p.x), S(p.z)) : cx.moveTo(S(p.x), S(p.z)))); cx.stroke(); for (const p of W.power.poles) cx.fillRect(S(p.x) - 0.8, S(p.z) - 0.8, 1.6, 1.6);
     }
     // game trails, faint and dotted
     cx.strokeStyle = 'rgba(230,190,120,0.55)'; cx.lineWidth = 0.8; cx.setLineDash([1.5, 2]);

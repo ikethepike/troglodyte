@@ -1479,7 +1479,7 @@ class Game {
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
-    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON();
+    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON(); d.power = this.poles.powerJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
@@ -1527,7 +1527,7 @@ class Game {
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
-    this.poles.fromJSON(d.poles);
+    this.poles.fromJSON(d.poles); this.poles.powerFrom(d.power);
     for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
     for (const o of d.snares || []) this.setSnare(o);
     this.birds.fromJSON(d.birds);
@@ -1983,6 +1983,7 @@ class Game {
     for (const s of this.lightSources) { const d = P.distanceTo(s.pos); if (d < s.range + 40) cands.push([d, s]); }
     for (const f of this.fires) if (f.burn > 0) { const d = P.distanceTo(f.light.pos); if (d < 60) cands.push([d, f.light]); }
     for (const l of this.fire.lights) cands.push([P.distanceTo(l.pos) * 0.5, l]);
+    if (this.poles.light.intensity) cands.push([P.distanceTo(this.poles.light.pos) * 0.5, this.poles.light]);
     for (const l of this.tools.lights) cands.push([P.distanceTo(l.pos), l]);
     for (const l of this.houseFire.lights) cands.push([P.distanceTo(l.pos) * 0.6, l]);
     cands.sort((a, b) => a[0] - b[0]);

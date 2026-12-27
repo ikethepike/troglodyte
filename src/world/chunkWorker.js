@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, setScour, useScour, scourNode, scourAt, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, setScour, useScour, scourNode, scourAt, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, powerDist, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -386,7 +386,7 @@ function layChunk(cx, cz) {
     if (!inBounds(x, z)) continue;
     eco(x, z);
     if (e.riverD < 1.2 || e.cl || e.bar > 0.3) continue;
-    if (blocked(x, z, 0.8) || e.trail < 1.6 || e.road > 0.05 || e.railD < 8) continue; // (the railroad's right-of-way is kept cut back)
+    if (blocked(x, z, 0.8) || e.trail < 1.6 || e.road > 0.05 || e.railD < 8 || WORLD.power && powerDist(x, z) < 8.5) continue; // (the railroad's right-of-way is kept cut back, and the power line's)
     // a fresh toe: half of what rode down on it is flat (slide debris, below), the rest stands askew
     if (e.slideZone === 2 && e.slideBare > 0.2 && noiseD(x * 2.3 + 17, z * 2.3 - 5) < -0.4 + e.slideBare * 1.3) continue;
     const gap = smoothstep(0.55, 0.7, noiseC(x * 0.025 + 11, z * 0.025 - 4)) * 0.85; // treefall gaps

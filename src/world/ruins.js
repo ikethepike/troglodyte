@@ -128,7 +128,7 @@ export function buildReservoir(game, L) {
   for (const sd of [-1, 1]) for (let z = 13; z < 27; z += 2) for (let x = R.w + 6; x < R.w + 15; x += 1.5) { const g = lowest(b, sd * x - 3, sd * x + 3, z - 2.6, z + 2.6), g2 = Math.max(gy(b, sd * x - 3, z), gy(b, sd * x + 3, z), gy(b, sd * x, z - 2.6), gy(b, sd * x, z + 2.6)); const sc = -(g2 - g) - Math.abs(g + drop - 1.8) * 0.5 - z * 0.03; if (g > -drop + 0.7 && (!best || sc > best.sc) && dry(sd * x, z)) best = { x: sd * x, z, g: g2, sc, sd }; }
   if (best) powerhouse(game, L, b, best, yaw, rnd, batter, drop);
   drowned(game, R, rnd);
-  L.note = rnd() < 0.5 ? 'The power company put this up in 1926 and bought the hollow behind it for the water. The road still runs down into the lake.' : 'A company dam. There was a settlement up this hollow. There is a lake there now.';
+  L.note = W.power && rnd() < 0.5 ? 'The power company put this up in 1926. When the big line came through past the foot of it they shut the wheel off and went home. The line is still live: you can hear it.' : rnd() < 0.5 ? 'The power company put this up in 1926 and bought the hollow behind it for the water. The road still runs down into the lake.' : 'A company dam. There was a settlement up this hollow. There is a lake there now.';
 }
 function powerhouse(game, L, dam, P, yaw, rnd, batter, drop) {
   const [x, z] = dam.w(P.x, P.z), y = dam.y + P.g + 0.12, b = new Build(game, x, y, z, yaw), HW = 3, HD = 2.4, H = 3.5, T = 0.32;
