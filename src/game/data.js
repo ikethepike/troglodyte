@@ -234,6 +234,8 @@ export const NOTES = {
   boat: 'A flat-bottomed boat goes where the river goes, and no faster, unless you pole her. The thread of the current runs; the shallow edges and the insides of bends hardly move. Keep her bow downstream and stay off the bars.',
   aground: 'A boat draws a hand of water. Where the river runs thin over a bar she grounds, and has to be shoved off with the pole, a hand at a time. Read the water ahead: smooth and dark is deep, broken and bright is shallow.',
   whitewater: 'White water throws a boat about and comes in over the side. A little of it she will carry. Much of it, or the lip of a fall, and she fills and rolls, and you are swimming in cold water with the boat gone on below you. Land above it and walk round.',
+  boatholed: 'Old planks split on a rock met at speed, or a shoal in fast water. A slow bump does no harm. Split, she leaks: leave the pole and bail, or make for a bank. Pulled up, she is patched with pine pitch and a rag or birch bark pressed into the split.',
+  boatwreck: 'A boat already split will not take many more blows. Hit again and again unmended, she breaks up for good, and there are only the two on this river. Her boards wash up along the banks below.',
   boattie: 'Pulled up on a bar is not put away. If the river comes up it takes an untied boat, and leaves her on some bank below. Land where there is a tree in reach of her line.',
   boatover: 'A boat that goes over fetches up on a bank or a bar somewhere downstream. Walk the river down and you will find her.',
   burnflood: 'Ground a fire has been over sheds the rain. The creek below a burn comes up in a shower, black with ash, when the next hollow over is hardly wet. Until the scar greens, do not camp under one, and do not drink below it.',
