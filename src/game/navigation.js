@@ -7,6 +7,8 @@ import { smoothstep, lerp } from '../util/noise.js';
 import * as THREE from 'three';
 import { G } from '../render/materials.js';
 
+const WB = 4, WN = GRID / WB; // the wash's blocks: so many cells a side, and how many blocks across the country
+
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const dirWord = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 
@@ -33,17 +35,18 @@ export class Navigator {
     this.game = game;
     this.seen = null;
     this.canopy = null;
-    this.washT = null;   // when each cell was first fixed in your head (game seconds; 0 never): the ink wash
+    this.wash = null;    // the country as it is fixed in your head, in blocks: when each came to you, and how much of it was new
     this.gazeCur = 0;    // where in its cone the gaze has got to (the rays go round it a few at a time)
   }
   init() {
     this.seen = new Uint8Array(GRID * GRID);
-    this.washT = new Float32Array(GRID * GRID);
-    // the wash: each cell as it is first fixed in your head brightens, then settles over a couple of seconds
-    this.washData = new Uint8Array(GRID * GRID); this.washLive = []; this.washClock = 0;
-    this.washTex = new THREE.DataTexture(this.washData, GRID, GRID, THREE.RedFormat);
+    // the wash: country first seen from a look-out is drawn in, in a front that rolls away from you over ground and
+    // crowns alike (render/post.js). It is kept in blocks, coarser than the map's own cells: the gaze takes the cells
+    // in as scattered rays, and lit one by one they glitter.
+    this.wash = { born: new Float32Array(WN * WN).fill(-1), amp: new Float32Array(WN * WN), live: [], clock: 0, data: new Uint8Array(WN * WN * 2) };
+    this.washTex = new THREE.DataTexture(this.wash.data, WN, WN, THREE.RGFormat);
     this.washTex.minFilter = this.washTex.magFilter = THREE.LinearFilter; this.washTex.needsUpdate = true;
-    G.uWash.value = this.washTex; G.uWorldInv.value = 1 / (GRID * CELL);
+    G.uWash.value = this.washTex; G.uWashK.value.set(1 / (GRID * CELL), WN, 0);
     // canopy height: tall cove forest, short wind-stunted ridgetop oak and pine, nothing on balds
     this.canopy = new Float32Array(GRID * GRID);
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
@@ -185,15 +188,14 @@ export class Navigator {
   // spread: what a far glimpse fixes round it, in metres per kilometre off (a ridge's face seen across the country
   // tells you the lie of that ridge: the glasses' great gift)
   gaze(ox, oz, eyeY, yaw, half, maxD, rays = 40, spread = 0) {
-    const now = this.game.absTime?.() ?? 0;
     let n = 0;
-    const one = (k) => { if (!this.seen[k]) { this.seen[k] = 1; this.washT[k] = now; n++; this.washLive.push(k, this.washClock); this.washData[k] = 255; } };
+    const one = (k, dist) => { if (!this.seen[k]) { this.washFrom(k, dist); this.seen[k] = 1; n++; } };
     const mark = (k, dist) => {
-      one(k);
+      one(k, dist);
       if (!spread || dist < 700) return;
       const r = Math.min(7, Math.floor(dist / 1000 * spread / CELL)); if (r < 1) return;
       const i0 = k % GRID, j0 = (k / GRID) | 0;
-      for (let j = Math.max(0, j0 - r); j <= Math.min(GRID - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(GRID - 1, i0 + r); i++) if ((i - i0) ** 2 + (j - j0) ** 2 <= r * r) one(j * GRID + i);
+      for (let j = Math.max(0, j0 - r); j <= Math.min(GRID - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(GRID - 1, i0 + r); i++) if ((i - i0) ** 2 + (j - j0) ** 2 <= r * r) one(j * GRID + i, dist);
     };
     for (let r = 0; r < rays; r++) {
       this.gazeCur = (this.gazeCur + 0.6180339) % 1; // (golden-ratio steps: the cone fills evenly whatever the count)
@@ -202,14 +204,27 @@ export class Navigator {
     }
     return n;
   }
-  // the wash settles (a few times a second; the texture goes up only while something is fading in it)
+  // a cell new to you, so far off: its block starts to come in, if it has not already (later than the nearer ones: evenly
+  // up the picture, not over the ground), as strongly as there is country in it you did not know
+  washFrom(k, dist) {
+    const w = this.wash, i = ((k % GRID) / WB) | 0, j = (((k / GRID) | 0) / WB) | 0, b = j * WN + i;
+    if (w.born[b] >= 0) return;
+    let fresh = 0;
+    for (let q = 0; q < WB; q++) for (let p = 0; p < WB; p++) fresh += 1 - this.seen[(j * WB + q) * GRID + i * WB + p];
+    w.born[b] = w.clock + 0.42 * Math.log(1 + dist / 60); w.amp[b] = fresh / (WB * WB); w.live.push(b);
+  }
+  // the wash comes in and settles (the texture goes up only while something is moving in it)
   updateWash(dt) {
-    this.washClock += dt;
-    if (!this.washLive.length || (this.washT0 = (this.washT0 || 0) + dt) < 0.08) return;
-    this.washT0 = 0;
-    const L = this.washLive, out = [];
-    for (let q = 0; q < L.length; q += 2) { const age = this.washClock - L[q + 1], v = Math.max(0, 1 - age / 2.2); this.washData[L[q]] = 255 * v * v; if (v > 0) out.push(L[q], L[q + 1]); }
-    this.washLive = out; this.washTex.needsUpdate = true;
+    const w = this.wash; w.clock += dt;
+    G.uWashK.value.z = w.live.length ? 1 : 0;
+    if (!w.live.length) return;
+    w.live = w.live.filter((b) => {
+      const age = w.clock - w.born[b], a = w.amp[b] * 255;
+      w.data[b * 2] = a * smoothstep(0, 0.5, age) * (1 - smoothstep(0.35, 1.3, age));  // the front, passing
+      w.data[b * 2 + 1] = a * smoothstep(0.1, 0.8, age) * (1 - smoothstep(1.4, 3.6, age)); // what it leaves drawn, fading
+      return age < 3.6;
+    });
+    this.washTex.needsUpdate = true;
   }
   // what in the cone could be named: places, the big creek, a fire's smoke (each once a look-out)
   sightings(ox, oz, eyeY, yaw, half, boost, named) {

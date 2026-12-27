@@ -6,8 +6,8 @@ import { MASK_U, MASK_PARS, MASK_OUT } from './post.js';
 // Global shader uniforms shared by every patched material.
 export const G = {
   uTime: { value: 0 },
-  uWash: { value: new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat) }, // (country just fixed in your head: game/navigation.js)
-  uWorldInv: { value: 1 / 4096 },
+  uWash: { value: new THREE.DataTexture(new Uint8Array([0, 0]), 1, 1, THREE.RGFormat) }, // (country just fixed in your head: game/navigation.js; drawn by post.js)
+  uWashK: { value: new THREE.Vector3(1 / 4096, 1, 0) }, // (world to its texture, blocks a side, anything in it now)
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
@@ -490,9 +490,9 @@ export function makeTerrainMaterial() {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nattribute vec4 aWay, aGeo;\nvarying vec4 vWay, vGeo;\nvarying float vTrail;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail; vWay = aWay; vGeo = aGeo;');
     addSnowFrag(sh, true);
-    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uWash = G.uWash; sh.uniforms.uWorldInv = G.uWorldInv; sh.uniforms.uCrust = G.uCrust;
+    sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uCrust = G.uCrust;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime, uWorldInv; uniform vec3 uSkyCol; uniform sampler2D uWash; uniform float uCrust; varying vec4 vWay, vGeo; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime; uniform vec3 uSkyCol; uniform float uCrust; varying vec4 vWay, vGeo; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
       .replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + ROCK_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         float ln = vn(vWPos.xz * 1.3) * 0.55 + vn(vWPos.xz * 4.1) * 0.3 + vn(vWPos.xz * 0.21) * 0.4;
@@ -555,7 +555,6 @@ export function makeTerrainMaterial() {
           }
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float wsh = texture2D(uWash, vWPos.xz * uWorldInv + 0.5).r; totalEmissiveRadiance += vec3(0.95, 0.84, 0.62) * wsh * 0.7; } // (a pale wash of ink over the country as it is fixed in your head)
         if (hSlick > 0.0) { // (the sky in the wet of it: broken over the leaves, more the lower you look along it)
           float gz = 1.0 - max(0.0, dot(normalize(vWN), normalize(uEye - vWPos))), far = smoothstep(4.0, 13.0, dE);
           float gl = mix(smoothstep(0.66, 0.84, vn(vWPos.xz * vec2(21.0, 29.0)) * 0.8 + vn(vWPos.xz * 5.3 + 3.0) * 0.2), 0.12, far); // (a glint on the edge of a leaf here and there; past a few metres they run together)
