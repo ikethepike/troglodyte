@@ -241,7 +241,8 @@ export class Birds {
     if (R.state === 'none' && (R.t -= 1) <= 0 && !under && day > 0.25 && season !== 'winter' && (env.ice || 0) < 0.5) {
       R.t = 8;
       for (let i = 0; i < 14; i++) {
-        const a = Math.random() * TAU, r = 80 + Math.random() * 160, x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r;
+        let a = Math.random() * TAU, r = 80 + Math.random() * 160, x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r;
+        if (i < 4) { const q = g.creek.bedNear(x, z, 120); if (q && hyp(q.bx - P.x, q.bz - P.z) > 70) { x = q.bx + (Math.random() - 0.5) * 4; z = q.bz + (Math.random() - 0.5) * 4; } } // (where the trout are spawning, before anywhere)
         if (nearestWaterDist(x, z) > 6) continue;
         // walk in from here toward the water till it is ankle to knee deep and slow
         for (let s = 0; s < 8; s++) {
@@ -254,6 +255,7 @@ export class Birds {
       const d = hyp(R.x - P.x, R.z - P.z);
       if (d > 320 || day < 0.15 || under) R.state = 'none';
       else if (d < (g.player.crouch ? 30 : 58)) this.heronUp();
+      else if (Math.random() < 0.012) g.creek.take(R.x, R.z, 1); // (it is not standing there for nothing)
       else if (d < 140) g.learn?.('heron', { x: R.x, y: R.y + 0.8, z: R.z });
     }
 

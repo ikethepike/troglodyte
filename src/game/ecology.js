@@ -147,6 +147,13 @@ export class Ecology extends Web {
     best.lure = { x: bx, z: bz, until: this.game.time + 300 };
     return best;
   }
+  // trout on their spawning beds (creek.js): how strong the wind of them is in a cell, and what a bear nobody is
+  // watching takes out of the nearest (one you can see takes its own: fauna.js)
+  runAt(c) { return this.spinning ? 0 : this.game.creek.map[c]; }
+  fishFor(G, days) {
+    if (this.spinning || G.live) return;
+    const q = this.game.creek.bedNear(G.x, G.z, 110); if (q && Math.random() < 14 * days) q.n = Math.max(0, q.n - 1);
+  }
   lured(G) { return !this.spinning && G.lure && this.game.time < G.lure.until && hyp(G.lure.x, G.lure.z, G.x, G.z) > 20; }
   // the best ground for k in a ring round a point (dry land, inside the world); null if there is none
   pick(k, x, z, r0, r1, tries = 14) {

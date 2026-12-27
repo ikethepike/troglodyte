@@ -848,6 +848,7 @@ class Game {
       else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
       else if (P.crouch && !this.inUnder && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
+    { const h = this.hotbar.angle.hint(); if (h) { this.ui.prompt(h, 'CLICK'); return; } }
     const hint = !this.waterFocus && !this.look && !this.fly && (!best || best.kind === 'resin' || best.kind === 'bark') ? this.tools.hint() : '';
     const climb = !best && !this.waterFocus && !this.look && !P.swimming && !this.riding ? this.nav.climbableTree(P.pos) : null;
     if (climb) this.learn('climb', { x: climb.x, y: P.pos.y + 6, z: climb.z, size: 5 });
@@ -1421,7 +1422,8 @@ class Game {
       let did = false;
       if (k === 'front') { sy.dur = sy.t + 60; did = true; } // (the next one comes on sooner: the sky shows it a good while before)
       else if (k === 'slide') did = !!this.slides.goNear(P.pos.x, P.pos.z);
-      else { const p = ahead(k === 'bear' ? 260 : 180); did = !!this.eco.lure(k, p.x, p.z); }
+      else { const bed = k === 'bear' && this.creek.bedNear(P.pos.x, P.pos.z, 450, 6), p = bed ? { x: bed.bx, z: bed.bz } : ahead(k === 'bear' ? 260 : 180); // (a bear, while the trout are running, comes to them)
+        did = !!this.eco.lure(k, p.x, p.z); }
       if (did) { D.quiet = 0; D.log.push({ k, day: env.day, hr: +hr.toFixed(1) }); if (D.log.length > 40) D.log.shift(); }
       break;
     }
@@ -1757,7 +1759,7 @@ class Game {
     if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     const px = P.pos.x, pz = P.pos.z;
-    if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.footfall.update(dt); }
+    if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.hotbar.angle.late(); this.footfall.update(dt); }
     this.climbswim.update(dt);
     this.powers.update(dt); this.powers.tickFlood(dt);
     const moved = Math.hypot(P.pos.x - px, P.pos.z - pz);

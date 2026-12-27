@@ -3,7 +3,7 @@
 //   the hatch – on a mild, still evening (and a little at dawn) mayflies come off the creeks and dance over the
 //               pools, and the trout come up for them: rings spreading where a trout holds (the deep water under
 //               a cut bank, a pond, any slow deep reach). No hatch in cold water or hot, in wind or hard rain, in
-//               a muddy flood or below a mine. A rising pool fishes far better (hotbar.fish asks risingAt).
+//               a muddy flood or below a mine. A rising pool fishes far better (angling.js asks risingAt).
 //   the bite  – mosquitoes by still water on summer evenings and nights, blackflies along the creeks in spring.
 //               Wind, cold and rain put them down; so does smoke. They cost you rest.
 //

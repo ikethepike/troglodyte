@@ -77,7 +77,7 @@ export const TELL = {
   ford: 'you found a ford over the big river.', climb: 'you found a big conifer you could climb.', rattler: 'a rattlesnake buzzed at you from its stone.', copperhead: 'a copperhead slid off ahead of your light.',
   carrion: 'vultures turning low showed you something dead.', alarm: 'jays scolding told you something was walking under them.', scent: 'a bear came on the wind toward what you carried.',
   slide: 'you came on the raw scar of a landslide.', blowdown: 'you came on a whole stand of timber laid flat by a storm.', slidesign: 'cracks across a soaked hollow told you it was about to go.', flint: 'you learned to strike a spark from chert.',
-  heron: 'a heron went up off the shallows.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.', numb: 'your fingers went stiff with the cold.',
+  heron: 'a heron went up off the shallows.', troutrun: 'the trout were running, red over the gravel.', bearfish: 'you watched a bear fishing in the creek.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.', numb: 'your fingers went stiff with the cold.',
   bobcat: 'you saw a bobcat, for about a second.', cache: 'you found a deer raked over with leaves, somebody else\'s dinner.',
   ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.', hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
 };
@@ -125,7 +125,7 @@ export const RECIPES = [
 export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
   ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country: climb a big pine, hemlock or spruce at its trunk, or stand up on open high ground; look about, and what you look at goes on your map. Q again to come down'],
-  ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses, cast a line'],
+  ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses; cast a line, strike when the cork goes under, then hold to bring the fish in and let go when it runs'],
   ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map'],
   ['Z / X', 'eat / drink'], ['ESC', 'pause, and again to resume'], ['F4', 'debug inspector'],
 ];
@@ -197,6 +197,8 @@ export const NOTES = {
   brook: 'The little fast brooks off the high ground run clean, mostly.',
   pool: 'Trout lie in the deep pool under a cut bank, on the outside of a bend. Fish there, at dusk.',
   creeklife: 'Trout are not in every creek. Ash off a burn or a hot dry summer kills one out, and it fills again from the water it joins, a reach at a time. Above a fall it fills slowly or not at all. Where a heron stands, there are fish.',
+  troutrun: 'In the middle of autumn the trout leave the pools and go up into the small cold creeks to spawn, red along the sides, a dozen together over clean gravel in a foot of water, or stopped under a fall. For a week or two they hardly mind you. The big pools are near empty then.',
+  bearfish: 'When the trout are on their gravel a bear will stand in the creek and take them, and the more so in a year the acorns fail. Over running water it hears you late. Look before you walk up a small creek in autumn, and leave it its fishing.',
   fishkill: 'Trout need cold water, and clean. A creek with its shade burned off runs warm by August; ash chokes them in an afternoon. Try the shaded water higher up, or another hollow.',
   nofish: 'Muddy water, warm water, the middle of a summer day: no fish will look at a hook.',
   dam: 'A mill dam or a beaver dam is a dry way across a creek.',

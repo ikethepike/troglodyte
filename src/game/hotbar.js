@@ -6,13 +6,15 @@
 //   hatchet  – LMB chops (hold it to go on): fells trees and cuts them up, lops limbs, clears brush,
 //              splits deadwood (game/tools.js); a hole through ice to the water
 //   glasses  – LMB raises the field glasses to your eyes (zoom); Q while raised scouts far further
+//   line     – LMB casts, strikes and, held, brings a fish in (game/angling.js)
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
 //              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
-import { W, waterAt, height, riverAt, waterSource } from '../world/worldgen.js';
+import { waterAt } from '../world/worldgen.js';
+import { Angling } from './angling.js';
 
 export const SLOTS = [
   { id: 'torch', name: 'Torch' },
@@ -117,9 +119,10 @@ export class Hotbar {
     this.glasses.visible = false;
     cam.add(this.glasses);
     // a cut willow pole with a hand line
-    const R = [prep(new THREE.CylinderGeometry(0.012, 0.025, 1.9, 5), WOOD, M(0, 0.85, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) }), prep(new THREE.CylinderGeometry(0.003, 0.003, 1.2, 3), [0.8, 0.78, 0.7], M(0, 1.2, 0.15, 0.35, 0, 0))];
+    const R = [prep(new THREE.CylinderGeometry(0.014, 0.026, 1.9, 5, 10), WOOD, M(0, 0.85, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) })];
     this.pole = new THREE.Mesh(merge(R, false), mat());
     this.pole.scale.setScalar(0.4); this.pole.visible = false; cam.add(this.pole);
+    this.angle = new Angling(this.game, this.pole);
     // a carried stone, in your bare hand, ready to throw
     this.stoneHand = new THREE.Mesh(merge(gripHand(0.046), false), mat()); this.stoneHand.scale.setScalar(0.36); this.stoneHand.visible = false; cam.add(this.stoneHand);
     this.stone = new THREE.Mesh(merge([prep(new THREE.IcosahedronGeometry(0.062, 1), [0.4, 0.38, 0.35], M(0, 0.005, 0, 0.3, 0.2, 0, 1, 1.25, 0.95), 0.12)]), mat()); this.stoneHand.add(this.stone);
@@ -197,7 +200,7 @@ export class Hotbar {
       case 'lantern': return g.toggleLantern();
       case 'glasses': this.raised = !this.raised; return;
       case 'hatchet': return this.chop();
-      case 'line': return this.fish();
+      case 'line': return this.angle.click();
       case 'hands': if (g.firefight.strike()) return; return g.forage.throwStone(); // (a carried stone, thrown along your eye)
       default: return;
     }
@@ -233,50 +236,6 @@ export class Hotbar {
     }
   }
 
-  // fishing: where the trout are is where the river makes deep, cool, oxygenated water
-  fish() {
-    const g = this.game, P = g.player, env = g.env;
-    if (g.look || this.fishing) return;
-    const f = { x: -Math.sin(P.yaw), z: -Math.cos(P.yaw) };
-    let spot = null;
-    for (let d = 2; d < 7; d += 0.5) { const x = P.pos.x + f.x * d, z = P.pos.z + f.z * d, w = waterAt(x, z); if (w && w.level > height(x, z) + 0.25) { spot = { x, z, w }; break; } }
-    if (!spot) { g.toast('Nothing to cast into. Find water deep enough to hold a fish.'); return; }
-    if (spot.w.ice > 3 && !(g.iceHole && Math.hypot(g.iceHole.x - spot.x, g.iceHole.z - spot.z) < 3 && g.time < g.iceHole.until)) { g.toast('Ice. Chop a hole first.'); return; }
-    const src = waterSource(spot.x, spot.z, spot.w), r = riverAt(spot.x, spot.z), hr = env.time * 24;
-    let p = { spring: 0.12, brook: 0.18, creek: 0.28, river: 0.32, millpond: 0.38, beaver: 0.32, pond: 0.3, quarry: 0.04, flood: 0.06, ash: 0.02 }[src.kind] ?? 0.2;
-    let why = '';
-    // the pool on the outside of a bend, scoured deep: where a trout lies
-    const pool = r.curv * r.side < -0.15 && !r.pool;
-    if (pool) { p *= 1.7; why = 'You work the deep water under the cut bank.'; }
-    // trout up and feeding on a hatch take almost anything put over them (render/hatch.js)
-    const rising = g.hatch?.risingAt(spot.x, spot.z) || 0;
-    if (rising > 0.12) { p *= 1 + 1.6 * rising; why = 'Rings on the water: they are up and feeding. You drop the bait above the nearest rise.'; }
-    const tw = env.valleyTemp;
-    p *= (hr > 5 && hr < 8.5) || (hr > 17 && hr < 20.5) ? 1.6 : (hr > 11 && hr < 15.5 && env.season === 'summer') ? 0.55 : 1;
-    p *= env.season === 'winter' ? 0.5 : tw > 24 ? 0.6 : 1;                         // warm water holds little oxygen
-    p *= 1 - Math.min(0.7, ((q) => q.fast + q.slow)(g.runoff.at(r.ri, r.i)) * 0.6);   // muddy flood water: they can't see the bait
-    p *= env.weather.storm > 0.5 ? 0.5 : env.weather.rain > 0.2 ? 1.25 : 1;       // a light rain washes in food
-    p *= 1 - (g.fishedOut?.(spot.x, spot.z) || 0);
-    // how many there are to catch: a creek killed out by ash or a hot summer has none, whatever the hour (creek.js)
-    const thick = g.creek.thick(spot.x, spot.z); p *= Math.min(1.1, thick * 1.25);
-    this.fishing = true; P.thrustT = 0.35; g.audio?.whoosh?.(false);
-    g.toast(why || 'You bait the hook with a grub from a rotten log and settle in to wait.');
-    g.fadeTo(() => {
-      this.fishing = false;
-      const mins = 25 + Math.random() * 35;
-      env.time += mins / 1440;
-      P.stats.warmth = Math.max(0, P.stats.warmth - (tw < 8 ? 6 : 1));
-      g.markFished?.(spot.x, spot.z);
-      if (Math.random() < p) {
-        const n = Math.random() < 0.25 ? 2 : 1;
-        g.inv.add('fish', n); g.creek.take(spot.x, spot.z, n);
-        if (pool) g.learn?.('pool');
-        if (rising > 0.12) g.learn?.('hatch');
-        g.toast(n > 1 ? `Two brook trout in ${mins | 0} minutes, speckled red and blue.` : `A brook trout after ${mins | 0} minutes: small, cold, beautiful.`);
-      } else { if (thick < 0.15) { g.learn?.('creeklife'); g.toast(`${mins | 0} minutes and not a touch. No shadow moves in the pool, nothing turns over a leaf. There are no fish in this water.`); return; } if (p < 0.12) g.learn?.('nofish'); g.toast(`${mins | 0} minutes and nothing but nibbles. ${p < 0.12 ? 'Wrong water, or wrong time.' : 'Maybe somewhere deeper, or at dusk.'}`); }
-    }, 1.2);
-  }
-
   update(dt) {
     const g = this.game, P = g.player, cam = g.camera;
     if (!this.owned(this.held)) this.held = 'hands';
@@ -309,8 +268,8 @@ export class Hotbar {
       this.glasses.position.set(lerp(0.17, 0, r) + bx * 0.3, lerp(-0.2, -0.01, r) + by * 0.3 - sw, lerp(-0.36, -0.12, r));
       this.glasses.rotation.set(lerp(-0.5, 0, r), lerp(0.3, 0, r), lerp(0.25, 0, r));
     }
-    this.pole.visible = this.held === 'line' && !hide;
-    if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6, 0.1, 0.25); }
+    this.pole.visible = this.held === 'line' && !hide; this.angle.update(dt, this.held === 'line');
+    if (this.pole.visible) { this.pole.position.set(0.2 + bx * 0.4, -0.235 + by * 0.3 - sw, -0.42); this.pole.rotation.set(-0.5 - th * 0.6 + this.angle.lift, 0.1, 0.25); }
     // bare hands show only when there is a stone in them (and through the throw of the last one)
     const pail = this.held === 'hands' && g.inv.has('bucketful'), bough = !pail && this.held === 'hands' && !!g.firefight.target && g.inv.has('boughs');
     this.pail.visible = pail && !hide; this.bough.visible = bough && !hide;

@@ -77,7 +77,11 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
   - **Swimming** (water over about 1.3 m, or a current that has your feet) is a breaststroke, with a slow sculling when you stay in one place. The hands are at the water's own level whichever way you look: they reach along the surface, sweep apart, go under and come up again, leaving rings, and your pace and your eye rise and fall with the stroke.
   - `tools/climbswimtest.mjs` steps both a frame at a time, checks them and photographs them.
 - **Bare hands (5):** at a fire, they beat or stamp it out, or throw a bucket of water (see *Wildfire*). Otherwise quiet, free, and empty unless you carry a stone, which then sits in your hand where you can see it. Click to throw a stone you are carrying (see *Living off the land*).
-- **Pole & line (6, if you carry cordage):** cast into the water in front of you and wait 25–60 minutes. Trout hold where the river makes cool, deep water:
+- **Pole & line (6, if you carry cordage):** click to cast where you are looking, 2 to 9 m out, and watch the cork (`src/game/angling.js`). It is all played where you stand, with the clock running as usual and nothing about you waiting for it.
+  - **The bite:** the cork rides down the current. A fish mouthing the bait makes it dip and come up: strike then and you pull it away. When it goes under and stays, click, within about a second.
+  - **The fight:** hold the button to bring it in, let go when it runs. Hold through a run and the line parts; leave it slack for more than two seconds and it shakes the hook. The pole bends and the line creaks before it goes.
+  - **The fish you see are the ones you catch.** The one that comes is the nearest lying by the bait, and a bait with none near it waits longer. Drop it on their heads, or walk up on them, and they are gone.
+  - Trout hold where the river makes cool, deep water:
   - **Where:** best in the scoured pool under a cut bank on the outside of a bend, then millponds, rivers and beaver ponds. Brooks and spring runs hold few, and quarry ponds none.
   - **When:** dawn and dusk are best, and a light rain washes food in. Summer afternoons and warm water are poor, because warm water holds little oxygen.
   - **Conditions:** muddy flood water spoils it. In winter you fish through a hole you chop in the ice.
@@ -175,7 +179,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - Your breath shows in cold air. Footsteps crunch in snow, knock on ice and scrape on rock.
   - Hoarfrost whitens everything after a clear, freezing night and burns off in the morning sun.
   - Game trails and old roads show as packed tracks in the snow.
-  - Brook trout hold in the creek pools and scatter from your shadow.
+  - Brook trout hold in the creeks nose to the current and dart when you come on them: crouch, and come up from below. Look down into the water, not across it. In mid-autumn they run up to spawn, and bears, raccoons and herons come to them ([the trout](#the-trout-srcgamecreekjs)).
   - Caves have stalactites, columns, flowstone, rimstone pools and dripping water.
 - **Game trails:** a net of deer and bear trails, about 45 km of it, runs between meadows, springs, crossings and the gaps in the ridges, so most ground is within 200 m of one. They are routed by least effort (steep ground dear, a way already trodden cheap, so trails join and part), then eased up or down the slope to the most even going. The tread is a hand or two wide, bare of leaves and packed hard: the brush is broken through along it, and it holds your boots when the hillside won't. The tread is drawn finer than the ground's own lattice, from how far each point lies off the trail and on which side (`worldgen.js` trailSide, `materials.js`).
 - **Sign:** the animals mark the woods, so you can read them before you see anything.
@@ -651,6 +655,9 @@ Every stream is cut into reaches of about 100 m (and at every fall). Each holds 
 - **What kills a creek:** a hot dry summer, from the bottom up; a flood, in the fry; ash off a burn, in an afternoon (see [bare ground](#bare-ground-and-the-creeks-srcgamerunoffjs)). Nothing lives in mine water. For a day or so after a kill they lie belly up along the margins.
 - **How it comes back:** from the water it joins, a reach at a time, within a year. No fish goes up a fall.
 - **What goes by it:** the pole and the fish traps (which take real fish out), the shapes in the pools, the evening rise, and where a heron stands.
+- **The run.** From early October to the end of November (`runLevel`) they leave the pools for beds of gravel in small cold creeks, about 55 to a world, each holding some four times its usual number while the rest of the creek goes thin. They are the same fish, moved. Under a fall they pile up. Afterward they go back down.
+- **What comes to it.** The beds are on the map the bears live by, for some 400 m round, and count for more in a year the acorns fail. A bear wades in, stands over the gravel, rushes, and carries what it catches out to the bank (`fauna.js` bearFish). Each is a fish out of the creek, and it moves on after five or so, or when they are thinned. With its head down over running water it knows you are there later than it would in the woods, and it may stand its ground. Raccoons take them by night, and a heron by day. A bed down in a gorge may be out of a bear's reach.
+- **The ones you see** (`trout.js`): up to 48 near you, drawn from the reach's own count. The water is drawn solid, so each vertex of a fish is slid along your line of sight to the surface, where the water does not hide it and the bank still does. They dim with depth, with mud and at a low angle. They hold, rise to a hatch, dart and hide and come back, and on the run go up the riffles, leap steps, and roll and jump over the beds.
 - `tools/creektest.mjs` runs a year, a hot summer, a burn and the coming back.
 
 ### The snow (`src/render/snowfield.js`)
@@ -1228,6 +1235,8 @@ Everything is synthesised in WebAudio; there are no samples.
 - `warmtest.mjs`: that no shader is compiled as you walk: the houses most grown over, by water, the top, each season, and any program there was not at the title
 - `bestiary.mjs`: every animal in every pose on contact sheets, in a bare studio with no world to load, in a few seconds (`ONLY=graze,feeding,deer,bear,turkey,dogs,small`, `OUT=`; the poses are in `bestiary.sheets.js`)
 - `beavertest.mjs`: the beavers, stepped by the clock: a dam and its pond going up, the wood running out, a grey dam in high water, six years, the save (`OUT=` photographs the dams instead)
+- `angletest.mjs`: the pole and line: the cast, the bite, struck too soon and too late, the line parted and the hook thrown, fish landed and counted out of the creek, dead water, a hole in the ice
+- `trouttest.mjs`: the trout you can see and the run: gathering on the beds and going again with none made or lost, drawn through the water, darting and coming back, a bear and a raccoon fishing a bed
 - `creektest.mjs`: the trout, stepped by the clock: a year left alone, a hot dry summer, one hollow burned and rained on, filling again below a fall and not above it, fishing, the save
 - `snowtest.mjs`: a border storm, a cold storm, the wind after it, a thaw and a rain on the pack, stepped by the clock: where the snow lies after each, what the creeks do, where the deer stand (`OUT=` photographs it instead)
 - `runofftest.mjs`: one hollow burned over and its neighbour not, the same shower on both: rise, speed, ash, and whether the drawn water still agrees with the water you wade in (`OUT=` photographs the two instead)
