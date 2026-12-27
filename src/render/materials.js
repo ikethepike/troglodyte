@@ -8,6 +8,7 @@ export const G = {
   uTime: { value: 0 },
   uWash: { value: new THREE.DataTexture(new Uint8Array([0, 0]), 1, 1, THREE.RGFormat) }, // (country just fixed in your head: game/navigation.js; drawn by post.js)
   uWashK: { value: new THREE.Vector3(1 / 4096, 1, 0) }, // (world to its texture, blocks a side, anything in it now)
+  tHgt: { value: new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, // (how high the bare ground stands, 8 m: farland.js; post.js draws contours by it)
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },

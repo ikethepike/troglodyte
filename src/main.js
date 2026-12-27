@@ -716,6 +716,7 @@ class Game {
     const P = this.player;
     if (this.look) return this.endLook();
     if (P.swimming || P.slide || this.riding) return;
+    if (this.inUnder || this.inCave) { this.toast('Rock on every side. You will have to get out from under it to see any country.'); return; }
     if (this.env.weather.fog > 0.5) { this.toast('Fog fills everything past arm\'s length. Wait for it to lift.'); return; }
     if (this.inCloud) { this.toast('You are up inside the cloud. Grey on every side. Wait for it to lift, or get down below it.'); return; }
     const tree = fromTower ? null : this.nav.climbableTree(P.pos);
@@ -1946,7 +1947,7 @@ class Game {
     if (this.discT > 0) return;
     this.discT = 0.5;
     const P = this.player.pos;
-    this.nav.tick(P);
+    if (!this.inCave) this.nav.tick(P); // (under the rock you see none of it)
     if (trailDist(P.x, P.z) < 0.8) { if (++this.onTrail > 5) this.learn('deertrail'); } else this.onTrail = 0; // (a few seconds along one)
     for (const c of this.crossings) {
       if (c.seen || Math.hypot(c.x - P.x, c.z - P.z) > 14) continue;
