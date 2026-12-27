@@ -68,20 +68,44 @@ const D = await page.evaluate(() => {
 });
 check('brush is cut out of the way', D?.gone && D.kept === 1, D);
 const D2 = await page.evaluate(() => {
-  const g = game; let tried = 0; const s0 = g.inv.count('sticks') + g.inv.count('boughs');
+  const g = game, F = g.chunks.flora, out = []; let tried = 0; window.__L = [];
+  const tris = (T) => g.limbCuts.geo(T.c, T.t, T.i).index.count / 3, held = () => ['sticks', 'boughs'].reduce((s, k) => s + g.inv.count(k), 0);
   for (const c of g.chunks.chunks.values()) for (const col of c.limbCols || []) {
-    if (!col.r || col.mat[col.mo + 15] === 0) continue;
-    __look(col.x, WG.groundAt(col.x, col.z) + 1.7, col.z, 2.2); g.tools.aim(); if (!col.cap) continue;
-    for (let k = 0; k < col.cap.length; k += 7) { const x = (col.cap[k] + col.cap[k + 3]) / 2, y = (col.cap[k + 1] + col.cap[k + 4]) / 2, z = (col.cap[k + 2] + col.cap[k + 5]) / 2; const gy = WG.groundAt(x, z); if (y - gy < 0.8 || y - gy > 2.3) continue; __look(x, y, z, 1.4); if (++tried > 400) return { tried }; const h = g.tools.aim(); if (h?.kind === 'limb') { const c2 = h.col; for (let i = 0; i < 4; i++) __swing(); return { t: c2.t, got: g.inv.count('sticks') + g.inv.count('boughs') - s0, tried }; } }
+    if (out.length >= 6 || tried > 600) break; if (!col.r || col.mat[col.mo + 15] === 0 || out.some((q) => q.t === col.t)) continue;
+    const M = new THREE.Matrix4().fromArray(col.mat, col.mo), e = M.elements; e[3] = e[7] = e[11] = 0; e[15] = 1;
+    for (const w of F.wood[col.t]) {
+      const p = w.pts[1].clone().lerp(w.pts[2], 0.7).applyMatrix4(M), gy = WG.groundAt(p.x, p.z); if (p.y - gy < 0.8 || p.y - gy > 2.6) continue;
+      tried++; __look(p.x, p.y, p.z, 1.4); const h = g.tools.aim(); if (h?.kind !== 'limb' || h.T.m !== col.mat || h.T.o !== col.mo || h.limb !== w) continue;
+      const n0 = tris(h.T), s0 = held(), need = g.tools.limbNeed(h), caps0 = col.limbs.length; let s = 0; while (!g.limbCuts.gone(h.T.c, h.T.t, h.T.i, [w.names[0]]) && s < 12) { __swing(); s++; }
+      const h2 = g.tools.aim(), N = F.near[col.t], A = N.attributes.aLimb1.array, B = N.attributes.aLimb2.array, J = w.names[0].split(',').map(Number), at = (a, v) => J.every((q, k) => a[v * 4 + k] === q);
+      // (nothing that hung from it is left, and all that is gone hung from it)
+      let mine = 0; for (let i = 0; i < N.index.count; i += 3) { const v = N.index.array[i]; if (at(A, v) || at(B, v)) mine++; }
+      out.push({ t: col.t, need, s, mine, went: n0 - tris(h.T), got: held() - s0, still: h2?.limb === w && h2.T.o === h.T.o, caps: caps0 - col.limbs.length }); __L.push({ t: col.t, i: h.T.i, cx: h.T.c.cx, cz: h.T.c.cz, n: w.names[0], left: tris(h.T) }); break;
+    }
   }
-  return { tried };
+  __run(4); return { tried, out };
 });
-check('a limb within reach is lopped', D2.got > 0, D2);
+check('the limb you hit is the one that comes off, all of it and nothing else', D2.out.length > 1 && D2.out.every((q) => q.s === q.need && q.mine > 0 && q.went === q.mine && !q.still && q.got > 0), D2);
+// (and off a trunk with a notch in it already, which is drawn by treecut.js)
+const D3 = await page.evaluate(() => {
+  const g = game, F = g.chunks.flora;
+  for (const q of g.tools.things(['maple_o', 'beech_o', 'oak_o', 'hemlock_o', 'whitepine_o', 'maple', 'beech'], 90)) {
+    __look(q.x, q.y + 0.8, q.z, g.tools.trunkR(q) + 1.3); if (g.tools.aim()?.kind !== 'trunk' || g.tools.aim().T.m !== q.m || g.tools.aim().T.o !== q.o) continue;
+    __swing(); const k = g.tools.key(q), c = g.tools.cuts.get(k); if (!c) continue;
+    const n = () => c.K.log.children[0].geometry.index.count / 3, n0 = n(), w = F.wood[q.t].find((w) => !g.limbCuts.gone(q.c, q.t, q.i, w.names) && w.pts[1].y > 2), h = { kind: 'limb', T: q, limb: w, size: w.radii[1] };
+    for (let i = 0; i < 9 && !g.limbCuts.gone(q.c, q.t, q.i, w.names); i++) g.tools.lop(h);
+    const r = { t: q.t, was: n0, now: n(), n: c.n, open: c.K.stump.children[2].visible }; g.tools.heal(k); return r;
+  }
+  return null;
+});
+check('and off a trunk half cut through, which keeps its notch', D3 && D3.now < D3.was && D3.n === 1 && D3.open, D3);
 // ---- kept: the chunks thrown away and fetched again, from the save's own words
 const K = await page.evaluate(async () => {
-  const g = game, saved = JSON.parse(JSON.stringify(g.aftermath.toJSON())); __look(__T.x, __T.y + 1, __T.z, 3); g.aftermath.fromJSON(saved); g.chunks.reset(); return saved.fallen.length;
+  const g = game, saved = JSON.parse(JSON.stringify(g.aftermath.toJSON())); __look(__T.x, __T.y + 1, __T.z, 3); g.aftermath.fromJSON(saved); g.limbCuts.fromJSON(JSON.parse(JSON.stringify(g.limbCuts.toJSON()))); g.chunks.reset(); return saved.fallen.length;
 });
 await page.waitForTimeout(1500); await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 200000 }).catch(() => errs.push('chunks never came back'));
+const K3 = await page.evaluate(() => __L.map((q) => { const g = game, c = g.chunks.chunks.get(g.chunks.key(q.cx, q.cz)), m = c?.data?.inst[q.t].m; return !!m && !!g.chunks.pool.trimmed.get(m)?.has(q.i * 16) && g.limbCuts.geo(c, q.t, q.i).index.count / 3 === q.left; }));
+check('and lopped limbs stay off', K3.length > 0 && K3.every(Boolean), K3);
 const K2 = await page.evaluate(() => { const g = game, c = g.chunks.chunks.get(g.chunks.key(__T.cx, __T.cz)), b = g.chunks.chunks.get(g.chunks.key(__B.cx, __B.cz)); return { tree: c.data.inst[__T.t].m[__T.i * 16 + 15], brush: b?.data?.inst[__B.t].m[__B.i * 16 + 15], stump: [...g.aftermath.live.values()].some((l) => l.ev.gone && !l.mesh.visible && !l.cols.length) }; });
 check('and it is all still so when the country is loaded again', K === 1 && K2.tree === 0 && K2.brush === 0 && K2.stump, K2);
 
@@ -139,9 +163,11 @@ const Q = await page.evaluate(() => {
 });
 check('a lit lantern lights a fire, and the torch', Q.ign === 'torch' && Q.lit, Q); check('an empty hand takes hold of what is in front of it', Q.took);
 // ---- the save itself, and the page loaded afresh
-await page.evaluate(() => { __look(__T.x, __T.y + 1, __T.z, 3); game.state = 'playing'; game.save(true); window.__old = 1; sessionStorage.setItem('tt', JSON.stringify([__T, __B])); game.state = 'paused'; game.loadGame(); });
+await page.evaluate(() => { __look(__T.x, __T.y + 1, __T.z, 3); game.state = 'playing'; game.save(true); window.__old = 1; sessionStorage.setItem('tt', JSON.stringify([__T, __B, __L])); game.state = 'paused'; game.loadGame(); });
 await page.waitForFunction(() => !window.__old && window.game && game.state === 'playing', null, { timeout: 200000 }).catch(() => errs.push('the save never loaded'));
 await page.waitForFunction(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, c = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.state === 'ready'; return c(T) && c(B); }, null, { timeout: 200000 }).catch(() => errs.push('the country never loaded'));
+const R2 = await page.evaluate(() => { const L = JSON.parse(sessionStorage.getItem('tt'))[2]; return L.length > 0 && L.every((q) => game.limbCuts.trees.get(`${q.cx},${q.cz},${q.t},${q.i}`)?.includes(q.n)); });
+check('and the lopped limbs', R2);
 const R = await page.evaluate(() => { const [T, B] = JSON.parse(sessionStorage.getItem('tt')), g = game, at = (q) => g.chunks.chunks.get(g.chunks.key(q.cx, q.cz))?.data?.inst[q.t]?.m[q.i * 16 + 15]; return { tree: at(T), brush: at(B), fallen: g.aftermath.fallen.length, gone: g.aftermath.fallen[0]?.gone, stump: [...g.aftermath.live.values()].some((l) => l.cut && l.ev.gone && l.cut.stump.visible) }; });
 check('a save and a fresh page keep the felled tree and the cut brush', R.tree === 0 && R.brush === 0 && R.gone === 1 && R.stump, R);
 if (errs.length) { fails++; console.log('ERRORS\n' + [...new Set(errs)].slice(0, 6).join('\n')); }

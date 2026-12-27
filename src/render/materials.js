@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SLICK_GLSL } from '../world/slick.js';
 import { ROCK_GLSL } from './rockface.js';
+import { MASK_U, MASK_PARS, MASK_OUT } from './post.js';
 
 // Global shader uniforms shared by every patched material.
 export const G = {
@@ -392,7 +393,9 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     if (snow) addSnowFrag(sh);
     else sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\n');
     if (leaf) {
-      // foliage right in front of your eyes dissolves (dithered) instead of filling the screen
+      // foliage right in front of your eyes dissolves (dithered) instead of filling the screen; a bush, which you stand
+      // over and push through, is cut back along one clean ragged edge (the ink draws a line round every dot left of a dither)
+      const near = key === 'bush' || key === 'young' ? '0.7 + 0.4 * vn(vWPos.xz * 7.0 + vWPos.y * 5.0)' : 'mix(0.45, 1.45, hn)';
       sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{
         float dc = length(vWPos - uEye);
         float hn = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
@@ -400,7 +403,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
         #ifdef USE_MAP
           bark = vMapUv.x > 0.74 && vMapUv.y < 0.25; // trunks and limbs stay solid
         #endif
-        if (!bark && dc < mix(0.45, 1.45, hn)) discard;
+        if (!bark && dc < ${near}) discard;
       }
       ${BARE_FRAG}
       #include <alphatest_fragment>`)
@@ -412,7 +415,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst7' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst8' + sway + key + push;
   return mat;
 }
 
@@ -854,6 +857,27 @@ function depthMat(sway, map = null, bare = 0) {
   m.customProgramCacheKey = () => 'depth5' + sway + (map ? 'm' : '') + bare;
   return m;
 }
+// The things to pick up, drawn into the ink's mask (post.js): the same instances, lean, leaf shapes and inking-in as the
+// plant itself, so the line it is given runs round its leaves.
+function maskMat(sway, map) {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, map, alphaTest: 0.5, side: THREE.DoubleSide, fog: false, toneMapped: false });
+  m.allowOverride = false;
+  m.onBeforeCompile = (sh) => {
+    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
+    for (const k in MASK_U) sh.uniforms[k] = MASK_U[k];
+    sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n#define SWAYS\nvarying float vDist;\n' + HEAD)
+      .replace('#include <begin_vertex>', BEGIN)
+      .replace('#include <project_vertex>', PROJECT + '\nvDist = -mvPosition.z;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vBand;\n' + MASK_PARS)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.y < 0.5) discard; // (not yet inked in: no line yet)')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + MASK_OUT);
+  };
+  m.customProgramCacheKey = () => 'mask1' + sway;
+  return m;
+}
 export const DEPTH = {};
 
 export const MATS = {};
@@ -866,6 +890,7 @@ export function initMaterials(leafAtlas) {
   MATS.vine = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, null, 'vine', true, true); // (what climbs: world/overgrowth.js)
   MATS.static = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'static');
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
+  MATS.pickup.userData.mask = maskMat(0.02, leafAtlas);
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
   MATS.terrain = makeTerrainMaterial();
   MATS.bedrock = makeBedrock();

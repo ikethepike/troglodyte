@@ -244,7 +244,7 @@ export class Aftermath {
   place(c, ev, th) {
     const g = this.game, it = c.data.inst[ev.t], o = ev.i * 16, key = `${ev.cx},${ev.cz},${ev.t},${ev.i}`;
     if (!it || this.live.has(key)) return this.live.get(key);
-    const F = g.chunks.flora, winter = g.season === 'winter', geo = winter && F.bare0[ev.t] ? F.bare0[ev.t] : F.near[ev.t];
+    const F = g.chunks.flora, winter = g.season === 'winter', geo = g.limbCuts.geo(c, ev.t, ev.i, winter); // (less any limbs lopped off it)
     if (!geo) return null;
     if (it.m[o + 15] === 0) return null; // (gone already)
     const orig = it.m.slice(o, o + 16), col = it.c ? it.c.slice(ev.i * 3, ev.i * 3 + 3) : new Float32Array([1, 1, 1]), mat = MATS[MAT_OF[ev.t]] || MATS.tree;

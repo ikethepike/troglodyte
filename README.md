@@ -62,7 +62,7 @@ Everything is held by the same hand (`src/render/hands.js`), and the hand is scu
 - **Lantern (2):** steady light that rain doesn't put out. It burns kerosene.
 - **Hatchet (3):** click to swing, hold to keep chopping (`src/game/tools.js`). The prompt under the crosshair says what you are about to cut and how many strokes are left in it:
   - **a standing tree:** 6 to 22 strokes by its thickness, cut out of the trunk as you go. **It falls to the side you notch first**: open that side (the prompt says which way it will go), then walk round and cut from behind. While the notch is shallow, each stroke turns it toward where you stand. With a notch less than a fifth of the way in, it goes toward the deeper cut instead. Stand under it and it will hurt or kill you. The log and the stump part along the cuts you made, and stay
-  - **a downed trunk** is cut up for green sticks; **a low limb** is lopped, and **brush and saplings** cleared. All of it is kept with the walk
+  - **a downed trunk** is cut up for green sticks; **a limb** within reach comes off: the very one under the crosshair, with every twig and leaf on it, in 1 to 8 strokes by its thickness, and it stays off (`src/world/limbcut.js`; `tools/lopview.mjs` photographs it). **Brush and saplings** are cleared. All of it is kept with the walk
   - and E, with the hatchet in your hand, takes what a tree can spare:
   - deadwood from snags
   - a blaze in pine bark that weeps pitch for the torch
