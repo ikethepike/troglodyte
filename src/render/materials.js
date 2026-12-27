@@ -9,6 +9,8 @@ export const G = {
   uWash: { value: new THREE.DataTexture(new Uint8Array([0, 0]), 1, 1, THREE.RGFormat) }, // (country just fixed in your head: game/navigation.js; drawn by post.js)
   uWashK: { value: new THREE.Vector3(1 / 4096, 1, 0) }, // (world to its texture, blocks a side, anything in it now)
   tHgt: { value: new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, // (how high the bare ground stands, 8 m: farland.js; post.js draws contours by it)
+  tWake: { value: new THREE.DataTexture(new Uint8Array([0, 128, 128, 0]), 1, 1, THREE.RGBAFormat) }, // (where rocks trouble the river: world/rockwakes.js)
+  uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // (that map's corner, one over its width, whether there is anything in it)
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
   uIce: { value: 0 },
@@ -637,7 +639,9 @@ export function makeWaterMaterial() {
         // light; the deep runs and pools go dark
         // (but even a creek a hand deep reads as water, a shade darker than the gravel bars it runs
         // between: only the last few centimetres at the edge go the colour of the bed)
-        float dep = max(vDepth, 0.0), shallow = 1.0 - smoothstep(0.04, 0.9, dep), edge = 1.0 - smoothstep(0.02, 0.14, dep);
+        // the rocks in it (world/rockwakes.js): r how broken the water is, gb how it tilts, a how near one is in still water
+        vec4 wk = vec4(0.0, 0.5, 0.5, 0.0); { vec2 wu = (vWPos.xz - uWake.xy) * uWake.z; if (uWake.w > 0.5 && all(greaterThan(wu, vec2(0.0))) && all(lessThan(wu, vec2(1.0)))) wk = texture2D(tWake, wu); }
+        float dep = max(vDepth, 0.0) * (1.0 - 0.9 * smoothstep(0.7, 1.0, wk.a)), shallow = 1.0 - smoothstep(0.04, 0.9, dep), edge = 1.0 - smoothstep(0.02, 0.14, dep);
         float am0 = vFlow.x / 0.3, xm0 = vAcross.x; // metres along and across
         diffuseColor.rgb = mix(vec3(0.055, 0.052, 0.048), vec3(0.36, 0.3, 0.21) * (0.85 + 0.3 * vn(vec2(am0 * 0.5, xm0 * 0.9))), shallow * 0.5 + edge * 0.35);
         // mine water: iron-orange over a bed coated with it, murkier where it's deeper
@@ -664,6 +668,10 @@ export function makeWaterMaterial() {
         float white = rap * clamp(crest * (0.55 + 0.45 * vn(vec2(am * 0.9 - uTime * 1.5, xm * 0.8))) + strk * 0.45, 0.0, 1.0) * (0.35 + 0.65 * inCh);
         if (running) white += shallow * smoothstep(0.72, 0.9, FLOWN(vec2(am0 * 0.95, xm0 * 1.3), 1.6)) * 0.7 * smoothstep(0.55, 1.0, vFlow2.x);
         white += (1.0 - smoothstep(0.0, 0.035, dep)) * smoothstep(0.45, 0.7, vn(vec2(am0 * 1.3 - uTime * 0.2, xm0 * 4.0))) * 0.4; // (only at the very lip: a shelving bank is not a metre of foam)
+        // behind a rock and against it: the river's own foam, drawn out along the current and carried on it
+        if (wk.r > 0.01) { float fm = FLOWN(vec2(am0 * 1.5, xm0 * 5.0), 1.5) * 0.5 + FLOWN(vec2(am0 * 4.2 + 9.0, xm0 * 10.0), 4.2) * 0.5; white += smoothstep(0.86 - wk.r * 0.62, 1.08 - wk.r * 0.62, fm) * smoothstep(0.0, 0.25, wk.r) * 0.85; }
+        // and round one in still water, a broken line where it laps
+        if (wk.a > 0.01) white += smoothstep(0.5, 0.62, wk.a) * (1.0 - smoothstep(0.74, 0.86, wk.a)) * smoothstep(0.42, 0.62, vn(vWPos.xz * 4.5 + vec2(uTime * 0.25, -uTime * 0.2))) * 0.6;
         white *= 1.0 - mouth * 0.85;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.79), clamp(white, 0.0, 1.0));
         // and the sky on it, at a low angle
@@ -709,15 +717,16 @@ export function makeWaterMaterial() {
         float paw = smoothstep(0.35, 0.85, vn(gp) * 0.7 + vn(gp * 2.3 + 7.0) * 0.3) * min(1.0, length(uWind) * 0.8) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x));
         vec2 pp = vWPos.xz * 5.0 - uWindOff * 4.0; float p0 = vn(pp);
         wg += vec3(vn(pp + vec2(0.4, 0.0)) - p0, 0.0, vn(pp + vec2(0.0, 0.4)) - p0) * paw * 2.2;
+        { vec2 wt = wk.gb * 2.0 - 1.004; if (wk.a > 0.01) wt *= sin(wk.a * 17.0 + uTime * 2.6) * 1.6; wg -= vec3(wt.x, 0.0, wt.y) * 1.8; } // (heaped and hollowed by the rocks in it; or small rings going out from one)
         normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * (0.55 - 0.2 * (1.0 - paw) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x))) * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
-    sh.uniforms.uWind = G.uWind; sh.uniforms.uWindOff = G.uWindOff;
-    sh.fragmentShader = 'uniform vec2 uWind, uWindOff;\n' + sh.fragmentShader;
+    sh.uniforms.uWind = G.uWind; sh.uniforms.uWindOff = G.uWindOff; sh.uniforms.tWake = G.tWake; sh.uniforms.uWake = G.uWake;
+    sh.fragmentShader = 'uniform vec2 uWind, uWindOff; uniform sampler2D tWake; uniform vec4 uWake;\n' + sh.fragmentShader;
     // the mirror: the picture's alpha, which nothing else uses, carries how much of one this water is (post.js
     // sceneColor finds what stands in it); everything else that is drawn solid writes 1
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water29';
+  m.customProgramCacheKey = () => 'water30';
   return m;
 }
 

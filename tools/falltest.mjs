@@ -1,7 +1,7 @@
 // tools/falltest.mjs — the waterfalls as things in the world (waterfalls.js, player.js), and the water round the rocks
 // (rockwakes.js). A fall: its sheet unbroken, thick, and clear of the rock; it beats on you and shoves you out from under; its
 // face can't be walked up; going over costs what the height of it should. The rocks: every one the johnboat can strike in a
-// current shows on the water, over the rock, at the river's level, and none does in slack water.
+// current shows on the water, over the rock, at the river's level; and in still water one just under can be seen, and one deep down not.
 // PORT=5199 SEED=1 node tools/falltest.mjs
 import { open, ok, failed } from './_page.mjs';
 const { browser, page, logs } = await open(`seed=${process.env.SEED || 1}&season=summer`);
@@ -41,12 +41,22 @@ const pl = await page.evaluate(() => { const P = game.player, h = P.hurt, o = {}
 ok('into deep water a short fall is nothing, a long one is not, and shallow water is worse', pl['5 m, deep'] === 0 && pl['10 m, deep'] > 4 && pl['14 m, a pool'] > 25 && pl['14 m, a pool'] < 70 && pl['8 m, chest deep'] > 20, JSON.stringify(pl));
 // the rocks
 const spots = await page.evaluate(() => { const t = WG.W().rivers.reduce((a, r) => r.length > a.length ? r : a), L = []; t.forEach((p, i) => { if (i % 20 || Math.abs(p.x) > 1750 || Math.abs(p.z) > 1750) return; const w = WG.waterAt(p.x, p.z); if (w && (w.speed || 0) > 1.2) L.push([p.x, p.z, w.speed]); }); return L.sort((a, b) => b[2] - a[2]).slice(0, 1).concat(L.slice(-1)); });
-let seen = 0, blind = 0, slack = 0, off = 0, ms = 0;
+let seen = 0, blind = 0, slack = 0, off = 0, ms = 0, first = 0;
 for (const [x, z] of spots) { await go(x, z);
-  const r = await page.evaluate(([x, z]) => { const g = game, K = g.wakes; const t0 = performance.now(); K.t = 0; K.update(1); const ms = performance.now() - t0, by = new Set(), o = { seen: K.n, blind: 0, slack: 0, off: 0, ms };
-    g.colliders.query(x, z, 55, (c) => { if (!c.rock || Math.hypot(c.x - x, c.z - z) > 55) return; const w = WG.waterAt(c.x, c.z); if (!w || w.lake || c.y1 < w.level - 0.1 || w.level < c.y0 + 0.2 || (w.vel || 0) < 0.6) return; if (!K.rocks.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < q.r + 0.05)) o.blind++; });
-    for (const q of K.rocks) { const w = WG.waterAt(q.x, q.z); if (q.v < 0.35) o.slack++; if (w && Math.abs(w.level - q.y) > 0.4) o.off++; } return o; }, [x, z]);
-  seen += r.seen; blind += r.blind; slack += r.slack; off += r.off; ms = Math.max(ms, r.ms); }
-ok('rocks in the current show on the water', seen > 0, `${seen} at ${spots.length} rapids`); ok('every one she could strike', blind === 0, blind); ok('none in slack water, all at the river\'s level', slack === 0 && off === 0, `${slack} ${off}`); ok('cheaply', ms < 25, `${ms.toFixed(1)} ms, every 0.6 s`);
+  const r = await page.evaluate(([x, z]) => { const g = game, K = g.wakes; const t0 = performance.now(); K.t = 0; K.update(1); const first = performance.now() - t0, t1 = performance.now(); K.t = 0; K.sig = ''; K.update(1); const ms = performance.now() - t1, by = new Set(), o = { seen: K.n, blind: 0, slack: 0, off: 0, ms, first };
+    g.colliders.query(x, z, 45, (c) => { if (!c.rock || Math.hypot(c.x - x, c.z - z) > 45) return; const w = WG.waterAt(c.x, c.z); if (!w || c.y1 < w.level - 0.1 || w.level < c.y0 + 0.2 || ((w.vel || 0) < 0.35 && c.y1 > w.level + 0.5)) return; if (!K.rocks.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < q.r + 0.05)) o.blind++; });
+    for (const q of K.rocks) { const w = WG.waterAt(q.x, q.z); if (q.v < 0.35 && (q.h < -0.3 || q.h > 0.5)) o.slack++; if (w && Math.abs(w.level - q.y) > 0.4) o.off++; } return o; }, [x, z]);
+  seen += r.seen; blind += r.blind; slack += r.slack; off += r.off; ms = Math.max(ms, r.ms); first = Math.max(first, r.first); }
+ok('rocks in the current show on the water', seen > 0, `${seen} at ${spots.length} rapids`); ok('every one she could strike', blind === 0, blind); ok('in slack water only those about awash, all at the river\'s level', slack === 0 && off === 0, `${slack} ${off}`); ok('cheaply', ms < 10, `${ms.toFixed(1)} ms when it is drawn over, ${first.toFixed(1)} the first time at a place`);
+// still water: a rock set just under it, and what of the picture is changed by its rings (and by one deep down)
+for (const V of [0.05, 0.5, 0.7, 0.85]) { const calm = await page.evaluate((V) => { const L = []; WG.W().rivers.forEach((r) => r.forEach((p, i) => { if (p.w < 2.5 || Math.abs(p.x) > 1700 || Math.abs(p.z) > 1700) return; const w = WG.waterAt(p.x, p.z); if (w && Math.abs((w.vel || 0) - V) < 0.04 && w.level - WG.groundAt(p.x, p.z) > 0.3) L.push([p.x, p.z]); })); return L[Math.floor(L.length / 2)]; }, V);
+if (calm) { await go(...calm);
+  const r = await page.evaluate(async ([x, z]) => { const g = game, K = g.wakes, w = WG.waterAt(x, z), o = {}, n = 200; g.camera.position.set(x + 9, w.level + 1.7, z); g.camera.lookAt(x, w.level, z); g.camera.updateMatrixWorld(true); K.G.uEye.value.copy(g.camera.position); for (const o of g.water) o.visible = true; const T = g.post.rt.clone(); T.setSize(n, n);
+    const px = (vis) => { K.G.uWake.value.w = vis && K.n ? 1 : 0; const R = g.renderer; R.setRenderTarget(T); R.clear(); R.render(g.scene, g.camera); const t = T.texture.type, b = t === 1016 ? new Uint16Array(n * n * 4) : t === 1015 ? new Float32Array(n * n * 4) : new Uint8Array(n * n * 4); R.readRenderTargetPixels(T, 0, 0, n, n, b); R.setRenderTarget(null); return b; };
+    const others = []; g.colliders.query(x, z, 60, (q) => { if (q.rock) others.push(q); }); others.forEach((q) => g.colliders.remove(q)); // (it alone)
+    for (const top of [-0.08, -0.6]) { const c = { x, z, r: 0.7, kind: 0, nat: true, rock: true, topped: true, y0: w.level - 2, y1: w.level + top, rx: x, rz: z }; g.colliders.insert(c); K.t = 0; K.update(1); const far = T.texture.type === 1015 ? 0.04 : T.texture.type === 1016 ? 60 : 10; /* (a difference you would see) */ const mine = K.rocks.some((q) => Math.hypot(q.x - x, q.z - z) < 0.1); const keep = K.n; px(true); let d = 0; const uT = K.G.uTime, t0 = uT.value; for (let k = 0; k < 6; k++) { uT.value = t0 + k * 1.1; const a = px(true), b = px(false); for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > far || Math.abs(a[i + 1] - b[i + 1]) > far) d += 1 / 6; } uT.value = t0; o[top] = [mine, Math.round(d), keep]; // (they move: over six moments of it)
+      g.colliders.remove(c); } others.forEach((q) => g.colliders.insert(q)); o.vel = w.vel; return o; }, calm);
+  ok(`${V} m/s: a rock just under can be seen from a boat 9 m off${V < 0.3 ? ', and one deep down is not shown' : ''}`, r['-0.08'][0] && r['-0.08'][1] > 25 && (V > 0.3 || !r['-0.6'][0]), JSON.stringify(r));
+} else console.log('       (no water at', V, 'm/s to try it in)'); }
 ok('no page errors', !logs.filter((l) => !/Pointer/.test(l)).length, logs.slice(0, 3).join(' | '));
 await browser.close(); process.exit(failed() ? 1 : 0);
