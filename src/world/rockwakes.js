@@ -49,7 +49,7 @@ export class RockWakes {
   draw(L, ox, oz) {
     const { h: H, w: W, a: A, px } = this; H.fill(0); W.fill(0); A.fill(0); new Uint32Array(px.buffer).fill(0x00808000); const boxes = []; // (nothing: level)
     for (const q of L) {
-      const r = q.r, k = smoothstep(SLACK, 1.1, q.v) * (1 - smoothstep(0.08, SUNK, -q.h)), lap = (1 - smoothstep(SLACK, 0.7, q.v)) * (1 - smoothstep(0.14, 0.3, -q.h)) * (1 - smoothstep(0.3, 0.5, q.h));
+      const r = q.r, k = smoothstep(0.25, 0.7, q.v) * (1 - smoothstep(0.08, SUNK, -q.h)), lap = (1 - smoothstep(0.5, 0.95, q.v)) * (1 - smoothstep(0.14, 0.3, -q.h)) * (1 - smoothstep(0.3, 0.5, q.h)); // (the one well in before the other is out: no speed at which neither shows)
       const len = r * 2 + 1 + Math.min(q.v, 3) * 2.2, line = k > 0.02 ? this.line(q, len) : [[q.x, q.z, 0, 1]], pad = r * 2 + 1.6, bump = 0.1 * Math.min(q.v, 2) * k, awash = 1 - smoothstep(0.02, 0.2, q.h);
       let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of line) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
       const i0 = Math.max(1, Math.floor((x0 - pad - ox) / CELL)), i1 = Math.min(N - 2, Math.ceil((x1 + pad - ox) / CELL)), j0 = Math.max(1, Math.floor((z0 - pad - oz) / CELL)), j1 = Math.min(N - 2, Math.ceil((z1 + pad - oz) / CELL));
