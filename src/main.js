@@ -379,7 +379,7 @@ class Game {
   setFly(on) {
     const P = this.player;
     if (on && !this.fly) {
-      this.dropLook();
+      this.dropLook(); this.hotbar.lower();
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
@@ -636,7 +636,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead'; this.climbswim.hide();
+    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }
@@ -735,20 +735,14 @@ class Game {
       this.toast('Trees close in on every side.' + (c ? ` A big ${CLIMB_NAME[c.c.t] || 'pine'} stands ${Math.round(c.d / 5) * 5} m to the ${dirWord(c.c.x - P.pos.x, c.c.z - P.pos.z)}: you could climb that.` : ' You need higher, more open ground: a ledge, a bald, a tall pine.'));
     }
   }
-  // The field glasses on the ground, or anywhere you are not looking out: held steady on a line of country,
-  // that line goes on your map, far out (a narrow cone, five kilometres in clear air)
+  // The field glasses on the ground, or anywhere you are not looking out: the country in them goes on your map
+  // as it does from up a tree (game/glass.js survey)
   glassGaze(dt) {
     const hb = this.hotbar, P = this.player;
-    if (hb.raise < 0.5 || P.swimming) { this.glass = null; return; }
-    const G2 = this.glass ||= { named: new Set(), said: 0, cells: 0, steadyT: 0, yaw: P.yaw, pitch: P.pitch };
-    const turn = Math.hypot(Math.atan2(Math.sin(P.yaw - G2.yaw), Math.cos(P.yaw - G2.yaw)), P.pitch - G2.pitch) / Math.max(dt, 1e-3);
-    G2.yaw = P.yaw; G2.pitch = P.pitch;
-    G2.steadyT = turn < 0.35 ? G2.steadyT + dt : 0;
-    if (G2.steadyT < 0.45) return; // (a sweep is a blur: hold it still to make anything out)
-    const night = this.env.dayFactor < 0.2, moon = this.env.moonIllum ?? 0.5;
-    const reach = (night ? 300 + moon * 1500 : 5000 * (1 - (this.env.weather.fog || 0) * 0.85) * (1 - (this.env.weather.rain || 0) * 0.55)) * (P.pitch < -0.35 ? 0.25 : P.pitch > 0.35 ? 0.1 : 1);
-    G2.cells += this.nav.gaze(P.pos.x, P.pos.z, P.pos.y + (P.eyeH ?? P.height) + (P.liftY || 0), P.yaw, 0.11, reach, 30, 25);
-    this.namesInView(G2, P.pos.y + (P.eyeH ?? P.height), true);
+    if (hb.raise < 0.5 || P.swimming || this.inUnder || this.inCave) { this.glass = null; return; }
+    const G2 = this.glass ||= { named: new Set(), said: 0 }, eyeY = P.pos.y + (P.eyeH ?? P.height) + (P.liftY || 0);
+    hb.glass.survey(dt, eyeY);
+    this.namesInView(G2, eyeY, true);
   }
   // ---- where you think you are. The map does not know where you stand: it knows where you were last sure of
   // (a place you have found, a look-out, where you woke) and how you have walked since, and walking by dead
@@ -806,7 +800,7 @@ class Game {
     const glass = hb.raise > 0.5, eyeY = P.pos.y + (P.eyeH ?? P.height) + P.liftY;
     const night = this.env.dayFactor < 0.2, moon = this.env.moonIllum ?? 0.5;
     const reach = night ? 250 + moon * 1100 : 2400 * (1 - (this.env.weather.fog || 0) * 0.8) * (1 - (this.env.weather.rain || 0) * 0.5);
-    const n = this.nav.gaze(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? 0.11 : 0.6, Math.min(5000, reach * (glass ? 2.1 : 1)), glass ? 36 : 44, glass ? 25 : 12);
+    const n = glass ? hb.glass.survey(dt, eyeY) : this.nav.gaze(P.pos.x, P.pos.z, eyeY, P.yaw, 0.6, reach, 44, 12);
     L.cells += n;
     this.namesInView(L, eyeY, glass);
   }
@@ -815,12 +809,12 @@ class Game {
     const P = this.player;
     L.said -= 1 / 60;
     if (L.said > 0) return;
-    const hits = this.nav.sightings(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? 0.13 : 0.55, glass ? 1.7 : 1, L.named);
+    const hits = this.nav.sightings(P.pos.x, P.pos.z, eyeY, P.yaw, glass ? this.hotbar.glass.half : 0.55, glass ? 1.7 : 1, L.named);
     for (const h of hits) {
       if (h.line) this.toast(h.line, h.s?.kind === 'town');
       if (h.s?.kind === 'town') { this.later(4, () => this.toast('Now you know where you are going.')); this.tell('you saw the depot\'s ' + (this.env.dayFactor > 0.3 ? 'smoke' : 'lamp') + ' from ' + (this.look?.tree ? 'the top of a ' + (CLIMB_NAME[this.look.tree.t] || 'pine') : 'high ground') + ', a long way off.', 'sight'); }
     }
-    if (hits.length) { L.said = 1.8; this.moment('sight'); } // (one at a time: the eye settles on each)
+    if (hits.length) { L.said = glass ? 0.7 : 1.8; this.moment('sight'); } // (one at a time: the eye settles on each)
   }
   // ===================================================================== interaction
   focusInteract() {
@@ -1722,7 +1716,7 @@ class Game {
       if (page) { if (page === now) this.closeMenus(); else this.openBook(page); } else if (now) ui.book.keys(inp);
     }
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
-    if (ui.mode) { this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
+    if (ui.mode) { this.hotbar.overlay.style.opacity = this.hotbar.glass.scale.style.opacity = this.hotbar.glass.el.style.opacity = 0; /* (the glasses don't black out the page; they are back as it shuts) */ this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
     if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
@@ -1733,7 +1727,8 @@ class Game {
     if (inp.pressed('KeyL')) this.toggleLantern();
     if (!this.fly) { // (in flight the number keys, the wheel and the click are the powers': game/powers.js)
       ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
-      if (inp.wheel && this.locked) this.hotbar.cycle(Math.sign(inp.wheel));
+      if (inp.wheel && this.locked) { if (this.hotbar.raised) this.hotbar.glass.turn(-Math.sign(inp.wheel)); else this.hotbar.cycle(Math.sign(inp.wheel)); }
+      if (inp.mouseHit[2] && this.locked && this.hotbar.raise > 0.9) this.hotbar.glass.sight();
       if (inp.pressed('KeyZ')) this.quickEat();
       if (inp.pressed('KeyX')) this.quickDrink();
       if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping)

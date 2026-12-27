@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { G, MATS, sunPatch, SNOW_GLSL } from './materials.js';
 import { W, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
+import { FarWoods } from './farwoods.js';
 
 // The range beyond the ground you stand on. The chunks draw a few hundred metres of forest tree by tree;
 // past them this is the rest of the 4 km world (and a skirt of more mountains beyond its edge, so the land
@@ -19,7 +20,7 @@ const N = 512, CELL = 8, STEP = 2, M = N / STEP + 1; // (a vertex every second c
 const RING = 22;                                      // rows of the skirt beyond the world's edge
 
 export class FarLand {
-  constructor(game) { this.game = game; this.fireT = 0; }
+  constructor(game) { this.game = game; this.fireT = 0; this.woods = new FarWoods(game); }
 
   // A landslide seen from across the valley: a fresh one is a raw stripe down the hillside (shown as bare
   // ground), a healing one a paler stripe of brush and young growth among the old woods
@@ -38,7 +39,25 @@ export class FarLand {
       if (sun) sun[k + 1] = Math.round(sun[k + 1] * (1 - Math.max(o.slideBare, open) * 0.9));
     }
     if (update && this.landTex) this.landTex.needsUpdate = true;
+    this.woods.dirty = true;
     if (update && sun) this.game.env.sunField.tex.needsUpdate = true;
+  }
+
+  // How the ground is made, cell by cell: its slope each way, and how far it stands over (or lies under) the mean of the
+  // ground round it, within 28 m and within 100 m: the draws and ribs, and the hollows and spurs they are on
+  form(H) {
+    const S = new Float64Array((N + 1) * (N + 1)), out = new Uint16Array(N * N * 4), hf = THREE.DataUtils.toHalfFloat;
+    for (let j = 0; j < N; j++) for (let i = 0, r = 0; i < N; i++) { r += H[j * N + i]; S[(j + 1) * (N + 1) + i + 1] = S[j * (N + 1) + i + 1] + r; }
+    const mean = (i, j, r) => { const a = Math.max(0, i - r), b = Math.min(N, i + r + 1), c = Math.max(0, j - r), d = Math.min(N, j + r + 1); return (S[d * (N + 1) + b] - S[c * (N + 1) + b] - S[d * (N + 1) + a] + S[c * (N + 1) + a]) / ((b - a) * (d - c)); };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const k = j * N + i, i0 = Math.max(0, i - 1), i1 = Math.min(N - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(N - 1, j + 1);
+      out[k * 4] = hf((H[j * N + i1] - H[j * N + i0]) / ((i1 - i0) * CELL)); out[k * 4 + 1] = hf((H[j1 * N + i] - H[j0 * N + i]) / ((j1 - j0) * CELL));
+      out[k * 4 + 2] = hf(H[k] - mean(i, j, 3)); out[k * 4 + 3] = hf(H[k] - mean(i, j, 12));
+    }
+    this.formTex?.dispose();
+    const t = this.formTex = new THREE.DataTexture(out, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
+    t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+    return t;
   }
 
   init() {
@@ -107,7 +126,7 @@ export class FarLand {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
 
-    this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF } };
+    this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF }, tForm: { value: this.form(H) }, uPx: { value: 0.0021 } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
@@ -132,8 +151,20 @@ export class FarLand {
           uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare; uniform vec2 uSnowOut;${SNOW_GLSL}
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
-          uniform sampler2D tNoise;
-          float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; } // (materials.js)`)
+          uniform sampler2D tNoise, tForm; uniform float uPx;
+          float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(tNoise, (mod(i, 289.0) + f + 0.5) / 289.0).r; } // (materials.js)
+          // a cell of size m to a crown: how far inside it, which side of it is to the sun, and two numbers of its own
+          // (no two crowns the same round: lobed, of their own size, lit on the side toward the sun and dark on the
+          // other, with the gap between them in shadow)
+          void crowns(vec2 cw, vec2 lobe, float m, out float crown, out float cside, out float cr, out float cr2) {
+            vec2 cq = vec2(cw.x * 0.891 - cw.y * 0.454, cw.x * 0.454 + cw.y * 0.891) / m, ci = floor(cq);
+            cr = h21(ci); cr2 = h21(ci + 31.0);
+            vec2 cf = fract(cq) - 0.5 - (vec2(cr2, h21(ci + 57.0)) - 0.5) * 0.45;
+            float crad = length(cf) * (0.85 + 0.5 * cr) + (vn(lobe * 0.55 + cr * 9.0) - 0.5) * 0.22;
+            crown = 1.0 - smoothstep(0.14, 0.5, crad);
+            cside = clamp(dot(normalize(cf + 1e-4), normalize(uSunDirF.xz + 1e-4)) * smoothstep(0.1, 0.4, crad), -1.0, 1.0);
+          }
+          vec3 fallOf(float f) { return f < 0.28 ? vec3(1.9, 0.62, 0.32) : f < 0.62 ? vec3(1.55, 1.25, 0.42) : f < 0.85 ? vec3(1.25, 0.82, 0.42) : vec3(0.95, 0.72, 0.45); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec4 sm = texture2D(tSunMap, vLUv), ld = texture2D(tLand, vLUv);
           float can = mix(sm.g, 0.9, vOut), ever = mix(sm.b, 0.25 + 0.4 * vn(vWPos.xz * 0.004), vOut);
@@ -143,35 +174,44 @@ export class FarLand {
           // sunward side lighter; further off the crowns melt into the stand's own mottling
           // (the cells are turned off the compass and bent by a slow wander, so the crowns stand in no rows)
           vec2 cw = vWPos.xz + (vec2(vn(vWPos.xz * 0.021), vn(vWPos.xz * 0.021 + 17.0)) - 0.5) * 26.0 + (vec2(vn(vWPos.xz * 0.09 + 5.0), vn(vWPos.xz * 0.09 + 23.0)) - 0.5) * 7.0;
-          vec2 cq = vec2(cw.x * 0.891 - cw.y * 0.454, cw.x * 0.454 + cw.y * 0.891) / 11.0, ci = floor(cq);
-          float cr = h21(ci), cr2 = h21(ci + 31.0);
-          vec2 cf = fract(cq) - 0.5 - (vec2(cr2, h21(ci + 57.0)) - 0.5) * 0.45;
-          // (no two crowns the same round: lobed, of their own size, lit on the side toward the sun and
-          // dark on the other, with the gap between them in shadow)
-          float crad = length(cf) * (0.85 + 0.5 * cr) + (vn(vWPos.xz * 0.55 + cr * 9.0) - 0.5) * 0.22;
-          float crownF = 1.0 - smoothstep(350.0, 1300.0, dist);
-          float crown = (1.0 - smoothstep(0.14, 0.5, crad)) * crownF;
-          float cside = clamp(dot(normalize(cf + 1e-4), normalize(uSunDirF.xz + 1e-4)) * smoothstep(0.1, 0.4, crad), -1.0, 1.0) * crownF;
+          // (how much of the country one dot of the picture covers, m: what is worth drawing goes by that and not by how far
+          // off it is, so the field glasses bring the crowns out again)
+          float pxm = dist * uPx;
+          float crownF = 1.0 - smoothstep(1.1, 4.6, pxm), clumpF = 1.0 - smoothstep(5.0, 18.0, pxm);
+          float crown, cside, cr, cr2, crownB, csideB, crB, crB2;
+          crowns(cw, vWPos.xz, 11.0, crown, cside, cr, cr2);
+          // (and where one crown is too small to see, the clumps they stand in: a few dozen metres across)
+          crowns(cw + 61.0, vWPos.xz * 0.33, 34.0, crownB, csideB, crB, crB2);
+          crown *= crownF; cside *= crownF;
+          crownB *= clumpF; csideB *= clumpF;
+          // how the ground is made (8 m): hollows (-) and spurs (+), the small ones and the great ones
+          vec4 form = texture2D(tForm, vLUv) * (1.0 - vOut);
+          float fine = clamp(form.b / 2.5, -1.0, 1.0), broad8 = clamp(form.a / 14.0, -1.0, 1.0);
           float stand = vn(vWPos.xz * 0.012) * 0.6 + vn(vWPos.xz * 0.045 + 9.0) * 0.4;
           bool conifer = cr2 < ever;
           // (a crown's own colour inside its crown; between crowns, and far off, the stand's)
-          float own = crown * 0.85, crm = mix(0.5, cr, own);
+          float own = crown * 0.85, ownB = crownB * 0.9 * (1.0 - own), crm = mix(mix(0.5, crB, ownB), cr, own);
           vec3 leafG = vec3(0.105, 0.17, 0.055) * uLeafTint * (0.8 + crm * 0.45);
-          float fr = mix(fract(stand * 3.7 + vn(vWPos.xz * 0.02) * 0.6), cr, own);
-          vec3 fall = fr < 0.28 ? vec3(1.9, 0.62, 0.32) : fr < 0.62 ? vec3(1.55, 1.25, 0.42) : fr < 0.85 ? vec3(1.25, 0.82, 0.42) : vec3(0.95, 0.72, 0.45);
+          // (the stand's own colour runs smoothly from the russet oaks of the dry spurs to the yellow poplars down in the coves)
+          vec3 fallS = mix(vec3(1.4, 1.25, 0.42), vec3(1.75, 0.7, 0.35), smoothstep(0.3, 0.7, stand + fine * 0.12 + broad8 * 0.22));
+          vec3 fall = mix(mix(fallS, fallOf(crB), ownB), fallOf(cr), own);
           vec3 broad = mix(leafG, vec3(0.105, 0.17, 0.055) * fall * (0.85 + fract(crm * 7.0) * 0.3) * 1.25, clamp(uAutumn * 1.7 - mix(0.5, fract(cr * 13.0), own) * 0.7, 0.0, 1.0));
           // leaf-off: a grey-brown haze of twigs over the litter (or the snow)
           vec3 floorC = vec3(0.27, 0.2, 0.13);
           vec3 twigs = mix(floorC, vec3(0.2, 0.17, 0.155), 0.6);
           broad = mix(broad, twigs, uBare);
           vec3 con = vec3(0.045, 0.085, 0.05) * (0.8 + crm * 0.4);
-          float coniferK = mix(smoothstep(-0.08, 0.08, ever - stand * 0.8), conifer ? 1.0 : 0.0, own);
-          vec3 wood = mix(broad, con, coniferK) * (0.74 + 0.4 * crown + 0.16 * cside + 0.5 * (stand - 0.5)) * (0.9 + 0.2 * vn(vWPos.xz * 0.3)) * mix(0.8, 1.2, smoothstep(250.0, 900.0, dist));
+          float coniferK = mix(mix(smoothstep(-0.2, 0.2, ever - stand * 0.8), step(crB2, ever), ownB), conifer ? 1.0 : 0.0, own);
+          vec3 wood = mix(broad, con, coniferK) * (0.74 + 0.4 * max(crown, crownB * 0.7) + 0.16 * cside + 0.13 * csideB * (1.0 - crownF * 0.6) + 0.5 * (stand - 0.5)) * (0.9 + 0.2 * vn(vWPos.xz * 0.3)) * mix(0.8, 1.2, smoothstep(250.0, 900.0, dist));
           can = smoothstep(0.06, 0.42, can);
           // open ground: summer grass, tawny from autumn to spring
           vec3 meadow = mix(vec3(0.3, 0.34, 0.13), vec3(0.44, 0.36, 0.19), max(uAutumn, uBare)) * (0.85 + 0.3 * stand);
           vec3 c = mix(mix(floorC, meadow, grass), wood, can);
-          c = mix(c, vec3(0.5, 0.46, 0.4) * (0.75 + 0.4 * vn(vWPos.xz * 0.08 + vWPos.y * 0.1)), rock * (1.0 - can * 0.5));
+          // (rock lies in beds: ledge over ledge, where a glass or the nearness lets you see them)
+          float bed = vn(vec2(vWPos.y * 0.55, vn(vWPos.xz * 0.02) * 6.0));
+          c = mix(c, vec3(0.5, 0.46, 0.4) * (0.75 + 0.4 * vn(vWPos.xz * 0.08 + vWPos.y * 0.1)) * (1.0 - 0.4 * smoothstep(0.55, 0.7, bed) * crownF), rock * (1.0 - can * 0.5));
+          // the light gets less into a hollow than onto a spur: every draw and rib of a far hill shows
+          c *= 1.0 + 0.34 * fine + 0.26 * broad8;
           // snow: on the open ground and the bare woods' floor; the conifers stand dark out of it
           float lie = mix(snowLies(vWPos), clamp(uSnowOut.x * 1.3 + (vWPos.y - uSnowOut.y) * 0.004, 0.0, 1.0) * step(0.02, uSnowOut.x), vOut);
           lie = clamp(lie + (stand - 0.5) * lie * (1.0 - lie) * 2.0, 0.0, 1.0);
@@ -186,6 +226,9 @@ export class FarLand {
           // water shows the sky
           c = mix(c, vec3(0.05, 0.05, 0.05), smoothstep(0.25, 0.6, water));
           diffuseColor.rgb = c;`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          // the lie of the ground at 8 m, finer than the mesh, and a little steeper than it is, as a pen would draw it
+          if (vOut < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(-form.x * 1.3, 1.0, -form.y * 1.3)), 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           totalEmissiveRadiance += uSkyCol * 0.75 * smoothstep(0.25, 0.6, water);
           // the fire's line, seen from across the valley
@@ -194,7 +237,7 @@ export class FarLand {
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland6';
+    mat.customProgramCacheKey = () => 'farland7';
     // (in square pieces that share the one set of points, so that only the country in front of you is drawn)
     this.mesh = new THREE.Group(); this.mesh.matrixAutoUpdate = false;
     const P = 40;
@@ -209,6 +252,7 @@ export class FarLand {
       this.mesh.add(m);
     }
     this.game.scene.add(this.mesh);
+    this.woods.init(H, land, this.U);
   }
 
   // how far off a built thing so big is still drawn (the field glasses bring it nearer; a phone's picture has half the
@@ -218,6 +262,8 @@ export class FarLand {
     if (!this.mesh) return;
     const g = this.game;
     this.mesh.visible = !g.env.underground;
+    this.U.uPx.value = 2 * Math.tan(g.camera.fov * Math.PI / 360) / Math.max(1, g.post?.rt?.height || innerHeight);
+    this.woods.update(this.U.uPx.value, this.mesh.visible);
     // where the chunks' ground is sure to be there: inside every wanted chunk's reach, less a margin
     this.U.uFarR.value = Math.max(60, (g.chunks.radius + 0.6) * 80 - 57 - 95);
     G.uFarR.value = this.U.uFarR.value + 90;
@@ -255,7 +301,7 @@ export class FarLand {
       this.fireVer = F.ver;
       const st = F.state, land = this.land; let ch = false;
       for (let k = 0; k < st.length; k++) { const v = st[k] === 1 ? 255 : st[k] === 2 ? 110 : st[k] === 3 ? 40 : 0; if (land[k * 4 + 3] !== v) { land[k * 4 + 3] = v; ch = true; } }
-      if (ch) this.landTex.needsUpdate = true;
+      if (ch) { this.landTex.needsUpdate = true; this.woods.dirty = true; }
     }
   }
 }

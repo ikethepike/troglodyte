@@ -182,21 +182,24 @@ export class Navigator {
     }
     return true;
   }
+  // a cell, and those within r cells of it, fixed in your head and on the map; how many were new. dist: how far off, for the
+  // wash to roll out by (0: at once; the glasses' survey rolls out by itself)
+  fix(k, r = 0, dist = 0) {
+    const i0 = k % GRID, j0 = (k / GRID) | 0; let n = 0;
+    for (let j = Math.max(0, j0 - r); j <= Math.min(GRID - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(GRID - 1, i0 + r); i++) {
+      const c = j * GRID + i; if (this.seen[c] || (i - i0) ** 2 + (j - j0) ** 2 > r * r) continue;
+      this.washFrom(c, dist); this.seen[c] = 1; n++;
+    }
+    return n;
+  }
   // The gaze: what you are looking at goes on your map, and only that. A cone about the way you face (half its
   // width each side), out to maxD, a few dozen rays a frame swept back and forth across it. Returns how many
   // cells came new.
   // spread: what a far glimpse fixes round it, in metres per kilometre off (a ridge's face seen across the country
-  // tells you the lie of that ridge: the glasses' great gift)
+  // tells you the lie of that ridge). The field glasses do it their own way: glass.js survey
   gaze(ox, oz, eyeY, yaw, half, maxD, rays = 40, spread = 0) {
     let n = 0;
-    const one = (k, dist) => { if (!this.seen[k]) { this.washFrom(k, dist); this.seen[k] = 1; n++; } };
-    const mark = (k, dist) => {
-      one(k, dist);
-      if (!spread || dist < 700) return;
-      const r = Math.min(7, Math.floor(dist / 1000 * spread / CELL)); if (r < 1) return;
-      const i0 = k % GRID, j0 = (k / GRID) | 0;
-      for (let j = Math.max(0, j0 - r); j <= Math.min(GRID - 1, j0 + r); j++) for (let i = Math.max(0, i0 - r); i <= Math.min(GRID - 1, i0 + r); i++) if ((i - i0) ** 2 + (j - j0) ** 2 <= r * r) one(j * GRID + i, dist);
-    };
+    const mark = (k, dist) => { n += this.fix(k, spread && dist >= 700 ? Math.min(7, Math.floor(dist / 1000 * spread / CELL)) : 0, dist); };
     for (let r = 0; r < rays; r++) {
       this.gazeCur = (this.gazeCur + 0.6180339) % 1; // (golden-ratio steps: the cone fills evenly whatever the count)
       const a = -yaw + (this.gazeCur * 2 - 1) * half; // (the view's yaw turns the other way to the compass's)

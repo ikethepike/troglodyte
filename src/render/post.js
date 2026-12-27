@@ -212,6 +212,7 @@ uniform vec2 uCamOff;
 uniform float uFlash, uDread, uDamage, uFade, uExposure, uCold, uWet, uLantern, uBoilAmp;
 uniform float uInk, uColorMix;
 uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
+uniform float uZoom; // (how many times nearer the field glasses bring things: the pen draws by how far off a thing looks)
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
 uniform sampler2D uWash; uniform vec3 uWashK; uniform float uFarR; // country coming onto your map (game/navigation.js)
@@ -410,7 +411,7 @@ void main(){
   float brk = mix(smoothstep(0.12, 0.32, vnt(fc * 0.07 + bt * 1.7)), 1.0, mk);
   // aerial perspective in the line as in the tone: the near ridge is drawn hard, each one behind it
   // lighter, and the last range against the sky is hardly more than a change of tone
-  edge *= 1.0 - 0.8 * smoothstep(350.0, 2600.0, min(min(dE0, dl), min(min(dr, du), dd)));
+  edge *= 1.0 - 0.8 * smoothstep(350.0, 2600.0, min(min(dE0, dl), min(min(dr, du), dd)) / sqrt(uZoom));
   edge *= brk * (1.0 - mist * 0.9) * (1.0 - smA * 0.9);
   edge = max(edge, mEdge * (1.0 - mist * 0.7));
 
@@ -440,7 +441,8 @@ void main(){
     if (t < 0.48) ink = max(ink, hatchW(Q, Qx, Qy, Nq, -0.70, 6.5 * hs, 0.08, 2.0) * (1.0 - smoothstep(0.30, 0.48, t)));
     if (t < 0.18) ink = max(ink, hatchW(Q, Qx, Qy, Nq, 1.45, 5.0 * hs, 0.075, 3.0) * (1.0 - smoothstep(0.08, 0.18, t)));
     if (t > 0.8) hl = hatchW(Q, Qx, Qy, Nq, 0.45, 5.0 * hs, 0.075, 4.0) * smoothstep(0.8, 0.96, t);
-    ink *= 1.0 - 0.85 * smoothstep(45.0, 200.0, d0);
+    // (a far hill's shaded side keeps a light hand of strokes)
+    ink *= 1.0 - mix(0.85, 0.6, smoothstep(300.0, 700.0, d0)) * smoothstep(45.0, 200.0, d0);
   }
   ink = min(1.0, ink * uHatch) * (1.0 - mk * 0.75);
 
@@ -563,7 +565,7 @@ export class InkPost {
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
       // scenes than that land lower), contrast (0..0.5), hatch amount
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
-      uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
+      uFogD: { value: 0 }, uZoom: { value: 1 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
       tNoise: { value: this.noiseRT.texture },
       uWash: G.uWash, uWashK: G.uWashK, uFarR: G.uFarR,
@@ -661,7 +663,7 @@ export class InkPost {
     const U = this.uniforms;
     U.uNear.value = camera.near;
     U.uFar.value = camera.far;
-    U.uFogD.value = scene.fog?.density || 0;
+    U.uFogD.value = scene.fog?.density || 0; U.uZoom.value = Math.max(1, 0.7536 / Math.tan(camera.fov * Math.PI / 360));
     camera.updateMatrixWorld();
     this.before?.(camera);
     U.uMoonK.value = this.moonK || 0;

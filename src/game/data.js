@@ -66,7 +66,7 @@ export const ITEMS = {
   gloves: { name: 'Leather Gloves', glyph: '✋', desc: 'Keeps the fingers working in the cold.', wear: 'gloves', insul: 2 },
   cap: { name: 'Wool Cap', glyph: '◠', desc: 'Most of the heat goes out your head.', wear: 'cap', insul: 2 },
   hatchet: { name: 'Hatchet', glyph: '⚒', desc: 'A short axe. Fells a tree, given time, and cuts it up; lops limbs, clears brush, splits deadwood, opens a hole through ice. Hold it with 3, and hold the click to keep chopping.' },
-  glasses: { name: 'Field Glasses', glyph: '∞', desc: 'Brass binoculars. Hold with 4, click to raise; look out (Q) through them to see much further.' },
+  glasses: { name: 'Field Glasses', glyph: '∞', desc: 'Brass binoculars with a turret of eyepieces and a ranging scale. Hold with 4, click to raise. The wheel changes the power, right-click sights a thing and pencils it on your map, Shift holds your breath to steady them. Look out (Q) through them to see much further.' },
   blanket: { name: 'Wool Blanket', glyph: '▥', desc: 'Sleep warmer anywhere.', wear: 'blanket', insul: 0 },
   hide: { name: 'Deer Hide', glyph: '◭', desc: 'Green hide off a deer, rolled hair-side in. Heavy, and it smells of what it is.', smell: 0.5 },
   bearbag: { name: 'Bear Bag', glyph: '☊', desc: 'A sack on a long line. Face a tree and hang your food out of reach (E, or from here), well away from where you sleep.', use: 'hang' },
@@ -125,7 +125,7 @@ export const RECIPES = [
 export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
   ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country: climb a big pine, hemlock or spruce at its trunk, or stand up on open high ground; look about, and what you look at goes on your map. Q again to come down'],
-  ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses; cast a line, strike when the cork goes under, then hold to bring the fish in and let go when it runs'],
+  ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses (then the wheel changes their power, right-click sights a thing onto your map, Shift steadies them); cast a line, strike when the cork goes under, then hold to bring the fish in and let go when it runs'],
   ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map'],
   ['Z / X', 'eat / drink'], ['ESC', 'pause, and again to resume'], ['F4', 'debug inspector'],
 ];
