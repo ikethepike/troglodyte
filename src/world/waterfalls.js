@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { W, riseOf, riseK, groundAt, floodAt } from './worldgen.js';
 import { G } from '../render/materials.js';
-import { mulberry32 } from '../util/noise.js';
+import { mulberry32, clamp } from '../util/noise.js';
 
 const VEIL_V = /* glsl */`
 // aKt / aKb: the stage-rise coefficients of the creek at the lip and of the pool below (worldgen riseK);
@@ -39,10 +39,13 @@ void main(){
   float ex = x + (vn(vec2(y * 5.0 + uTime * sp * 0.7, x * 2.0)) - 0.5) * 0.16;
   float edge = smoothstep(0.0, 0.2, ex) * smoothstep(1.0, 0.8, ex);
   // the foot dissolves into the churn
-  float foot = smoothstep(0.0, 0.14, y + (vn(vec2(x * 9.0, uTime * 3.0)) - 0.5) * 0.08);
+  float foot = smoothstep(-0.02, 0.035, y + (vn(vec2(x * 9.0, uTime * 3.0)) - 0.5) * 0.05);
   float thin = mix(0.32, 0.6, y) - uFlow * 0.15;
-  if (body * edge * foot < thin) discard;
-  vec3 c = mix(vec3(0.62, 0.66, 0.68), vec3(1.0, 0.99, 0.95), smoothstep(thin, thin + 0.35, body));
+  // (the body of it is water from side to side, however little is coming over: only its edges and its foot fray)
+  float core = smoothstep(0.02, 0.3, edge) * smoothstep(0.1, 0.5, foot);
+  if (body * edge * foot < thin && core < 0.55 + (s2 - 0.5) * 0.5) discard;
+  vec3 c = mix(vec3(0.4, 0.45, 0.47), vec3(0.62, 0.66, 0.68), smoothstep(thin - 0.3, thin, body * edge)); // between the ropes the sheet is thinner, and darker with the rock behind it
+  c = mix(c, vec3(1.0, 0.99, 0.95), smoothstep(thin, thin + 0.35, body));
   // short flecks racing down the ropes, so the water is seen to fall (the ropes alone are too smooth along
   // their length to show it)
   c *= mix(1.0, 0.58 + 0.55 * vn(vec2(x * 30.0, y * 14.0 + uTime * sp * 6.0)), 1.0 - uFrozen);
@@ -68,7 +71,7 @@ void main(){
   if (uFrozen > 0.5) discard; // (under the ice)
   vec2 d = vUv - 0.5; float r = length(d) * 2.0;
   float n = vn(vW.xz * 1.7 + vec2(uTime * 0.9, -uTime * 0.6)) * 0.6 + vn(vW.xz * 4.0 - uTime * 1.3) * 0.4;
-  if (n < r * 0.75 + 0.18) discard;
+  if (n < r * 0.8 + 0.02) discard;
   gl_FragColor = vec4(vec3(0.95, 0.95, 0.9) * (0.75 + n * 0.3) * min(1.0, litBy(vW)), 1.0);
 }`;
 const SPRAY_V = /* glsl */`
@@ -104,6 +107,7 @@ export function buildWaterfalls(game) {
     const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     const px = -dz, pz = dx; // across the creek
     const drop = f.top - f.bottom, hw = Math.max(0.35, f.w * 0.95);
+    const thick = Math.min(hw * 0.45, 0.1 + drop * 0.045); // (how far the middle of the sheet stands out: a wide low dam's hardly does)
     const reach = Math.min(1.6, 0.25 + f.w * 0.35) + drop * 0.04;
     // the veil: leaves the lip nearly flat and curves down (a free-falling sheet)
     const S = 10, pos = [], uv = [], idx = [], kt = [], kb = [], ao = [], [KT, KB, poolP, lipP] = kAt(f);
@@ -124,7 +128,8 @@ export function buildWaterfalls(game) {
       const t = i / S, off = offs[i], y = f.top + 0.05 - t * (drop + 0.2);
       for (let j = 0; j <= 4; j++) {
         const v = j / 4, a = (v - 0.5) * 2 * hw * (1 + t * 0.25);
-        pos.push(f.x + dx * off + px * a, y, f.z + dz * off + pz * a);
+        const o = off + (1 - Math.abs(v - 0.5) * 2) * (2 - (1 - Math.abs(v - 0.5) * 2)) * thick * Math.min(1, t * 5); // (thick in the middle: seen from the side it is not a sheet of paper)
+        pos.push(f.x + dx * o + px * a, y, f.z + dz * o + pz * a);
         uv.push(v, 1 - t); kt.push(...KT); kb.push(...KB); ao.push(px * (v * 2 - 1), 0, pz * (v * 2 - 1));
       }
     }
@@ -140,12 +145,13 @@ export function buildWaterfalls(game) {
     // plunge pool: churning foam where the water lands
     const bx = f.x + dx * (offs[S] + 0.2), bz = f.z + dz * (offs[S] + 0.2);
     const pr = hw * 1.5 + 1.2;
-    const fg = new THREE.PlaneGeometry(pr * 2, pr * 2); fg.rotateX(-Math.PI / 2); fg.translate(bx, f.bottom + 0.06, bz);
+    const fg = new THREE.PlaneGeometry(pr * 2, pr * 2, 12, 12); fg.rotateX(-Math.PI / 2); fg.translate(bx, f.bottom + 0.06, bz);
+    { const q = fg.attributes.position, up = Math.min(0.5, drop * 0.06); for (let k = 0; k < q.count; k++) { const e = Math.max(0, 1 - Math.hypot(q.getX(k) - bx, q.getZ(k) - bz) / pr); q.setY(k, q.getY(k) + e * e * up); } } // (heaped up where it lands, by how far it came)
     fg.setAttribute('aKb', new THREE.Float32BufferAttribute(new Array(fg.attributes.position.count).fill(KB).flat(), 3));
     fg.setAttribute('aDev', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count * 2), 2));
     const foam = new THREE.Mesh(fg, foamMat);
     scene.add(foam);
-    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, reach, pr, dx, dz, pool: poolP, lip: lipP, dev: [0, 0], blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
+    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, thick, reach, pr, dx, dz, pool: poolP, lip: lipP, dev: [0, 0], offs, blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
     if (f.dam) {
       // a dam's spillway: the structure itself is built with the dam (landmarks.js)
       const N = 120, sg = new THREE.BufferGeometry(), seed = new Float32Array(N * 4);
@@ -180,6 +186,17 @@ export function tellFalls(F) {
     const d = [R.lip, R.pool].map((p) => (p ? riseOf(p) - riseK(p.kf || 0, p.ks || 0, p.kd || 0) : 0)); if (Math.abs(d[0] - R.dev[0]) + Math.abs(d[1] - R.dev[1]) < 0.002) continue;
     R.dev = d; for (const m of [R.veil, R.foam]) { const at = m.geometry.attributes.aDev, a = at.array; for (let i = 0; i < a.length; i += 2) { a[i] = d[0]; a[i + 1] = d[1]; } at.needsUpdate = true; }
   }
+}
+// under the falling water of one of them: which, and the side of it you are on (1 out in front, -1 behind); else null
+export function underFall(F, x, y, z) {
+  if (!F || F.veilU.uFrozen.value > 0.5) return null;
+  for (const R of F.list) {
+    if (R.dry || R.drop < 2 || Math.abs(R.x - x) > 12 || Math.abs(R.z - z) > 12) continue;
+    const f = R.f, ex = x - f.x, ez = z - f.z, u = ex * R.dx + ez * R.dz, v = -ex * R.dz + ez * R.dx, t = clamp((f.top - y - 1.5) / (R.drop + 0.2), 0, 1); if (y > f.top - Math.min(2.5, R.drop * 0.5) || y < f.bottom - 3) continue; // (not on the lip of it: there it only takes you over)
+    const i = t * 10, a = Math.min(9, Math.floor(i)), o = R.offs[a] + (R.offs[a + 1] - R.offs[a]) * (i - a) + R.thick * 0.5; // (at your head)
+    if (Math.abs(v) < R.hw * (1 + t * 0.25) + 0.25 && Math.abs(u - o) < R.thick * 0.6 + 0.55) return { R, side: u < o - R.thick * 0.6 - 0.2 ? -1 : 1 };
+  }
+  return null;
 }
 // one with nothing going over it any more (the company's dam gone: jams.js), or with it again
 export function dryFall(R, dry) { if (!!R.dry === dry) return; R.dry = dry; R.veil.visible = R.foam.visible = !dry; if (dry) R.spray.visible = false; }

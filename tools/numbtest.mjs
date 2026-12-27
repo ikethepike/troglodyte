@@ -1,0 +1,22 @@
+// tools/numbtest.mjs — cold hands (src/game/numb.js), the numbers alone: no browser, a second to run.
+import { handsWant, stepNumb, fumble, CLUMSY, DEAD } from '../src/game/numb.js';
+let bad = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
+const at = (o) => handsWant({ T: 10, wind: 0.4, wet: 0, swimming: false, warmth: 85, fireHeat: 0, shelter: 0, sun: 0, gloves: false, running: false, flame: false, tucked: false, ...o });
+const f = (v) => v.toFixed(2);
+const say = (what, v, lo, hi) => ok(v >= lo && v <= hi, `${what}: ${f(v)} (${lo}..${hi})`);
+say('a dry autumn day, 10°C', at({}), 0, 0.1);
+say('summer rain, soaked, 18°C', at({ T: 18, wet: 0.8 }), 0, 0.15);
+say('a dry night, 3°C', at({ T: 3 }), 0, CLUMSY);
+say('soaked and windy, 5°C', at({ T: 5, wet: 0.8, wind: 1.2, warmth: 70 }), DEAD, 1);
+say('a winter day, 0°C, bare hands', at({ T: 0 }), CLUMSY, DEAD);
+say('the same in dry gloves', at({ T: 0, gloves: true }), 0, 0.1);
+say('a winter night, -8°C, bare hands', at({ T: -8 }), DEAD, 1);
+say('the same by a fire', at({ T: -8, fireHeat: 0.7 }), 0, 0.05);
+ok(at({ T: -2, gloves: true, wet: 0.9 }) > at({ T: -2, gloves: true }) + 0.4, 'wet gloves are poor gloves');
+ok(at({ T: 0, tucked: true }) < CLUMSY, 'tucked under your arms, they come back without a fire');
+const run = (n, o, secs) => { const s = { fireHeat: 0, ...o }, w = at(o); for (let t = 0; t < secs; t += 0.1) n = stepNumb(n, w, s, 0.1); return n; };
+ok(run(0, { T: -8 }, 20) < CLUMSY && run(0, { T: -8 }, 120) > CLUMSY, 'they take a minute or so to go');
+ok(run(1, { T: -8, fireHeat: 0.7 }, 30) < CLUMSY, 'and half a minute at a fire to come back');
+ok(Math.abs(run(0, { T: 0 }, 60) - (() => { let n = 0; for (let t = 0; t < 60; t += 4) n = stepNumb(n, at({ T: 0 }), { fireHeat: 0 }, 4); return n; })()) < 0.01, 'the same in big steps (asleep) as in small');
+ok(fumble(0.3) === 0 && fumble(DEAD) > 0.2 && fumble(1) < 0.5, `matches dropped: ${f(fumble(0.3))} stiff, ${f(fumble(DEAD))} numb, ${f(fumble(1))} at the worst`);
+console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

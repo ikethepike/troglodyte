@@ -25,7 +25,9 @@ const carried = (x, z, h, r) => { const k = kindAt(x, z, h + 6 + r * 80); return
 // A ledge is still part of the hill: it stands square to the joints, which run with the folds and across them. Its three
 // colours are not colours but where it is in the rock (materials.js bedrock draws it from that)
 const jointed = (r) => -STRATA.strike + Math.floor(r * 4) * Math.PI / 2 + ((r * 4) % 1 - 0.5) * 0.22;
-const ledge = (B, x, y, z, r, sx, sy, sz, h) => { const c = STRATA.contact(x, z, h); B.outcrop.push(x, y, z, jointed(r), sx, sy, sz, 0, 0, STRATA.fold(x, z), c, c > 0 ? STRATA.mudAt(x, z) : STRATA.coreAt(x, z, h)); };
+// (would a rock so far across stand in the water coming down at a waterfall? The fall has long since had it away)
+const inFall = (x, z, r) => (WORLD.plunges || []).some((P) => { const dx = x - P.lx, dz = z - P.lz, u = dx * P.dx + dz * P.dz, v = Math.abs(dz * P.dx - dx * P.dz); return u > -r && u < P.land + 2 + r && v < P.w + 0.6 + r; });
+const ledge = (B, x, y, z, r, sx, sy, sz, h) => { if (inFall(x, z, sx * 2.2)) return; const c = STRATA.contact(x, z, h); B.outcrop.push(x, y, z, jointed(r), sx, sy, sz, 0, 0, STRATA.fold(x, z), c, c > 0 ? STRATA.mudAt(x, z) : STRATA.coreAt(x, z, h)); };
 // (moss greens a round boulder by its tint: it has the one model)
 const greened = (tc, mossy) => (mossy ? [tc[0] * 0.72, tc[1] * 0.88, tc[2] * 0.6] : tc);
 function terrainColor(x, z, nx, ny, nz, inf, out) {

@@ -26,7 +26,7 @@ const r = await page.evaluate(async () => {
   // (the ground and the water there made first: the frame loop is held)
   for (let i = 0; i < 120 && !(i > 5 && game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0); i++) { game.chunks.update(P.pos.x, P.pos.z); await new Promise((k) => setTimeout(k, 150)); }
   // the picture: with the camera over one, does drawing it change the picture? (everything else as it is)
-  out.drawn = 0; for (const f0 of S.fish.filter((f) => f.st === 'hold' && f.dep > 0.15 && !f.lake).slice(0, 5)) { // (a limb may hang over one)
+  out.drawn = 0; for (const f0 of S.fish.filter((f) => f.st === 'hold' && f.dep > 0.15 && !f.lake)) { // (the whole shoal: a limb hangs over most of them)
     game.camera.position.set(f0.x + 0.5, f0.lv + 1.6, f0.z + 0.5); game.camera.lookAt(f0.x, f0.y, f0.z); game.camera.updateMatrixWorld(true);
     const n = 160, T = game.post.rt.clone(); T.setSize(n, n); const px = (vis) => { S.mesh.visible = S.line.visible = vis; const r = game.renderer; r.setRenderTarget(T); r.clear(); r.render(game.scene, game.camera); const b = T.texture.type === 1016 ? new Uint16Array(n * n * 4) : T.texture.type === 1015 ? new Float32Array(n * n * 4) : new Uint8Array(n * n * 4); r.readRenderTargetPixels(T, 0, 0, n, n, b); r.setRenderTarget(null); return b; };
     try { px(true); const a = px(true), b = px(false); let d = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1]) d++; out.drawn = Math.max(out.drawn, d); } catch (e) { out.drawn = 'x ' + e.message; } S.mesh.visible = S.line.visible = true;
