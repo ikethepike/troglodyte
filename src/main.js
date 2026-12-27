@@ -15,7 +15,7 @@ import { RoomSmoke } from './render/roomsmoke.js';
 import { Weathering } from './game/weathering.js';
 import * as OBB from './world/structure/obb.js';
 const { segObb } = OBB;
-import { InkPost, MASK_LAYER } from './render/post.js';
+import { InkPost, MASK_LAYER, MASKED } from './render/post.js';
 import { Environment, DAY_SECONDS } from './render/environment.js';
 import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
@@ -47,6 +47,7 @@ import { Ecology } from './game/ecology.js';
 import { Birds } from './game/birds.js';
 import { Snakes } from './game/snakes.js';
 import { Aftermath } from './world/aftermath.js';
+import { LimbCuts } from './world/limbcut.js';
 import { Slides } from './game/slides.js';
 import { Hunters } from './game/hunters.js';
 import { Train } from './game/train.js';
@@ -176,6 +177,7 @@ class Game {
     this.fauna = new Fauna(this);
     this.train = new Train(this); // the railroad, on its timetable (game/train.js)
     this.hunters = new Hunters(this); // the bobcat, the fox, the horned owl (game/hunters.js)
+    this.limbCuts = new LimbCuts(this);
     this.aftermath = new Aftermath(this);
     this.structures = new Structures(this); // every building, member by member (world/structure/structure.js)
     this.debris = new Debris(this);         // what falls out of them (game/debris.js)
@@ -1480,7 +1482,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), scour: this.loose.toJSON(), jams: this.jams.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), lopped: this.limbCuts.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), scour: this.loose.toJSON(), jams: this.jams.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
@@ -1529,7 +1531,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
+    this.limbCuts.fromJSON(d.lopped); this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
@@ -1652,7 +1654,7 @@ class Game {
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     this.scene.remove(g);
-    for (const m of g.children) if (m.isInstancedMesh) m.dispose();
+    for (const m of g.children) if (m.isInstancedMesh) { MASKED.delete(m); m.dispose(); }
   }
 
   updateTitle(dt) {
@@ -1749,7 +1751,7 @@ class Game {
     this.birds.update(dt);
     this.snakes.update(dt);
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
-    this.aftermath.update(dt); this.poles?.update(dt);
+    this.limbCuts.update(dt); this.aftermath.update(dt); this.poles?.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt);
     this.structures.update(dt); this.overgrowth.update();
     this.collapse.update(dt);

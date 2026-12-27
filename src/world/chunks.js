@@ -6,6 +6,7 @@ import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
 import { FloraPool } from './florapool.js';
 import { Impostors } from '../render/impostors.js';
+import { MASKED } from '../render/post.js';
 import { TREES, UNDER, GROUND, ROCKS, PICKUPS, RESIN, MAT_OF, SEASONAL, BIRCH } from './floraDefs.js';
 import { FORAGE } from './floraDefs.js';
 // forage you reach up for rather than stoop to (how far above its root the hand goes); 0 for the rest
@@ -114,7 +115,7 @@ export class ChunkManager {
       m.frustumCulled = false;
       // (what throws a shadow is drawn into the map too, as the pool's casters are)
       if (DEPTH[mat.userData.depth]) { m.castShadow = true; m.customDepthMaterial = DEPTH[mat.userData.depth]; }
-      g.add(m);
+      g.add(m); if (mat.userData.mask) MASKED.set(m, { mat: mat.userData.mask });
       // (and once with no colour of its own, which is how the pool's casters go into the map, and another program: else
       // the first cane or cattail to throw a shadow stops you, if none stood where you began)
       if (m.castShadow && !plain && !cast.has(mat)) { cast.add(mat); one(geo, mat, true); }
@@ -242,6 +243,7 @@ export class ChunkManager {
     this.rockColliders(c, d);
     c.state = 'ready';
     this.applyBurns(c);
+    this.game.limbCuts?.applyChunk(c); // (limbs lopped off standing trees: limbcut.js)
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
     this.game.blowdown?.applyChunk(c); // (the stands a storm laid over: blowdown.js)
     this.game.beavers?.applyChunk(c); // (the trees the beavers have had: beavers.js)
@@ -376,7 +378,7 @@ export class ChunkManager {
         const o = i * 16;
         if (m[o + 15] === 0) continue; // (gone: blown down)
         const sc = Math.hypot(m[o], m[o + 2]);
-        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: L, mat: m, mo: o, cap: null, t, tint: it.c,
+        const col = { x: m[o + 12], z: m[o + 14], r: F.reach[t] * sc + 0.3, kind: 2, limbs: this.game.limbCuts?.caps(c, t, i, L) || L, mat: m, mo: o, cap: null, t, tint: it.c,
           climb: CLIMB.has(t) && sc > 0.75, h: F.dims[t].h * m[o + 5] };
         game.colliders.insert(col);
         c.limbCols.push(col);

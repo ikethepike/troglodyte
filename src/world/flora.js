@@ -195,6 +195,7 @@ export function makeLeafAtlas() {
 // ------------------------------------------------------------------ building blocks
 const UP = new THREE.Vector3(0, 1, 0);
 const tmpQ = new THREE.Quaternion();
+let WOOD = null; // and every limb, however thin, for the hatchet: { b, from, to: which of the capsules in LIMBS are its }
 let LIMBS = null; // when set, every limb thick enough to block a person is recorded here
 
 function remapUV(g, reg, su = 1, sv = 1) {
@@ -487,9 +488,15 @@ const mergeTree = (P) => merge(P.map((g) => (g.attributes.aLimb1 ? g : onLimb(g)
 // what a limb stops: capsules along it, as far out as it is thick enough to feel (every other length: the bends are slight)
 function collide(b) {
   if (!LIMBS) return;
+  const W = { b, from: LIMBS.length / 7 }; WOOD.push(W); capsules(b); W.to = LIMBS.length / 7;
+}
+function capsules(b) {
   const n = b.pts.length;
   for (let i = 0; i < n - 1;) { const j = Math.min(n - 1, i + 2), p = b.pts[i], q = b.pts[j]; if (b.radii[i] < 0.05) break; LIMBS.push(p.x, p.y, p.z, q.x, q.y, q.z, (b.radii[i] + b.radii[j]) / 2); i = j; }
 }
+// what a limb is called: the joint it hangs from, as the graphics card has it (pack, below). A branch goes by its own and by its limb's
+const jointName = (p) => [p.x, p.y, p.z].map((v) => Math.round(Math.min(1, Math.max(-1, Math.fround(v / LIMB_SPAN))) * 32767) || 0).join(',');
+const namesOf = (b) => (b.p2 === b.p1 ? [jointName(b.p1)] : [jointName(b.p2), jointName(b.p1)]);
 // the bole's own foot: it spreads into roots, more on some sides than others
 function foot(pts, radii, R, rnd, k = 1) {
   const ph = rnd() * 6.28, m = 3 + Math.floor(rnd() * 3);
@@ -1119,7 +1126,7 @@ function chestnutSnag(seed, lod) {
   for (let i = 0; i < 6; i++) {
     const o = at({ pts: T.pts.slice(T.foot), radii: T.radii.slice(T.foot) }, 0.25 + rnd() * 0.7), b = lay(o.p, o.d, tilt(UP, 0.9 + rnd() * 0.5, i * 2.39996 + rnd()), 0.6 + rnd() * 2.2, 0.13, 0.045, 3, conSp(0.02, 0.45), rnd, o.r);
     if (lod && i > 2) continue;
-    collide(b); const [q, u] = thin(b, 2); P.push(tube(lod ? q : b.pts, lod ? u : b.radii, lod ? 3 : 5, C, REG.bark, 0.12));
+    collide(b); const [q, u] = thin(b, 2); hang(b, null, 0); P.push(onLimb(tube(lod ? q : b.pts, lod ? u : b.radii, lod ? 3 : 5, C, REG.bark, 0.12), b)); // (too stiff to stir)
   }
   const e = T.pts[T.pts.length - 1]; // the splintered top
   for (let k = 0; k < (lod ? 1 : 5); k++) { const a = k * 1.3; P.push(tube([new THREE.Vector3(e.x + Math.cos(a) * 0.1, H - 0.25, e.z + Math.sin(a) * 0.1), new THREE.Vector3(e.x + Math.cos(a) * 0.16, H + 0.35 + rnd() * 0.9, e.z + Math.sin(a) * 0.16)], [0.09, 0.01], 3, [0.72, 0.68, 0.6])); }
@@ -1391,11 +1398,13 @@ const CONIFER = { hemlock, whitepine: whitePine, pitchpine: pitchPine, spruce };
 const SEEDS = { hemlock: 21, whitepine: 33, pitchpine: 45, spruce: 53, poplar: 1102, oak: 1051, maple: 1085, beech: 1093, birch: 1085, sycamore: 1136 };
 
 export function buildFlora() {
-  const lod0 = {}, lod1 = {}, bare0 = {}, bare1 = {}, limbs = {};
+  const lod0 = {}, lod1 = {}, bare0 = {}, bare1 = {}, limbs = {}, limbNames = {}, wood = {};
   const grown = (type, fn) => {
-    LIMBS = [];
+    LIMBS = []; WOOD = [];
     lod0[type] = fn(false);
     limbs[type] = new Float32Array(LIMBS);
+    // (the names of the limb each capsule belongs to, none for the bole; and each limb's line, for the hatchet)
+    limbNames[type] = []; wood[type] = WOOD.map(({ b, from, to }) => { const names = namesOf(b); for (let k = from; k < to; k++) limbNames[type][k] = names; return { names, pts: b.pts, radii: b.radii }; });
     LIMBS = null;
     lod1[type] = fn(true);
   };
@@ -1476,5 +1485,5 @@ export function buildFlora() {
   for (const set of [near, lod1, bare0, bare1]) for (const k in set) if ((MAT_OF[k] === 'tree' || MAT_OF[k] === 'young') && !set[k].attributes.aLimb1) onLimb(set[k]);
   weld(near); weld(lod1); weld(bare0); weld(bare1);
   for (const set of [near, lod1, bare0, bare1]) for (const k in set) pack(set[k]);
-  return { near, lod1, dims, bare0, bare1, limbs, reach };
+  return { near, lod1, dims, bare0, bare1, limbs, limbNames, wood, reach };
 }

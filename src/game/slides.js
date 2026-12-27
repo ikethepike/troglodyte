@@ -279,7 +279,7 @@ export class Slides {
         const x = m[o + 12], z = m[o + 14];
         if (!inBox(x, z) || !goes(x, z, tree)) continue;
         if (tree && E.trees.length < 28) {
-          const geo = winter && F.bare0[t] ? F.bare0[t] : F.near[t];
+          const geo = g.limbCuts.geo(c, t, o / 16, winter);
           if (geo) {
             const mesh = new THREE.InstancedMesh(geo, MATS[MAT_OF[t]] || MATS.tree, 1);
             mesh.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(16), 16);
