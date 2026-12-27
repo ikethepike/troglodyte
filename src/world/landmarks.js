@@ -1776,6 +1776,7 @@ export function buildLandmarks(game) {
     if (before) game.siteParts.set(s, partsAdded(game, before));
     AGE = null;
   }
+  game.poles.power(); // (last: the poles before it keep their numbers in old saves)
   game.poles.finish();
   { const t0 = performance.now(); ageAll(game); game.ageMs = performance.now() - t0; game.landmarkMs = performance.now() - tL; }
 }

@@ -486,6 +486,13 @@ The way out is a real line, not a prop at the depot. It runs from map edge to ma
 - **The flag stop is levelled to the line.** The depot (`world/structure/depot.js`) stands on whichever side of the track is clear of the river, and faces the track: a stone plinth, a brown wainscot under buff board-and-batten, sash windows, the operator's bay looking up and down the line, one roof run out on bowed brackets over a plank platform, and the station name on boards at both gables and on the platform. It is framed like the houses and you can go in: a waiting room with its stove and ticket window, the agent's office, the freight room. With it are the train-order signal, a bench, a baggage cart, milk cans and freight, a staved and hooped water tank with its spout on a braced tower, and the town's frame houses.
 - The map shows the line.
 
+### The power line (`ruinsites.js` placePower, `world/linepoles.js`)
+
+Where there is a company dam there is a power line: the big one, that came through past the foot of the dam and put its little powerhouse out of work. It runs from one edge of the map to another on tall poles with three wires and brown porcelain, down a strip kept cut through the woods, and it hums. It is live; the telegraph and the camp's telephone never carried enough to light a leaf.
+- **Bring a pole down** (cut it; or a gale takes one, or a tree falls across the wires) and what comes of it is up to the ground. **Wet**, the wires earth: a bang, another, and the breaker opens and the line is dead for good. **Dry**, too little goes to ground to trip anything: they lie arcing for one to two and a half hours by the clock, till somebody throws the switch, and light whatever will burn (`wildfire.js` decides that, as for any spark).
+- **Keep back.** Within a few metres of where a wire touches, the ground is live under your boots; touching one takes nearly all the health you have. There is a warning first.
+- `tools/powertest.mjs` does all of it, on both kinds of ground (`SEED=` a world with a dam: 3, 16, 24 to 26, 28, 29, 33).
+
 ### Road bridges (`terrainGen.js` roads, `worldgen.js` bridgeAt, `landmarks.js` buildRoadBridges)
 
 Wagon roads ford the small creeks at a riffle. The bigger ones, and some of the small, the county bridged. A road may now cross a creek up to about 22 m wide where it would build a bridge; the big river is still crossed only at its fords.
