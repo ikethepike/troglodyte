@@ -10,6 +10,7 @@
 // from those, the same each time (which trees went over, which snapped, which stood).
 import { W, GRID, CELL, HALF, CHUNK, groundAt, forestDensity, cellIndex } from '../world/worldgen.js';
 import { TREES } from '../world/floraDefs.js';
+import { rockTop, solidOf, fileTop } from '../world/rocktops.js';
 import { settle } from '../world/settle.js';
 import { clamp, smoothstep, mulberry32 } from '../util/noise.js';
 import { unstand } from '../world/aftermath.js';
@@ -22,6 +23,7 @@ const LYING = 26;            // whole trees drawn lying in a chunk, at most (the
 export class Blowdown {
   constructor(game) {
     this.game = game;
+    this.solid = {};                                // (what of each model is solid: rocktops.js)
     this.patches = [];                              // { x, z, fx, fz, a, b, day, s }: centre, way it fell, half length and width, seed
     this.down = new Float32Array(GRID * GRID);      // how much lies on each 8 m cell (0..1)
     this.day = new Float32Array(GRID * GRID);       // and when it came down
@@ -160,7 +162,8 @@ export class Blowdown {
         m.set([cs * s, 0, -sn * s, 0, 0, s, 0, 0, sn * s, 0, cs * s, 0, x, y, z, 1], o);
         col.set([0.95 * k, 0.9 * k, 0.85 * k], (n0 + q) * 3);
         const S = settle(bk, t, n0 + q, groundAt) || { dy: 0, kx: 0 };
-        const put = (r, lx, top, extra = {}) => { const py = y + S.dy + (S.kx || 0) * lx, O = { x: x + cs * lx * s, z: z - sn * lx * s, r, kind: 0, y0: py - 1, y1: py + top, nat: true, ...extra }; g.colliders.insert(O); c.colliders.push(O); };
+        c.caps ||= []; fileTop(g, rockTop(this.solid[t] ||= solidOf(g.chunks.flora.near[t]), m, o, groundAt, true), c.caps); // (what you stand on, and are stopped by)
+        const put = (r, lx, top, extra = {}) => { const py = y + S.dy + (S.kx || 0) * lx, O = { x: x + cs * lx * s, z: z - sn * lx * s, r, kind: 0, y0: py - 1, y1: py + top, nat: true, topped: true, ...extra }; g.colliders.insert(O); c.colliders.push(O); };
         if (t === 'windthrow') { put(1.5 * s, 0, 2.6 * s); for (let lx = 1.6; lx < 11; lx += 1.1) put(0.45 * s, lx, 0.5 + 0.45 * s); { const O = { x: x + cs * 9 * s, z: z - sn * 9 * s, r: 2.6 * s, kind: 1, slowAmt: 0.45, nat: true }; g.colliders.insert(O); c.colliders.push(O); } } // (and the tops, to push through)
         else if (t === 'log') for (const lx of [-1.6, -0.5, 0.5, 1.6]) put(0.4 * s, lx, 0.15 + 0.36 * s);
         else put(0.5 * s, 0, 0.7 * s);

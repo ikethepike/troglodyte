@@ -1030,7 +1030,7 @@ function windthrow(lite = false) { // (lite: the same tree from some way off, wo
     const x = 4 + i * 1.8, a = rnd() * 6.28;
     P.push(limb(new THREE.Vector3(x, 0.75 - x * 0.03, 0.1), new THREE.Vector3(x + 0.6, 0.75 + Math.sin(a) * 0.9 + 0.5, Math.cos(a) * 1.1), 0.08, 0.04, lite ? 3 : 4, BARK));
   }
-  const g = merge(P, false);
+  const g = merge(P, false); g.userData.solid = [P[0], P[1]].reduce((n, q) => n + (q.index || q.attributes.position).count / 3, 0); // (its first so many triangles: rocktops.js solidOf)
   mossify(g, 0.75, [0.26, 0.31, 0.13], 19);
   return g;
 }

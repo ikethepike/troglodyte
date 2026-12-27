@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { groundAt, waterNear } from '../world/worldgen.js';
 import { boxCollider } from '../util/spatial.js';
+import { rockTop, fileTop } from '../world/rocktops.js';
 import { merge } from '../world/geometries.js';
 import { MATS as SMATS, STANDING, compact } from '../world/structure/structure.js';
 import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../world/structure/obb.js';
@@ -13,6 +14,7 @@ import { obbCorners, segObb, obbContainsXZ, obbTouch, obbOfGeometry } from '../w
 // the corners and a lot of friction make wreckage that settles the way wreckage does. At rest the pieces of
 // one building are merged into its wreck, and the big ones lie in your way (low ones you step over).
 const MAXLIVE = 90, G = 9.8;
+const BOX = [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3], ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _r = new THREE.Vector3(), _n = new THREE.Vector3(), _c = [], _a = new THREE.Vector3(), _b = new THREE.Vector3();
 
 export class Debris {
@@ -270,9 +272,16 @@ export class Debris {
     const box = { c: p.pos, u: p.u.map((u) => u.clone().applyQuaternion(p.q)), h: p.h }; obbCorners(box, _c);
     let y1 = -1e9; for (const c of _c) y1 = Math.max(y1, c.y);
     const gy = groundAt(p.pos.x, p.pos.z), L = 2 * Math.max(p.h[0], p.h[1], p.h[2]);
+    // (for you, the piece as it lies: ground to stand on, a side that stops you - world/rocktops.js. A board on edge is
+    // thinner than a cell: it is made as wide as one, never thicker than it is)
+    if (L > 0.8 && y1 - gy > 0.08) {
+      const e = [], cor = []; box.u.forEach((u, k) => e.push(u.clone().multiplyScalar(Math.abs(u.y) < 0.6 ? Math.max(p.h[k], 0.11) : p.h[k])));
+      for (let k = 0; k < 8; k++) { const v = p.pos.clone(); for (let q = 0; q < 3; q++) v.addScaledVector(e[q], k >> q & 1 ? 1 : -1); cor.push(v.x, v.y, v.z); }
+      fileTop(g, rockTop({ p: cor, i: BOX }, ONE, 0, groundAt, true, true), W.tops ||= []);
+    }
     if (L > 1.2 && y1 - gy > 0.55) {
       const ax = box.u[p.h[0] >= p.h[2] ? 0 : 2], yaw = Math.atan2(ax.x, ax.z);
-      const col = boxCollider(p.pos.x, p.pos.z, 0.15, Math.max(0.2, L / 2 - 0.1), -yaw, gy - 1, y1);
+      const col = boxCollider(p.pos.x, p.pos.z, 0.15, Math.max(0.2, L / 2 - 0.1), -yaw, gy - 1, y1); col.topped = true;
       g.colliders.insert(col); (W.cols ||= []).push(col);
     }
   }
