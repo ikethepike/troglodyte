@@ -217,10 +217,11 @@ export function rockBlocked(hash, x, z, y, r, out = null, STEP = 0.5, ANKLE = 0.
 }
 // The top of a thing that has only a collider (a wall burnt down to the knee, a stump's post, a kerb) at (x, z), within a
 // step of feet at y, or -Infinity: what you come down on is something to stand on, never something to fall into.
+// (not what grows: nobody stands on a laurel; stand: but a stump is)
 export function solidTopAt(hash, x, z, y, STEP = 0.5) {
   let best = -Infinity;
   hash.query(x, z, 0, (c) => {
-    if (c.kind === 1 || c.kind === 2 || c.topped || c.under || c.y1 === undefined || c.y1 > y + STEP || c.y1 <= best) return;
+    if (c.kind === 1 || c.kind === 2 || c.topped || c.under || c.nat && !c.stand || c.y1 === undefined || c.y1 > y + STEP || c.y1 <= best) return;
     const dx = x - c.x, dz = z - c.z;
     if (c.box ? Math.abs(dx * c.ca + dz * c.sa) <= c.hx && Math.abs(-dx * c.sa + dz * c.ca) <= c.hz : dx * dx + dz * dz <= c.r * c.r) best = c.y1;
   });

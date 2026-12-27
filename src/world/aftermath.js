@@ -263,7 +263,7 @@ export class Aftermath {
       const [hy, dx, dz, face, back] = ev.hew || [0.6, ev.fx, ev.fz, 0.45, 0.45], K = new TreeCut(g.scene, geo, mat, orig, col, ev.y + hy, ev.cut, DEAD.has(ev.t));
       if (K.ok) {
         K.cut({ dx, dz, face, back }, true); L.cut = K; L.mesh = K.log; L.toward = dx * ev.fx + dz * ev.fz > 0 ? K.uF : -K.uB;
-        L.foot = { x: K.x, z: K.z, r: K.r, kind: 0, y0: ev.y - 1, y1: K.y, nat: true }; g.colliders.insert(L.foot);
+        L.foot = { x: K.x, z: K.z, r: K.r, kind: 0, y0: ev.y - 1, y1: K.y, nat: true, stand: true }; g.colliders.insert(L.foot);
       }
     }
     if (!L.cut) { L.mesh = mk(geo, mat, col); L.plate = mk(F.near.rootplate, MATS.static, [1, 1, 1]); L.plate.castShadow = L.plate.receiveShadow = L.mesh.castShadow = L.mesh.receiveShadow = true; L.mesh.customDepthMaterial = DEPTH[L.mesh.material.userData.depth]; L.plate.customDepthMaterial = DEPTH.static; // (roots to its thickness, world/roots.js)

@@ -34,7 +34,8 @@ const one = async (seed) => {
       const V3 = P.pos.constructor, Q4 = g.camera.quaternion.constructor;
       for (let k = 0; k < 4; k++) { const x = S0.x + (rnd() - 0.5) * 50, z = S0.z + (rnd() - 0.5) * 50, a = rnd() * 3.14, h = [1.6, k % 2 ? 0.15 : 0.32, k % 2 ? 0.12 : 0.03]; if (WG.waterAt(x, z)) continue;
         const u = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)], q = new Q4().setFromAxisAngle(new V3(0, 1, 0), -a), geo = new (F.near.log.constructor)(); const mesh = new g.scene.constructor(); mesh.geometry = geo;
-        g.debris.rest({ mesh, pos: new V3(x, gA(x, z) + h[1] + 0.3, z), q, u, h, mat: null, m: null, g: geo, S: null }); extra.push({ t: 'timber', x, z, ax: Math.cos(a), az: Math.sin(a), R: 0.3 }); }
+        // (the last: two boards come down as one body)
+        g.debris.rest({ mesh, pos: new V3(x, gA(x, z) + h[1] + 0.3, z), q, u, h, mat: null, m: null, g: geo, S: null, ...(k === 3 && { h: [1.6, 0.6, 1.6], oc: new V3(), cluster: [-0.8, 0.8].map((o) => ({ obb: { c: new V3(0, 0, o), u, h } })) }) }); extra.push({ t: 'timber', x, z, ax: Math.cos(a), az: Math.sin(a), R: 0.3 }); }
       const all = {}; for (const c of g.chunks.chunks.values()) for (const t of ['log', 'windthrow', 'tornlog', 'stump', 'oldstump', 'rock', 'mrock', 'slabrock', 'roundrock']) { const it = c.data?.inst?.[t]; if (!it) continue;
         for (let o = 0; o < it.m.length; o += 16) { const m = it.m; if (!m[o + 15] || Math.hypot(m[o + 12] - S0.x, m[o + 14] - S0.z) > 70) continue; const sc = Math.hypot(m[o], m[o + 2]), l = t === 'windthrow' ? 2 + rnd() * 7 : 0;
           (all[t] ||= []).push({ t, x: m[o + 12] + m[o] * l, z: m[o + 14] + m[o + 2] * l, ax: m[o] / sc, az: m[o + 2] / sc, R: t === 'log' || t === 'windthrow' || t === 'tornlog' ? 0.45 * sc : sc }); } }
