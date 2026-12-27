@@ -154,8 +154,10 @@ export class Nature {
       const cold = 1 - Math.min(1, Math.max(0, ((this.temp ?? 10) - 1) / 6));
       this.breathU.uOn.value = cold * (indoor ? 0.5 : 1);
       this.breath.visible = cold > 0.02;
-      // it is only as bright as the light on it: grey by day, faint under the moon, gold by the torch
-      this.breathU.uLight.value = Math.min(1, Math.max(env.dayFactor, (env.moonLight || 0) * 0.25) + (this.lit ? 0.45 : 0));
+      // it is only as bright as the light on it: grey by day, faint under the moon, a little more by the torch
+      // (in the scene's own light, where a moonlit wood is about a hundredth: much over these and the eye, open to the dark,
+      // sees a lamp hung in front of it)
+      this.breathU.uLight.value = Math.max(env.dayFactor * env.dayFactor * 0.45, (env.moonLight || 0) * 0.06, this.lit ? 0.08 : 0);
       const f = this.breathU.uFwd.value.set(0, 0, -1).applyQuaternion(this.cam.quaternion); f.y = Math.min(f.y, 0.1);
       this.breathU.uMouth.value.copy(this.cam.position).add(new THREE.Vector3(0, -0.12, 0));
     }
