@@ -34,6 +34,7 @@ import { Overgrowth } from './world/overgrowth.js';
 import { Footfall } from './game/footfall.js';
 import { Hatch } from './render/hatch.js';
 import { buildWaterfalls, updateWaterfalls } from './world/waterfalls.js';
+import { RockWakes } from './world/rockwakes.js';
 import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
@@ -259,6 +260,7 @@ class Game {
     this.nav.init();
     { const t0 = performance.now(); this.water = buildWater(this.scene); this.waterMs = performance.now() - t0; }
     this.falls = buildWaterfalls(this);
+    this.wakes = new RockWakes(this); // the water breaking round the rocks in it (world/rockwakes.js)
     buildLandmarks(this);
     {
       // rooms and solid structures (walls, flumes, a mill house): no tree grows through one
@@ -1758,6 +1760,7 @@ class Game {
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
+    this.wakes?.update(dt);
     const px = P.pos.x, pz = P.pos.z;
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.hotbar.angle.late(); this.footfall.update(dt); }
     this.climbswim.update(dt);

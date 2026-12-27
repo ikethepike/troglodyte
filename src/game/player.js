@@ -5,6 +5,7 @@ import { resolveCircle, resolveLimbs, rockBlocked, flankAt } from '../util/spati
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
 import { trailDist } from '../world/worldgen.js';
+import { underFall } from '../world/waterfalls.js';
 import { slickHow, SLICK_TRAIL } from '../world/slick.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 const _out = { px: 0, pz: 0 }; // (rockBlocked's way out)
@@ -246,6 +247,13 @@ export class Player {
         }
         if (dv > 1.1 && !this.pin && (water.speed ?? 0) > 1.3 && Math.random() < dt * 0.6) this.hurt?.(6, 'rapids');
       }
+    }
+
+    // under a waterfall: it comes down on your head and shoulders, wets you to the skin, and shoves you out from under it
+    const veil = !g.fly && !g.inUnder && !g.riding ? underFall(g.falls, this.pos.x, this.pos.y, this.pos.z) : null; this.veil = !!veil;
+    if (veil) {
+      const k = Math.min(1.6, 0.6 + veil.R.f.w * 0.35) * (1 + g.falls.veilU.uFlow.value * 0.6), s = veil.side * k * 4.5 * dt; this.wet = 1; st.stamina = Math.max(0, st.stamina - k * 7 * dt); speed *= 0.55; this.vel.x += veil.R.dx * s; this.vel.z += veil.R.dz * s; if (!this.onGround && !this.swimming) this.vel.y -= 6 * dt;
+      g.shake = Math.max(g.shake || 0, 0.03 * k); if (!this.veilT || g.time - this.veilT > 60) { this.veilT = g.time; g.toast('The fall comes down on your head and shoulders and beats you out from under it.'); }
     }
 
     // your pace goes with the stroke, on through the pull and off in the glide
@@ -503,7 +511,7 @@ export class Player {
       this.fallStartY = Math.max(this.fallStartY, ny);
     }
     if (this.vault) { this.onGround = false; this.fallStartY = null; }
-    if (this.swimming) { this.onGround = false; this.fallStartY = null; }
+    if (this.swimming) { if (this.fallStartY !== null && water) this.plunged(this.fallStartY - water.level, depth); this.onGround = false; this.fallStartY = null; }
     // Stuck: pressing on and going nowhere against something you can't see a way round (not a face: that is
     // the ground's doing and you can see it) puts you at the nearest free spot, and says where (F4)
     const moved = Math.hypot(nx - this.pos.x, nz - this.pos.z);
@@ -746,6 +754,17 @@ export class Player {
     this.hurt((fall - 4.5) * 9, 'fall'); this.game.audio?.thud();
     if (fall > 6 && Math.random() < 0.5) { this.sprain = 1; this.game.toast('You land wrong. Your ankle is sprained — bind it with a bandage.'); }
   }
+  // come down into water over your depth, h metres: it takes a fall better than ground does, the deeper the better, but from
+  // the top of a waterfall you hit it hard and go on down to the bottom
+  plunged(h, depth) {
+    if (h < 2) return; const g = this.game, st = this.stats, k = clamp((depth - 1.3) / 1.7, 0, 1), safe = lerp(4.5, 8, k); this.wet = 1; g.audio?.splash?.(); g.shake = Math.max(g.shake || 0, Math.min(0.5, h * 0.035));
+    const f = underFall(g.falls, this.pos.x, this.pos.y, this.pos.z) || g.falls?.list.find((R) => R.drop > 2 && !R.dry && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6);
+    if (h < safe) { if (f) g.toast('You go over with the water and under in the pool, and come up.'); return; }
+    st.stamina = Math.max(0, st.stamina - 25); g.audio?.thud?.();
+    g.toast(f ? 'You go over the fall with the creek. The pool hits you like a floor, and then you are on the bottom of it.' : 'You hit the water like a floor, and go on down.', true); if (f) g.learn?.('overfall');
+    this.hurt((h - safe) * lerp(9, 4.5, k), 'plunge');
+    if (!this.dead && h > 10 && Math.random() < 0.35) { this.sprain = 1; g.toast('Your ankle found the bottom first. It is sprained: bind it with a bandage.'); }
+  }
   // held all round: hardly a way you could take a short step (a rock you could step up onto is a way)
   pinned(x, z) {
     const g = this.game, y = this.pos.y, U = g.inUnder?.cave, rr = this.radius * 0.95, p0 = !U && g.rockTops ? rockBlocked(g.rockTops, x, z, y, rr) + 0.02 : 0; let open = 0;
@@ -789,7 +808,7 @@ export class Player {
     if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
     if (amount > 3) this.game.moment?.('hurt');
-    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
+    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ plunge: this.game.falls?.list.some((R) => R.drop > 2 && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6) ? 'you went over a waterfall with the creek.' : 'you fell a long way into deep water.', fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
     this.stats.health -= amount;
     this.hurtT = 1;
     this.game.shake = Math.max(this.game.shake || 0, Math.min(0.35, amount * 0.012));

@@ -126,7 +126,7 @@ export function initWorld(data) {
     let dx = f.x2 - f.x, dz = f.z2 - f.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     const drop = f.top - f.bottom, land = Math.min(1.6, 0.25 + f.w * 0.35) + drop * 0.04 + 0.2; // (where the veil lands)
     const R = Math.max(3.2, f.w * 1.4 + 1.6 + drop * 0.12);
-    return { lx: f.x, lz: f.z, dx, dz, x: f.x + dx * (land + R * 0.35), z: f.z + dz * (land + R * 0.35), R, Ra: R + 2.5 + drop * 0.45, D: Math.min(2.6, 0.9 + drop * 0.17), lvl: f.bottom, drop };
+    return { lx: f.x, lz: f.z, w: f.w, land, dx, dz, x: f.x + dx * (land + R * 0.35), z: f.z + dz * (land + R * 0.35), R, Ra: R + 2.5 + drop * 0.45, D: Math.min(2.6, 0.9 + drop * 0.17), lvl: f.bottom, drop };
   });
   W.plunges = plunges;
   mills = (W.dams || []).filter((d) => d.wheel && d.race).map((d) => {
@@ -1176,11 +1176,18 @@ function waterStatic(x, z) {
   const fallSeg = found && W.rivers[r.ri]?.[r.i]?.fall, fallB = fallSeg ? W.rivers[r.ri][r.i + 1] : null;
   o.d = r.d; o.w = r.w; o.lvl = !found ? 1e9 : fallB ? fallB.lvl : r.lvl; o.resp = r.resp; o.slope = r.slope; o.steepV = r.steepV; o.fx = r.fx; o.fz = r.fz; o.ord = r.ord; o.pool = r.pool; o.ri = r.ri; o.ii = r.i; o.bt = fallB ? 1 : r.t;
   o.kf = fallB ? fallB.kf : r.kf; o.ks = fallB ? fallB.ks : r.ks; o.kd = fallB ? fallB.kd : r.kd;
+  o.still = found ? plungeStill(x, z) : 1;
   o.along = found ? (W.rivers[r.ri]?.[r.i]?.along ?? 0) : 0;
   if (o.d < 1.5) { o.hg = height(x, z); o.ovD = SLO.ovD; o.bar = scour.size > 0 && scourAt(x, z) > 0.05; return o; } // (SLO: what sample() just found of a slide's toe here)
   o.h = height(x, z);
   o.spill = spillCands(x, z, o.lvl);
   return o;
+}
+// A plunge pool takes the way off the creek: the same water in a bowl two metres deep hardly moves, for all the steep bed
+// it falls to and runs out over (the share of the reach's own current at a point: a tenth in the bowl, all of it past the rim)
+function plungeStill(x, z) {
+  for (const P of plunges) { const dx = x - P.x, dz = z - P.z, R = P.R + 2; if (Math.abs(dx) < R && Math.abs(dz) < R) { const d = Math.hypot(dx, dz); if (d < R) return 0.1 + 0.9 * smoothstep(P.R * 0.6, R, d); } }
+  return 1;
 }
 // the water at a point (waterStatic's) with the flood F on it
 function waterFrom(o, F) {
@@ -1196,7 +1203,7 @@ function waterFrom(o, F) {
     const hg = o.hg;
     if (o.pool && hg > stage) return null; // the pond's shore
     if ((o.ovD > 0.3 || o.bar) && hg > stage) return null; // (a slide's toe over the channel: dry ground, a dam)
-    return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : currentVel(stage - hg, o.steepV, rise + gush) * (1 + gush * 0.35) };
+    return { level: stage, fx: o.fx, fz: o.fz, speed: sp, w: o.w, ord: o.ord, ice: rIce, ri, i: ii, vel: o.pool ? 0.05 : o.still * currentVel(stage - hg, o.steepV, rise + gush) * (1 + gush * 0.35) };
   }
   const h = o.h;
   const c = spillFrom(o, F);
@@ -1204,7 +1211,7 @@ function waterFrom(o, F) {
   const S = c.s, own = found && S.ri === ri && Math.abs(S.i - ii) <= 6, out = !found || c.stage - lvl > 0.12 || !own || o.d > 6;
   // (the ice is the reach's own: the drawn sheet out here is that reach's, frozen or open with it)
   const cRise = c.stage - c.lvl, cSlope = lerp(S.sa, S.sb, c.t);
-  return { level: c.stage, fx: (S.bx - S.ax) / c.L * 0.3, fz: (S.bz - S.az) / c.L * 0.3, speed: out ? 0.3 : sp, w: c.w, ord: S.ord, ice: ice * iceOf(cSlope, S.resp, cRise), flood: !found || c.stage - lvl > 0.12, ri: S.ri, i: S.i, vel: S.pool ? 0.05 : currentVel(c.stage - h, cSlope, cRise) * (out ? 0.3 : 1) };
+  return { level: c.stage, fx: (S.bx - S.ax) / c.L * 0.3, fz: (S.bz - S.az) / c.L * 0.3, speed: out ? 0.3 : sp, w: c.w, ord: S.ord, ice: ice * iceOf(cSlope, S.resp, cRise), flood: !found || c.stage - lvl > 0.12, ri: S.ri, i: S.i, vel: S.pool ? 0.05 : (o.still ?? 1) * currentVel(c.stage - h, cSlope, cRise) * (out ? 0.3 : 1) };
 }
 // the nearest reach, without copying (read it at once)
 export function riverRaw(x, z) { return riverQuery(x, z); }
