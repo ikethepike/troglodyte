@@ -93,7 +93,7 @@ export class FloodWreck {
     for (const m of S.members) if (m.state === STANDING && (m.mat === 'stone' || m.mat === 'brick')) { m.state = 3; m.stays = true; }
     // what you walked on and sheltered in: gone with it
     S.prepare();
-    for (const L of S.cols || []) if (L.on) { g.colliders.remove(L.col); L.on = false; }
+    for (const L of S.cols || []) if (L.on) { S.uncol(L); L.on = false; }
     for (const L of S.floorL || []) if (L.on) { const i = g.floors.indexOf(L.f); if (i >= 0) g.floors.splice(i, 1); L.on = false; }
     for (const R of S.rooms || []) if (R.on) { R.on = false; const i = g.indoors.indexOf(R.f); if (i >= 0) g.indoors.splice(i, 1); for (let k = g.shelters.length - 1; k >= 0; k--) if (g.inside([R.f], g.shelters[k].x, g.shelters[k].z)) g.shelters.splice(k, 1); g.interactables.query(R.f.x, R.f.z, R.f.br + 0.5, (o) => { if ((o.kind === 'sleep' || o.kind === 'loot' || o.kind === 'hearth') && g.inside([R.f], o.x, o.z)) g.interactables.remove(o); }); }
     for (const D of [...(g.doors || [])]) if (D.S === S) g.debris.dropDoor(D);

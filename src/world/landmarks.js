@@ -11,7 +11,9 @@ import { obbFromMatrix } from './structure/obb.js';
 import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
+import { depot } from './structure/depot.js';
 import * as RU from './ruins.js';
+import { LinePoles } from './linepoles.js';
 import { rootPlate } from './roots.js';
 import { buildCave, buildWorkings } from './caverns.js';
 
@@ -362,18 +364,20 @@ function buildLookout(game, L) {
   const b = new Build(game, L.x, L.h, L.z, L.yaw);
   const T = 14;
   const legs = [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]];
+  // four legs drawing in toward the cab, girts round them, and a brace across every bay of every face, leaning the
+  // other way in each bay up
+  const at = (y) => lerp(1.72, 1.3, y / T), up = (x, z, y) => [Math.sign(x) * at(y), y, Math.sign(z) * at(y)];
+  const strut = (a, e, w, col) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...e).sub(A), g = new THREE.BoxGeometry(w, w, d.length()); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize())); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2); b.geom(g, col, null, 0.12); };
   for (const [x, z] of legs) {
-    b.box(0.25, T, 0.25, x * 0.82, T / 2, z * 0.82, WOOD_D, z * 0.02, 0, -x * 0.012);
-    b.collideCircle(x * 0.82, z * 0.82, 0.25);
+    const [wx, wz] = b.w(Math.sign(x) * at(0), Math.sign(z) * at(0));
+    strut(up(x, z, Math.min(0, groundAt(wx, wz) - b.y) - 0.3), up(x, z, T - 0.05), 0.25, WOOD_D);
+    b.collideCircle(Math.sign(x) * at(0.8), Math.sign(z) * at(0.8), 0.25);
   }
-  for (let lv = 0; lv < 4; lv++) {
-    const y = 1.5 + lv * 3.4;
-    const s = 1.8 - lv * 0.08;
-    b.box(s * 2, 0.15, 0.15, 0, y, -s * 0.8, WOOD).box(s * 2, 0.15, 0.15, 0, y, s * 0.8, WOOD);
-    b.box(0.15, 0.15, s * 2, -s * 0.8, y, 0, WOOD).box(0.15, 0.15, s * 2, s * 0.8, y, 0, WOOD);
-    b.box(0.1, 0.1, 4.4, 0, y + 1.7, -s * 0.8, WOOD_L, 0, Math.PI / 2, 0.75);
-    b.box(0.1, 0.1, 4.4, -s * 0.8, y + 1.7, 0, WOOD_L, -0.75);
-  }
+  const lv = [1.2, 4.4, 7.6, 10.8, T - 0.25];
+  for (const [p, q] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) lv.forEach((y, k) => {
+    if (k < 4) strut(up(...p, y), up(...q, y), 0.15, WOOD);
+    if (k) { const [a, e] = k % 2 ? [p, q] : [q, p]; strut(up(...a, lv[k - 1] + 0.1), up(...e, y - 0.1), 0.11, WOOD_L); }
+  });
   // ladder
   for (let i = 0; i < 30; i++) b.box(0.7, 0.06, 0.06, 0, 0.4 + i * 0.46, 1.85, WOOD_L);
   b.box(0.08, T, 0.08, -0.35, T / 2, 1.85, WOOD).box(0.08, T, 0.08, 0.35, T / 2, 1.85, WOOD);
@@ -651,18 +655,72 @@ function buildHomestead(game, L) {
 }
 function nearWater(x, z) { const w = waterAt(x, z); return w ? 0 : nearestRiver(x, z); }
 
+// a round pole from one point to another, r0 thick at the first and r1 at the second
+function pole(b, a, e, r0, r1, col, seg = 6) {
+  const A = new THREE.Vector3(...a), d = new THREE.Vector3(...e).sub(A), L = d.length();
+  const g = new THREE.CylinderGeometry(r1, r0, L, seg); g.translate(0, L / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(A.x, A.y, A.z);
+  return b.geom(g, col, null, 0.12);
+}
+// A lean-to: two forked posts with a ridgepole in the forks, poles leaned on it from behind with their butts on the
+// ground, sticks laid across those, and boughs hung on the sticks tips down, each row lapping the one under it the
+// way shingles do. Open at the front (+z), where the fire goes; the low side is the back (-z). Every foot stands on
+// the ground as it lies there. (the hunters' camps, and the one you make: main.js buildLeanTo)
+// (a hemlock bough: a flat spray from its stem (the origin) along +y, w across and l long, the sprigs down either side
+// making a ragged edge, the middle standing up a little on +z like a roof tile)
+function bough(w, l, seed) {
+  const r = mulberry32(seed * 7 + 3), n = 4, P = [], e = [[], []];
+  const half = (t) => w * 0.5 * Math.min(1, 0.55 + t * 1.6) * (t > 0.6 ? 1 - (t - 0.6) * 1.9 : 1);
+  for (const s of [0, 1]) for (let k = 0; k <= n; k++) { const t = k / n, h = half(t); e[s].push([(s ? 1 : -1) * h * (0.9 + r() * 0.15), t * l * 0.94 - 0.06, 0]); if (k < n) e[s].push([(s ? 1 : -1) * half((k + 0.7) / n) * 0.72, (k + 0.62) / n * l * 0.94 - 0.06, 0.012]); }
+  const m = (t) => [0, t * l - 0.06, 0.05 * (1 - t * 0.6)];
+  for (const s of [0, 1]) { const E = e[s], q = E.length - 1; for (let k = 0; k < q; k++) { const a = E[k], b = E[k + 1], c = m(k / q), d = m((k + 1) / q); if (s) P.push(...c, ...a, ...b, ...c, ...b, ...d); else P.push(...c, ...b, ...a, ...c, ...d, ...b); for (const [i, j] of s ? [[b, a]] : [[a, b]]) P.push(...i, ...j, 0, (i[1] + j[1]) / 2, -0.02); } }
+  for (let i = 0, q = P.length; i < q; i += 9) P.push(P[i], P[i + 1], P[i + 2] - 0.012, P[i + 6], P[i + 7], P[i + 8] - 0.012, P[i + 3], P[i + 4], P[i + 5] - 0.012); // (its underside, seen from in under)
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.computeVertexNormals(); return g;
+}
+const LT = { hw: 1.35, front: 0.55, back: -1.6, ridge: 1.75 };
+function leanTo(b, boughs) {
+  const rnd = mulberry32(Math.floor(b.x * 19 + b.z * 37) >>> 0), gy = (x, z) => { const [wx, wz] = b.w(x, z); return groundAt(wx, wz) - b.y; };
+  const { hw, front, back } = LT, yr = Math.max((gy(-hw, front) + gy(hw, front)) / 2 + LT.ridge, gy(0, back) + 1.1);
+  for (const s of [-1, 1]) {
+    const x = s * hw;
+    pole(b, [x + s * 0.06, gy(x, front) - 0.25, front], [x, yr - 0.04, front], 0.085, 0.07, WOOD_D);
+    for (const k of [-1, 1]) pole(b, [x, yr - 0.12, front], [x, yr + 0.14, front + k * 0.13], 0.055, 0.04, WOOD_D, 5); // (the fork)
+  }
+  pole(b, [-hw - 0.3, yr + 0.05, front], [hw + 0.32, yr + 0.03, front], 0.075, 0.065, WOOD_D);
+  // the slope: a point on it at x across and t of the way from the ridge down to the ground, lifted off it by up
+  const foot = (x) => gy(x, back), A = (x) => Math.atan2(yr + 0.1 - foot(x), front - back);
+  const on = (x, t, up = 0) => [x, lerp(yr + 0.1, foot(x), t) + up * Math.cos(A(x)), lerp(front, back, t) - up * Math.sin(A(x))];
+  const n = 8;
+  for (let i = 0; i <= n; i++) { const x = lerp(-hw - 0.12, hw + 0.12, i / n) + (rnd() - 0.5) * 0.06; pole(b, on(x, 1.04), on(x + (rnd() - 0.5) * 0.08, -0.1 - rnd() * 0.08), 0.048, 0.034, WOOD, 5); }
+  const rows = 6;
+  for (let k = 0; k < rows; k++) { const t = 0.03 + k * 0.155; pole(b, on(-hw - 0.22, t, 0.06), on(hw + 0.22, t + 0.01, 0.06), 0.028, 0.022, WOOD, 5); }
+  for (let k = rows - 1; k >= 0; k--) for (let i = 0; i < 9; i++) {
+    const x = lerp(-hw - 0.12, hw + 0.12, (i + (k % 2 ? 0.25 : 0.75)) / 9) + (rnd() - 0.5) * 0.08, a = A(x), l = 0.68 + rnd() * 0.16, t = 0.02 + k * 0.155;
+    const g = bough(0.4, l, k * 10 + i);
+    // (its stem down the slope, flattened against it, the tip riding up a little on the row below)
+    const lift = 0.1 + rnd() * 0.05, y = new THREE.Vector3((rnd() - 0.5) * 0.35, -Math.sin(a - lift), -Math.cos(a - lift)).normalize(), zc = new THREE.Vector3(0, Math.cos(a - lift), -Math.sin(a - lift)), x3 = new THREE.Vector3().crossVectors(y, zc).normalize(); zc.crossVectors(x3, y);
+    b.geom(g, boughs.map((v) => v * (0.8 + rnd() * 0.4)), new THREE.Matrix4().makeBasis(x3, y, zc).setPosition(...on(x, t, 0.11)), 0.18);
+  }
+  // a bed of the same, kept in by a log
+  for (let i = 0; i < 12; i++) { const x = -1.0 + (i % 6) * 0.4, z = -0.75 + Math.floor(i / 6) * 0.5, g = bough(0.42, 0.8, i + 70); b.geom(g, boughs.map((v) => v * (0.85 + rnd() * 0.3)), M(x, gy(x, z) + 0.06, z, Math.PI / 2, (rnd() - 0.5) * 0.7), 0.18); }
+  pole(b, [-1.15, gy(-1.15, 0.12) + 0.05, 0.12], [1.15, gy(1.15, 0.12) + 0.05, 0.12], 0.08, 0.07, WOOD_D);
+  for (const s of [-1, 1]) b.collideCircle(s * hw, front, 0.09);
+  b.collideBox(0, (back - 0.5) / 2, hw + 0.15, (-0.5 - back) / 2, 0, b.y - 1, b.y + 1.4); // (the low of the roof)
+}
+// one you make yourself: drawn as one piece, its open side toward you
+export function makeLeanTo(game, x, z, yaw) {
+  const b = new Build(game, x, groundAt(x, z), z, yaw); leanTo(b, [0.2, 0.3, 0.11]);
+  const m = new THREE.Mesh(merge(b.parts), MATS.build); m.position.set(x, b.y, z); m.rotation.y = yaw; m.castShadow = m.receiveShadow = true;
+  game.scene.add(m); return m;
+}
+
 function buildCamp(game, L) {
   const b = new Build(game, L.x, L.h, L.z, L.yaw);
-  // lean-to: ridgepole on two forked posts, boughs sloping to the ground
-  b.cyl(0.07, 0.08, 2.1, -1.4, 1.0, 0, WOOD_D).cyl(0.07, 0.08, 2.1, 1.4, 1.0, 0, WOOD_D);
-  b.cyl(0.06, 0.06, 3.3, 0, 2.0, 0, WOOD_D, 0, 0, Math.PI / 2);
-  for (let i = 0; i < 9; i++) b.cyl(0.04, 0.05, 2.7, -1.5 + i * 0.37, 1.05, -1.1, WOOD, -0.85);
-  for (let i = 0; i < 14; i++) b.geom(jitter(new THREE.IcosahedronGeometry(0.45, 0), 0.15, i), [0.18, 0.22, 0.13], M(-1.4 + (i % 7) * 0.47, 1.4 - Math.floor(i / 7) * 0.7, -0.75 - Math.floor(i / 7) * 0.55, -0.85, 0, 0, 1.2, 0.35, 1));
+  leanTo(b, [0.31, 0.25, 0.13]); // (its boughs long since brown)
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; b.geom(jitter(new THREE.IcosahedronGeometry(0.17, 0), 0.06, i), [0.5, 0.47, 0.42], M(Math.cos(a) * 0.55, 0.08, 2 + Math.sin(a) * 0.55)); }
-  b.box(1.4, 0.12, 0.9, 0, 0.06, -0.3, [0.36, 0.3, 0.22]);
+  b.box(0.42, 0.3, 0.26, 0.85, 0.2, -0.2, [0.36, 0.3, 0.22], 0, 0.4); // the old pack
   b.finish();
-  b.collideBox(0, -1.2, 1.6, 0.3);
-  b.interact(0.6, 0.5, -0.3, 'loot', { id: L.id + '-pack', loot: L.loot, label: 'Search the old pack' });
+  b.interact(0.85, 0.5, -0.1, 'loot', { id: L.id + '-pack', loot: L.loot, label: 'Search the old pack' });
   b.interact(0, 0.6, -0.4, 'sleep', { label: 'Rest under the lean-to', shelter: 1 });
   game.shelters.push({ x: L.x, z: L.z, r: 2.4, level: 1 });
   const [fx, fz] = b.w(0, 2);
@@ -694,117 +752,26 @@ function buildTown(game, L) {
     const A = place(L.yaw), B2 = place(L.yaw + Math.PI), P = B2.dry > A.dry + 2 ? B2 : A;
     ox = P.x; oz = P.z; dYaw = P.yaw;
   }
-  const rnd = mulberry32(Math.floor(L.x * 3 + L.z * 7) >>> 0);
+  const rnd = mulberry32(Math.floor(L.x * 3 + L.z * 7) >>> 0), TRIM = [0.35, 0.21, 0.13], SHINGLE = [0.31, 0.26, 0.22];
   const b = new Build(game, ox, L.h, oz, dYaw);
-  // a small country depot in railroad colours: buff board-and-batten over a brown wainscot, brown
-  // trim, a stone plinth, the operator's bay looking up and down the line, a deep canopy over the platform
-  const BODY = [0.66, 0.55, 0.37], BAT = [0.58, 0.47, 0.31], WAIN = [0.4, 0.26, 0.16], TRIM = [0.33, 0.2, 0.12], GLASS = [0.07, 0.07, 0.08], SHINGLE = [0.27, 0.23, 0.2];
-  const FY = 0.55, WH = 3.3, X0 = 6, Z0 = 3, TOP = FY + WH;
-  b.box(X0 * 2 + 0.3, FY + 0.3, Z0 * 2 + 0.3, 0, FY / 2 - 0.15, 0, STONE, 0, 0, 0, 0.15);
-  // walls: wainscot of lapped boards, a belt rail, then boards and battens to the eaves
-  const wallRun = (len, cx, cz, alongX) => {
-    const W2 = alongX ? [len, 0, 0.06] : [0.06, 0, len];
-    for (let y = FY + 0.09, i = 0; y < FY + 1.05; y += 0.17, i++) b.box(W2[0] || 0.07, 0.16, W2[2] || 0.07, cx, y, cz, i % 2 ? WAIN : WAIN.map((v) => v * 0.9), 0, 0, 0, 0.1);
-    b.box(alongX ? len + 0.1 : 0.12, 0.12, alongX ? 0.12 : len + 0.1, cx, FY + 1.1, cz, TRIM);
-    b.box(W2[0] || 0.06, WH - 1.15, W2[2] || 0.06, cx, FY + 1.15 + (WH - 1.15) / 2, cz, BODY, 0, 0, 0, 0.06);
-    for (let t = -len / 2 + 0.15; t < len / 2; t += 0.32) b.box(alongX ? 0.05 : 0.09, WH - 1.2, alongX ? 0.09 : 0.05, alongX ? cx + t : cx, FY + 1.17 + (WH - 1.2) / 2, alongX ? cz : cz + t, BAT, 0, 0, 0, 0.05);
-    b.box(alongX ? len + 0.1 : 0.14, 0.22, alongX ? 0.14 : len + 0.1, cx, TOP - 0.1, cz, TRIM); // frieze board
-  };
-  wallRun(X0 * 2, 0, Z0, true); wallRun(X0 * 2, 0, -Z0, true); wallRun(Z0 * 2, -X0, 0, false); wallRun(Z0 * 2, X0, 0, false);
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(0.16, WH, 0.16, sx * X0, FY + WH / 2, sz * Z0, TRIM); // corner boards
-  // a sash window in a wall facing ±z (n = +1 track side), or ±x
-  const win = (cx, cz, nz, nx = 0, w = 0.95, h = 1.45, y = FY + 1.95) => {
-    const ax = nx ? 0 : 1, az = nx ? 1 : 0, ex = nx ? 0.07 * nx : 0, ez = nz ? 0.07 * nz : 0;
-    b.box(ax ? w : 0.04, h, az ? w : 0.04, cx + ex * 0.4, y, cz + ez * 0.4, GLASS, 0, 0, 0, 0.02);
-    for (const sy of [-1, 1]) b.box(ax ? w + 0.22 : 0.08, 0.11, az ? w + 0.22 : 0.08, cx + ex, y + sy * (h / 2 + 0.05), cz + ez, TRIM);
-    for (const sx of [-1, 1]) b.box(ax ? 0.11 : 0.08, h + 0.2, az ? 0.11 : 0.08, cx + ex + ax * sx * (w / 2 + 0.05), y, cz + ez + az * sx * (w / 2 + 0.05), TRIM);
-    b.box(ax ? 0.05 : 0.06, h, az ? 0.05 : 0.06, cx + ex, y, cz + ez, TRIM); // muntins
-    b.box(ax ? w : 0.06, 0.05, az ? w : 0.06, cx + ex, y, cz + ez, TRIM);
-    b.box(ax ? w + 0.3 : 0.18, 0.06, az ? w + 0.3 : 0.18, cx + ex * 1.6, y - h / 2 - 0.12, cz + ez * 1.6, TRIM); // sill
-  };
-  const doorway = (cx, cz, nz, w = 1.0) => {
-    b.box(w, 2.15, 0.07, cx, FY + 1.075, cz + nz * 0.05, [0.3, 0.19, 0.11], 0, 0, 0, 0.08);
-    for (const py of [0.55, 1.45]) b.box(w - 0.3, 0.6, 0.05, cx, FY + py, cz + nz * 0.09, [0.36, 0.23, 0.14]);
-    b.box(w, 0.45, 0.05, cx, FY + 2.45, cz + nz * 0.06, GLASS); // transom
-    for (const sx of [-1, 1]) b.box(0.12, 2.8, 0.09, cx + sx * (w / 2 + 0.06), FY + 1.4, cz + nz * 0.08, TRIM);
-    b.box(w + 0.36, 0.14, 0.1, cx, FY + 2.76, cz + nz * 0.08, TRIM);
-  };
-  // track side: waiting-room door, the bay, the freight-room door; back: windows; ends: one each
-  doorway(-3.6, Z0, 1); doorway(3.8, Z0, 1, 1.6); win(-1.9, Z0, 1); win(5.0, -Z0, -1);
-  for (const x of [-4, -1.3, 1.3, 4]) win(x, -Z0, -1);
-  win(-X0, 0, 0, -1); win(X0, 0, 0, 1);
-  // the operator's bay: three windows on the line
-  const BZ = Z0 + 0.95;
-  b.box(1.9, FY + 0.3, 1.0, 0, FY / 2 - 0.15, Z0 + 0.5, STONE);
-  b.box(1.9, 1.05, 0.06, 0, FY + 0.53, BZ, WAIN); win(0, BZ, 1, 0, 1.2, 1.5);
-  for (const sx of [-1, 1]) {
-    const px = sx * 1.3, pz = Z0 + 0.48;
-    b.box(1.35, 1.05, 0.06, px, FY + 0.53, pz, WAIN, 0, sx * Math.PI / 4, 0);
-    b.box(0.7, 1.4, 0.04, px, FY + 1.95, pz + 0.03, GLASS, 0, sx * Math.PI / 4, 0);
-    b.box(1.35, 0.12, 0.12, px, FY + 1.1, pz, TRIM, 0, sx * Math.PI / 4, 0);
-    b.box(1.35, 0.7, 0.06, px, TOP - 0.3, pz, BODY, 0, sx * Math.PI / 4, 0);
-  }
-  b.box(1.9, 0.7, 0.06, 0, TOP - 0.3, BZ, BODY);
-  b.box(2.6, 0.1, 1.4, 0, TOP + 0.05, Z0 + 0.55, SHINGLE);
-  // the roof: gable along the building; the track side runs out over the platform on knee braces
-  const ridgeY = TOP + 2.0, frontZ = Z0 + 2.9, backZ = -Z0 - 0.8, RX = X0 + 0.7;
-  const slope = (z1, y1) => { const dz = z1, dy = ridgeY - y1, Ls = Math.hypot(dz, dy), ang = Math.atan2(dy, Math.abs(dz)) * Math.sign(dz); b.box(RX * 2, 0.12, Ls, 0, (ridgeY + y1) / 2 + 0.06, dz / 2, SHINGLE, ang, 0, 0, 0.1); return ang; };
-  const fA = slope(frontZ, TOP - 0.35 - (frontZ - Z0) * 0.12), bA = slope(backZ, TOP - 0.25);
-  b.box(RX * 2 + 0.1, 0.16, 0.22, 0, ridgeY + 0.08, 0, [0.2, 0.17, 0.15]); // ridge cap
-  b.box(RX * 2, 0.2, 0.08, 0, TOP - 0.35 - (frontZ - Z0) * 0.12 - 0.05, frontZ, TRIM); // fascia
-  for (let x = -X0; x <= X0 + 0.01; x += 2) {
-    // knee braces: from the wall to the canopy rafters
-    const by = FY + 2.5, bz = Z0 + 1.05;
-    b.box(0.12, 0.12, 1.9, x, by + 0.55, bz, TRIM, -0.55, 0, 0);
-    b.box(0.12, 0.14, frontZ - Z0, x, TOP - 0.25 - (frontZ - Z0) * 0.06, (Z0 + frontZ) / 2, TRIM, fA * 0.25, 0, 0); // exposed rafter under the canopy
-  }
-  // gable ends
-  for (const sx of [-1, 1]) {
-    const sh = new THREE.Shape(); sh.moveTo(backZ + 0.8, 0); sh.lineTo(Z0 + 0.3, 0); sh.lineTo(0, ridgeY - TOP); sh.closePath();
-    const gg = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: false }); gg.rotateY(Math.PI / 2);
-    b.geom(gg, BODY, M(sx * X0 - 0.04, TOP, 0, 0, 0, 0), 0.06);
-    b.box(0.1, 0.18, Math.hypot(ridgeY - TOP, Z0 + 1.2) + 0.4, sx * (X0 + 0.7), TOP + (ridgeY - TOP) / 2, Z0 / 2 + 0.6, TRIM, Math.atan2(ridgeY - TOP, Z0 + 1.2), 0, 0); // bargeboard
-    b.box(0.1, 0.18, Math.hypot(ridgeY - TOP, Z0 + 0.8) + 0.4, sx * (X0 + 0.7), TOP + (ridgeY - TOP) / 2, -Z0 / 2 - 0.4, TRIM, -Math.atan2(ridgeY - TOP, Z0 + 0.8), 0, 0);
-  }
-  // brick chimney for the waiting-room stove
-  b.box(0.65, 2.6, 0.65, -2.2, ridgeY - 0.6, -0.9, [0.45, 0.22, 0.16], 0, 0, 0, 0.12).box(0.8, 0.12, 0.8, -2.2, ridgeY + 0.75, -0.9, [0.3, 0.27, 0.25]);
-  game.smokeAt(b.worldPos(-2.2, ridgeY + 0.9, -0.9));
-  b.collideBox(0, 0, X0 + 0.15, Z0 + 0.15); b.collideBox(0, Z0 + 0.5, 1.0, 0.6);
-  // the platform: planks laid across on sills, a heavy edge timber along the track
-  const PZ0 = Z0 + 0.15, PZ1 = 7.75, PY = 0.32;
-  for (let x = -15; x < 15; x += 0.24) b.box(0.2, 0.07, PZ1 - PZ0, x, PY - 0.035, (PZ0 + PZ1) / 2, rnd() < 0.15 ? WOOD_D : rnd() < 0.5 ? [0.45, 0.37, 0.28] : [0.4, 0.33, 0.25], 0, (rnd() - 0.5) * 0.02, 0, 0.12);
-  for (const z of [PZ0 + 0.3, (PZ0 + PZ1) / 2, PZ1 - 0.25]) b.box(30, 0.25, 0.22, 0, PY - 0.2, z, WOOD_D);
-  b.box(30.2, 0.3, 0.3, 0, PY - 0.1, PZ1 + 0.1, [0.3, 0.24, 0.19]);
-  b.floor(0, (PZ0 + PZ1) / 2, 15, (PZ1 - PZ0) / 2, PY);
-  // the train-order signal in front of the bay: two blades, a ladder, a lamp
-  b.box(0.22, 7.2, 0.22, 0.9, 3.6, BZ + 0.6, [0.88, 0.86, 0.8]);
-  for (const sx of [-1, 1]) b.box(1.5, 0.28, 0.05, 0.9 + sx * 0.85, 6.4, BZ + 0.6, [0.62, 0.14, 0.1], 0, 0, sx * 0.15);
-  for (let y = 0.5; y < 6.2; y += 0.38) b.box(0.4, 0.04, 0.04, 0.9, y, BZ + 0.75, IRON);
-  b.box(0.3, 0.35, 0.3, 0.9, 6.0, BZ + 0.6, [0.2, 0.18, 0.15]);
-  b.collideCircle(0.9, BZ + 0.6, 0.2);
-  // a bench under the canopy, a baggage cart, milk cans and freight waiting
-  b.box(2.2, 0.06, 0.45, -1.6, FY + 0.45 - 0.2, Z0 + 0.45, WOOD).box(2.2, 0.45, 0.05, -1.6, FY + 0.75 - 0.2, Z0 + 0.22, WOOD);
-  for (const sx of [-1, 1]) b.box(0.06, 0.45, 0.4, -1.6 + sx, FY + 0.22 - 0.2, Z0 + 0.45, IRON);
-  b.box(2.4, 0.12, 1.1, -8.5, PY + 0.55, 5.6, [0.42, 0.33, 0.24], 0, 0.15, 0);
-  for (const [wx, wz] of [[-9.5, 5.05], [-7.5, 5.05], [-9.5, 6.15], [-7.5, 6.15]]) b.cyl(0.32, 0.32, 0.08, wx, PY + 0.32, wz, IRON, Math.PI / 2, 0.15, 0, 10);
-  b.box(1.2, 0.05, 0.05, -10.3, PY + 0.75, 5.6, IRON, 0, 0.15, 0.5);
-  b.box(0.7, 0.5, 0.5, -8.9, PY + 0.86, 5.5, [0.48, 0.38, 0.26], 0, 0.3, 0).box(0.55, 0.4, 0.45, -8.0, PY + 0.81, 5.7, [0.44, 0.34, 0.22], 0, -0.2, 0);
-  for (let i = 0; i < 4; i++) b.cyl(0.17, 0.2, 0.62, 7.2 + (i % 2) * 0.42, PY + 0.31, 4.6 + Math.floor(i / 2) * 0.42, [0.7, 0.7, 0.68], 0, 0, 0, 10).cyl(0.1, 0.1, 0.12, 7.2 + (i % 2) * 0.42, PY + 0.68, 4.6 + Math.floor(i / 2) * 0.42, [0.62, 0.62, 0.6], 0, 0, 0, 8);
-  b.collideBox(-8.5, 5.6, 1.3, 0.7); b.collideBox(7.4, 4.8, 0.45, 0.45);
-  // a lamp on its bracket by the waiting-room door
-  b.box(0.05, 0.05, 0.5, -2.8, FY + 2.55, Z0 + 0.25, IRON).box(0.22, 0.32, 0.22, -2.8, FY + 2.35, Z0 + 0.5, [0.95, 0.78, 0.4]);
-  b.finish();
+  b.age = b.age && { ...b.age, decay: 0.05, sag: false, lean: false }; // (this one is kept up)
+  const Q = depot(b); b.finish();
   // the station's name on boards at both gable ends
   const nameCv = document.createElement('canvas'); nameCv.width = 512; nameCv.height = 96;
   { const c = nameCv.getContext('2d'); c.fillStyle = '#3a2416'; c.fillRect(0, 0, 512, 96); c.strokeStyle = '#d9c39a'; c.lineWidth = 5; c.strokeRect(8, 8, 496, 80); c.fillStyle = '#e6d3a8'; c.font = 'bold 54px "IM Fell English SC", Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(L.stationName || "TOLLIVER'S GAP").toUpperCase(), 256, 52); }
   const nameTex = new THREE.CanvasTexture(nameCv); nameTex.colorSpace = THREE.SRGBColorSpace;
   for (const sx of [-1, 1]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.64), new THREE.MeshLambertMaterial({ map: nameTex }));
-    const p = b.worldPos(sx * (X0 + 0.12), TOP + 0.75, 0); m.position.copy(p); m.rotation.y = dYaw + sx * Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false;
+    const p = b.worldPos(sx * (Q.X + 0.13), Q.sign, 0); m.position.copy(p); m.rotation.y = dYaw + sx * Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false;
     game.scene.add(m);
   }
+  // and on a board on two posts at the end of the platform, to be read from the cars
+  { const n = new Build(game, ox, L.h, oz, dYaw), S = Q.stand, sm = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.43), new THREE.MeshLambertMaterial({ map: nameTex, side: THREE.DoubleSide }));
+    for (const s of [-1, 1]) n.box(0.11, 2.0, 0.11, S.x + s * 1.2, S.y + 0.85, S.z, TRIM), n.box(0.17, 0.05, 0.17, S.x + s * 1.2, S.y + 1.87, S.z, TRIM), n.collideCircle(S.x + s * 1.2, S.z, 0.1);
+    n.box(2.4, 0.5, 0.05, S.x, S.y + 1.5, S.z, TRIM); n.finish(); sm.position.copy(b.worldPos(S.x, S.y + 1.5, S.z + 0.032)); sm.rotation.y = dYaw; sm.updateMatrix(); sm.matrixAutoUpdate = false; game.scene.add(sm); }
+  game.smokeAt(b.worldPos(Q.flue.x, Q.flue.y, Q.flue.z));
   b.interact(0, 1.3, 5.2, 'flag', { label: 'Flag down the train', r: 3 });
-  game.lightSources.push({ pos: b.worldPos(-2.8, FY + 2.3, Z0 + 0.6), color: new THREE.Color(1, 0.7, 0.35), intensity: 14, flicker: 0.05, range: 26 });
+  game.lightSources.push({ pos: b.worldPos(Q.lamp.x, Q.lamp.y, Q.lamp.z), color: new THREE.Color(1, 0.7, 0.35), intensity: 14, flicker: 0.05, range: 26 });
   // the water tank across the line: staves and iron hoops on a braced timber tower, a spout swung up
   {
     // (on the depot's side of the line instead where across it is the river)
@@ -823,7 +790,7 @@ function buildTown(game, L) {
     for (const y of [0.4, 1.3, 2.2, 3.1]) t.cyl(TR + 0.1, TR + 0.1, 0.07, TX, TY + 0.2 + y, TZ, IRON, 0, 0, 0, 24);
     t.geom(new THREE.ConeGeometry(TR + 0.45, 1.3, 16), SHINGLE, M(TX, TY + 4.4, TZ));
     t.cyl(0.32, 0.32, TY, TX, TY / 2, TZ, [0.3, 0.25, 0.2], 0, 0, 0, 10); // frost box
-    t.box(0.35, 0.35, 3.4, TX, TY + 1.6, TZ - 3.2, [0.25, 0.22, 0.2], 0.85, 0, 0); // spout, swung up
+    t.cyl(0.13, 0.17, 3.0, TX, TY + 1.55, TZ - TR - 1.0, IRON, 0.7 - Math.PI / 2, 0, 0, 10).cyl(0.16, 0.16, 0.5, TX, TY + 0.6, TZ - TR - 0.05, IRON, Math.PI / 2, 0, 0, 10); // the spout, swung up out of the way
     t.finish();
   }
   // the houses of the place: two-storey frame houses and a store
@@ -917,10 +884,11 @@ function buildGhostTown(game, L) {
   if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 3.6, solid: true, porch: false, church: true, paint: DW.PAINT.white, siding: 'clap', roofing: 'shake', lootA: { matches: 2, cloth: 1 }, lootB: null });
   // telephone poles and a rusted-out flivver
   const deco = new Build(game, L.x, L.h, L.z, 0);
+  let last = null;
   for (let i = -4; i <= 4; i++) {
-    const px = sx * i * 12 + nx * 5, pz = sz * i * 12 + nz * 5;
-    deco.cyl(0.11, 0.13, 7, px, 3.5, pz, WOOD_D, (rnd() - 0.5) * 0.08, 0, (rnd() - 0.5) * 0.08);
-    deco.box(1.4, 0.1, 0.1, px, 6.6, pz, WOOD_D, 0, Math.atan2(sx, sz), 0);
+    const px = L.x + sx * i * 12 + nx * 5, pz = L.z + sz * i * 12 + nz * 5, p = game.poles.add({ x: px, z: pz, h: 7, r: 0.12, arm: 0.7, pins: [-0.55, 0.55], tx: sx, tz: sz, lx: (rnd() - 0.5) * 0.1, lz: (rnd() - 0.5) * 0.1 });
+    if (last && (i * 7 + Math.abs(Math.floor(L.x))) % 4) game.poles.string(last, p, [-0.55, 0.55], 0.35); // (a span down here and there, long since carried off for the copper)
+    last = p;
   }
   const cx = nx * 3 + sx * 8, cz = nz * 3 + sz * 8, cy = Math.atan2(sx, sz) + 0.3;
   deco.box(1.5, 0.7, 3.2, cx, 0.75, cz, [0.32, 0.2, 0.14], 0.05, cy, 0.08).box(1.3, 0.8, 1.3, cx, 1.4, cz, [0.28, 0.18, 0.12], 0, cy, 0);
@@ -1287,7 +1255,8 @@ function buildCrossings(game) {
     AGE = { decay: 0.55 + rnd() * 0.35, seed: Math.floor(rnd() * 1e9), sag: false, lean: false };
     const b = new Build(game, B.x, 0, B.z, 0); AGE = null; if (b.age) b.age.ground = B.lvl + 0.5;
     const at = (t, side) => [lerp(pA[0], pB[0], t) + B.dx * side - B.x, lerp(pA[1], pB[1], t) + B.dz * side - B.z];
-    const yawD = Math.atan2(B.dx, B.dz), WIRE = [0.24, 0.21, 0.19];
+    // (the frame of its boxes: x across the deck, z the way you walk)
+    const yawD = Math.atan2(-B.dz, B.dx), WIRE = [0.24, 0.21, 0.19];
     const seg = (a, e, r, col) => { const va = new THREE.Vector3(...a), ve = new THREE.Vector3(...e), d = ve.clone().sub(va), L = d.length(); if (L < 0.01) return; const cg = new THREE.CylinderGeometry(r, r, L, 4); cg.translate(0, L / 2, 0); cg.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); cg.translate(va.x, va.y, va.z); b.geom(cg, col, null, 0.05); };
     const N = Math.ceil(half * 2 / 0.42);
     for (let i = 0; i <= N; i++) {
@@ -1328,18 +1297,29 @@ function buildCrossings(game) {
       for (const sd of [-1, 1]) { const [kx, kz] = at(t, sd * 0.8); b.box(0.12, 0.9, 0.12, kx, top - 0.45, kz, WOOD, 0, yawD, sd * 0.6, 0.15); } // knee braces
       const rise = yd - gy;
       if (rise > 0.35) {
-        // a log crib landing under the deck's end, and plank steps down to the bank
-        b.box(1.8, rise + 0.3, 1.6, cx, gy + (rise - 0.3) / 2, cz, WOOD_D, 0, yawD, 0, 0.25);
-        const n = Math.ceil(rise / 0.24);
-        for (const sd of [-0.62, 0.62]) { const [ex, ez] = [cx + ax * out * 0.85 - B.dx * sd * -1, cz + az * out * 0.85 + B.dz * sd], L2 = Math.hypot(n * 0.32, rise); seg([ex, yd - 0.05, ez], [ex + ax * out * n * 0.32, gy - 0.1, ez + az * out * n * 0.32], 0.07, WOOD_D); }
+        // (u out from the tower along the way you walk, v to the side)
+        const Q = (u, v) => [cx + ax * out * u + B.dx * v, cz + az * out * u + B.dz * v], gQ = (u, v) => { const [x, z] = Q(u, v); return groundAt(x + B.x, z + B.z); };
+        const stick = (u0, v0, y0, u1, v1, y1, r) => { const [x0, z0] = Q(u0, v0), [x1, z1] = Q(u1, v1); seg([x0, y0, z0], [x1, y1, z1], r, WOOD_D); };
+        // a log crib landing under the deck's end, its courses laid crosswise about, floored over
+        const low = Math.min(gQ(-0.7, -0.75), gQ(-0.7, 0.75), gQ(0.7, -0.75), gQ(0.7, 0.75)) - 0.2;
+        for (let y = yd - 0.19, k = 0; y > low; y -= 0.25, k++) for (const e of [-0.68, 0.68]) if (k % 2) stick(-0.9, e, y, 0.9, e, y, 0.14); else stick(e, -0.9, y, e, 0.9, y, 0.14);
+        for (let u = 0.32; u < 0.95; u += 0.32) { const [x, z] = Q(u, 0); b.box(1.3, 0.05, 0.29, x, yd, z, WOOD, 0, yawD, 0, 0.25); addFloor(game, x + B.x, z + B.z, yd + 0.04, 0.45); }
+        // and steps from it down to the bank, as many as the bank takes: treads across on two stringers
+        const R = 0.23, G = 0.32, U = (k) => 0.88 + k * G;
+        let n = 1; while (n < 45 && yd - (n + 1) * R > gQ(U(n + 1), 0) + 0.04) n++;
+        for (const v of [-0.5, 0.5]) {
+          stick(U(0) - 0.1, v, yd - 0.12, U(n) + 0.12, v, yd - n * R - 0.13, 0.07);
+          for (let k = 4; k < n - 1; k += 5) if (yd - k * R - gQ(U(k), v) > 0.7) stick(U(k), v, gQ(U(k), v) - 0.3, U(k), v, yd - k * R - 0.1, 0.07); // (a prop under a long flight)
+        }
         for (let k = 1; k <= n; k++) {
-          const sx = cx + ax * out * (0.8 + k * 0.32), sz2 = cz + az * out * (0.8 + k * 0.32), sy = yd - k * rise / n;
-          b.box(1.2, 0.08, 0.3, sx, sy, sz2, WOOD, 0, yawD, 0, 0.2);
+          const [sx, sz2] = Q(U(k), 0), sy = yd - k * R;
+          b.box(1.25, 0.06, 0.3, sx, sy, sz2, WOOD, 0, yawD, 0, 0.2);
           addFloor(game, sx + B.x, sz2 + B.z, sy + 0.04, 0.45);
         }
       }
     }
     const m = b.finish(); b.S.frail = 0.75;
+    b.S.hung = true; // (the cables, their hangers and the crossbeams hang from the towers: or the first plank to go takes the middle of the deck with it)
     m.position.set(B.x, 0, B.z); m.rotation.set(0, 0, 0); m.updateMatrix();
   }
 }
@@ -1411,7 +1391,15 @@ function buildRoadBridges(game) {
         }
       }
       // the wing walls hold the road's fill back from the creek
-      if (!crib) for (const x of [-2.9, 2.9]) { const g0 = gy(x, sd * (H2 + 1.6)) - 0.4; b.box(0.6, seat - g0 + 0.2, 2.4, x, (seat + g0) / 2 + 0.1, sd * (H2 + 1.6), STONE, 0, 0, 0, 0.18); }
+if (!crib) for (const x of [-2.9, 2.9]) {
+        // (laid dry in courses like the abutment, stepping down toward the end; one part, as it falls as one)
+        const wr = mulberry32(Math.floor(B.x * 3 + x * 7 + sd) >>> 0), g0 = gy(x, sd * (H2 + 1.6)) - 0.4, st = [];
+        for (let y = g0, k = 0; y < seat + 0.15; y += 0.36, k++) {
+          const hh = Math.min(0.36, seat + 0.2 - y), len = 2.4 - Math.max(0, y - (seat - 0.55)) * 0.9;
+          for (let u = 0; u < len - 0.05;) { const l = Math.min(len - u, 0.4 + wr() * 0.5); st.push(prep(new THREE.BoxGeometry(0.52 + wr() * 0.12, hh - 0.03, l - 0.03), STONE.map((v) => v * (0.55 + wr() * 0.25)), M(x, y + hh / 2, sd * (H2 + 0.4 + u + l / 2), 0, (wr() - 0.5) * 0.06), 0.1)); u += l; }
+        }
+        if (st.length) b.push(mergeG(st));
+      }
     }
     if (B.out) { b.finish(); RU.wreckedSpan(game, B, kind, rnd); continue; } // (the span has gone down the creek: the stone is what is left)
     // a pier in the stream under a long span
@@ -1703,34 +1691,15 @@ function buildRailroad(game) {
     // stops at each portal; the wire went over the hill some other way)
     if (Math.floor((along + L) / 42) > Math.floor(along / 42) && !a.tun && !b.tun && !(R[i - 1]?.tun || R[i + 2]?.tun)) {
       const p = at(i, 0.5), sd = groundAt(p.x + tz * 6, p.z - tx * 6) > groundAt(p.x - tz * 6, p.z + tx * 6) ? 1 : -1;
-      const px = p.x + tz * 5.2 * sd, pz = p.z - tx * 5.2 * sd, g = groundAt(px, pz), lean = (rnd() - 0.5) * 0.06;
-      B(0.24, 8.4, 0.24, px, g + 4.0, pz, [0.3, 0.25, 0.2], lean, 0, yaw, 0.2);
-      B(1.9, 0.12, 0.12, px, g + 7.6, pz, [0.3, 0.25, 0.2], 0, lean * 0.5, yaw + Math.PI / 2 * 0, 0.2);
-      for (const k of [-0.8, -0.3, 0.3, 0.8]) B(0.07, 0.14, 0.07, px + tz * k, g + 7.74, pz - tx * k, [0.32, 0.45, 0.42], 0, 0, yaw, 0.1);
-      poles.push({ x: px, z: pz, y: g + 7.8, tx, tz });
-      game.colliders.insert({ x: px, z: pz, r: 0.18, kind: 0 });
+      const px = p.x + tz * 5.2 * sd, pz = p.z - tx * 5.2 * sd, lean = (rnd() - 0.5) * 0.06;
+      poles.push(game.poles.add({ x: px, z: pz, h: 8.2, r: 0.135, arm: 0.95, pins: [-0.8, -0.3, 0.3, 0.8], tx, tz, lx: tz * lean, lz: -tx * lean }));
     }
     along += L;
   }
   flush();
   for (const Q of specials) buildRailSpan(game, Q);
-  // the wires: two strands from pole to pole, sagging a little in each span
-  if (poles.length > 1) {
-    const pts = [];
-    for (let i = 0; i < poles.length - 1; i++) {
-      const a = poles[i], b = poles[i + 1]; if (Math.hypot(b.x - a.x, b.z - a.z) > 80) continue;
-      for (const k of [-0.55, 0.55]) {
-        const ax = a.x + a.tz * k, az = a.z - a.tx * k, bx = b.x + b.tz * k, bz = b.z - b.tx * k;
-        for (let s2 = 0; s2 < 8; s2++) {
-          const f0 = s2 / 8, f1 = (s2 + 1) / 8, sag = (f) => -0.55 * 4 * f * (1 - f);
-          pts.push(ax + (bx - ax) * f0, a.y + (b.y - a.y) * f0 + sag(f0), az + (bz - az) * f0, ax + (bx - ax) * f1, a.y + (b.y - a.y) * f1 + sag(f1), az + (bz - az) * f1);
-        }
-      }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const wires = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1410 }));
-    wires.frustumCulled = false; game.scene.add(wires);
-  }
+  // the wires: from pole to pole, sagging a little in each span (world/linepoles.js)
+  for (let i = 0; i < poles.length - 1; i++) { const a = poles[i], b = poles[i + 1]; if (Math.hypot(b.x - a.x, b.z - a.z) <= 80) game.poles.string(a, b, [-0.8, 0.8]); }
 }
 
 // Tunnels (terrainGen: where the route paid for the length of one rather than go round, or cut a
@@ -1789,6 +1758,7 @@ export function buildLandmarks(game) {
   const tL = performance.now();
   const rnd = mulberry32(W.seed + 9);
   lootTables(W.seed, W.sites);
+  game.poles = new LinePoles(game);
   buildCrossings(game);
   buildRoadBridges(game);
   buildRailroad(game);
@@ -1806,6 +1776,7 @@ export function buildLandmarks(game) {
     if (before) game.siteParts.set(s, partsAdded(game, before));
     AGE = null;
   }
+  game.poles.finish();
   { const t0 = performance.now(); ageAll(game); game.ageMs = performance.now() - t0; game.landmarkMs = performance.now() - tL; }
 }
 const WRECKABLE = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still']);

@@ -338,10 +338,12 @@ void main(){
   // outlines boil (re-drawn 8 times a second); the tone and the hatching hold still
   vec2 wob = vec2(vnt(fc * 0.03 + bt * 7.13), vnt(fc * 0.03 + bt * 3.71 + 17.0)) - 0.5;
   vec2 uvE = uv + wob * uBoilAmp * px * uScale;
-  float dE0 = linD(uvE);
   vec2 o = px * uScale * 1.15;
-  float dl = linD(uvE - vec2(o.x, 0.0)), dr = linD(uvE + vec2(o.x, 0.0));
-  float du = linD(uvE + vec2(0.0, o.y)), dd = linD(uvE - vec2(0.0, o.y));
+  // (the depths taken at whole texels, evenly either side, or a slope seen at a low angle comes out in steps)
+  vec2 uvD = (floor(uvE * uRes) + 0.5) * px, oD = px * max(1.0, floor(uScale * 1.15 + 0.5));
+  float dE0 = linD(uvD);
+  float dl = linD(uvD - vec2(oD.x, 0.0)), dr = linD(uvD + vec2(oD.x, 0.0));
+  float du = linD(uvD + vec2(0.0, oD.y)), dd = linD(uvD - vec2(0.0, oD.y));
   float dEdge = (abs(dl - dE0) + abs(dr - dE0) + abs(du - dE0) + abs(dd - dE0)) / dE0;
   float crease = (abs(dl + dr - 2.0 * dE0) + abs(du + dd - 2.0 * dE0)) / dE0;
   float lc = dot(texture2D(tColor, uvE).rgb, LW);
@@ -350,6 +352,11 @@ void main(){
   float lu = dot(texture2D(tColor, uvE + vec2(0.0, o.y)).rgb, LW);
   float ld = dot(texture2D(tColor, uvE - vec2(0.0, o.y)).rgb, LW);
   float lumEdge = (abs(ll - lr) + abs(lu - ld)) / (0.08 + lc);
+  // A flat surface has no outline, however low the angle you see it at: along any line across the picture one over its
+  // depth runs straight, so what bends there is a real edge. (Without this all the ground past a few tens of metres
+  // counted as edge: solid ink, with the pen's breaks showing through it as pale blobs hanging in the air.)
+  float bend = dE0 * (abs(1.0 / dl + 1.0 / dr - 2.0 / dE0) + abs(1.0 / du + 1.0 / dd - 2.0 / dE0));
+  dEdge = min(dEdge, bend * 1.15); crease = min(crease, bend * 1.15);
   float edge = smoothstep(0.05, 0.12, dEdge);
   edge = max(edge, smoothstep(0.012, 0.035, crease) * 0.75);
   // water beside water is one surface, whatever sheets it is drawn as: no outline between them, only a light hand

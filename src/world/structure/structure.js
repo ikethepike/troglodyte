@@ -259,6 +259,11 @@ export class Structure {
     for (const m of ms) m.carries = m.links.some((j) => ms[j].obb.c.y > m.obb.c.y + 0.12);
     for (const m of ms) m.y0 = obbAabb(m.obb).y0;
     for (const m of ms) { const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2; m.upright = Math.abs(o.u[k].y) > 0.85 && o.h[k] > 0.5 && m.layer !== 'content'; }
+    if (this.hung) { // (a bridge on its cables: what the ground does not reach through what it touches hangs, and is given as held)
+      const seen = new Set(ms.filter((m) => m.anchor)), q = [...seen];
+      const spread = () => { while (q.length) { const a = q.pop(); for (const j of a.links) { const m = ms[j]; if (!seen.has(m) && (m.obb.c.y >= a.y0 - 0.02)) { seen.add(m); q.push(m); } } } };
+      spread(); for (const m of ms) if (!seen.has(m)) { m.anchor = true; seen.add(m); q.push(m); spread(); }
+    }
     PT.sides += performance.now() - t0; t0 = performance.now();
     this.linkWorld();
     PT.link += performance.now() - t0;
@@ -293,10 +298,10 @@ export class Structure {
         for (let qi = 0; qi < q.length; qi++) {
           const i = q[qi], a = ms[i], ay = a.obb.c.y;
           for (const j of a.links) {
-            const b = ms[j]; if (held[j] || b.state !== STANDING || b.cond <= 0.04) continue;
+            const b = ms[j]; if (held[j] === 1 || b.state !== STANDING || b.cond <= 0.04) continue; // (met first as hanging, it may yet stand on something)
             if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
             if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
-            else if (b.layer === 'content' || b.mass < 45 && !b.carries) held[j] = 2; // (hangs from it: held, but holds nothing; what hangs on a wall, papers, pegs, a shelf)
+            else if (!held[j] && (b.layer === 'content' || b.mass < 45 && !b.carries)) held[j] = 2; // (hangs from it: held, but holds nothing; what hangs on a wall, papers, pegs, a shelf)
           }
         }
         // the load on each, from the top down: its own weight and what rests on it, passed on to what holds it
@@ -318,7 +323,7 @@ export class Structure {
       if (cause !== 'audit' && cause !== 'load') this.rack(cause, fell);
       if (fell.length === n0) break;
     }
-    if (fell.length) { this.dirty = true; this.derive(); }
+    if (fell.length || this.dirty) { this.dirty = true; this.derive(); } // (a board pried off changes the wall though nothing falls)
     this.flush();
     return fell;
   }
@@ -377,6 +382,49 @@ export class Structure {
       if (!go) continue;
       for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
     }
+    if (cause !== 'audit') this.roofs(cause, fell);
+  }
+  // A roof has to have something under it on more than one side. Everything in it is nailed to everything else, so what
+  // holds any of it held all of it: a whole roof stood on one post. It comes down if its weight is not over what bears it
+  // (the posts, studs and logs that reach up to it), or if those stand all in a line; and a side of it comes down where
+  // its eave runs more than six and a half metres over nothing. Returns what is wrong with them, if only asked (cause null).
+  roofs(cause, fell) {
+    const ms = this.members, up = (m) => m.state === STANDING, bad = [];
+    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
+    if (!this._roofs) { this._roofs = new Map(); for (const [id, L] of this.groups()) if (/^[rs]/.test(id) && L.some((m) => m.kind === 'rafter')) { const k = id.replace(/[+-]$/, ''); if (!this._roofs.has(k)) this._roofs.set(k, []); this._roofs.get(k).push(L); } }
+    if (!this._roofs.size) return bad;
+    const sig = this._bears.reduce((n, m) => n + up(m), 0);
+    for (const [k, sides] of this._roofs) {
+      const all = sides.flat().filter(up), raf = all.filter((m) => m.kind === 'rafter'); if (!raf.length) continue;
+      const key = sig * 10000 + all.length; if ((this._roofOk ||= new Map()).get(k) === key) continue; // (looked at, and nothing has gone since)
+      // (each rafter as a line in plan, along z: where it is and how high its underside is)
+      const line = raf.map((m) => { const o = m.obb, i = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2, u = o.u[i], h = o.h[i], s = u.z < 0 ? -1 : 1; return { m, x: o.c.x, z0: o.c.z - Math.abs(u.z) * h, z1: o.c.z + Math.abs(u.z) * h, y: o.c.y, zc: o.c.z, p: u.y * s / (Math.abs(u.z) || 1e-3) }; });
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const r of line) { x0 = Math.min(x0, r.x); x1 = Math.max(x1, r.x); z0 = Math.min(z0, r.z0); z1 = Math.max(z1, r.z1); }
+      const under = (z) => { let y = 1e9; for (const r of line) if (z > r.z0 - 0.3 && z < r.z1 + 0.3) y = Math.min(y, r.y + (z - r.zc) * r.p); return y; };
+      const pts = [], B = (x, z, top) => { if (x > x0 - 0.5 && x < x1 + 0.5 && z > z0 - 0.4 && z < z1 + 0.4) { const u = under(z); if (u < 1e8 && top > u - 0.75) pts.push([x, z]); } };
+      for (const m of this._bears) {
+        if (!up(m) || !m.anchor && !m.links.some((j) => up(ms[j]) && ms[j].obb.c.y < m.obb.c.y - 0.1)) continue;
+        const o = m.obb, A = obbAabb(o); if (m.upright) { B(o.c.x, o.c.z, A.y1); continue; }
+        const i = o.h[0] >= o.h[2] ? 0 : 2, n = Math.max(1, Math.round(o.h[i] / 0.4)); for (let q = -n; q <= n; q++) B(o.c.x + o.u[i].x * o.h[i] * q / n, o.c.z + o.u[i].z * o.h[i] * q / n, A.y1);
+      }
+      let cx = 0, cz = 0, w = 0; for (const m of all) { cx += m.obb.c.x * m.mass; cz += m.obb.c.z * m.mass; w += m.mass; } cx /= w; cz /= w;
+      let go = !pts.length;
+      for (let a = 0; a < 12 && !go; a++) { const c = Math.cos(a * Math.PI / 12), s = Math.sin(a * Math.PI / 12); let lo = 1e9, hi = -1e9; for (const [x, z] of pts) { const d = x * c + z * s; lo = Math.min(lo, d); hi = Math.max(hi, d); } const d = cx * c + cz * s; go = hi - lo < 0.8 || d > hi + 0.35 || d < lo - 0.35; }
+      const down = new Set(go ? all : []);
+      if (!go) for (const L of sides) {
+        const R = line.filter((r) => L.includes(r.m)); if (!R.length) continue;
+        const eave = R[0].p > 0 ? Math.min(...R.map((r) => r.z0)) : Math.max(...R.map((r) => r.z1)), a = Math.min(...R.map((r) => r.x)), e = Math.max(...R.map((r) => r.x));
+        const near = Math.max(1.1, 0.45 * Math.max(...R.map((r) => r.z1 - r.z0))); // (a deep overhang's wall stands well in from it)
+        const xs = pts.filter((p) => Math.abs(p[1] - eave) < near).map((p) => p[0]).sort((p, q) => p - q); let gap = xs.length ? Math.max((xs[0] - a) * 2, (e - xs[xs.length - 1]) * 2) : 99;
+        for (let i = 1; i < xs.length; i++) gap = Math.max(gap, xs[i] - xs[i - 1]);
+        if (gap > 6.5) for (const m of L) if (up(m)) down.add(m);
+      }
+      if (!down.size) { this._roofOk.set(k, key); continue; }
+      bad.push([k, go ? 'over nothing' : 'eave', pts.length, down.size]); if (cause === null) continue;
+      if (go) for (const m of ms) if (up(m) && !m.group && /^(ridge|ridgecap|blocking)$/.test(m.kind) && m.obb.c.x > x0 - 1 && m.obb.c.x < x1 + 1 && m.obb.c.z > z0 && m.obb.c.z < z1 && m.obb.c.y > under(m.obb.c.z) - 0.5) down.add(m);
+      for (const m of down) if (!m.anchor) { this.fall(m, cause); fell.push(m); }
+    }
+    return bad;
   }
   // a member comes away (to the debris: game/debris.js), with what it was given. Struck (given a velocity) it
   // goes at once; let go (its support gone) it waits for the rest of what goes with it, to fall as one
@@ -516,7 +564,8 @@ export class Structure {
     for (const L of this.cols) {
       if (!L.on) continue;
       const v = L.ms.reduce((s, i) => s + (standing(i) ? ms[i].vol : 0), 0) / (L.v0 || 1);
-      if (v < 0.35) { g.colliders.remove(L.col); L.on = false; }
+      if (v < 0.35) { this.uncol(L); L.on = false; }
+      else if (L.wall ??= L.col.box && !g.doors?.some((D) => D.collider === L.col) && Math.min(L.col.hx, L.col.hz) < 0.35 && Math.max(L.col.hx, L.col.hz) > 0.4) this.holes(L);
       else if (v < 0.75) { // (half down: what's left is rubble and a broken wall you can step over in places)
         let top = -1e9; for (const i of L.ms) if (standing(i)) top = Math.max(top, this.toWorld(_v.copy(ms[i].obb.c), _v).y + 0.3);
         if (top < (L.col.y1 ?? 1e9)) { g.colliders.remove(L.col); L.col.y1 = top; g.colliders.insert(L.col); }
@@ -543,6 +592,60 @@ export class Structure {
       if (L) g.debris?.dropDoor?.(D, this.ageRnd || null);
     }
   }
+  // a wall is there to bump into only where there is wall: its collider off, and the pieces it was cut into
+  uncol(L) { const g = this.game; g.colliders.remove(L.col); for (const c of L.cut || []) g.colliders.remove(c); L.cut = null; L.gaps = null; }
+  // The holes in a wall: where enough of it is gone, from the outer boards through to the inner, that a body fits
+  // (0.7 m high and 0.4 m wide, its foot no higher than your chest). The studs don't count: you turn a shoulder between
+  // them. The wall's one collider is cut round the holes, up to the foot of each; how you get through one
+  // that doesn't reach the floor, or your ducking under the head of one, is the player's (game/player.js, gapNear).
+  holes(L) {
+    const ms = this.members, up = L.ms.filter((i) => ms[i].state === STANDING);
+    if (up.length === (L.was ?? L.ms.length)) return; L.was = up.length;
+    const c = L.col, long = c.hx >= c.hz, H = long ? c.hx : c.hz, T = long ? c.hz : c.hx, g = this.game;
+    const at = (t, o = 0) => { const lx = long ? t : o, lz = long ? o : t; return [c.x + lx * c.ca - lz * c.sa, c.z + lx * c.sa + lz * c.ca]; };
+    const [ax, az] = at(-H), [bx, bz] = at(H), tx = (bx - ax) / (2 * H), tz = (bz - az) / (2 * H);
+    const mid = this.toLocal(_v.set(c.x, 0, c.z)), base = this.toWorld(_v.set(mid.x, this.baseY(mid.x, mid.z), mid.z)).y;
+    // what each standing piece shuts, along the wall and up it
+    const st = 0.1, n = Math.max(1, Math.round(2 * H / st)), shut = Array.from({ length: n }, () => []), cs = [];
+    for (const i of up) {
+      const m = ms[i]; obbCorners(m.obb, cs); let t0 = 1e9, t1 = -1e9, y0 = 1e9, y1 = -1e9, o0 = 1e9, o1 = -1e9;
+      for (const q of cs) { this.toWorld(q, q); const dx = q.x - c.x, dz = q.z - c.z, t = dx * tx + dz * tz, o = dx * -tz + dz * tx; t0 = Math.min(t0, t); t1 = Math.max(t1, t); o0 = Math.min(o0, o); o1 = Math.max(o1, o); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      if (o1 < -T || o0 > T || y1 < base + 0.05 || t1 - t0 < 0.13 && y1 - y0 > 0.4) continue; // (beside the wall; under the floor; a stud, a jamb, a batten)
+      const a = Math.max(0, Math.ceil((t0 + H) / st - 0.7)), e = Math.min(n - 1, Math.floor((t1 + H) / st - 0.3));
+      for (let k = a; k <= e; k++) shut[k].push([y0, y1]);
+    }
+    // the best way through each length of it: [foot, head]
+    const free = shut.map((S) => {
+      S.sort((p, q) => p[0] - q[0]); let y = base, best = null; const TOP = base + 2.2;
+      for (const [y0, y1] of [...S, [TOP, TOP]]) { const h = Math.min(y0, TOP); if (h - y >= 0.7 && y <= base + 1.3 && (!best || h - y > best[1] - best[0])) best = [y, h]; y = Math.max(y, y1); }
+      return best;
+    });
+    const gaps = [];
+    for (let k = 0; k < n; k++) {
+      if (!free[k]) continue; let [lo, hi] = free[k], e = k + 1;
+      while (e < n && free[e] && Math.min(hi, free[e][1]) - Math.max(lo, free[e][0]) >= 0.7 && Math.max(lo, free[e][0]) - Math.min(lo, free[e][0]) < 0.45) { lo = Math.max(lo, free[e][0]); hi = Math.min(hi, free[e][1]); e++; }
+      if ((e - k) * st >= 0.39) { const a = -H + k * st, b = -H + e * st; gaps.push({ a, b, y0: lo, y1: hi >= base + 2.15 ? hi + 9 : hi }); k = e - 1; }
+    }
+    this.uncol(L);
+    if (!gaps.length) { g.colliders.insert(c); return; }
+    // (never narrower to walk than your shoulders: the ends of the boards give a little)
+    L.cut = []; let t = -H;
+    const piece = (a, b, y1) => { if (b - a < 0.03) return; const [x, z] = at((a + b) / 2), h = (b - a) / 2, q = { ...c, x, z, hx: long ? h : c.hx, hz: long ? c.hz : h, y1, _cells: null, _st: 0 }; q.br = Math.hypot(q.hx, q.hz); g.colliders.insert(q); L.cut.push(q); };
+    for (const G of gaps) {
+      const w = Math.max(0, 0.86 - (G.b - G.a)) / 2, a = Math.max(t, G.a - w), b = Math.min(H, G.b + w);
+      piece(t, a, c.y1); if (G.y0 > base + 0.12) piece(a, b, G.y0); t = b;
+      const [x, z] = at((a + b) / 2); Object.assign(G, { x, z, half: (b - a) / 2, tx, tz, T });
+    }
+    piece(t, H, c.y1); L.gaps = gaps;
+  }
+  // how far over a point (world) the next thing over your head is, a deck, a ceiling, a loft's floor: up to 3 m
+  headroom(x, y, z) {
+    const lp = this.toLocal(_w.set(x, y, z)), px = lp.x, py = lp.y, pz = lp.z; let h = 3;
+    for (const i of this.restCell2(px, pz)) { const m = this.members[i]; if (m.state !== STANDING || !COVERS[m.kind]) continue; const y0 = (m.y0 ??= obbAabb(m.obb).y0) - py; if (y0 > 0.6 && y0 < h && obbContainsXZ(m.obb, px, pz, 0.05)) h = y0; }
+    return h;
+  }
+  // a hole in one of its walls within reach of a point (world): { x, z, tx, tz (along the wall), half, y0, y1, T }
+  gapNear(x, z, r, fn) { for (const L of this.cols || []) if (L.on && L.gaps) for (const G of L.gaps) { const dx = x - G.x, dz = z - G.z; if (Math.abs(dx * G.tx + dz * G.tz) < G.half + 0.1 && Math.abs(dx * -G.tz + dz * G.tx) < G.T + r) fn(G); } }
   // how much roof is over a point (0..1): for the rain, the snow, the shelter, the smoke
   roofAt(x, z) {
     for (const R of this.rooms || []) {
