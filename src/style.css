@@ -29,6 +29,10 @@ canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: bloc
 .bar.dread { color: #9fdcff; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--ink); opacity: 0.7; box-shadow: 0 0 3px #000; }
+#glassScale { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; }
+#glassSays { position: absolute; left: 50%; top: 15vh; transform: translateX(-50%); width: max-content; max-width: 80vh; text-align: center; opacity: 0; color: var(--ink2); }
+#glassSays b { display: block; font-weight: normal; font-size: 21px; min-height: 26px; }
+#glassSays small { font-style: italic; font-size: 15px; }
 #prompt { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-size: 21px; width: max-content; max-width: min(640px, 92vw); text-align: center; filter: url(#wobble); }
 #prompt kbd { font-family: 'IM Fell English SC', serif; border: 1.5px solid var(--ink); padding: 0 7px; margin-right: 8px; border-radius: 3px 6px 4px 5px; }
 #toasts { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); width: min(760px, 92vw); text-align: center; filter: url(#wobble); }

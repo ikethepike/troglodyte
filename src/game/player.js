@@ -197,7 +197,7 @@ export class Player {
     const gap = this.gapHere(fx, fz), V = this.vault;
     const low = !!V || gap?.duck || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
     this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
-    const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch;
+    const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch && !(g.hotbar?.raise > 0.5); // (glasses up, Shift is your breath: glass.js)
     let speed = 3.6;
     if (sprint) speed = 6.6;
     if (this.crouch) speed = 1.7;
@@ -561,7 +561,8 @@ export class Player {
     cam.position.y -= Math.abs(lu) * 1.3;
     const sl = this.slideLook, sr = sl * (Math.sin(g.time * 7.3) * 0.09 + Math.sin(g.time * 13.1) * 0.04) * (0.4 + sv);
     if (sv > 0.2) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv, (Math.random() - 0.5) * 0.05 * sv));
-    cam.rotation.set(this.pitch + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5 + (this.swimming ? g.climbswim.nod : 0), this.yaw + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu + (this.climbRoll || 0), 'YXZ');
+    const gl = g.hotbar?.glass; // (the glasses swim in your hands)
+    cam.rotation.set(this.pitch + (gl?.swayY || 0) + Math.sin(g.time * 1.3) * 0.03 * drunk + sl * 0.22 + sr * 0.5 + (this.swimming ? g.climbswim.nod : 0), this.yaw + (gl?.swayX || 0) + Math.sin(g.time * 0.9) * 0.04 * drunk, Math.sin(g.time * 0.7) * 0.05 * drunk + bobX * 0.3 + sr - lu + (this.climbRoll || 0), 'YXZ');
 
     // viewmodel sway
     const vm = this.vm;

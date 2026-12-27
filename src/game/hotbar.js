@@ -5,7 +5,7 @@
 //   lantern  – LMB lights / puts it out; rain won't kill it
 //   hatchet  – LMB chops (hold it to go on): fells trees and cuts them up, lops limbs, clears brush,
 //              splits deadwood (game/tools.js); a hole through ice to the water
-//   glasses  – LMB raises the field glasses to your eyes (zoom); Q while raised scouts far further
+//   glasses  – LMB raises the field glasses to your eyes; what they do up there: game/glass.js
 //   line     – LMB casts, strikes and, held, brings a fish in (game/angling.js)
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
 //              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
@@ -15,6 +15,7 @@ import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
 import { waterAt } from '../world/worldgen.js';
 import { Angling } from './angling.js';
+import { Glass } from './glass.js';
 
 export const SLOTS = [
   { id: 'torch', name: 'Torch' },
@@ -136,6 +137,7 @@ export class Hotbar {
     const ov = this.overlay = document.createElement('canvas');
     Object.assign(ov.style, { position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', opacity: 0, zIndex: 4 });
     document.body.appendChild(ov);
+    this.glass = new Glass(this.game);
     this.drawOverlay();
     addEventListener('resize', () => this.drawOverlay());
   }
@@ -244,8 +246,8 @@ export class Hotbar {
     if (this.held !== 'glasses' || cs.busy) this.raised = false;
     this.raise = clamp(this.raise + (this.raised ? dt : -dt) * 4, 0, 1);
     const r = smoothstep(0, 1, this.raise);
-    // zoom: about 5x through the glasses
-    const fov = lerp(74, 15, r);
+    this.glass.update(dt, r);
+    const fov = lerp(74, this.glass.fov, r);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     g.lookScale = fov / 74;
     this.overlay.style.opacity = r > 0.6 ? (r - 0.6) / 0.4 : 0;
