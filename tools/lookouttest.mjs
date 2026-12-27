@@ -55,6 +55,14 @@ await page.waitForTimeout(500);
 // down again
 await page.evaluate(() => game.lookOut()); await page.waitForFunction(() => !game.look, null, { timeout: 120000 }).catch(() => {}); await page.waitForTimeout(600);
 ok(await page.evaluate(() => !game.look && Math.abs(game.camera.position.y - game.player.pos.y - (game.player.eyeH || 1.65)) < 0.3), 'Q again: down the tree');
+// under the rock: no looking out, and none of the country over you goes on the map
+const cave = await page.evaluate(async () => {
+  const U = game.unders[0], G = U?.g; if (!U) return null; const P = game.player, a = U.at(8), k = Math.round((a.z - G.z0) / 0.4) * G.nx + Math.round((a.x - G.x0) / 0.4);
+  game.hotbar.lower(); P.spawn(a.x, a.z, 0); P.pos.y = G.F[k] + 0.02; P.vel.set(0, 0, 0); const rest = (ms) => new Promise((r) => setTimeout(r, ms)); await rest(1500);
+  const n0 = game.nav.seen.reduce((s, v) => s + v, 0), under = !!game.inCave; game.lookOut(); const look = !!game.look; await rest(2500);
+  return { under, look, fresh: game.nav.seen.reduce((s, v) => s + v, 0) - n0 };
+});
+if (cave) ok(cave.under && !cave.look && cave.fresh === 0, `in a cave there is nothing to look out at (${JSON.stringify(cave)})`);
 // on the ground through the glasses, held still: something (the canopy permitting)
 ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
 await browser.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

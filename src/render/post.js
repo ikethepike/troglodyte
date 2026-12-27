@@ -215,7 +215,7 @@ uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
 uniform float uZoom; // (how many times nearer the field glasses bring things: the pen draws by how far off a thing looks)
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
-uniform sampler2D uWash; uniform vec3 uWashK; uniform float uFarR; // country coming onto your map (game/navigation.js)
+uniform sampler2D uWash; uniform vec3 uWashK; uniform float uFarR; uniform sampler2D tHgt; // country coming onto your map (game/navigation.js)
 varying vec2 vUv;
 // value noise looked up, not hashed: the lattice of the same hash h21 is drawn once into tNoise (InkPost: by
 // this same code on this same GPU), so one filtered lookup at the smoothstepped fraction gives what vn gives
@@ -308,8 +308,18 @@ vec2 washAt(vec2 p){
        + (texture2D(uWash, vec2(a.x, b.y)).rg * s0.x + texture2D(uWash, b).rg * s1.x) * s1.y);
 }
 
-// the height of what stands at a point of the picture
-float heightAt(vec2 uv){ vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return (uCamWorld * vec4(v.xyz / v.w, 1.0)).y; }
+// How high the bare ground is where the line of sight comes to it, through whatever stands there (wp: what was drawn): the
+// far trees are cards stood up on the hill, and lines laid on those would break at every crown. y: 1 where it was found
+// close behind what is drawn, 0 where the line goes on over the top of the hill.
+float over(vec3 p){ return p.y - texture2D(tHgt, p.xz * uWashK.x + 0.5).r; }
+vec2 groundAt(vec3 wp){
+  vec3 cp = uCamWorld[3].xyz, rd = wp - cp; float d = length(rd); rd /= max(d, 1e-3);
+  float a = max(1.0, d - 40.0), fa = over(cp + rd * a), b = a, fb = fa, st = 24.0;
+  for (int i = 0; i < 8; i++) { if (fb <= 0.0) break; a = b; fa = fb; b += st; fb = over(cp + rd * b); st *= 1.4; }
+  if (fb > 0.0 || fa <= 0.0) return vec2(wp.y, 0.0);
+  for (int i = 0; i < 5; i++) { float m = mix(a, b, clamp(fa / (fa - fb), 0.1, 0.9)), fm = over(cp + rd * m); if (fm > 0.0) { a = m; fa = fm; } else { b = m; fb = fm; } }
+  return vec2(cp.y + rd.y * mix(a, b, fa / max(fa - fb, 1e-4)), 1.0);
+}
 
 vec3 viewPos(vec2 uv, float lin){ vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, -1.0, 1.0); vec3 d = v.xyz / v.w; return d * (lin / -d.z); }
 
@@ -358,13 +368,14 @@ void main(){
   // thing stands, whatever it is: the crowns take it with the ground, and nothing burns out or dims round it.
   vec2 wash = vec2(0.0); float contour = 0.0;
   if (uWashK.z > 0.5) {
-    if (!sky && d0 > 0.9) {
-      wash = washAt(wp.xz) * smoothstep(12.0, 60.0, d0) * (1.0 - mist * 0.8) * (1.0 - smA);
-      // (every 20 m, each fifth heavier; only on the far country, where the woods are one smooth coat: among near leaves a height is noise)
-      // (how fast the height changes: between the picture's own texels, not the screen's, which are finer when the picture is drawn small)
-      float cy = wp.y / 20.0, cw = max((abs(heightAt(uv + vec2(px.x, 0.0)) - heightAt(uv - vec2(px.x, 0.0))) + abs(heightAt(uv + vec2(0.0, px.y)) - heightAt(uv - vec2(0.0, px.y)))) / 40.0, 1e-5);
+    if (!sky && d0 > 0.9) wash = washAt(wp.xz) * smoothstep(12.0, 60.0, d0) * (1.0 - mist * 0.8) * (1.0 - smA);
+    // (every 20 m, each fifth heavier; only on the far country, out where the hill is seen and not the trees on it)
+    float show = wash.y * smoothstep(uFarR, uFarR + 160.0, d0);
+    vec2 gr = show > 0.004 ? groundAt(wp) : vec2(0.0);
+    float cy = gr.x / 20.0, cw = max(fwidth(cy), 1e-5);
+    if (show > 0.004 && gr.y > 0.5 && fwidth(gr.y) < 0.5) {
       float cl = abs(fract(cy - 0.5) - 0.5) / cw, big = step(abs(fract(cy / 5.0 - 0.5) - 0.5) * 5.0, 0.5);
-      contour = (1.0 - smoothstep(0.5 + 0.4 * big, 1.3 + 0.4 * big, cl / max(1.0, uScale))) * (1.0 - smoothstep(0.12, 0.3, cw)) * smoothstep(uFarR, uFarR + 160.0, d0) * (0.6 + 0.4 * big) * wash.y;
+      contour = (1.0 - smoothstep(0.5 + 0.4 * big, 1.3 + 0.4 * big, cl / uDpr)) * (1.0 - smoothstep(0.12, 0.3, cw)) * smoothstep(0.0, 0.0015, cw) * (0.6 + 0.4 * big) * show;
     }
     t += (wash.x * 0.13 + wash.y * 0.05) * (1.0 - t) * smoothstep(0.0, 0.25, t + 0.08);
   }
@@ -477,7 +488,6 @@ void main(){
 
   if (uWashK.z > 0.5) {
     c *= mix(vec3(1.0), vec3(1.16, 1.02, 0.78), clamp(wash.x * 0.8 + wash.y * 0.35, 0.0, 1.0));
-    c = mix(c, vec3(1.0, 0.86, 0.56), contour * 0.6);
   }
 
   // outlines: dark ink where lit, faint ember-scratch where dark
@@ -486,6 +496,7 @@ void main(){
   vec3 edgeLit = vec3(0.04, 0.012, 0.012);
   vec3 ec = mix(edgeDark, edgeLit, smoothstep(0.06, 0.22, t));
   c = mix(c, ec, edge * 0.85);
+  c = mix(c, vec3(1.0, 0.86, 0.56), contour * 0.75); // (the contours over all of it: penned on last)
   // by night the print's warm block is the fire's and the lamp's alone: what the moon and the stars
   // light is pulled in cold, blue-silver at the same value, so a camp's glow stands in the dark as
   // the one warm thing (a pixel is the fire's by its colour: firelight is nearly all red)
@@ -568,7 +579,7 @@ export class InkPost {
       uFogD: { value: 0 }, uZoom: { value: 1 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
       tNoise: { value: this.noiseRT.texture },
-      uWash: G.uWash, uWashK: G.uWashK, uFarR: G.uFarR,
+      uWash: G.uWash, uWashK: G.uWashK, uFarR: G.uFarR, tHgt: G.tHgt,
     };
     const U = this.uniforms;
     const full = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
