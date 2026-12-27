@@ -121,6 +121,62 @@ export function byReservoir(res, lakeId, k, r = 3) {
   return false;
 }
 
+// ------------------------------------------------------------------ the power line
+// Where there is a company dam there is a power line, and the line outlived it: when the big one came through, the wheel in
+// the little powerhouse was shut off. It comes in over one edge of the country, past the foot of the dam, and goes out over
+// another, straight as they could string it, from rise to rise; it is live. The woods are kept cut under it (worldgen.js
+// powerDist). Returns { pts: the line's corners, poles: [{ x, z, h (how tall) }] }, or null if there is no way through.
+export const POWER = { half: 8.5, drop: 0.35, sag: 1.9e-4 }; // (the cut strip's half width; how far under the pole's top the wire hangs; its sag, by the span squared)
+export function placePower({ H, lakeId, sites, rail, roads, rivers, res, seed }) {
+  if (!res) return null;
+  const { cellOf, at } = gridTools(H), rnd = mulberry32(seed + 9191), ST = 6, EDGE = HALF - 24;
+  const wet = new Set(); for (const r of rivers) for (const p of r) if (p.w > 0.8) { const R = Math.ceil((p.w + 1) / CELL), k = cellOf(p.x, p.z); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (Math.hypot(i, j) * CELL < p.w + 6) wet.add(k + j * N + i); }
+  const near = (L, x, z, d) => L.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d && Math.hypot(p.x - x, p.z - z) < d);
+  const KEEP = { town: 75, ghosttown: 85, start: 60, homestead: 42, reservoir: 0, overlook: 24 };
+  // one way out of T: the poles along it, and what it costs
+  const ray = (T, a) => {
+    const ux = Math.cos(a), uz = Math.sin(a), S = [];
+    for (let d = 0; ; d += ST) { const x = T.x + ux * d, z = T.z + uz * d; if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) break; S.push({ d, x, z }); }
+    if (S.length < 20) return null;
+    for (const s of sites) { const dx = s.x - T.x, dz = s.z - T.z, t = dx * ux + dz * uz, K = KEEP[s.kind] ?? 30; if (K && Math.hypot(dx - ux * Math.max(0, t), dz - uz * Math.max(0, t)) < K) return null; }
+    for (const s of S) {
+      const k = cellOf(s.x, s.z); s.h = at(s.x, s.z); s.top = s.h;
+      const lk = lakeId[k] >= 0; if (lk || wet.has(k)) s.no = 1; if (lakeId[k] === res.lid) s.top = Math.max(s.h, res.level);
+      if (rail && near(rail, s.x, s.z, 12)) { s.no = 1; s.top += 5; } if (roads.some((L) => near(L, s.x, s.z, 10))) { s.no = 1; s.top += 1; }
+      if (Math.hypot(at(s.x + 4, s.z) - at(s.x - 4, s.z), at(s.x, s.z + 4) - at(s.x, s.z - 4)) / 8 > 0.9) s.no = 1; // (nowhere to dig a hole)
+    }
+    // where to stand them: each span as long as the ground under it lets it be
+    const n = S.length, best = new Array(n).fill(null); if (S[0].no) return null; best[0] = { c: 0, i: -1, h: 13 };
+    for (let j = 1; j < n; j++) {
+      if (S[j].no) continue;
+      for (let i = j - 1; i >= 0 && j - i <= 28; i--) {
+        const A = best[i]; if (!A || j - i < 5) continue;
+        for (const h of [13, 16]) {
+          const L = (j - i) * ST, ya = S[i].h + A.h - POWER.drop, yb = S[j].h + h - POWER.drop, sag = POWER.sag * L * L; let clr = 99;
+          for (let q = i + 1; q < j; q++) { const f = (q - i) / (j - i); clr = Math.min(clr, ya + (yb - ya) * f - sag * 4 * f * (1 - f) - S[q].top); }
+          if (clr < 3.2) continue;
+          const c = A.c + 1 + (L > 100 ? (L - 100) * 0.02 : 0) + (h > 13 ? 0.5 : 0) + Math.max(0, 6.5 - clr) * 0.7 + Math.abs(yb - ya) / L * 0.5;
+          if (!best[j] || c < best[j].c) best[j] = { c, i, h };
+        }
+      }
+    }
+    let e = -1; for (let j = n - 1; j > n - 9 && j > 0; j--) if (best[j]) { e = j; break; } if (e < 0) return null;
+    const poles = []; for (let j = e; j >= 0; j = best[j].i) poles.unshift({ x: S[j].x, z: S[j].z, h: best[j].h });
+    return { a, c: best[e].c / S.length * 100 + rnd() * 0.8, poles, end: S[S.length - 1] };
+  };
+  // (the corner on dry ground below the dam, to one side of the creek or the other)
+  for (const [u, v] of [[58, 26], [58, -26], [75, 40], [75, -40], [95, 24], [95, -24], [110, 55], [110, -55], [48, 60], [48, -60]]) {
+    const T = { x: res.x + res.dx * u - res.dz * v, z: res.z + res.dz * u + res.dx * v }; if (wet.has(cellOf(T.x, T.z)) || lakeId[cellOf(T.x, T.z)] >= 0) continue;
+    const R = []; for (let k = 0; k < 48; k++) { const r = ray(T, (k + rnd() * 0.6) / 48 * 6.2832); if (r) R.push(r); }
+    let B = null;
+    for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) { let t = Math.abs(R[i].a - R[j].a); if (t > Math.PI) t = 6.2832 - t; if (t < 1.8) continue; const c = R[i].c + R[j].c + (Math.PI - t) * 1.5; if (!B || c < B.c) B = { c, i, j }; }
+    if (!B) continue;
+    const a = R[B.i], b = R[B.j]; a.poles[0].h = b.poles[0].h = 16; // (the corner, a tall one)
+    return { pts: [a.end, T, b.end].map((p) => ({ x: p.x, z: p.z })), poles: [...a.poles.slice(1).reverse(), ...b.poles] };
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------ the rest of what was left
 export function placeRuins(C) {
   const { H, rivers, trunk, lakeId, sites, rail, seed, fords, crossings, dams, falls, roads, roadBridges, bridge, open, caves, shelters, sinks, res } = C;

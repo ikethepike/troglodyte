@@ -138,7 +138,7 @@ export class Tools {
         if (!c) s = `Notch the ${name}, to fall ${this.whither(S.x, S.z)}${end}`;
         else { const to = this.whither(...this.goes(c)); s = (S.back ? `Cut the back of the ${name}: it falls ` : c.face < STEER ? 'Deepen the notch: it falls ' : `Go round and cut the back: it falls `) + to + end; } }
       else if (h?.kind === 'pole') { const p = h.P, left = NEED_POLE - p.n, S = this.side(p.n ? p : null, p);
-        if (p.down) s = 'Split the pole for the fire'; else { const to = this.whither(...(p.n ? this.goes(p) : [S.x, S.z])), end = `${to} (${left} stroke${left > 1 ? 's' : ''})`; s = !p.n ? `Notch the pole, to fall ${end}` : S.back ? `Cut the back of the pole: it falls ${end}` : p.face < STEER ? `Deepen the notch: it falls ${end}` : `Go round and cut the back: it falls ${end}`; } }
+        if (p.down) s = g.poles.hot(p) ? 'Its wires are live' : 'Split the pole for the fire'; else { const to = this.whither(...(p.n ? this.goes(p) : [S.x, S.z])), end = `${to} (${left} stroke${left > 1 ? 's' : ''})`; s = !p.n ? `Notch the pole, to fall ${end}` : S.back ? `Cut the back of the pole: it falls ${end}` : p.face < STEER ? `Deepen the notch: it falls ${end}` : `Go round and cut the back: it falls ${end}`; } }
       else if (h?.kind === 'limb') s = `Lop a limb off the ${treeName(h.col.t)}`;
       else if (h?.kind === 'log') s = 'Cut firewood from the trunk';
       else if (h?.kind === 'brush') s = `Clear the ${BRUSH[h.T.t][0]}`;
@@ -227,6 +227,7 @@ export class Tools {
   chopPole({ P: p, p: at }) {
     const g = this.game;
     if (p.down) {
+      if (g.poles.hot(p)) { g.toast('Not while its wires are live.'); return; }
       p.hits = (p.hits || 0) + 1; if (p.hits % 2) return;
       const n = g.poles.split(p); g.work.dryWood(n); g.inv.add('sticks', n);
       g.toast(p.wood > 0 ? `+${n} sticks, dry: it has stood seasoning thirty years. (${p.wood} left in it)` : `+${n} sticks. That is the last of the pole.`); return;
@@ -236,7 +237,7 @@ export class Tools {
     p.n++; if (S.back) p.back += step; else p.face += step;
     if (p.n >= NEED_POLE) { const [fx, fz] = this.goes(p); g.poles.fell(p, fx, fz); g.audio?.crash?.(); g.toast(`The pole cracks, and the wires sing as it goes over to the ${dirWord(fx, fz)}.`); return; }
     g.poles.cut(p);
-    if (p.n === 1) g.toast('Old chestnut, hard as horn on the outside. This is the side it will fall to.');
+    if (p.n === 1) g.toast(p.hv && g.poles.live ? 'It hums under your hand. The wires on this one are live, and they come down with it.' : 'Old chestnut, hard as horn on the outside. This is the side it will fall to.');
     if (p.n === NEED_POLE - 2) { g.audio?.creak?.(); g.toast('It ticks and leans on its wires. A stroke or two more.'); }
   }
   lop({ col }) {

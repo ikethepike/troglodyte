@@ -586,6 +586,18 @@ export class Audio {
   }
   wispTouch() { if (!this.ready) return; const o = this.out(0.35, 0, 1); this.tone(1760, 220, 1.5, 'sine', 0.4, o); this.whisper(); }
   wispPop() { if (!this.ready) return; this.tone(2200, 3300, 0.3, 'sine', 0.18, this.out(0.4, 0, 0.8)); }
+  // the power line overhead: mains hum, and its octaves
+  powerHum(level) {
+    if (!this.ready || !level && !this.pwG) return;
+    if (!this.pwG) { const c = this.ctx; this.pwG = c.createGain(); this.pwG.gain.value = 0; for (const [f, v] of [[120, 0.6], [240, 0.3], [360, 0.12], [600, 0.05]]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = v; o.connect(g).connect(this.pwG); o.start(); } this.pwG.connect(this.amb); }
+    this.set(this.pwG.gain, level * 0.05, 0.4);
+  }
+  // an arc: a hard crackle and the buzz of the line in it
+  arc(pos, from, amt = 1) {
+    if (!this.ready) return; const { p, g, d } = this.pan(pos, from, this.yaw || 0), o = this.out(Math.max(0.05, g) * amt, p, 0.3, d);
+    for (let i = 0; i < 3 + amt * 6; i++) this.burst(rnd(0.01, 0.04), rnd(2500, 7000), 0.8, 0.5, 'highpass', o, null, rnd(0, 0.1 + amt * 0.35), 0.0008);
+    this.tone(120, 118, 0.12 + amt * 0.4, 'sawtooth', 0.3, o, 0.003); if (amt > 0.8) this.burst(0.3, 220, 0.7, 1, 'lowpass', o, this.brown, 0, 0.002);
+  }
   wispHum(level) { if (!this.ready) return; this.set(this.wispG.gain, level * 0.025, 0.3); }
   // a rattlesnake: dry clicks too fast to count, swelling in and held
   rattle(pos, from, dur = 1.3) {
