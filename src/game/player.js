@@ -249,6 +249,8 @@ export class Player {
       }
     }
 
+    // (at the lip of one: remembered a few seconds, for what is said of the drop: plunged)
+    for (const R of g.falls?.list || []) if (R.drop > 2 && !R.dry && Math.abs(this.pos.x - R.f.x) < 2.5 && Math.abs(this.pos.z - R.f.z) < 2.5 && this.pos.y > R.f.top - Math.min(1.5, R.drop * 0.4)) this.lip = { R, t: g.time };
     // under a waterfall: it comes down on your head and shoulders, wets you to the skin, and shoves you out from under it
     const veil = !g.fly && !g.inUnder && !g.riding ? underFall(g.falls, this.pos.x, this.pos.y, this.pos.z) : null; this.veil = !!veil;
     if (veil) {
@@ -757,8 +759,8 @@ export class Player {
   // come down into water over your depth, h metres: it takes a fall better than ground does, the deeper the better, but from
   // the top of a waterfall you hit it hard and go on down to the bottom
   plunged(h, depth) {
-    if (h < 2) return; const g = this.game, st = this.stats, k = clamp((depth - 1.3) / 1.7, 0, 1), safe = lerp(4.5, 8, k); this.wet = 1; g.audio?.splash?.(); g.shake = Math.max(g.shake || 0, Math.min(0.5, h * 0.035));
-    const f = this.wentOver = g.falls?.list.find((R) => R.drop > 2 && !R.dry && this.fallStartY > R.f.top - 1.5 && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6); // (off the top of it, not off a rock beside the pool)
+    const g = this.game, f = this.lip && g.time - this.lip.t < 6 && this.pos.y < this.lip.R.f.bottom + 1 ? this.lip.R : null; if (h < 2 && !f) return; this.lip = null; this.wentOver = f; // (off the top of a fall, not off a rock beside its pool)
+    const st = this.stats, k = clamp((depth - 1.3) / 1.7, 0, 1), safe = lerp(4.5, 8, k); this.wet = 1; g.audio?.splash?.(); g.shake = Math.max(g.shake || 0, Math.min(0.5, h * 0.035));
     if (f) this.veilT = g.time;
     if (h < safe) { if (f) g.toast('You go over with the water and under in the pool, and come up.'); return; }
     st.stamina = Math.max(0, st.stamina - 25); g.audio?.thud?.();

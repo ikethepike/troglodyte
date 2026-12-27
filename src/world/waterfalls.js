@@ -192,7 +192,7 @@ export function underFall(F, x, y, z) {
   if (!F || F.veilU.uFrozen.value > 0.5) return null;
   for (const R of F.list) {
     if (R.dry || R.drop < 2 || Math.abs(R.x - x) > 12 || Math.abs(R.z - z) > 12) continue;
-    const f = R.f, ex = x - f.x, ez = z - f.z, u = ex * R.dx + ez * R.dz, v = -ex * R.dz + ez * R.dx, t = clamp((f.top - y - 1.5) / (R.drop + 0.2), 0, 1); if (y > f.top - 0.4 || y < f.bottom - 3) continue;
+    const f = R.f, ex = x - f.x, ez = z - f.z, u = ex * R.dx + ez * R.dz, v = -ex * R.dz + ez * R.dx, t = clamp((f.top - y - 1.5) / (R.drop + 0.2), 0, 1); if (y > f.top - Math.min(2.5, R.drop * 0.5) || y < f.bottom - 3) continue; // (not on the lip of it: there it only takes you over)
     const i = t * 10, a = Math.min(9, Math.floor(i)), o = R.offs[a] + (R.offs[a + 1] - R.offs[a]) * (i - a) + R.thick * 0.5; // (at your head)
     if (Math.abs(v) < R.hw * (1 + t * 0.25) + 0.25 && Math.abs(u - o) < R.thick * 0.6 + 0.55) return { R, side: u < o - R.thick * 0.6 - 0.2 ? -1 : 1 };
   }

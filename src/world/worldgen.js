@@ -1184,9 +1184,9 @@ function waterStatic(x, z) {
   return o;
 }
 // A plunge pool takes the way off the creek: the same water in a bowl two metres deep hardly moves, for all the steep bed
-// it falls to and runs out over (the share of the reach's own current at a point: a tenth in the bowl, all of it past the rim)
+// it falls to and runs out over (the share of the reach's own current at a point: a tenth in the bowl, all of it past the rim, and above the lip)
 function plungeStill(x, z) {
-  for (const P of plunges) { const dx = x - P.x, dz = z - P.z, R = P.R + 2; if (Math.abs(dx) < R && Math.abs(dz) < R) { const d = Math.hypot(dx, dz); if (d < R) return 0.1 + 0.9 * smoothstep(P.R * 0.6, R, d); } }
+  for (const P of plunges) { const dx = x - P.x, dz = z - P.z, R = P.R + 2; if (Math.abs(dx) < R && Math.abs(dz) < R) { const d = Math.hypot(dx, dz); if (d < R && (x - P.lx) * P.dx + (z - P.lz) * P.dz > 0) return 0.1 + 0.9 * smoothstep(P.R * 0.6, R, d); } }
   return 1;
 }
 // the water at a point (waterStatic's) with the flood F on it
