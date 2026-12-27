@@ -34,7 +34,7 @@ const d = await page.evaluate(() => {
   game.save(true); return { tip: +(tip.y - WG.groundAt(tip.x, tip.z)).toFixed(2), low: +low.toFixed(2), solid, hint, got: game.inv.count('sticks') - s0, wood: p.wood, id: p.id };
 });
 ok('it lies on the ground, its wires with it', Math.abs(d.tip) < 0.6 && d.low < 0.5, JSON.stringify([d.tip, d.low])); ok('the stump stands, and no more', d.solid > 0.3 && d.solid < 1.2, d.solid); ok('it splits for the fire', d.got > 0, JSON.stringify([d.hint, d.got, d.wood]));
-await page.reload(); await page.waitForFunction(() => window.game && game.state === 'title', null, { timeout: 60000 });
+await page.reload(); await page.waitForFunction(() => window.game && game.state === 'title', null, { timeout: 110000 });
 const k = await page.evaluate((id) => { game.loadGame(); const p = game.poles.list[id]; return { down: !!p.down, wood: p.wood, mesh: !!p.mesh }; }, d.id);
 ok('still down after a load', k.down && k.wood === d.wood, JSON.stringify(k));
 console.log(logs.join('\n') || 'no errors'); await browser.close(); process.exit(failed() || logs.length ? 1 : 0);

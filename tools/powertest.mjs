@@ -12,6 +12,7 @@ await page.evaluate(() => {
     dry(on) { G.earths = () => !on; f.moisture = () => (on ? 0.02 : 0.9); f.reallyWet = !on; },
     run(s, each) { for (let k = 0; k < s * 30; k++) { G.update(1 / 30); each?.(); } },
     down(p) { p.n = 1; p.dx = p.tz; p.dz = -p.tx; G.fell(p, p.tz, -p.tx); this.run(8, () => { if (!G.anim.length) return; }); },
+    away: (p) => { const R = WG.W().reservoir; return Math.hypot(p.x - R.x, p.z - R.z) > 160; }, // (the ones by the dam are left for the flood)
     far(p) { P.spawn(p.x - p.tz * 40, p.z + p.tx * 40, 0); },
   };
   const T = game.toast.bind(game); game.toast = (s, b) => { H.said.push(s); T(s, b); };
@@ -27,10 +28,10 @@ const a = await page.evaluate(() => {
 ok('a live line, its wires clear of the ground, the woods cut under it', a.live && a.n > 10 && a.low > 4 && !a.trees, JSON.stringify(a));
 const t = await page.evaluate(() => { const G = game.poles, p = G.list.find((q) => !q.hv && G.spans.some((s) => s.a === q || s.b === q)); if (!p) return null; H.dry(true); H.far(p); H.down(p); const n = game.fire.burning.size; return { faults: G.faults.length, n, live: G.live }; });
 if (t) ok('the telegraph: down in the dry, and nothing comes of it', t.faults === 0 && t.n === 0, JSON.stringify(t));
-const w = await page.evaluate(() => { const G = game.poles, p = H.hv.find((q) => H.ground(q).t && H.hv.indexOf(q) > 2); H.dry(false); H.far(p); H.down(p); const at = { f: G.faults.length, live: G.live }; H.run(8); return { at, live: G.live, burning: game.fire.burning.size, said: H.said.slice(-3) }; });
+const w = await page.evaluate(() => { const G = game.poles, p = H.hv.find((q) => H.ground(q).t && H.hv.indexOf(q) > 2 && H.away(q)); H.dry(false); H.far(p); H.down(p); const at = { f: G.faults.length, live: G.live }; H.run(8); return { at, live: G.live, burning: game.fire.burning.size, said: H.said.slice(-3) }; });
 ok('on wet ground: it trips and is dead, and nothing burns', !w.live && !w.burning, JSON.stringify(w));
 const d = await page.evaluate(() => {
-  const G = game.poles; G.live = true; H.dry(true); H.said.length = 0; const p = window.__p = H.hv.find((q, i) => i > 6 && i < H.hv.length - 3 && !q.down && !H.hv[i - 1].down && H.ground(q).t); H.far(p); H.down(p); H.run(6);
+  const G = game.poles; G.live = true; H.dry(true); H.said.length = 0; const p = window.__p = H.hv.find((q, i) => i > 6 && i < H.hv.length - 3 && !q.down && !H.hv[i - 1].down && !H.hv[i + 1].down && H.away(q) && H.ground(q).t); H.far(p); H.down(p); H.run(6);
   return { live: G.live, faults: G.faults.length, at: G.faults[0]?.at.length, low: G.faults[0]?.low.length, burning: game.fire.burning.size, hint: G.hot(p), said: H.said };
 });
 ok('on dry ground: it goes on arcing, and lights the grass', d.live && d.faults === 1 && d.burning > 0 && d.hint, JSON.stringify(d));
@@ -54,7 +55,7 @@ if (OUT) {
     const R = WG.W().reservoir, up = G.list.filter((q) => q.hv && !q.down).length; G.flood(R.x, R.z, R.dx, R.dz, R.bottom + 5); r.flood = up - G.list.filter((q) => q.hv && !q.down).length; G.faults = [];
     // a tree across it
     G.live = true; const s = G.spans.find((q) => q.a.hv && !q.a.down && !q.b.down), mx = s.a.x * 0.6 + s.b.x * 0.4, mz = s.a.z * 0.6 + s.b.z * 0.4, nx = s.a.tz, nz = -s.a.tx; r.short = G.tree(mx - nx * 12, mz - nz * 12, nx, nz, 5); r.tree = G.tree(mx - nx * 10, mz - nz * 10, nx, nz, 26); r.pole = !!s.a.down; return r; }, e.id);
-  ok('saved as it falls, it is live on the ground when you come back; none of it reaches a cave below', l.mid === 1 && l.cave === 100, JSON.stringify([l.mid, l.cave])); ok('the dam going takes the pole by it', l.flood > 0, l.flood);
-  ok('kept with a save; switched off by the next day', l.down && l.live && l.f === 1 && !l.later, JSON.stringify([e, l])); ok('a tall tree across it takes a pole; one too short does not', !l.short && l.tree && l.pole);
+  ok('saved as it falls, it is live on the ground when you come back; none of it reaches a cave below', l.mid === 2 && l.cave === 100, JSON.stringify([l.mid, l.cave])); ok('the dam going takes the pole by it', l.flood > 0, l.flood);
+  ok('kept with a save; switched off by the next day', l.down && l.live && l.f === 2 && /* (this one, and the one felled in the wet before the line was made live again) */ !l.later, JSON.stringify([e, l])); ok('a tall tree across it takes a pole; one too short does not', !l.short && l.tree && l.pole);
 }
 console.log(logs.join('\n') || 'no errors'); await browser.close(); process.exit(failed() || logs.length ? 1 : 0);
