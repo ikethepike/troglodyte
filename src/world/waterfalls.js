@@ -54,9 +54,9 @@ void main(){
   gl_FragColor = vec4(c * min(1.0, litBy(vW)), 1.0);
 }`;
 const FOAM_V = /* glsl */`
-attribute vec3 aKb; attribute vec2 aDev; uniform float uTime, uFlash, uFlood, uDrought;
+attribute vec3 aKb; attribute vec2 aDev; uniform float uFlash, uFlood, uDrought;
 varying vec2 vUv; varying vec3 vW;
-void main(){ vUv = uv; vec3 p = position; float mr = min(1.0, length(uv - 0.5) * 2.0); p.y += (1.0 - mr) * (1.0 - mr) * (0.5 + 0.08 * sin(uTime * 5.0 + position.x * 3.0)); /* (heaped up where it lands) */ p.y += uFlash * aKb.x + uFlood * aKb.y - uDrought * aKb.z + aDev.y; // (rides the pool's stage)
+void main(){ vUv = uv; vec3 p = position; p.y += uFlash * aKb.x + uFlood * aKb.y - uDrought * aKb.z + aDev.y; // (rides the pool's stage)
   vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FOAM_F = /* glsl */`
 uniform float uTime; varying vec2 vUv; varying vec3 vW;
@@ -107,6 +107,7 @@ export function buildWaterfalls(game) {
     const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     const px = -dz, pz = dx; // across the creek
     const drop = f.top - f.bottom, hw = Math.max(0.35, f.w * 0.95);
+    const thick = Math.min(hw * 0.45, 0.1 + drop * 0.045); // (how far the middle of the sheet stands out: a wide low dam's hardly does)
     const reach = Math.min(1.6, 0.25 + f.w * 0.35) + drop * 0.04;
     // the veil: leaves the lip nearly flat and curves down (a free-falling sheet)
     const S = 10, pos = [], uv = [], idx = [], kt = [], kb = [], ao = [], [KT, KB, poolP, lipP] = kAt(f);
@@ -127,7 +128,7 @@ export function buildWaterfalls(game) {
       const t = i / S, off = offs[i], y = f.top + 0.05 - t * (drop + 0.2);
       for (let j = 0; j <= 4; j++) {
         const v = j / 4, a = (v - 0.5) * 2 * hw * (1 + t * 0.25);
-        const o = off + (1 - Math.abs(v - 0.5) * 2) * (2 - (1 - Math.abs(v - 0.5) * 2)) * hw * 0.45 * Math.min(1, t * 5); // (thick in the middle: seen from the side it is not a sheet of paper)
+        const o = off + (1 - Math.abs(v - 0.5) * 2) * (2 - (1 - Math.abs(v - 0.5) * 2)) * thick * Math.min(1, t * 5); // (thick in the middle: seen from the side it is not a sheet of paper)
         pos.push(f.x + dx * o + px * a, y, f.z + dz * o + pz * a);
         uv.push(v, 1 - t); kt.push(...KT); kb.push(...KB); ao.push(px * (v * 2 - 1), 0, pz * (v * 2 - 1));
       }
@@ -145,11 +146,12 @@ export function buildWaterfalls(game) {
     const bx = f.x + dx * (offs[S] + 0.2), bz = f.z + dz * (offs[S] + 0.2);
     const pr = hw * 1.5 + 1.2;
     const fg = new THREE.PlaneGeometry(pr * 2, pr * 2, 12, 12); fg.rotateX(-Math.PI / 2); fg.translate(bx, f.bottom + 0.06, bz);
+    { const q = fg.attributes.position, up = Math.min(0.5, drop * 0.06); for (let k = 0; k < q.count; k++) { const e = Math.max(0, 1 - Math.hypot(q.getX(k) - bx, q.getZ(k) - bz) / pr); q.setY(k, q.getY(k) + e * e * up); } } // (heaped up where it lands, by how far it came)
     fg.setAttribute('aKb', new THREE.Float32BufferAttribute(new Array(fg.attributes.position.count).fill(KB).flat(), 3));
     fg.setAttribute('aDev', new THREE.Float32BufferAttribute(new Float32Array(fg.attributes.position.count * 2), 2));
     const foam = new THREE.Mesh(fg, foamMat);
     scene.add(foam);
-    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, reach, pr, dx, dz, pool: poolP, lip: lipP, dev: [0, 0], offs, blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
+    const rec = { f, x: bx, z: bz, y: f.bottom, drop, veil, foam, hw, thick, reach, pr, dx, dz, pool: poolP, lip: lipP, dev: [0, 0], offs, blocks: [], cols: [] }; // (debug.js / tools: what was drawn where)
     if (f.dam) {
       // a dam's spillway: the structure itself is built with the dam (landmarks.js)
       const N = 120, sg = new THREE.BufferGeometry(), seed = new Float32Array(N * 4);
@@ -191,8 +193,8 @@ export function underFall(F, x, y, z) {
   for (const R of F.list) {
     if (R.dry || R.drop < 2 || Math.abs(R.x - x) > 12 || Math.abs(R.z - z) > 12) continue;
     const f = R.f, ex = x - f.x, ez = z - f.z, u = ex * R.dx + ez * R.dz, v = -ex * R.dz + ez * R.dx, t = clamp((f.top - y - 1.5) / (R.drop + 0.2), 0, 1); if (y > f.top - 0.4 || y < f.bottom - 3) continue;
-    const i = t * 10, a = Math.min(9, Math.floor(i)), o = R.offs[a] + (R.offs[a + 1] - R.offs[a]) * (i - a) + R.hw * 0.22; // (at your head)
-    if (Math.abs(v) < R.hw * (1 + t * 0.25) + 0.25 && Math.abs(u - o) < R.hw * 0.3 + 0.55) return { R, side: u < o - R.hw * 0.3 - 0.2 ? -1 : 1 };
+    const i = t * 10, a = Math.min(9, Math.floor(i)), o = R.offs[a] + (R.offs[a + 1] - R.offs[a]) * (i - a) + R.thick * 0.5; // (at your head)
+    if (Math.abs(v) < R.hw * (1 + t * 0.25) + 0.25 && Math.abs(u - o) < R.thick * 0.6 + 0.55) return { R, side: u < o - R.thick * 0.6 - 0.2 ? -1 : 1 };
   }
   return null;
 }

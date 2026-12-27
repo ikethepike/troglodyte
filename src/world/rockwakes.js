@@ -18,7 +18,7 @@ void main(){
   vec3 p = iPos + vec3(iDir.x * vS.x - iDir.y * vS.y, 0.045, iDir.y * vS.x + iDir.x * vS.y);
   p.y += 0.07 * (1.0 - smoothstep(0.0, iP.x + 0.5, length(vS + vec2(iP.x * 0.4, 0.0)))) * min(iP.z, 1.5); // (humped where it goes over)
   float far = distance(p, cameraPosition);
-  vA = smoothstep(${SLACK.toFixed(2)}, 1.3, iP.z) * (1.0 - smoothstep(0.06, ${SUNK.toFixed(2)}, -iP.y)) * (1.0 - smoothstep(${(NEAR - 18).toFixed(1)}, ${(NEAR - 3).toFixed(1)}, far));
+  vA = smoothstep(${SLACK.toFixed(2)}, 0.85, iP.z) * (1.0 - smoothstep(0.06, ${SUNK.toFixed(2)}, -iP.y)) * (1.0 - smoothstep(${(NEAR - 18).toFixed(1)}, ${(NEAR - 3).toFixed(1)}, far));
   vW = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`;
 const F = /* glsl */`
 uniform float uTime, uAmb; uniform vec4 uTorchP; varying vec2 vS; varying vec4 vP; varying vec3 vW; varying float vA;

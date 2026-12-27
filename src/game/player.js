@@ -253,7 +253,7 @@ export class Player {
     const veil = !g.fly && !g.inUnder && !g.riding ? underFall(g.falls, this.pos.x, this.pos.y, this.pos.z) : null; this.veil = !!veil;
     if (veil) {
       const k = Math.min(1.6, 0.6 + veil.R.f.w * 0.35) * (1 + g.falls.veilU.uFlow.value * 0.6), s = veil.side * k * 4.5 * dt; this.wet = 1; st.stamina = Math.max(0, st.stamina - k * 7 * dt); speed *= 0.55; this.vel.x += veil.R.dx * s; this.vel.z += veil.R.dz * s; if (!this.onGround && !this.swimming) this.vel.y -= 6 * dt;
-      g.shake = Math.max(g.shake || 0, 0.03 * k); if (!this.veilT || g.time - this.veilT > 60) { this.veilT = g.time; g.toast('The fall comes down on your head and shoulders and beats you out from under it.'); }
+      g.shake = Math.max(g.shake || 0, 0.03 * k); if (this.fallStartY === null && this.pos.y < veil.R.f.bottom + 1.5 && (!this.veilT || g.time - this.veilT > 60)) { this.veilT = g.time; g.toast('The fall comes down on your head and shoulders and beats you out from under it.'); }
     }
 
     // your pace goes with the stroke, on through the pull and off in the glide
@@ -360,7 +360,7 @@ export class Player {
 
     // stamina
     if (sprint && !this.slide) st.stamina = Math.max(0, st.stamina - 22 * dt);
-    else if (!this.pin && !(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
+    else if (!this.pin && !this.veil && !(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
     // jump & gravity
     // (Space a moment before you come down is a jump as you do, and a moment after you have stepped off an edge is one from it)
@@ -758,7 +758,8 @@ export class Player {
   // the top of a waterfall you hit it hard and go on down to the bottom
   plunged(h, depth) {
     if (h < 2) return; const g = this.game, st = this.stats, k = clamp((depth - 1.3) / 1.7, 0, 1), safe = lerp(4.5, 8, k); this.wet = 1; g.audio?.splash?.(); g.shake = Math.max(g.shake || 0, Math.min(0.5, h * 0.035));
-    const f = underFall(g.falls, this.pos.x, this.pos.y, this.pos.z) || g.falls?.list.find((R) => R.drop > 2 && !R.dry && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6);
+    const f = this.wentOver = g.falls?.list.find((R) => R.drop > 2 && !R.dry && this.fallStartY > R.f.top - 1.5 && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6); // (off the top of it, not off a rock beside the pool)
+    if (f) this.veilT = g.time;
     if (h < safe) { if (f) g.toast('You go over with the water and under in the pool, and come up.'); return; }
     st.stamina = Math.max(0, st.stamina - 25); g.audio?.thud?.();
     g.toast(f ? 'You go over the fall with the creek. The pool hits you like a floor, and then you are on the bottom of it.' : 'You hit the water like a floor, and go on down.', true); if (f) g.learn?.('overfall');
@@ -808,7 +809,7 @@ export class Player {
     if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
     if (amount > 3) this.game.moment?.('hurt');
-    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ plunge: this.game.falls?.list.some((R) => R.drop > 2 && Math.hypot(R.x - this.pos.x, R.z - this.pos.z) < R.pr + 6) ? 'you went over a waterfall with the creek.' : 'you fell a long way into deep water.', fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
+    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ plunge: this.wentOver ? 'you went over a waterfall with the creek.' : 'you fell a long way into deep water.', fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
     this.stats.health -= amount;
     this.hurtT = 1;
     this.game.shake = Math.max(this.game.shake || 0, Math.min(0.35, amount * 0.012));
