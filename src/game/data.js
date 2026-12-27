@@ -142,6 +142,8 @@ Keep warm. Keep fed. Keep moving.`;
 
 // Field notes: what the country teaches you, written down the first time you learn it.
 export const NOTES = {
+  powerhum: 'Telegraph and telephone wire carry next to nothing. The tall poles with three wires and brown porcelain on them are the power line, and it hums because it is live. The strip kept cut under it is easy walking, and grass from end to end.',
+  powerline: 'A power line down on wet ground bangs and goes dead. On dry ground it may lie there live for an hour or more, and light the grass. Do not go near it to put it out: the ground round it is live too. Fell one in the rain, or not at all.',
   // --- the year's work (game/work.js)
   beeline: 'A bee with a full load flies straight home. Let one go from a flower and mark the line; let another go from somewhere else. Where the lines cross is the bee tree. The longer one is gone, the farther it is.',
   beesmoke: 'Smoke sends bees down into the comb to gorge, and a gorged bee does not sting. Carry a lit torch to a bee tree, and leave them some, or there is no tree next year.',

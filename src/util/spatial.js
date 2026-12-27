@@ -50,13 +50,14 @@ export class SpatialHash {
 const STEP = 0.5;
 // Resolve a circle (x,z,rad) against colliders. Returns {x,z,slow}.
 const out = { x: 0, z: 0, slow: 0 };
-// (noRock: leave the rocks' circles out - the player meets rocks by their drawn shape: chunks.js rockBlocked)
+// (noTopped: leave out what stands for a thing with a top - the player meets rocks, stumps, fallen trunks and loose timbers
+// by their drawn shape alone: rockBlocked)
 // (under: you are inside the hill: only what is in there with you, not the trees standing over it)
-export function resolveCircle(hash, x, z, rad, y = 0, noRock = false, under = false) {
+export function resolveCircle(hash, x, z, rad, y = 0, noTopped = false, under = false) {
   out.slow = 0;
   for (let iter = 0; iter < 2; iter++) {
     hash.query(x, z, rad + 3, (c) => {
-      if (c.kind === 2 || (noRock && c.rock) || (under && !c.under)) return; // tree limbs: see resolveLimbs
+      if (c.kind === 2 || (noTopped && c.topped) || (under && !c.under)) return; // tree limbs: see resolveLimbs
       // you step over anything under about knee height (small rocks, low logs, stumps)
       if (c.y0 !== undefined && (y + STEP > c.y1 || y + 1.6 < c.y0)) return;
       if (c.kind === 1) {
@@ -174,10 +175,12 @@ export const CAP_CELL = 0.2;
 // cells round it are all rock you could step onto, else the highest of those that are: so its edge is a clean step,
 // not a ramp, and the ground under you never disagrees with rockBlocked about a cell (you can't be beside a top you
 // could step onto and fall past it).
-export function rockTopAt(hash, x, z, y, STEP = 0.5) {
+// (loose: only what lies loose on top of things)
+export function rockTopAt(hash, x, z, y, STEP = 0.5, loose = false) {
   let best = -Infinity;
   const lim = y + STEP;
   hash.query(x, z, 0, (cp) => {
+    if (loose && !cp.loose) return;
     const gx = (x - cp.x0) / CAP_CELL, gz = (z - cp.z0) / CAP_CELL, i = Math.floor(gx), j = Math.floor(gz);
     if (i < 0 || j < 0 || i >= cp.nx - 1 || j >= cp.nz - 1) return;
     const H = cp.s, n = cp.nx, a = H[j * n + i], b = H[j * n + i + 1], c = H[(j + 1) * n + i], d = H[(j + 1) * n + i + 1];
@@ -211,4 +214,39 @@ export function rockBlocked(hash, x, z, y, r, out = null, STEP = 0.5, ANKLE = 0.
   });
   if (out) { out.px = px; out.pz = pz; }
   return pen;
+}
+// The top of a thing that has only a collider (a wall burnt down to the knee, a stump's post, a kerb) at (x, z), within a
+// step of feet at y, or -Infinity: what you come down on is something to stand on, never something to fall into.
+// (not what grows: nobody stands on a laurel; stand: but a stump is)
+export function solidTopAt(hash, x, z, y, STEP = 0.5) {
+  let best = -Infinity;
+  hash.query(x, z, 0, (c) => {
+    if (c.kind === 1 || c.kind === 2 || c.topped || c.under || c.nat && !c.stand || c.y1 === undefined || c.y1 > y + STEP || c.y1 <= best) return;
+    const dx = x - c.x, dz = z - c.z;
+    if (c.box ? Math.abs(dx * c.ca + dz * c.sa) <= c.hx && Math.abs(-dx * c.sa + dz * c.ca) <= c.hz : dx * dx + dz * dz <= c.r * c.r) best = c.y1;
+  });
+  return best;
+}
+// Coming down from y0 to y1 at (x, z) onto a flank too steep to stand on: { y: where your feet meet it, dx, dz: the way
+// you slip off it (to a place to stand within reach at about that height, if there is one, else down it) }, or null.
+const _fl = { y: 0, dx: 0, dz: 0 };
+export function flankAt(hash, x, z, y0, y1) {
+  let hit = -Infinity, C = null;
+  hash.query(x, z, 0, (cp) => {
+    const i = Math.round((x - cp.x0) / CAP_CELL), j = Math.round((z - cp.z0) / CAP_CELL); if (i < 0 || j < 0 || i >= cp.nx || j >= cp.nz) return;
+    const q = j * cp.nx + i, t = cp.t[q];
+    if (t < -1e8 || cp.s[q] > -1e8 || t < y1 || t > y0 + 0.15 || t <= hit) return;
+    hit = t; C = cp;
+  });
+  if (!C) return null;
+  let ax = 0, az = 0, bd = 1e9, gx = 0, gz = 0;
+  const n = C.nx, i0 = Math.round((x - C.x0) / CAP_CELL), j0 = Math.round((z - C.z0) / CAP_CELL);
+  for (let j = Math.max(0, j0 - 2); j <= Math.min(C.nz - 1, j0 + 2); j++) for (let i = Math.max(0, i0 - 2); i <= Math.min(n - 1, i0 + 2); i++) {
+    const q = j * n + i, dx = C.x0 + i * CAP_CELL - x, dz = C.z0 + j * CAP_CELL - z, d = Math.hypot(dx, dz);
+    if (C.s[q] > -1e8 && Math.abs(C.s[q] - hit) < 0.45 && d < bd) { bd = d; ax = dx; az = dz; }
+    const t = Math.max(C.t[q], hit - 1); if (d > 0.05) { gx -= dx / d * (t - hit); gz -= dz / d * (t - hit); }
+  }
+  if (bd > 0.45) { ax = gx; az = gz; }
+  const l = Math.hypot(ax, az); _fl.y = hit; _fl.dx = l > 1e-6 ? ax / l : 1; _fl.dz = l > 1e-6 ? az / l : 0;
+  return _fl;
 }

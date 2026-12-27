@@ -2,7 +2,7 @@
 // Every plant's position comes from site conditions — moisture, slope, aspect, elevation, light gaps —
 // so species sort themselves into coves, flanks, ridgetops and creek banks the way a real forest does.
 import { setCracks } from './worldgen.js';
-import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, setScour, useScour, scourNode, scourAt, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
+import { W as WORLD, CHUNK, SEG, setFootprints, setSiteAges, setSlides, setScour, useScour, scourNode, scourAt, slidesAll, liveSlides, useLiveSlides, fieldAt, sample, clearing, forestDensity, powerDist, noiseD, noiseC, HALF, moistureAt, initWorld, openAt, rockAt, ROCK, GEO as STRATA, kindAt, KIND, KINDS, caveHole, trailDist, trailSide, drainDist, coalAt, inFootprint } from './worldgen.js';
 import { mulberry32, smoothstep, clamp } from '../util/noise.js';
 import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
@@ -185,6 +185,7 @@ function layChunk(cx, cz) {
   const colliders = [];
   // [x, z, r, kind, y0, y1] — kind 0 solid, 1 slows you; y-range lets you hop low things
   const col = (x, z, r, y0 = NaN, y1 = NaN) => colliders.push(x, z, r, 0, y0, y1);
+  const colTop = (x, z, r, y0, y1) => col(x, z, -r, y0, y1); // (of a thing with a top as drawn, rocktops.js: marked by the sign of r, read in chunks.js finalize)
   // a slide that went while you were here: the plants are laid out on the ground as it was (so every one
   // outside the slide keeps its place and its name), then the ground goes and what stood on it with it
   const overlaps = (S) => !(S.x1 < x0 - 12 || S.x0 > x0 + CHUNK + 12 || S.z1 < z0 - 12 || S.z0 > z0 + CHUNK + 12);
@@ -251,7 +252,7 @@ function layChunk(cx, cz) {
     const th = noiseD(x * 0.018 + 11, z * 0.018 - 7);
     const rockiness = noiseC(x * 0.02 - 3, z * 0.02 + 9);
     eco(x, z);
-    if (e.road > 0.05 || e.railD < 7.5) continue; // (nothing overhangs the railroad: the section gang saw to that)
+    if (e.road > 0.05 || e.railD < 7.5 || WORLD.power && powerDist(x, z) < 8.5) continue; // (nothing overhangs the railroad: the section gang saw to that)
     // cliff bands: the ground itself is the face wherever it breaks steeper than ~45° (the strata, at
     // full resolution: worldgen sample()), bare rock coloured by its bed; here and there a block juts
     // from it (a fall's amphitheatre is cliff too, though its site is kept clear of everything else)
@@ -364,13 +365,13 @@ function layChunk(cx, cz) {
         for (let tr = 0; tr < 4 && !f; tr++) f = fit(down + (rb - 0.5) * 1.6 + tr * 0.5 * (tr % 2 ? 1 : -1), 0, 10 * sc, 1.8);
         if (!f) continue;
         put(B.windthrow, f, h - 0.25, 0.9 - S.age * 0.01, 0.86 - S.age * 0.008, 0.82);
-        col(x, z, 1.5 * sc); occupy(x, z, 1.6 * sc);
-        for (let lx = 1.6; lx < 10; lx += 1.1) { const xx = x + f.c * lx * sc, zz = z - f.sn * lx * sc, gy = h + f.y + f.k * lx * sc; col(xx, zz, 0.45 * sc, gy - 1, gy + 0.5 + 0.45 * sc); occupy(xx, zz, 0.5 * sc); }
+        colTop(x, z, 1.5 * sc); occupy(x, z, 1.6 * sc);
+        for (let lx = 1.6; lx < 10; lx += 1.1) { const xx = x + f.c * lx * sc, zz = z - f.sn * lx * sc, gy = h + f.y + f.k * lx * sc; colTop(xx, zz, 0.45 * sc, gy - 1, gy + 0.5 + 0.45 * sc); occupy(xx, zz, 0.5 * sc); }
       } else {
         for (let tr = 0; tr < 3 && !f; tr++) f = fit(down + (rb - 0.5) * 2.4 + tr * 0.7, -2.4 * sc, 2.4 * sc, 1.0);
         if (!f) continue;
         put(B.log, f, h + 0.1, 0.78 + fresh * 0.1, 0.8, 0.78);
-        for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const gy = h + f.y + f.k * lx * sc; col(x + f.c * lx * sc, z - f.sn * lx * sc, 0.4 * sc, gy - 1, gy + 0.15 + 0.36 * sc); }
+        for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const gy = h + f.y + f.k * lx * sc; colTop(x + f.c * lx * sc, z - f.sn * lx * sc, 0.4 * sc, gy - 1, gy + 0.15 + 0.36 * sc); }
         occupy(x, z, 1.2 * sc);
       }
     }
@@ -386,7 +387,7 @@ function layChunk(cx, cz) {
     if (!inBounds(x, z)) continue;
     eco(x, z);
     if (e.riverD < 1.2 || e.cl || e.bar > 0.3) continue;
-    if (blocked(x, z, 0.8) || e.trail < 1.6 || e.road > 0.05 || e.railD < 8) continue; // (the railroad's right-of-way is kept cut back)
+    if (blocked(x, z, 0.8) || e.trail < 1.6 || e.road > 0.05 || e.railD < 8 || WORLD.power && powerDist(x, z) < 8.5) continue; // (the railroad's right-of-way is kept cut back, and the power line's)
     // a fresh toe: half of what rode down on it is flat (slide debris, below), the rest stands askew
     if (e.slideZone === 2 && e.slideBare > 0.2 && noiseD(x * 2.3 + 17, z * 2.3 - 5) < -0.4 + e.slideBare * 1.3) continue;
     const gap = smoothstep(0.55, 0.7, noiseC(x * 0.025 + 11, z * 0.025 - 4)) * 0.85; // treefall gaps
@@ -617,7 +618,7 @@ function layChunk(cx, cz) {
     const L = settle(B.log, 'log', B.log.m.length / 16 - 1, Gd) || { dy: 0, kx: 0 }; // (along the ground: settle)
     // a fallen trunk blocks your way unless you hop over it
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const y = h + L.dy + L.kx * lx; col(x + c * lx * sc, z - s * lx * sc, 0.4 * sc, y - 1, y + 0.15 + 0.36 * sc); }
+    for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const y = h + L.dy + L.kx * lx; colTop(x + c * lx * sc, z - s * lx * sc, 0.4 * sc, y - 1, y + 0.15 + 0.36 * sc); }
   });
   // windthrow: an uprooted tree, its root plate stood on edge, the trunk lying downhill
   scatter(2, (x, h, z, a, b) => {
@@ -627,14 +628,14 @@ function layChunk(cx, cz) {
     B.windthrow.push(x, h - 0.2, z, yaw, sc, sc, sc, 0, 0, 0.9 + a * 0.2, 0.88, 0.84);
     const L = settle(B.windthrow, 'windthrow', B.windthrow.m.length / 16 - 1, Gd) || { dy: 0, kx: 0 };
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    col(x, z, 1.5 * sc);
-    for (let lx = 1.6; lx < 11; lx += 1.1) { const y = h + L.dy + L.kx * lx; col(x + c * lx * sc, z - s * lx * sc, 0.45 * sc, y - 1, y + 0.5 + 0.45 * sc - lx * 0.03 * sc); }
+    colTop(x, z, 1.5 * sc);
+    for (let lx = 1.6; lx < 11; lx += 1.1) { const y = h + L.dy + L.kx * lx; colTop(x + c * lx * sc, z - s * lx * sc, 0.45 * sc, y - 1, y + 0.5 + 0.45 * sc - lx * 0.03 * sc); }
   });
   scatter(5, (x, h, z, a, b) => {
     if (clearing(x, z, info)) return;
     B.stump.push(x, h - 0.05, z, b * 6.28, 0.8 + a * 0.6, 0.7 + a, 0.8 + a * 0.6, 0, 0, 0.9, 0.85, 0.8);
     const dy = settle(B.stump, 'stump', B.stump.m.length / 16 - 1, Gd)?.dy || 0; // (its downhill side on the ground)
-    col(x, z, 0.5 * (0.8 + a * 0.6), h + dy - 1, h + dy + 0.7 * (0.7 + a));
+    colTop(x, z, 0.5 * (0.8 + a * 0.6), h + dy - 1, h + dy + 0.7 * (0.7 + a));
   });
   // the big trees were cut ninety years ago: where a young stand stands now, their sawn stumps are still
   // there, wider than anything growing round them, with the fallers' springboard notches in their sides
@@ -644,7 +645,7 @@ function layChunk(cx, cz) {
     const sc = 0.8 + b * 0.5;
     B.oldstump.push(x, h - 0.25 * sc, z, b * 6.28, sc, sc * (0.8 + a * 0.4), sc, 0, 0, 1, 1, 1);
     const dy = settle(B.oldstump, 'oldstump', B.oldstump.m.length / 16 - 1, Gd)?.dy || 0;
-    col(x, z, 0.85 * sc, h + dy - 1, h + dy + 0.75 * sc); occupy(x, z, 1.0 * sc);
+    colTop(x, z, 0.85 * sc, h + dy - 1, h + dy + 0.75 * sc); occupy(x, z, 1.0 * sc);
   });
   // a rotten log a bear has ripped open for grubs: summer forage at the edges and in the coves
   scatter(1, (x, h, z, a, b) => {
@@ -663,7 +664,7 @@ function layChunk(cx, cz) {
     B.log.push(x, h + 0.12, z, yaw, sc, sc, sc, 0, 0, 1.5, 1.85, 2.4); // (silvered)
     const L = settle(B.log, 'log', B.log.m.length / 16 - 1, Gd) || { dy: 0, kx: 0 };
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const y = h + L.dy + L.kx * lx; col(x + c * lx * sc, z - s * lx * sc, 0.4 * sc, y - 1, y + 0.15 + 0.36 * sc); }
+    for (const lx of [-1.6, -0.55, 0.55, 1.6]) { const y = h + L.dy + L.kx * lx; colTop(x + c * lx * sc, z - s * lx * sc, 0.4 * sc, y - 1, y + 0.15 + 0.36 * sc); }
   });
   // beaver work round a pond: gnawed stumps, saplings felled toward the water
   for (const D of WORLD.dams || []) {

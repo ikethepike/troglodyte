@@ -1,8 +1,8 @@
 // What the hatchet and the torch do to the country.
 //   The hatchet, held at a trunk, fells it: a notch opens stroke by stroke on the side you stand, and that is the
 //   side it falls to; then it is cut from behind, groans, and goes over (world/treecut.js takes the wood out of the
-//   trunk, world/aftermath.js drops it, and keeps it down with the save). Looked at a limb, it lops the
-//   limb. On a trunk that is down it bucks firewood until there is no more trunk. It clears brush, splits deadwood,
+//   trunk, world/aftermath.js drops it, and keeps it down with the save). Held at a limb, it takes
+//   that limb off, with all that grows on it (world/limbcut.js), and it stays off. On a trunk that is down it bucks firewood until there is no more trunk. It clears brush, splits deadwood,
 //   prises boards, opens a carcass.
 //   The torch, put to something, lights it if it is dry enough: a cold fire, a hearth, the boards of an old house, or
 //   the leaves and brush, where a small flame has to live a few seconds before the woods take it (game/wildfire.js).
@@ -14,7 +14,6 @@ import { dirWord } from './navigation.js';
 import { CHUNK, cellIndex, groundAt, waterAt } from '../world/worldgen.js';
 import { segObb } from '../world/structure/obb.js';
 import { MATS as SMATS } from '../world/structure/structure.js';
-import { worldCaps } from '../util/spatial.js';
 import { clamp } from '../util/noise.js';
 
 const RESINOUS = /^(whitepine|pitchpine|spruce)/, HEMLOCK = /^hemlock/, BIRCH = /^birch/, DEAD = new Set(['snag', 'chestnut']);
@@ -30,6 +29,7 @@ export class Tools {
     this.game = game;
     this.cuts = new Map();  // standing tree -> { n, face, back, dx, dz, T, K }: how far through it you are, from which side (world/treecut.js)
     this.brush = new Map();
+    this.lops = new Map();  // limb -> strokes in it so far
     this.spots = [];        // small flames set by the torch, before the woods take them (or don't)
     this.hintT = 0; this.hintText = ''; this.pollT = 0;
     // chips off the bit
@@ -81,17 +81,7 @@ export class Tools {
       if (along - r > REACH || y < T.y - 0.6 || y > T.y + 3.2) continue;
       take({ kind: 'trunk', d: side < r ? d - 0.5 : d, r, T, p: new THREE.Vector3(T.x - dx / (Math.hypot(dx, dz) || 1) * r, y, T.z - dz / (Math.hypot(dx, dz) || 1) * r) });
     }
-    g.colliders.query(o.x, o.z, REACH, (c) => {
-      if (c.kind !== 2 || c.mat[c.mo + 15] === 0) return;
-      const cap = c.cap || (c.cap = worldCaps(c));
-      for (let s = 0.4; s <= REACH; s += 0.12) {
-        const x = o.x + f.x * s, y = o.y + f.y * s, z = o.z + f.z * s;
-        for (let i = 0; i < cap.length; i += 7) {
-          const ux = cap[i + 3] - cap[i], uy = cap[i + 4] - cap[i + 1], uz = cap[i + 5] - cap[i + 2], t = clamp(((x - cap[i]) * ux + (y - cap[i + 1]) * uy + (z - cap[i + 2]) * uz) / (ux * ux + uy * uy + uz * uz || 1), 0, 1);
-          if (Math.hypot(x - cap[i] - ux * t, y - cap[i + 1] - uy * t, z - cap[i + 2] - uz * t) < cap[i + 6] + 0.1) { take({ kind: 'limb', d: s, p: new THREE.Vector3(x, y, z), col: c }); return; }
-        }
-      }
-    });
+    const L = this.aimLimb(o, f); if (L) take(L);
     // the poles of the telegraph and the camp's telephone (world/linepoles.js): standing, or down and not yet split
     for (const p of g.poles?.list || []) {
       const dx = p.x - o.x, dz = p.z - o.z; if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue;
@@ -123,6 +113,32 @@ export class Tools {
     }
     return best;
   }
+  // The limb under the crosshair, of any tree near enough to reach you with one, thick or thin: the one your eye's line passes
+  // through, else the one it passes closest by. { kind: 'limb', d, p, r (how thick it is there), T, limb (flora.js wood), size }
+  aimLimb(o, f) {
+    const F = this.game.chunks.flora; let best = null, bs = 1e9;
+    for (const T of this.things(TREES, 16)) {
+      const W = F.wood[T.t], sc = Math.hypot(T.m[T.o], T.m[T.o + 2]); if (!W?.length || Math.hypot(T.x - o.x, T.z - o.z) > F.dims[T.t].r * sc + REACH) continue;
+      _m.fromArray(T.m, T.o); const e = _m.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; _m.invert();
+      const O = _c.copy(o).applyMatrix4(_m), D = _s.copy(f).transformDirection(_m), far = REACH / sc; // (your eye's line, in the tree's own space)
+      for (const w of W) {
+        if (this.game.limbCuts.gone(T.c, T.t, T.i, w.names)) continue;
+        for (let k = 1; k < w.pts.length - 1; k++) { // (from the collar out: what is inside the trunk is the trunk's)
+          const a = w.pts[k], b = w.pts[k + 1]; if (Math.min(a.y, b.y) > O.y + far + 0.3 || Math.max(a.y, b.y) < O.y - far - 0.3) continue;
+          const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, qx = O.x - a.x, qy = O.y - a.y, qz = O.z - a.z, uu = ux * ux + uy * uy + uz * uz || 1e-9, ud = ux * D.x + uy * D.y + uz * D.z, uq = ux * qx + uy * qy + uz * qz, dq = D.x * qx + D.y * qy + D.z * qz;
+          let t = clamp((uq - ud * dq) / Math.max(1e-6, uu - ud * ud), 0, 1); const s = clamp(t * ud - dq, 0.25 / sc, far); t = clamp((uq + ud * s) / uu, 0, 1); // (nearest of the one line to the other)
+          const r = w.radii[k] + (w.radii[k + 1] - w.radii[k]) * t, off = Math.hypot(qx + D.x * s - ux * t, qy + D.y * s - uy * t, qz + D.z * s - uz * t) - r;
+          if (off > 0.1 / sc) continue;
+          const d = s * sc, on = off <= 0.015, rank = d + (on ? 0 : 0.4 + off * 4);
+          if (rank < bs) { bs = rank; best = { kind: 'limb', d: on && r * sc > 0.025 ? d - 0.5 : d, p: o.clone().addScaledVector(f, d), r: r * sc, size: w.radii[1] * sc, T, limb: w }; } // (square on it, it counts as near as a trunk does)
+        }
+      }
+    }
+    return best;
+  }
+  limbKey(h) { return `${this.key(h.T)}|${h.limb.names[0]}`; }
+  // strokes to take a limb off: by how thick it is at its butt; dead wood goes quicker
+  limbNeed(h) { return Math.max(1, Math.round(clamp(1 + h.size * 22, 2, 8) * (DEAD.has(h.T.t) ? 0.6 : 1))); }
   key(T) { return `${T.c.cx},${T.c.cz},${T.t},${T.i}`; }
   // strokes to bring a tree down: by how thick it is; dead wood goes quicker
   need(T, r) { return Math.round(clamp(4 + r * 26, 6, 22) * (DEAD.has(T.t) ? 0.7 : 1)); }
@@ -138,8 +154,8 @@ export class Tools {
         if (!c) s = `Notch the ${name}, to fall ${this.whither(S.x, S.z)}${end}`;
         else { const to = this.whither(...this.goes(c)); s = (S.back ? `Cut the back of the ${name}: it falls ` : c.face < STEER ? 'Deepen the notch: it falls ' : `Go round and cut the back: it falls `) + to + end; } }
       else if (h?.kind === 'pole') { const p = h.P, left = NEED_POLE - p.n, S = this.side(p.n ? p : null, p);
-        if (p.down) s = 'Split the pole for the fire'; else { const to = this.whither(...(p.n ? this.goes(p) : [S.x, S.z])), end = `${to} (${left} stroke${left > 1 ? 's' : ''})`; s = !p.n ? `Notch the pole, to fall ${end}` : S.back ? `Cut the back of the pole: it falls ${end}` : p.face < STEER ? `Deepen the notch: it falls ${end}` : `Go round and cut the back: it falls ${end}`; } }
-      else if (h?.kind === 'limb') s = `Lop a limb off the ${treeName(h.col.t)}`;
+        if (p.down) s = g.poles.hot(p) ? 'Its wires are live' : 'Split the pole for the fire'; else { const to = this.whither(...(p.n ? this.goes(p) : [S.x, S.z])), end = `${to} (${left} stroke${left > 1 ? 's' : ''})`; s = !p.n ? `Notch the pole, to fall ${end}` : S.back ? `Cut the back of the pole: it falls ${end}` : p.face < STEER ? `Deepen the notch: it falls ${end}` : `Go round and cut the back: it falls ${end}`; } }
+      else if (h?.kind === 'limb') { const left = this.limbNeed(h) - (this.lops.get(this.limbKey(h)) || 0); s = `Lop the limb off the ${treeName(h.T.t)} (${left} stroke${left > 1 ? 's' : ''})`; }
       else if (h?.kind === 'log') s = 'Cut firewood from the trunk';
       else if (h?.kind === 'brush') s = `Clear the ${BRUSH[h.T.t][0]}`;
       else if (!h) { const r = g.firefight.ground(); if (r) s = `Rake the leaves back to bare earth (${r.left} stroke${r.left > 1 ? 's' : ''})`; }
@@ -190,13 +206,18 @@ export class Tools {
     const { f } = this.eye, l = Math.hypot(f.x, f.z) || 1, a = (x * f.x + z * f.z) / l, b = (z * f.x - x * f.z) / l;
     return `${dirWord(x, z)}, ${a > 0.8 ? 'away from you' : a < -0.8 ? 'toward you' : b > 0 ? 'to your right' : 'to your left'}`;
   }
+  // the tree as something that can be cut into, less the limbs it has lost
+  model(T, y, r) {
+    const g = this.game, t = T.t, q = T.i * 3, tint = T.c.data.inst[t].c?.slice(q, q + 3) || [1, 1, 1];
+    return new TreeCut(g.scene, g.limbCuts.geo(T.c, t, T.i, g.season === 'winter'), MATS[MAT_OF[t]] || MATS.tree, T.m.subarray(T.o, T.o + 16), tint, y, r, DEAD.has(t));
+  }
+  recut(c) { const K = this.model(c.T, c.K.y, c.r); if (!K.ok) return; c.K.drop(); c.K = K; K.cut(c); }
   chopTrunk({ T, r, p }) {
     const g = this.game, k = this.key(T), need = this.need(T, r), t = T.t, S = this.side(this.cuts.get(k), T);
     let c = this.cuts.get(k);
     if (!c) {
-      const F = g.chunks.flora, geo = (g.season === 'winter' && F.bare0[t]) || F.near[t], q = T.i * 3, tint = T.c.data.inst[t].c?.slice(q, q + 3) || [1, 1, 1];
-      const K = new TreeCut(g.scene, geo, MATS[MAT_OF[t]] || MATS.tree, T.m.subarray(T.o, T.o + 16), tint, clamp(p.y, T.y + 0.45, T.y + 1.1), r, DEAD.has(t)); if (!K.ok) return;
-      this.cuts.set(k, (c = { n: 0, face: 0, back: 0, dx: S.x, dz: S.z, T, K }));
+      const K = this.model(T, clamp(p.y, T.y + 0.45, T.y + 1.1), r); if (!K.ok) return;
+      this.cuts.set(k, (c = { n: 0, face: 0, back: 0, dx: S.x, dz: S.z, T, K, r }));
       const A = g.chunks.pool.aside; if (!A.has(T.m)) A.set(T.m, new Set()); A.get(T.m).add(T.o); g.chunks.pool.touch(); // (drawn here now, with the cut in it)
     }
     const step = THROUGH / need, steered = c.face >= STEER; c.n++;
@@ -227,6 +248,7 @@ export class Tools {
   chopPole({ P: p, p: at }) {
     const g = this.game;
     if (p.down) {
+      if (g.poles.hot(p)) { g.toast('Not while its wires are live.'); return; }
       p.hits = (p.hits || 0) + 1; if (p.hits % 2) return;
       const n = g.poles.split(p); g.work.dryWood(n); g.inv.add('sticks', n);
       g.toast(p.wood > 0 ? `+${n} sticks, dry: it has stood seasoning thirty years. (${p.wood} left in it)` : `+${n} sticks. That is the last of the pole.`); return;
@@ -236,13 +258,17 @@ export class Tools {
     p.n++; if (S.back) p.back += step; else p.face += step;
     if (p.n >= NEED_POLE) { const [fx, fz] = this.goes(p); g.poles.fell(p, fx, fz); g.audio?.crash?.(); g.toast(`The pole cracks, and the wires sing as it goes over to the ${dirWord(fx, fz)}.`); return; }
     g.poles.cut(p);
-    if (p.n === 1) g.toast('Old chestnut, hard as horn on the outside. This is the side it will fall to.');
+    if (p.n === 1) g.toast(p.hv && g.poles.live ? 'It hums under your hand. The wires on this one are live, and they come down with it.' : 'Old chestnut, hard as horn on the outside. This is the side it will fall to.');
     if (p.n === NEED_POLE - 2) { g.audio?.creak?.(); g.toast('It ticks and leans on its wires. A stroke or two more.'); }
   }
-  lop({ col }) {
-    const g = this.game, t = col.t, n = (col.lops = (col.lops || 0) + 1);
-    if (n % 2) return;
-    if (n > 8) { g.toast('No more limbs in reach. The trunk is what is left.'); return; }
+  // the very limb you hit comes off, and everything that grows on it (world/limbcut.js)
+  lop(h) {
+    const g = this.game, { T, limb } = h, t = T.t, k = this.limbKey(h), n = (this.lops.get(k) || 0) + 1;
+    if (n < this.limbNeed(h)) { this.lops.set(k, n); return; }
+    this.lops.delete(k);
+    _m.fromArray(T.m, T.o); { const e = _m.elements; e[3] = e[7] = e[11] = 0; e[15] = 1; } const root = limb.pts[0].clone().applyMatrix4(_m); // (where it hung from)
+    g.limbCuts.cut(T.c, t, T.i, limb.names[0], root); g.audio?.creak?.();
+    const c = this.cuts.get(this.key(T)); if (c) this.recut(c); // (a trunk half cut through already is drawn here: without the limb, too)
     if (HEMLOCK.test(t)) { g.inv.add('boughs', 2); g.inv.add('sticks', 1); g.toast('A low hemlock limb. +2 boughs, +1 stick.'); }
     else if (DEAD.has(t)) { g.work.dryWood(2); g.inv.add('sticks', 2); g.toast('A dead limb, dry as bone. +2 sticks.'); }
     else if (RESINOUS.test(t)) { g.inv.add('boughs', 1); g.inv.add('sticks', 1); g.toast('A limb off the pine. +1 bough, +1 stick.'); }

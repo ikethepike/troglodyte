@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { prep, merge, M } from '../world/geometries.js';
 import { clamp, lerp, smoothstep } from '../util/noise.js';
-import { resolveCircle, resolveLimbs, rockBlocked } from '../util/spatial.js';
+import { resolveCircle, resolveLimbs, rockBlocked, flankAt } from '../util/spatial.js';
 import { MASK_LAYER } from '../render/post.js';
 import { G } from '../render/materials.js';
 import { trailDist } from '../world/worldgen.js';
@@ -148,7 +148,7 @@ export class Player {
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
-    this.slide = null; this.footing = 1; this.steepT = 0; this.lurch = 0; this.lurchSide = 1; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0;
+    this.slide = null; this.footing = 1; this.steepT = 0; this.lurch = 0; this.lurchSide = 1; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0; this.jumpT = 0; this.offT = 1; this.flankT = 0;
     this.fallStartY = null; this.onGround = true; // (set down here: not a fall from wherever you were before)
   }
 
@@ -256,7 +256,8 @@ export class Player {
     // (on a rock's top you stand on the rock: its own shape says where you can stand - world/rocktops.js - and the
     // ground's slope rules, a slide or a face, are not about it)
     const natural = !surf.onFloor && !surf.cave && !surf.ice && !surf.boat && !surf.rock && !this.swimming;
-    const gAt = (x, z) => g.surfaceInfo(x, z, this.pos.y).ground;
+    // (the hill's own shape: a log or a stone beside you is not a slope, to be slid down, refused as a face or not sprung from)
+    const gAt = (x, z) => g.surfaceInfo(x, z, this.pos.y, true).ground;
     let gx = 0, gz = 0, slope = 0;
     if (natural && this.onGround) { const e = 0.45; gx = (gAt(this.pos.x + e, this.pos.z) - gAt(this.pos.x - e, this.pos.z)) / (2 * e); gz = (gAt(this.pos.x, this.pos.z + e) - gAt(this.pos.x, this.pos.z - e)) / (2 * e); slope = Math.hypot(gx, gz); }
     this.groundSlope = slope;
@@ -285,8 +286,8 @@ export class Player {
     }
     if (this.slide) this.updateSlide(dt, input, gx, gz, slope, slickHere);
     else if (moving && this.onGround && (!surf.onFloor || surf.cave)) {
-      const hA = g.surfaceInfo(this.pos.x + ahead.x * 0.8, this.pos.z + ahead.z * 0.8, this.pos.y).ground;
-      const climb = (hA - ground) / 0.8;
+      const hA = gAt(this.pos.x + ahead.x * 0.8, this.pos.z + ahead.z * 0.8);
+      const climb = surf.rock ? 0 : (hA - ground) / 0.8; // (on top of a thing, the ground round it is not a climb)
       // steep ground slows you to a scramble that takes your wind (hands down, crouched, you keep your grip);
       // a rock face (over ~50°) can't be walked up at all, by any line (the move itself is checked below)
       if (climb > 1.2) speed = 0;
@@ -354,9 +355,13 @@ export class Player {
     else if (!(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
     // jump & gravity
-    if (gap?.climb && !V && this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 6 && !this.swimming) { this.vault = { ...gap.climb, t: 0 }; this.vel.y = 0; st.stamina -= 6; g.audio?.rustle?.(); }
-    else if (!V && this.onGround && !this.slide && !(this.buried > 0) && input.pressed('Space') && st.stamina > 8 && !this.swimming && this.groundSlope < 0.84) { // (no footing to spring from on ground over ~40°)
-      this.vel.y = 5.2; this.onGround = false; st.stamina -= 8;
+    // (Space a moment before you come down is a jump as you do, and a moment after you have stepped off an edge is one from it)
+    this.jumpT = input.pressed('Space') ? 0.13 : Math.max(0, (this.jumpT || 0) - dt);
+    if (this.onGround) { this.offT = 0; this.springs = this.groundSlope < 0.84; } else this.offT = (this.offT ?? 1) + dt; // (no footing to spring from on ground over ~40°)
+    const free = !V && !this.slide && !(this.buried > 0) && !this.swimming && !g.riding && this.jumpT > 0;
+    if (free && gap?.climb && this.onGround && st.stamina > 6) { this.jumpT = 0; this.vault = { ...gap.climb, t: 0 }; this.vel.y = 0; st.stamina -= 6; g.audio?.rustle?.(); }
+    else if (free && (this.onGround || this.offT < 0.1 && this.vel.y <= 0) && st.stamina > 8 && this.springs) {
+      this.jumpT = 0; this.offT = 1; this.vel.y = 5.2; this.onGround = false; st.stamina -= 8; if (this.fallStartY == null) this.fallStartY = this.pos.y;
     }
     if (this.swimming) {
       const target = water.level - 1.35;
@@ -385,6 +390,10 @@ export class Player {
     if (lr.hits && Math.hypot(this.vel.x, this.vel.z) > 2.5 && Math.random() < dt * 3) g.audio?.brush?.();
     const res = over ? { x: nx, z: nz, slow: 0 } : resolveCircle(g.colliders, nx, nz, this.radius, this.pos.y, true, !!within);
     nx = res.x; nz = res.z;
+    { // (what you are already in - come down against it, a door shut on you - eases you out of it; it never throws you)
+      const dx = nx - this.pos.x, dz = nz - this.pos.z, d = Math.hypot(dx, dz), most = Math.hypot(wantX - this.pos.x, wantZ - this.pos.z) + 3 * dt;
+      if (!over && d > most) { nx = this.pos.x + dx / d * most; nz = this.pos.z + dz / d * most; }
+    }
     this.slow = this.slide ? 0 : res.slow;
     if (res.slow > 0.25 && Math.hypot(this.vel.x, this.vel.z) > 1.2 && Math.random() < dt * 2.5) g.audio?.brush?.(); // (shouldering through brush)
     // rocks (stumps, fallen trunks), by the shape they are drawn: no move takes you further into one than you are
@@ -443,33 +452,46 @@ export class Player {
     const wasGround = this.onGround;
     // No climbing a wall by landing on it: ground standing more than a short step over your feet where you
     // would come down (or rising more than a stride in one step) is a wall, not a place to stand
-    if (!s2.onFloor && !s2.cave && !this.swimming && gy - Math.min(ny, this.pos.y) > (wasGround ? 0.5 : 0.35)) {
+    // (reckoned from where your feet were, not from how far under the ground a fast fall and a slow frame would put them;
+    // the top of a rock or a log within a step of your feet is one, though: you get a foot up on it: below)
+    if (!s2.onFloor && !s2.cave && !s2.rock && !this.swimming && gy - Math.max(Math.min(ny, this.pos.y), this.pos.y - 0.15) > (wasGround ? 0.5 : 0.35)) {
       nx = this.pos.x; nz = this.pos.z; this.vel.x *= 0.2; this.vel.z *= 0.2;
       if (this.slide) this.slideImpact(Math.hypot(this.slide.vx || 0, this.slide.vz || 0));
       s2 = g.surfaceInfo(nx, nz, this.pos.y); gy = s2.ground;
     }
-    // Off a rock's top, walking (not jumping): down onto ground too steep to stand on you go down it as you would have
-    // walking onto it (on your back, a slide), not out into the air over it; down onto anything else within a
-    // climb (ground or a lower rock) you climb down onto it, rather than stepping out into the air
+    // Off a rock's top, walking (not jumping): onto ground too steep to stand on you go down it as you would have walking
+    // onto it (on your back, a slide), not out into the air over it; a step down is a step (the eye follows over a moment),
+    // and anything deeper you drop
     if (wasGround && surf.rock && !s2.onFloor && !s2.cave && !this.slide && !this.swimming && this.vel.y <= 0 && ny - gy > 0.25 && ny - gy < 3.5) {
       let steep = false;
-      if (!s2.rock) { const e = 0.45, gA2 = (x, z) => g.surfaceInfo(x, z, gy).ground; steep = Math.hypot((gA2(nx + e, nz) - gA2(nx - e, nz)) / (2 * e), (gA2(nx, nz + e) - gA2(nx, nz - e)) / (2 * e)) > 1.0; }
-      if (steep) { ny = gy; this.startSlide({ how: 'steep', run: false }); }
-      else if (ny - gy < 1.7) ny = gy;
+      if (!s2.rock) { const e = 0.45, gA2 = (x, z) => g.surfaceInfo(x, z, gy, true).ground; steep = Math.hypot((gA2(nx + e, nz) - gA2(nx - e, nz)) / (2 * e), (gA2(nx, nz + e) - gA2(nx, nz - e)) / (2 * e)) > 1.0; }
+      if (steep) { this.stepY = clamp((this.stepY || 0) + ny - gy, -2, 2); ny = gy; this.startSlide({ how: 'steep', run: false }); }
+      else if (ny - gy < 0.55 && !flankAt(g.rockTops, nx, nz, this.pos.y, gy + 0.12)) ny = gy; // (not down through the side of what you are stepping off)
     }
+    // Down onto a flank too steep to stand on: never into it. You slip off it, onto the top if that is by you, else down
+    // the side; wedged where there is no way off (between two rocks), you have your feet
+    const flank = !wasGround && !this.swimming && !within && !over && this.vel.y <= 0 ? flankAt(g.rockTops, nx, nz, this.pos.y, Math.max(ny, gy + 0.02)) : null;
+    if (flank) {
+      ny = flank.y; this.vel.y = Math.max(this.vel.y, -1.5); this.vel.x += (flank.dx * 2.6 - this.vel.x) * Math.min(1, 14 * dt); this.vel.z += (flank.dz * 2.6 - this.vel.z) * Math.min(1, 14 * dt);
+      this.flankT = (this.flankT || 0) + dt; this.landed(ny); this.fallStartY = ny; // (it breaks your fall, and what a fall breaks)
+      if (this.flankT > 0.4) { gy = ny; this.fallStartY = null; }
+    } else if (this.onGround || ny <= gy) this.flankT = 0;
     // nor by jumping at it: you can't come down on a face (over ~50°); you hit it and drop
     if (ny <= gy && !wasGround && !s2.onFloor && !s2.cave && !s2.rock && !this.swimming) {
-      const e = 0.45, fx2 = (g.surfaceInfo(nx + e, nz, ny).ground - g.surfaceInfo(nx - e, nz, ny).ground) / (2 * e), fz2 = (g.surfaceInfo(nx, nz + e, ny).ground - g.surfaceInfo(nx, nz - e, ny).ground) / (2 * e);
+      const e = 0.45, fx2 = (g.surfaceInfo(nx + e, nz, ny, true).ground - g.surfaceInfo(nx - e, nz, ny, true).ground) / (2 * e), fz2 = (g.surfaceInfo(nx, nz + e, ny, true).ground - g.surfaceInfo(nx, nz - e, ny, true).ground) / (2 * e);
       if (Math.hypot(fx2, fz2) > 1.19 && gy > this.pos.y - 0.3) { nx = this.pos.x; nz = this.pos.z; this.vel.x = 0; this.vel.z = 0; s2 = g.surfaceInfo(nx, nz, this.pos.y); gy = s2.ground; }
     }
-    if (ny <= gy) {
-      if (!wasGround && this.fallStartY !== null) {
-        const fall = this.fallStartY - gy;
-        if (fall > 4.5) { this.hurt((fall - 4.5) * 9, 'fall'); g.audio?.thud(); if (fall > 6 && Math.random() < 0.5) { this.sprain = 1; g.toast('You land wrong. Your ankle is sprained — bind it with a bandage.'); } }
-      }
+    // on the way up, a foot on the edge of what you are jumping onto: up onto it if that is all the jump had left, else on over it
+    // (to the height the jump would have reached, no higher, and with your pace)
+    const lift = gy - ny, left = this.vel.y * this.vel.y - 32 * lift;
+    if (lift > 0 && !wasGround && this.vel.y > 0.5 && s2.rock && left > 0.5) {
+      ny = gy; this.vel.y = Math.sqrt(left); if (lift > 0.05) this.stepY = clamp((this.stepY || 0) - lift, -2, 2);
+    } else if (ny <= gy) {
+      if (!wasGround && gy - this.pos.y > 0.03) this.stepY = clamp((this.stepY || 0) - (gy - this.pos.y), -2, 2);
+      if (!wasGround) this.landed(gy);
       ny = gy; this.vel.y = Math.max(0, this.vel.y);
       this.onGround = true; this.fallStartY = null;
-    } else if (ny - gy < (this.slide ? 0.6 : 0.25) && this.vel.y <= 0 && wasGround) {
+    } else if (ny - gy < (this.slide ? 0.6 : 0.25) && this.vel.y <= 0 && wasGround && !(surf.rock && flankAt(g.rockTops, nx, nz, this.pos.y, gy + 0.12))) {
       ny = gy; this.vel.y = 0; this.onGround = true;
     } else {
       if (this.onGround) this.fallStartY = this.pos.y;
@@ -484,7 +506,8 @@ export class Player {
     const moved = Math.hypot(nx - this.pos.x, nz - this.pos.z);
     if (moving && !this.slide && speed > 1 && this.onGround && moved < speed * dt * 0.1 && (blocked > 0.5 || res.slow > 0)) this.stuckT = (this.stuckT || 0) + dt;
     else this.stuckT = Math.max(0, (this.stuckT || 0) - dt * 2);
-    if (this.stuckT > 1.5) { this.stuckT = 0; const f = this.unstick(nx, nz, ahead); if (f) { nx = f.x; nz = f.z; ny = Math.max(ny, f.y); } }
+    // (only if you are held all round: up against a log with the way back open you are only standing there)
+    if (this.stuckT > 1.5) { this.stuckT = 0; const f = this.pinned(nx, nz) && this.unstick(nx, nz, ahead); if (f) { nx = f.x; nz = f.z; ny = Math.max(ny, f.y); this.freed = true; } }
     // a step up onto a rock or down off one: the eye follows over a moment, not in one frame
     if (wasGround && this.onGround && Math.abs(ny - this.pos.y) > 0.12) this.stepY = clamp((this.stepY || 0) - (ny - this.pos.y), -2, 2);
     this.stepY = (this.stepY || 0) * Math.exp(-dt * 9);
@@ -711,6 +734,24 @@ export class Player {
     this.slide = null; this.slow = Math.max(this.slow || 0, 0.9); this.getupT = 0.9; // (down, and getting up)
     if (S.carry) { this.buried = 2.2 + Math.random() * 1.5; this.stats.energy = Math.max(0, this.stats.energy - 5); this.game.toast('It lets you go at the foot, half under the dirt.'); }
   }
+  // come down at y from as high as you were: what the fall does to you
+  landed(y) {
+    if (this.fallStartY === null) return;
+    const fall = this.fallStartY - y; if (fall <= 4.5) return;
+    this.hurt((fall - 4.5) * 9, 'fall'); this.game.audio?.thud();
+    if (fall > 6 && Math.random() < 0.5) { this.sprain = 1; this.game.toast('You land wrong. Your ankle is sprained — bind it with a bandage.'); }
+  }
+  // held all round: hardly a way you could take a short step (a rock you could step up onto is a way)
+  pinned(x, z) {
+    const g = this.game, y = this.pos.y, U = g.inUnder?.cave, rr = this.radius * 0.95, p0 = !U && g.rockTops ? rockBlocked(g.rockTops, x, z, y, rr) + 0.02 : 0; let open = 0;
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2, px = x + Math.cos(a) * 0.25, pz = z + Math.sin(a) * 0.25, q = resolveCircle(g.colliders, px, pz, this.radius, y, true, !!U);
+      if (Math.hypot(q.x - px, q.z - pz) > 0.08 || q.slow > 0.8) continue;
+      if (U) { const w = U.resolve(px, pz, this.radius); if (Math.hypot(w.x - px, w.z - pz) > 0.08) continue; } else if (g.rockTops && rockBlocked(g.rockTops, px, pz, y, rr) > p0) continue;
+      if (Math.abs(g.surfaceInfo(px, pz, y).ground - y) < 0.6) open++;
+    }
+    return open < 2;
+  }
   // the nearest free place to stand, for when the woods have you pinned: round you, nearest first and the way
   // you meant to go first, standing ground, nothing in it, and no more than a step up
   unstick(x, z, ahead) {
@@ -743,7 +784,7 @@ export class Player {
     if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
     if (amount > 3) this.game.moment?.('hurt');
-    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
+    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
     this.stats.health -= amount;
     this.hurtT = 1;
     this.game.shake = Math.max(this.game.shake || 0, Math.min(0.35, amount * 0.012));

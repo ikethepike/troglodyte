@@ -137,6 +137,7 @@ export class CompanyDam {
   going(dt) {
     const g = this.game, L0 = this.L.level; this.t = Math.min(this.T, this.t + dt); const k = smoothstep(0, 1, this.t / this.T), L = this.L.full + (this.sill - this.L.full) * k; this.breach(clamp(this.t / 14, 0, 1)); this.level(L);
     this.pend = (this.pend || 0) + this.volume(L, L0); if ((this.pt = (this.pt || 0) + dt) > 0.25 || this.t >= this.T) { const R = this.R, r = W.rivers[this.out]; g.loose.release(this.out, 2, R.x + R.dx * 9, R.z + R.dz * 9, R.w + 5, this.pend, 0); this.pend = 0; this.pt = 0; }
+    if (this.t > 9 && !this.swept) { this.swept = true; g.poles?.flood(this.R.x, this.R.z, this.R.dx, this.R.dz, this.R.bottom + 5); }
     if (this.t >= this.T) this.settled();
   }
   // the blocks in the notch, from the top down

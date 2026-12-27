@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MATS, G, DEPTH } from '../render/materials.js';
-import { MASK_LAYER } from '../render/post.js';
+import { MASK_LAYER, MASKED } from '../render/post.js';
 import { TREES, UNDER, ROCKS, GROUND, PICKUPS, MAT_OF, SEASONAL } from './floraDefs.js';
 
 // Everything that grows or lies on the ground, drawn from one pool: a mesh for each kind of thing at each level of
@@ -33,6 +33,7 @@ export class FloraPool {
     this.lod = { near: 48, mid: 120 };
     this.moved = true; this.at = new THREE.Vector3(1e9, 0, 0); this.look = new THREE.Vector3(); this.pv = 0; this.shown = true;
     this.aside = new Map(); // (an instance array -> the offsets in it drawn by something else just now: a tree being cut, treecut.js)
+    this.trimmed = new WeakMap(); // (an instance array -> the offsets in it of trees with limbs lopped off, each { key, geo(bare) }: limbcut.js)
     this.without = null; // (tools: kinds to leave out, a pattern)
     this.kinds = [
       ...TREES.map((t) => ({ t, k: 0 })), ...UNDER.map((t) => ({ t, k: 1 })), ...ROCKS.map((t) => ({ t, k: 2 })),
@@ -60,17 +61,20 @@ export class FloraPool {
     let cap = Math.max(32, L.cap); while (cap < need) cap *= 2;
     const m = new Float32Array(cap * 16), c = new Float32Array(cap * 3);
     if (L.m) { m.set(L.m); c.set(L.c); }
-    if (L.mesh) { this.scene.remove(L.mesh); L.mesh.dispose(); }
+    if (L.mesh) this.lose(L.mesh);
     const M = new THREE.InstancedMesh(L.geo, L.mat, 0);
     M.instanceMatrix = new THREE.InstancedBufferAttribute(m, 16).setUsage(THREE.DynamicDrawUsage);
     if (!L.cast) M.instanceColor = new THREE.InstancedBufferAttribute(c, 3).setUsage(THREE.DynamicDrawUsage);
     M.frustumCulled = false; M.matrixAutoUpdate = false; M.visible = false; M.userData.type = L.t; M.userData.pool = true;
     M.renderOrder = L.key === 'cards' ? 2 : L.key.endsWith(':1') ? 1 : 0; // (what is near first: the graphics card skips what it hides)
     if (L.cast) { M.castShadow = true; M.customDepthMaterial = DEPTH[L.mat.userData.depth]; }
-    else { M.receiveShadow = true; if (MAT_OF[L.t] === 'pickup') M.layers.enable(MASK_LAYER); } // (things to pick up: outlined firmly by the ink - post.js)
+    else { M.receiveShadow = true; if (MAT_OF[L.t] === 'pickup') { M.layers.enable(MASK_LAYER); if (L.mat.userData.mask) MASKED.set(M, { mat: L.mat.userData.mask }); } } // (things to pick up: outlined firmly by the ink - post.js)
     this.scene.add(M);
     L.mesh = M; L.m = m; L.c = c; L.cap = cap;
   }
+  // a lopped tree's own lists
+  forget(key) { for (const map of [this.lists, this.casts]) { const L = map.get('trim:' + key); if (L) { if (L.mesh) this.lose(L.mesh); map.delete('trim:' + key); } } this.moved = true; }
+  lose(M) { this.scene.remove(M); MASKED.delete(M); M.dispose(); }
   put(L, m, o, c, q, mode, rand) {
     if (L.n >= L.cap) this.room(L, L.n + 1);
     const D = L.m, d = L.n * 16;
@@ -141,10 +145,17 @@ export class FloraPool {
         if (c._d - 57 > far + STEP) break; // (nearest first: none further on either)
         if (k >= 3 && !c.detail) continue;
         const it = k === 4 ? c.picks?.[t] : c.data.inst[t]; if (!it) continue;
-        const m = it.m, col = it.c, aside = k === 0 && this.aside.size ? this.aside.get(m) : null;
+        const m = it.m, col = it.c, aside = k === 0 && this.aside.size ? this.aside.get(m) : null, trim = k === 0 ? this.trimmed.get(m) : null;
         for (let o = 0, q = 0; o < m.length; o += 16, q += 3) {
           if (m[o + 15] === 0 || aside?.has(o)) continue; // (gone: picked, blown down, burnt)
           const dx = m[o + 12] - ex, dy = m[o + 13] - ey, dz = m[o + 14] - ez, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          const cut = trim?.get(o); // (a tree with limbs off it is one of a kind: its own model, at any distance)
+          if (cut) {
+            const g = cut.geo(!!bare), key = 'trim:' + cut.key;
+            if (CL && d < cr) this.put(this.list(this.casts, key, g, mat, t, true), m, o, col, q, 0);
+            if (c._seen) { this.put(this.list(this.lists, key, g, mat, t, false), m, o, col, q, 0); total++; }
+            continue;
+          }
           if (CL && d < cr) this.put(CL, m, o, col, q, k === 1 ? 2 : 0);
           if (d > far + STEP || !c._seen) continue;
           if (k !== 0 && k !== 2 && d > (k === 1 ? pop * 2.6 : pop) * (0.75 + m[o + 7] * 0.5) + STEP) continue;
@@ -163,5 +174,5 @@ export class FloraPool {
     const S = this.stats; S.n = total; S.ms = performance.now() - t0; S.builds++;
   }
   setVisible(v) { this.shown = v; for (const L of this.lists.values()) if (L.mesh) L.mesh.visible = v && L.n > 0; }
-  clear() { for (const map of [this.lists, this.casts]) { for (const L of map.values()) if (L.mesh) { this.scene.remove(L.mesh); L.mesh.dispose(); } map.clear(); } this.moved = true; }
+  clear() { for (const map of [this.lists, this.casts]) { for (const L of map.values()) if (L.mesh) this.lose(L.mesh); map.clear(); } this.moved = true; }
 }

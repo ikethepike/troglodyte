@@ -10,7 +10,7 @@ import { Runoff } from '../src/game/runoff.js';
 export { WG };
 export function world(seed) {
   const dir = new URL('../src/world/', import.meta.url), h = createHash('md5');
-  for (const f of ['terrainGen.js', 'erosion.js', 'geology.js', 'worldconst.js', '../util/noise.js']) h.update(readFileSync(new URL(f, dir)));
+  for (const f of ['terrainGen.js', 'erosion.js', 'geology.js', 'ruinsites.js', 'worldconst.js', '../util/noise.js']) h.update(readFileSync(new URL(f, dir)));
   const at = `${tmpdir()}/holler-world-${seed}-${h.digest('hex').slice(0, 10)}.bin`;
   let w; if (existsSync(at)) w = deserialize(readFileSync(at)); else { w = generateWorld(seed); writeFileSync(at + process.pid, serialize(w)); renameSync(at + process.pid, at); }
   const recv = w.recv; delete w.recv; WG.initWorld(w);

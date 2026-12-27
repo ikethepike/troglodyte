@@ -182,7 +182,7 @@ export class Angling {
     this.bend += ((this.st === 'fight' ? this.ten : this.st === 'take' ? 0.25 : this.st === 'land' ? 0.45 : 0) - this.bend) * Math.min(1, dt * 9);
     this.lift += ((this.st === 'fight' ? 0.25 + 0.3 * this.ten : this.st === 'land' ? 0.75 : 0) - this.lift) * Math.min(1, dt * 6);
     if (!this.out) return;
-    if (!held || P.dead || g.look || g.inCave || g.climbswim.busy) return this.reset();
+    if (!held || P.dead || g.fly || g.look || g.inCave || g.climbswim.busy) return this.reset();
     this.t += dt; const L = hyp(this.x - P.pos.x, this.z - P.pos.z);
     if (L > OUT + 5 || Math.abs(this.lv - P.pos.y) > 8) return this.reset(); // (you have gone, or been taken, elsewhere)
     if (this.st === 'fight') return this.fight(dt);

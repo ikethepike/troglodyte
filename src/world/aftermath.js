@@ -13,12 +13,13 @@ import { settle } from './settle.js';
 import { TREES, MAT_OF, TRUNK_R } from './floraDefs.js';
 import { MATS, DEPTH, G } from '../render/materials.js';
 import { TreeCut } from './treecut.js';
+import { rockTop, solidOf, trunkSolid, fileTop } from './rocktops.js';
 import { CHUNK } from './worldgen.js';
 import { mulberry32, clamp, smoothstep } from '../util/noise.js';
 
 const DEAD = new Set(['snag', 'chestnut']);
 const hashf = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
-const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _ti = new THREE.Matrix4(), _ax = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _ti = new THREE.Matrix4(), _ax = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _lie = new Float32Array(16);
 
 // a standing tree taken out of its chunk: the instance hidden, and what stood with it (its trunk's collider, its limbs)
 export function unstand(g, c, it, o, x, z) {
@@ -123,7 +124,7 @@ export class Aftermath {
     return L;
   }
   // a trunk cut up for the fire: only the stump (or the root plate) is left
-  cutUp(L) { L.ev.gone = 1; L.mesh.visible = false; for (const c of L.cols) this.game.colliders.remove(c); L.cols = []; }
+  cutUp(L) { L.ev.gone = 1; L.mesh.visible = false; for (const c of L.cols) this.game.colliders.remove(c); L.cols = []; if (L.bole) { this.game.rockTops.remove(L.bole); L.caps = L.caps.filter((c) => c !== L.bole); L.bole = null; } }
   // brush cut down, and gone for good
   clearBrush(c, t, i) { this.cleared.push([c.cx, c.cz, t, i]); this.hideBrush(c, t, i); }
   hideBrush(c, t, i) {
@@ -154,7 +155,7 @@ export class Aftermath {
         const T = 2.4 + (ev.th - 1.5) * 0.6;
         if (A.t < T) A.th = 0.04 + (ev.th - 0.04) * (A.t / T) ** 2.2; else { A.rest = true; A.k = 0; }
       }
-      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); }
+      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); this.game.poles?.tree(ev.x, ev.z, ev.fx, ev.fz, this.height(A)); }
     } else {
       // a small rebound where it lands, then still
       A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);
@@ -244,7 +245,7 @@ export class Aftermath {
   place(c, ev, th) {
     const g = this.game, it = c.data.inst[ev.t], o = ev.i * 16, key = `${ev.cx},${ev.cz},${ev.t},${ev.i}`;
     if (!it || this.live.has(key)) return this.live.get(key);
-    const F = g.chunks.flora, winter = g.season === 'winter', geo = winter && F.bare0[ev.t] ? F.bare0[ev.t] : F.near[ev.t];
+    const F = g.chunks.flora, winter = g.season === 'winter', geo = g.limbCuts.geo(c, ev.t, ev.i, winter); // (less any limbs lopped off it)
     if (!geo) return null;
     if (it.m[o + 15] === 0) return null; // (gone already)
     const orig = it.m.slice(o, o + 16), col = it.c ? it.c.slice(ev.i * 3, ev.i * 3 + 3) : new Float32Array([1, 1, 1]), mat = MATS[MAT_OF[ev.t]] || MATS.tree;
@@ -257,12 +258,12 @@ export class Aftermath {
       g.scene.add(m);
       return m;
     };
-    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, cols: [] };
+    const L = { ck: g.chunks.key(ev.cx, ev.cz), ev, orig, geo, cols: [], caps: [] };
     if (ev.cut) { // the log, and the stump it was cut from (felled before the cuts were kept: as a tree is felled)
       const [hy, dx, dz, face, back] = ev.hew || [0.6, ev.fx, ev.fz, 0.45, 0.45], K = new TreeCut(g.scene, geo, mat, orig, col, ev.y + hy, ev.cut, DEAD.has(ev.t));
       if (K.ok) {
         K.cut({ dx, dz, face, back }, true); L.cut = K; L.mesh = K.log; L.toward = dx * ev.fx + dz * ev.fz > 0 ? K.uF : -K.uB;
-        L.foot = { x: K.x, z: K.z, r: K.r, kind: 0, y0: ev.y - 1, y1: K.y, nat: true }; g.colliders.insert(L.foot);
+        L.foot = { x: K.x, z: K.z, r: K.r, kind: 0, y0: ev.y - 1, y1: K.y, nat: true, stand: true }; g.colliders.insert(L.foot);
       }
     }
     if (!L.cut) { L.mesh = mk(geo, mat, col); L.plate = mk(F.near.rootplate, MATS.static, [1, 1, 1]); L.plate.castShadow = L.plate.receiveShadow = L.mesh.castShadow = L.mesh.receiveShadow = true; L.mesh.customDepthMaterial = DEPTH[L.mesh.material.userData.depth]; L.plate.customDepthMaterial = DEPTH.static; // (roots to its thickness, world/roots.js)
@@ -288,7 +289,7 @@ export class Aftermath {
     } else { _t.makeTranslation(ev.x, y0 + lift, ev.z); _ti.makeTranslation(-ev.x, -y0, -ev.z); }
     _m.fromArray(o); _m.elements[3] = _m.elements[7] = _m.elements[11] = 0; _m.elements[15] = 1;
     _m.premultiply(_ti).premultiply(_r).premultiply(_t);
-    const sc = Math.hypot(o[0], o[2]);
+    const sc = Math.hypot(o[0], o[2]); _m.toArray(_lie);
     if (K) K.pose(K.log, _m); else {
       const a = L.mesh.instanceMatrix.array; _m.toArray(a);
       a[3] = G.uTime.value - 10; a[7] = o[7]; a[11] = 0; // (fully drawn: no pop-in)
@@ -301,13 +302,22 @@ export class Aftermath {
     // lying down: you climb over the trunk (colliders along it, low)
     if (th >= ev.th - 0.01 && !L.cols.length && !ev.gone) {
       const len = 9 * sc;
-      for (let s = 1.5; s < len; s += 1.2) { const x = ev.x + ev.fx * s, z = ev.fz * s + ev.z, gy = groundAt(x, z); const c = { x, z, r: 0.45 * sc, kind: 0, y0: gy - 1, y1: gy + 0.6 * sc, nat: true }; this.game.colliders.insert(c); L.cols.push(c); }
+      for (let s = 1.5; s < len; s += 1.2) { const x = ev.x + ev.fx * s, z = ev.fz * s + ev.z, gy = groundAt(x, z); const c = { x, z, r: 0.45 * sc, kind: 0, y0: gy - 1, y1: gy + 0.6 * sc, nat: true, topped: true }; this.game.colliders.insert(c); L.cols.push(c); }
+    }
+    // (and for you the trunk itself, as it lies, and the plate of its roots, each its own shape: rocktops.js)
+    if (th >= ev.th - 0.01 && L.topTh !== th) {
+      const g = this.game, cut = K ? (K.y - o[13]) / Math.hypot(o[4], o[5], o[6]) : -1e9, tops = (L.topTh = th, L.caps); this.untop(L);
+      const T = ev.gone ? [] : (L.geo.userData.trunk || []).filter(([a, b, r]) => Math.max(a.y, b.y) > cut && r * sc > 0.07);
+      if (L.plate) fileTop(g, rockTop(this.plateSolid ||= solidOf(g.chunks.flora.near.rootplate), L.plate.instanceMatrix.array, 0, groundAt, true), tops);
+      if (T.length) fileTop(g, L.bole = rockTop(trunkSolid(T), _lie, 0, groundAt, true), tops);
     }
   }
+  untop(L) { for (const c of L.caps) this.game.rockTops.remove(c); L.caps.length = 0; L.bole = null; }
   drop(key) {
     const L = this.live.get(key); if (!L) return;
     if (L.cut) { L.cut.drop(); this.game.colliders.remove(L.foot); } else for (const m of [L.mesh, L.plate]) { this.game.scene.remove(m); m.dispose(); }
     for (const c of L.cols) this.game.colliders.remove(c);
+    this.untop(L);
     this.live.delete(key);
   }
 
@@ -386,7 +396,7 @@ export class Aftermath {
       const x = p.x - tz * o * sd, z = p.z + tx * o * sd;
       if (x < x0 || x >= x0 + CHUNK || z < z0 || z >= z0 + CHUNK || waterAt(x, z)) continue;
       add.logjam.push(x, groundAt(x, z) - 0.15, z, Math.atan2(-tz, tx) + (hashf(x, z, 9) - 0.5) * 0.6, 0.8 + hashf(z, x) * 0.4, 1, 1);
-      for (let k = -2; k <= 2; k++) cols.push({ x: x + tx * k * 1.2, z: z + tz * k * 1.2, r: 0.9, kind: 0, y0: groundAt(x, z) - 1, y1: groundAt(x, z) + 1.0, nat: true });
+      for (let k = -2; k <= 2; k++) cols.push({ x: x + tx * k * 1.2, z: z + tz * k * 1.2, r: 0.9, kind: 0, y0: groundAt(x, z) - 1, y1: groundAt(x, z) + 1.0, nat: true, topped: true });
     }
     let any = false;
     for (const t of ['wrack', 'logjam']) {
@@ -399,6 +409,7 @@ export class Aftermath {
         m.set([cc * s, 0, -ss * s, 0, 0, s, 0, 0, ss * s, 0, cc * s, 0, x, y, z, 1], o);
         col.set([1, 1, 1], it.c.length + k * 3);
         settle(bk, t, o / 16, groundAt); // (along the ground under it, not level over it)
+        if (t === 'logjam') { this.jamSolid ||= solidOf(this.game.chunks.flora.near.logjam); fileTop(this.game, rockTop(this.jamSolid, m, o, groundAt, true), c.caps ||= []); }
       }
       c.data.inst[t] = { m, c: col };
       any = true;

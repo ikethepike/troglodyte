@@ -15,6 +15,10 @@ import { G } from './materials.js';
 //   ink     -> screen
 
 export const MASK_LAYER = 3;
+// meshes drawn into the mask by a material of their own (mesh -> it), not the one flat one: what is cut out of leaf cards,
+// or sways, or is not all there yet, must be outlined as it is drawn, not round its cards' empty corners (materials.js maskMat)
+export const MASKED = new Map();
+export const MASK_U = {};
 
 const VERT = /* glsl */`
 varying vec2 vUv;
@@ -175,15 +179,18 @@ void main(){
   gl_Position = projectionMatrix * mv;
 }
 `;
-const MASK_FRAG = /* glsl */`
-precision highp float;
-uniform sampler2D tDepth; uniform vec2 uMaskRes; uniform float uNear, uFar;
-varying float vDist;
-void main(){
+export const MASK_PARS = /* glsl */`uniform sampler2D tDepth; uniform vec2 uMaskRes; uniform float uNear, uFar;
+varying float vDist;`;
+export const MASK_OUT = /* glsl */`
   float z = texture2D(tDepth, gl_FragCoord.xy / uMaskRes).x;
   float ndc = z * 2.0 - 1.0, d = 2.0 * uNear * uFar / (uFar + uNear - ndc * (uFar - uNear));
   if (vDist > d * 1.03 + 0.08) discard;
-  gl_FragColor = vec4(1.0 - smoothstep(28.0, 70.0, vDist), 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(1.0 - smoothstep(28.0, 70.0, vDist), 0.0, 0.0, 1.0);`;
+const MASK_FRAG = /* glsl */`
+precision highp float;
+${MASK_PARS}
+void main(){
+  ${MASK_OUT}
 }
 `;
 
@@ -532,6 +539,7 @@ export class InkPost {
     this.adaptU = { tBlock: { value: this.blockRT.texture }, tPrev: this.blockU.tPrev, uRate: { value: 1 } };
     this.adaptMat = full(ADAPT_FRAG, this.adaptU);
     this.maskU = { tDepth: U.tDepth, uMaskRes: { value: new THREE.Vector2(1, 1) }, uNear: U.uNear, uFar: U.uFar };
+    Object.assign(MASK_U, this.maskU); // (for the materials that draw themselves into it)
     this.maskMat = new THREE.ShaderMaterial({ vertexShader: MASK_VERT, fragmentShader: MASK_FRAG, uniforms: this.maskU, side: THREE.DoubleSide });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat);
     this.quad.frustumCulled = false;
@@ -651,7 +659,9 @@ export class InkPost {
     // (the one mask material is drawn on plain, instanced and skinned things, each its own program: drawn kind
     // by kind, not in the scene's own order, three works out which program only at each change of kind)
     r.setOpaqueSort(maskSort);
+    for (const [m, own] of MASKED) { own.was = m.material; m.material = own.mat; }
     r.render(scene, camera);
+    for (const [m, own] of MASKED) m.material = own.was;
     r.setOpaqueSort(sceneSort);
     scene.matrixWorldAutoUpdate = mwa;
     scene.overrideMaterial = ov; camera.layers.mask = lm; scene.background = bg; scene.fog = fog;

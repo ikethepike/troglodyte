@@ -5,7 +5,7 @@ import { makeGeology, ROCK } from './geology.js';
 import { evolve, finer, Drainage } from './erosion.js';
 import { slideDist } from './slides.js';
 import { GRID, WORLD, CELL, HALF } from './worldconst.js';
-import { placeReservoir, placeRuins, byReservoir } from './ruinsites.js';
+import { placeReservoir, placeRuins, byReservoir, placePower } from './ruinsites.js';
 
 export { GRID, WORLD, CELL, HALF };
 
@@ -1993,7 +1993,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   placeRuins({ H, rivers, trunk, lakeId, sites, rail, seed, fords, crossings, dams, falls, roads, roadBridges, bridge, open, caves, shelters, sinks, res: reservoir });
   if (reservoir && reservoir.road.length > 6) roads.push(Object.assign(reservoir.road, { drowned: true }));
   const { slides, slideSites } = siteSlides();
-  return { reservoir, falls, fords, caves, shelters, open, crossings, bridge, trails, roads, underpasses, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
+  const power = placePower({ H, lakeId, sites, rail, roads, rivers, res: reservoir, seed });
+  return { reservoir, power, falls, fords, caves, shelters, open, crossings, bridge, trails, roads, underpasses, roadBridges, sinks, dams, rail, tunnels, slides, slideSites };
 
   // Landslides (shape: slides.js). Where they go: steep hollows (29-42° on the grid) whose soil lies on
   // shale or the old crystalline rock, not on the sandstone that holds up the cliffs, down a fall line

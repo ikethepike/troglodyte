@@ -9,13 +9,40 @@
 import { CAP_CELL } from '../util/spatial.js';
 
 // the models that have tops (rocks first: their sides are the circles chunks.js also makes, for whatever else walks)
-export const TOPPED = ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop', 'stump', 'oldstump', 'bvstump', 'log', 'tornlog'];
-export const WOODEN = new Set(['stump', 'oldstump', 'bvstump', 'log', 'tornlog']);
+export const TOPPED = ['rock', 'mrock', 'slabrock', 'roundrock', 'outcrop', 'stump', 'oldstump', 'bvstump', 'log', 'tornlog', 'windthrow'];
+export const WOODEN = new Set(['stump', 'oldstump', 'bvstump', 'log', 'tornlog', 'windthrow']);
+
+// What of a model is solid, as rockTop wants it: all of it, or only its first so many triangles (userData.solid: a
+// windthrow's plate and trunk, not the snapped limbs on it, which are too thin for the cells to hold)
+export function solidOf(g) {
+  const p = new Float32Array(g.attributes.position.array), n = g.userData.solid;
+  if (g.index) return { p, i: new Uint32Array(n ? g.index.array.slice(0, n * 3) : g.index.array) };
+  return { p: n ? p.slice(0, n * 9) : p, i: null };
+}
+// a tapered trunk by its lengths [[from, to, r0, r1], ...], as such a model
+export function trunkSolid(T) {
+  const p = [], i = [], N = 10;
+  for (const [a, b, r0, r1] of T) {
+    const l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, d = [(b.x - a.x) / l, (b.y - a.y) / l, (b.z - a.z) / l], h = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let u = [d[1] * h[2] - d[2] * h[1], d[2] * h[0] - d[0] * h[2], d[0] * h[1] - d[1] * h[0]]; const ul = Math.hypot(...u); u = u.map((v) => v / ul);
+    const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], o = p.length / 3;
+    for (let k = 0; k < N; k++) for (const [q, r] of [[a, r0], [b, r1]]) { const c = Math.cos(k / N * 6.2832) * r, s = Math.sin(k / N * 6.2832) * r; p.push(q.x + u[0] * c + w[0] * s, q.y + u[1] * c + w[1] * s, q.z + u[2] * c + w[2] * s); }
+    for (let k = 0; k < N; k++) { const e = o + k * 2, f = o + (k + 1) % N * 2; i.push(e, f, e + 1, f, f + 1, e + 1); }
+  }
+  return { p, i };
+}
+// file a top with the game (list: whoever is to take it away again keeps it there)
+export function fileTop(game, cp, list) {
+  if (!cp) return;
+  cp.x = cp.x0 + (cp.nx - 1) * CAP_CELL / 2; cp.z = cp.z0 + (cp.nz - 1) * CAP_CELL / 2; cp.br = Math.hypot(cp.nx, cp.nz) * CAP_CELL / 2;
+  game.rockTops.insert(cp); list.push(cp);
+}
 
 let W = new Float32Array(0);
 // The top of instance o (offset into the matrices m) of a model { p: positions, i: index or null }, over ground G(x, z);
 // null where it is buried or too big. { x0, z0, nx, nz, s: standable top, t: top, b: underside, top, wood }
-export function rockTop(geo, m, o, G, wood) {
+// (loose: it lies on top of whatever is there, a building's floor too, not in the ground: main.js surfaceInfo)
+export function rockTop(geo, m, o, G, wood, loose = false) {
   const P = geo.p, I = geo.i, nv = P.length / 3, nt = I ? I.length / 3 : nv / 3, CS = CAP_CELL;
   if (W.length < nv * 3) W = new Float32Array(nv * 3);
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, top = -1e9;
@@ -72,5 +99,5 @@ export function rockTop(geo, m, o, G, wood) {
     }
     S[q] = h;
   }
-  return { x0, z0, nx, nz, s: S, t: H, b: L, top, wood };
+  return { x0, z0, nx, nz, s: S, t: H, b: L, top, wood, loose };
 }
