@@ -753,7 +753,10 @@ The sky has its weather in it: clouds lit on their sunward side and shaded benea
 ### The far range (`src/render/farland.js`)
 
 Chunks draw a few hundred metres of woods tree by tree. Beyond them the rest of the world is drawn from the height grid as one mesh (and a skirt of further mountains past the world's edge, so the land never ends at a line), shaded as woods are from far off:
-- crown by crown near its inner edge, melting into the stand's own mottling further out; hemlock dark in the north coves, pine on the dry ridges, spruce on the highest summits, each in its groves;
+- **Detail goes by size on the screen, not by distance**, so the field glasses bring it out again. Single crowns are painted while a dot of the picture covers less than a few metres, then clumps of trees, then the stand's own mottling, each melting into the next;
+- **trees that stand up** (`src/render/farwoods.js`): wherever a crown comes to three dots or more, a card stands in the painted canopy, round-headed or a spire. Only what lies in the view is placed, 20,000 at most, so the bare eye spends them on a wide view out to about 1.3 km and the glasses on a narrow one out to 3.8 km. Not on Low quality;
+- draws and ribs, hollows and spurs shaded from the full 8 m height grid, finer than the mesh; `tools/farview.mjs` photographs the range at each power and times it;
+- in the woods, hemlock dark in the north coves, pine on the dry ridges, spruce on the highest summits, each in its groves;
 - meadows, balds and old fields pale between the woods; cliffs the colour of rock; rivers and ponds bright with the sky;
 - the same seasons as the ground you stand on: the turn tree by tree, bare twigs with the snow showing through, the snow line across a mountainside;
 - the same sun: ridge shadows and cloud shadows cross it;
