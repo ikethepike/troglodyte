@@ -63,7 +63,7 @@ function troutMaterial(murk, ink) {
         #ifdef USE_INSTANCING
           mvPosition = instanceMatrix * mvPosition;
         #endif
-        vec4 wp = modelMatrix * mvPosition; float top = aFish.z + 0.09; // (over the ripples)
+        vec4 wp = modelMatrix * mvPosition; float top = aFish.z + 0.2; // (over the water as it is drawn, 12 cm up in a creek, and the ripples)
         vUnder = max(0.0, aFish.z - wp.y); vLow = normalize(cameraPosition - wp.xyz).y;
         if (wp.y < top && aFish.z > wp.y && cameraPosition.y > top + 0.05) wp.xyz = mix(cameraPosition, wp.xyz, (cameraPosition.y - top) / (cameraPosition.y - wp.y));
         mvPosition = viewMatrix * wp;
