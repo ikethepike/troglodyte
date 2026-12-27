@@ -214,6 +214,7 @@ uniform float uInk, uColorMix;
 uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
+uniform sampler2D uWash; uniform vec3 uWashK; uniform float uFarR; // country coming onto your map (game/navigation.js)
 varying vec2 vUv;
 // value noise looked up, not hashed: the lattice of the same hash h21 is drawn once into tNoise (InkPost: by
 // this same code on this same GPU), so one filtered lookup at the smoothstepped fraction gives what vn gives
@@ -293,6 +294,22 @@ float hatchW(vec3 Q, vec3 Qx, vec3 Qy, vec3 N, float ang, float px, float th, fl
   return h;
 }
 
+// the wash at a point of the country: x the front passing over it, y what it leaves drawn. Smoothed over the blocks it
+// is kept in (a cubic B-spline in four lookups: plain filtering shows their corners), its edge a little ragged.
+vec2 washAt(vec2 p){
+  vec2 e = abs(p * uWashK.x); float in1 = 1.0 - smoothstep(0.47, 0.49, max(e.x, e.y)); // (nothing past the world's edge, where the texture would smear its last blocks on to the horizon)
+  if (in1 <= 0.0) return vec2(0.0);
+  p += (vec2(vnt(p * 0.021), vnt(p * 0.021 + 31.0)) - 0.5) * 44.0;
+  vec2 q = (p * uWashK.x + 0.5) * uWashK.y - 0.5, i = floor(q), f = q - i, g = 1.0 - f;
+  vec2 w0 = g*g*g / 6.0, w1 = (4.0 - 6.0*f*f + 3.0*f*f*f) / 6.0, w3 = f*f*f / 6.0, w2 = 1.0 - w0 - w1 - w3;
+  vec2 s0 = w0 + w1, s1 = w2 + w3, a = (i - 0.5 + w1 / s0) / uWashK.y, b = (i + 1.5 + w3 / s1) / uWashK.y;
+  return in1 * ((texture2D(uWash, a).rg * s0.x + texture2D(uWash, vec2(b.x, a.y)).rg * s1.x) * s0.y
+       + (texture2D(uWash, vec2(a.x, b.y)).rg * s0.x + texture2D(uWash, b).rg * s1.x) * s1.y);
+}
+
+// the height of what stands at a point of the picture
+float heightAt(vec2 uv){ vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return (uCamWorld * vec4(v.xyz / v.w, 1.0)).y; }
+
 vec3 viewPos(vec2 uv, float lin){ vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, -1.0, 1.0); vec3 d = v.xyz / v.w; return d * (lin / -d.z); }
 
 void main(){
@@ -334,6 +351,22 @@ void main(){
   t = t < 0.8 ? t : 0.8 + 0.2 * (1.0 - exp(-(t - 0.8) / 0.2));
   float E = clamp(0.62 / Lavg, 1.5, 40.0);   // (for the colour that bleeds through)
   t = clamp(t + (h21(fc * 0.37 + bt) - 0.5) * 0.03, 0.0, 1.0);
+
+  // Country you have just made out from a look-out goes on your map: a warm light rolls out over it, and behind that its
+  // contours stand drawn a moment, as they will on the paper. Laid on here, after the eye has adapted, and by where a
+  // thing stands, whatever it is: the crowns take it with the ground, and nothing burns out or dims round it.
+  vec2 wash = vec2(0.0); float contour = 0.0;
+  if (uWashK.z > 0.5) {
+    if (!sky && d0 > 0.9) {
+      wash = washAt(wp.xz) * smoothstep(12.0, 60.0, d0) * (1.0 - mist * 0.8) * (1.0 - smA);
+      // (every 20 m, each fifth heavier; only on the far country, where the woods are one smooth coat: among near leaves a height is noise)
+      // (how fast the height changes: between the picture's own texels, not the screen's, which are finer when the picture is drawn small)
+      float cy = wp.y / 20.0, cw = max((abs(heightAt(uv + vec2(px.x, 0.0)) - heightAt(uv - vec2(px.x, 0.0))) + abs(heightAt(uv + vec2(0.0, px.y)) - heightAt(uv - vec2(0.0, px.y)))) / 40.0, 1e-5);
+      float cl = abs(fract(cy - 0.5) - 0.5) / cw, big = step(abs(fract(cy / 5.0 - 0.5) - 0.5) * 5.0, 0.5);
+      contour = (1.0 - smoothstep(0.5 + 0.4 * big, 1.3 + 0.4 * big, cl / max(1.0, uScale))) * (1.0 - smoothstep(0.12, 0.3, cw)) * smoothstep(uFarR, uFarR + 160.0, d0) * (0.6 + 0.4 * big) * wash.y;
+    }
+    t += (wash.x * 0.13 + wash.y * 0.05) * (1.0 - t) * smoothstep(0.0, 0.25, t + 0.08);
+  }
 
   // what matters: animals, things to pick up, the hand and tool
   vec2 mo = px * uScale * 2.4;
@@ -440,6 +473,11 @@ void main(){
     c = mix(c, vec3(lv * 0.96, lv * 0.97, lv * 1.04) * 1.12 + 0.025, aer * 0.5);
   }
 
+  if (uWashK.z > 0.5) {
+    c *= mix(vec3(1.0), vec3(1.16, 1.02, 0.78), clamp(wash.x * 0.8 + wash.y * 0.35, 0.0, 1.0));
+    c = mix(c, vec3(1.0, 0.86, 0.56), contour * 0.6);
+  }
+
   // outlines: dark ink where lit, faint ember-scratch where dark
   float fadeFar = 1.0 - smoothstep(8.0, 46.0, d0);
   vec3 edgeDark = vec3(0.30, 0.09, 0.05) * max(fadeFar, mEdge);
@@ -528,6 +566,7 @@ export class InkPost {
       uFogD: { value: 0 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
       tNoise: { value: this.noiseRT.texture },
+      uWash: G.uWash, uWashK: G.uWashK, uFarR: G.uFarR,
     };
     const U = this.uniforms;
     const full = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
