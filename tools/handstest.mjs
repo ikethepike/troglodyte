@@ -147,7 +147,7 @@ await page.evaluate(() => gwait(9)); await shot('hands_hatch'); await cam(null);
 // fishing a rising pool: the odds the pole computes
 const FI = await page.evaluate(() => {
   const H = game.hatch, s = H.spots[0]; if (!s) return { err: 'no spot' };
-  const src = game.hotbar.fish.toString();
+  const src = game.hotbar.angle.odds.toString();
   return { uses: src.includes('risingAt'), mult: 1 + 1.6 * H.risingAt(s.x, s.z) };
 });
 check('the pole asks the hatch, and a rising pool fishes better', FI.uses && FI.mult > 1.2, FI);
