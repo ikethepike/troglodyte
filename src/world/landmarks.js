@@ -31,7 +31,7 @@ const NOAGE = typeof location !== 'undefined' && /[?&]noage/.test(location.searc
 export function withAge(A, fn) { const p = AGE; AGE = A; try { return fn(); } finally { AGE = p; } }
 let AGE = null; // { decay, seed, sag, lean, span }: set around each site's building (buildLandmarks)
 function ageFor(kind, rnd) {
-  const R = { homestead: [0.35, 0.9], ghosttown: [0.6, 1], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8], schoolhouse: [0.3, 0.8], cokeovens: [0.3, 0.6], tobaccobarn: [0.25, 0.65] }[kind] || [0.3, 0.7];
+  const R = { homestead: [0.35, 0.9], ghosttown: [0.3, 0.66], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8], schoolhouse: [0.3, 0.8], cokeovens: [0.3, 0.6], tobaccobarn: [0.25, 0.65] }[kind] || [0.3, 0.7];
   const u = rnd(), decay = R[0] + (R[1] - R[0]) * (u * 0.6 + rnd() * 0.4); // (skewed: most a middling age, a few far gone)
   return { decay, seed: Math.floor(rnd() * 1e9), sag: true, lean: true };
 }
@@ -862,6 +862,9 @@ function buildGhostTown(game, L) {
   let sx = -gz, sz = gx; const sl = Math.hypot(sx, sz);
   if (sl < 1e-3) { sx = Math.cos(L.yaw); sz = Math.sin(L.yaw); } else { sx /= sl; sz /= sl; }
   const nx = -sz, nz = sx;
+  // (the last family out of one house left years after the first out of the next, and some kept their roof up: each
+  // has its own age about the town's, so a street is never all down together)
+  const town = AGE, own = (x, z, fn) => withAge(town && { ...town, decay: Math.max(0.25, Math.min(0.92, town.decay + (mulberry32((town.seed + Math.floor(x * 17 + z * 29)) >>> 0)() - 0.5) * 0.4)) }, fn);
   let n = 0;
   for (let i = -3; i <= 3; i++) {
     for (const side of [-1, 1]) {
@@ -874,14 +877,14 @@ function buildGhostTown(game, L) {
       // anyway, where an ordinary spring flood comes up under the floors: game/floodwreck.js. Not in the creek.)
       if (wetFootprint(x, z, 3.6, 4.4, yaw) && (rnd() < 0.55 || wetFootprint(x, z, 3.6, 4.4, yaw, 0.12, 0.08))) continue;
       // company houses: all built to one plan, told apart only by the paint the families put on
-      frameHouse(game, x, L.h, z, yaw + (rnd() - 0.5) * 0.05, rnd, `${L.id}-h${n++}`, { w: 2.7, d: 3.4, h: 2.6, porch: true, paint: COMPANY_PAINT[Math.floor(rnd() * COMPANY_PAINT.length)], lootA: townLoot(rnd, 1 + Math.floor(rnd() * 2)), lootB: townLoot(rnd, rnd() < 0.5 ? 1 : 0) });
+      own(x, z, () => frameHouse(game, x, L.h, z, yaw + (rnd() - 0.5) * 0.05, rnd, `${L.id}-h${n++}`, { w: 2.7, d: 3.4, h: 2.6, porch: true, paint: COMPANY_PAINT[Math.floor(rnd() * COMPANY_PAINT.length)], lootA: townLoot(rnd, 1 + Math.floor(rnd() * 2)), lootB: townLoot(rnd, rnd() < 0.5 ? 1 : 0) }));
     }
   }
   // company store with a false front, at the head of the street
-  if (!wetFootprint(L.x + sx * 46, L.z + sz * 46, 5, 6, Math.atan2(-sx, -sz))) frameHouse(game, L.x + sx * 46, L.h, L.z + sz * 46, Math.atan2(-sx, -sz), rnd, `${L.id}-store`,
-    { w: 4.2, d: 5, h: 3.2, solid: true, facade: true, porch: true, paint: DW.PAINT.ochre, lootA: townLoot(rnd, 3), lootB: townLoot(rnd, 2) });
+  if (!wetFootprint(L.x + sx * 46, L.z + sz * 46, 5, 6, Math.atan2(-sx, -sz))) own(L.x + sx * 46, L.z + sz * 46, () => frameHouse(game, L.x + sx * 46, L.h, L.z + sz * 46, Math.atan2(-sx, -sz), rnd, `${L.id}-store`,
+    { w: 4.2, d: 5, h: 3.2, solid: true, facade: true, porch: true, paint: DW.PAINT.ochre, lootA: townLoot(rnd, 3), lootB: townLoot(rnd, 2) }));
   // the church at the foot of the street, steeple leaning
-  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 3.6, solid: true, porch: false, church: true, paint: DW.PAINT.white, siding: 'clap', roofing: 'shake', lootA: { matches: 2, cloth: 1 }, lootB: null });
+  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) own(L.x - sx * 46, L.z - sz * 46, () => frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 3.6, solid: true, porch: false, church: true, paint: DW.PAINT.white, siding: 'clap', roofing: 'shake', lootA: { matches: 2, cloth: 1 }, lootB: null }));
   // telephone poles and a rusted-out flivver
   const deco = new Build(game, L.x, L.h, L.z, 0);
   let last = null;
