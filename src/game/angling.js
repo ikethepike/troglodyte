@@ -24,9 +24,9 @@ export class Angling {
     this.game = game; this.pole = pole; this.st = 'idle'; this.t = 0; this.bend = 0; this.lift = 0; this.ten = 0;
     this.x = this.y = this.z = 0; this.spent = 0; this.dip = 0; this.H = null; this.hold = null; // (hold: for the tests, in place of the button)
     this.base = pole.geometry.attributes.position.array.slice(); this.bent = 0; this.tip = new THREE.Vector3();
-    const PALE = [0.86, 0.8, 0.66], CORK = [0.62, 0.4, 0.22], RED = [0.75, 0.16, 0.08];
-    this.cork = new THREE.Mesh(merge([prep(new THREE.CylinderGeometry(0.045, 0.03, 0.09, 7), CORK, M(0, 0.01, 0)), prep(new THREE.CylinderGeometry(0.047, 0.047, 0.025, 7), RED, M(0, 0.045, 0)), prep(new THREE.CylinderGeometry(0.009, 0.009, 0.22, 4), PALE, M(0, 0.05, 0))]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    this.cork.scale.setScalar(1.6); this.cork.visible = false; game.scene.add(this.cork);
+    const PALE = [0.86, 0.8, 0.66], CORK = [0.62, 0.4, 0.22], RED = [0.95, 0.12, 0.05];
+    this.cork = new THREE.Mesh(merge([prep(new THREE.CylinderGeometry(0.045, 0.03, 0.09, 7), CORK, M(0, 0.01, 0)), prep(new THREE.CylinderGeometry(0.036, 0.048, 0.045, 7), RED, M(0, 0.055, 0)), prep(new THREE.CylinderGeometry(0.009, 0.009, 0.22, 4), PALE, M(0, 0.05, 0))]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    this.cork.scale.setScalar(2.8); this.cork.visible = false; game.scene.add(this.cork);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', this.a = new THREE.BufferAttribute(new Float32Array(PTS * 3), 3)); this.a.setUsage(THREE.DynamicDrawUsage);
     this.line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xcfc8b0, depthWrite: false })); this.line.frustumCulled = false; this.line.renderOrder = 4; this.line.visible = false; game.scene.add(this.line);
   }
@@ -202,7 +202,8 @@ export class Angling {
     const v = this.ice || this.st === 'take' ? 0 : Math.min(0.5, (this.w.vel ?? 0) * 0.5); this.drift = false;
     if (v > 0.02 && (this.w.fx || this.w.fz)) { const a = Math.atan2(this.w.fx, this.w.fz), x = this.x + Math.sin(a) * v * dt, z = this.z + Math.cos(a) * v * dt; if (hyp(x - P.pos.x, z - P.pos.z) < Math.max(L, this.reach)) this.drift = this.step(a, v * dt); }
     this.dip = Math.max(0, this.dip - dt * 2.2);
-    this.y = this.lv + 0.03 + Math.sin(g.time * 2.3) * 0.008 - this.dip * 0.09 - (this.st === 'take' ? Math.min(0.4, this.t * 2.2) : 0);
+    this.y = this.lv + 0.2 + Math.sin(g.time * 2.3) * 0.012 - this.dip * 0.24 - // (a creek is drawn 12 cm over its level, water.js, and ripples on that)
+      (this.st === 'take' ? Math.min(0.8, this.t * 4) : 0);
     if (this.f) { if (this.f.gone || this.f.st !== 'take') { this.f = null; if (this.st !== 'soak') this.to('soak'); } else { this.f.tx = this.x; this.f.tz = this.z; } } // (it saw you)
     if (this.st === 'soak') {
       this.spent += dt; if ((this.ck = (this.ck || 0) - dt) < 0) { this.ck = 0.5; let n = 0; for (const f of g.fauna.shoal.fish) if (f.st === 'hold' && !f.dead && hyp(f.x - this.x, f.z - this.z) < 5) n++; this.o = this.odds(this.x, this.z, this.w); this.by = this.ice ? 1 : n ? Math.min(1.5, 0.75 + 0.15 * n) : 0.45; }
@@ -231,8 +232,8 @@ export class Angling {
     }
     const on = this.out && this.pole.visible; this.line.visible = on; this.cork.visible = on && this.st !== 'fight' && this.st !== 'land'; if (!on) return;
     this.cork.position.set(this.x, this.y, this.z); this.cork.rotation.set(Math.sin(this.game.time * 1.7) * 0.1 + this.dip * 0.4, 0, Math.cos(this.game.time * 1.3) * 0.1);
-    this.game.camera.updateWorldMatrix(true, false); this.pole.updateWorldMatrix(false, false); const t = this.tipAt(), A = this.a.array, y = this.st === 'fight' ? this.lv + 0.02 : this.st === 'land' ? this.y : Math.max(this.y + 0.1, this.lv + 0.01), d = hyp(t.x - this.x, t.z - this.z);
-    const sag = this.st === 'fight' ? 0.12 * Math.max(0, 0.5 - this.ten) * d : this.st === 'fly' || this.st === 'land' ? 0.05 : Math.min(0.09 * d, Math.max(0, (t.y - y) * 0.5));
+    this.game.camera.updateWorldMatrix(true, false); this.pole.updateWorldMatrix(false, false); const t = this.tipAt(), A = this.a.array, y = this.st === 'fight' ? this.lv + 0.14 : this.st === 'land' ? this.y : Math.max(this.y + 0.42, this.lv + 0.14), d = hyp(t.x - this.x, t.z - this.z);
+    const sag = this.st === 'fight' ? 0.12 * Math.max(0, 0.5 - this.ten) * d : this.st === 'fly' || this.st === 'land' ? 0.05 : Math.min(0.025 * d, Math.max(0, (t.y - y) * 0.3)) // (no more: a line hung low lies across the cork);
     for (let i = 0; i < PTS; i++) { const u = i / (PTS - 1); A[i * 3] = lerp(t.x, this.x, u); A[i * 3 + 1] = Math.max(lerp(t.y, y, u) - 4 * u * (1 - u) * sag, Math.min(y, t.y)); A[i * 3 + 2] = lerp(t.z, this.z, u); }
     this.a.needsUpdate = true; this.line.material.color.setRGB(0.8, 0.77, 0.66).multiplyScalar(clamp(G.uAmb.value, 0.1, 1));
   }

@@ -4,7 +4,7 @@
 //   PORT=5199 SEED=4242 node tools/angletest.mjs      (stepped by hand)
 import { open, ok, failed } from './_page.mjs';
 const { browser, page, logs } = await open(`seed=${process.env.SEED || 4242}&season=autumn`);
-const r = await page.evaluate(() => {
+const r = await page.evaluate(async () => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.settings.glance = false; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
   const C = game.creek, F = game.fauna, S = F.shoal, P = game.player, HB = game.hotbar, A = HB.angle, inv = game.inv, out = {}, dt = 1 / 30, said = [];
   C.update(6.1); game.env.time = 0.76; inv.add('cordage', 1); HB.select('line', true); const toast = game.toast.bind(game); game.toast = (m, b) => { said.push(m); toast(m, b); };
@@ -15,6 +15,15 @@ const r = await page.evaluate(() => {
     P.spawn(b[0], b[1], Math.atan2(b[0] - q.bx, b[1] - q.bz)); P.crouch = true; P.noise = 0; const eye = P.pos.y + 1.1, d = Math.hypot(b[0] - q.bx, b[1] - q.bz); P.pitch = -Math.atan2(eye - game.waterAt(q.bx, q.bz).level, d); game.camera.position.set(b[0], eye, b[1]); game.camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ'); return true; };
   const q = C.beds.filter((q) => q.n > 12).sort((a, b) => b.n - a.n).find(stand); const fresh = () => { A.reset(); A.next = 0; game.fished?.clear(); S.clear(); S.fresh = true; for (let i = 0; i < 200; i++) tick(); }; fresh();
   HB.use(); out.fly = [A.st, until(() => A.st === 'soak', 3)]; out.at = [Math.hypot(A.x - q.bx, A.z - q.bz), !!game.waterAt(A.x, A.z)]; for (let i = 0; i < 20; i++) tick(); out.cork = [A.cork.visible, A.cork.position.y - A.lv, A.line.visible]; out.end = Math.hypot(A.a.array[0] - A.tip.x, A.a.array[1] - A.tip.y);
+  // and to be seen: with the ground and the water there made, does drawing it change the picture? And gone when it is taken under
+  for (let i = 0; i < 100 && !(i > 5 && game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0); i++) { game.chunks.update(P.pos.x, P.pos.z); await new Promise((k) => setTimeout(k, 150)); }
+  game.scene.traverse((o) => { if (o.isMesh && o.renderOrder === 5) o.visible = false; }); // (the far land, which the frame loop cuts away about you, and it is held)
+  const W = 960, H = 540, T = game.post.rt.clone(); T.setSize(W, H); game.camera.aspect = W / H; game.camera.updateProjectionMatrix();
+  const shot = () => { const r = game.renderer, b = T.texture.type === 1016 ? new Uint16Array(W * H * 4) : T.texture.type === 1015 ? new Float32Array(W * H * 4) : new Uint8Array(W * H * 4); r.setRenderTarget(T); r.clear(); r.render(game.scene, game.camera); r.readRenderTargetPixels(T, 0, 0, W, H, b); r.setRenderTarget(null); return b; };
+  const px = () => { A.cork.visible = true; shot(); const a = shot(); A.cork.visible = false; const b = shot(); A.cork.visible = true; let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1]) n++; return n; };
+  const c0 = game.camera.position.clone(), r0 = game.camera.quaternion.clone(), un = Math.hypot(P.pos.x - A.x, P.pos.z - A.z); // (3 m from it on your side, over whatever stands on the bank)
+  game.camera.position.set(A.x + (P.pos.x - A.x) / un * 2.4, A.lv + 1.9, A.z + (P.pos.z - A.z) / un * 2.4); game.camera.lookAt(A.x, A.lv, A.z); game.camera.updateMatrixWorld(true);
+  out.seen = [px()]; A.cork.position.y -= 0.8; out.seen.push(px()); A.cork.position.y += 0.8; game.camera.position.copy(c0); game.camera.quaternion.copy(r0); game.camera.updateMatrixWorld(true);
   // how long for a bite, a few times over; and that it is one of those you can see
   const bite = () => { for (let k = 0; k < 40; k++) { if (A.st === 'idle') { A.next = 0; HB.use(); } if (until(() => A.st === 'take' || A.st === 'idle', 60) >= 0 && A.st === 'take') return true; } return false; };
   const t0 = game.time; let real = 0, n = 0; for (let i = 0; i < 6; i++) { A.reset(); if (bite()) { n++; if (A.f && S.fish.includes(A.f) && A.f.q === q && Math.hypot(A.f.x - A.x, A.f.z - A.z) < 0.5) real++; } } out.bites = [n, real, (game.time - t0) / 6, A.o.p]; for (let i = 0; i < 6; i++) tick(); out.under = A.cork.position.y - A.lv;
@@ -39,9 +48,10 @@ const r = await page.evaluate(() => {
 const f = (a) => a.map((v) => (typeof v === 'number' ? +v.toFixed(2) : v)).join(' / ');
 ok('the bait goes out and into the water', r.fly[0] === 'fly' && r.fly[1] > 0.2 && r.fly[1] < 1.5, f(r.fly));
 ok('where you look', r.at[0] < 1 && r.at[1], f(r.at));
-ok('the cork rides on it, on the end of your line', r.cork[0] && r.cork[2] && Math.abs(r.cork[1]) < 0.12 && r.end < 0.05, f(r.cork));
+ok('the cork rides on it, on the end of your line', r.cork[0] && r.cork[2] && r.cork[1] > 0.12 && r.cork[1] < 0.27 && r.end < 0.05, f(r.cork));
+ok('you can see it on the water, and not when it is under', r.seen[0] > 90 && r.seen[1] < r.seen[0] * 0.15, `${f(r.seen)} pixels of 960 x 540`);
 ok('they take it, and they are the ones you can see', r.bites[0] === 6 && r.bites[1] >= 4, `${f(r.bites)} (bites / seen / s each / odds)`);
-ok('and the cork goes under', r.under < -0.12, r.under.toFixed(2));
+ok('and the cork goes under', r.under < -0.3, r.under.toFixed(2));
 ok('too late and it is gone with the bait', r.late[0] === 'idle' && /grub/.test(r.late[1]), r.late[1]);
 ok('too soon and you pull it away', r.soon[0] === 'idle' && /Too soon/.test(r.soon[1]), r.soon[1]);
 ok('held through its runs, the line parts', r.held[1] >= 8, `${f(r.held)} (landed / parted / shaken / s / other)`);
