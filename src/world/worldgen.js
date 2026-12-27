@@ -1304,6 +1304,12 @@ export function setFootprints(list) {
   }
 }
 
+// how far off the power line's middle a point is (m), or 99: the woods under it are kept cut
+export function powerDist(x, z) {
+  const L = W.power?.pts; if (!L) return 99; let d = 99;
+  for (let i = 0; i < L.length - 1; i++) { const a = L[i], vx = L[i + 1].x - a.x, vz = L[i + 1].z - a.z, t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz), 0, 1); d = Math.min(d, Math.hypot(x - a.x - vx * t, z - a.z - vz * t)); }
+  return d;
+}
 export function forestDensity(x, z) {
   const k = cellIndex(x, z);
   const elev = (W.H[k] - lo) / (hi - lo);
@@ -1321,7 +1327,7 @@ export function forestDensity(x, z) {
   // below the drop stand under your eye: navigation's canopy reads this too, so what you see is what is drawn)
   let ledge = 0;
   for (const P of overlookPads) { const dd = Math.hypot(x - P.x, z - P.z); if (dd < 34) ledge = Math.max(ledge, 1 - smoothstep(14, 34, dd)); }
-  return clamp(d * (1 - meadow) * (1 - bald) * (1 - field * 0.85) * (1 - glade) * (1 - dryRidge) * (1 - open * 0.92) * (1 - ledge * 0.95), 0, 1);
+  return clamp(d * (1 - meadow) * (1 - bald) * (1 - field * 0.85) * (1 - glade) * (1 - dryRidge) * (1 - open * 0.92) * (1 - ledge * 0.95) * (W.power ? 0.06 + 0.94 * smoothstep(7, 12, powerDist(x, z)) : 1), 0, 1);
 }
 
 // How much of a cleared field (0..1) a point lies in, and how long that field has been let go: the
