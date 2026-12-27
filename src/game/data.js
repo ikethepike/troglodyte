@@ -77,7 +77,7 @@ export const TELL = {
   ford: 'you found a ford over the big river.', climb: 'you found a big conifer you could climb.', rattler: 'a rattlesnake buzzed at you from its stone.', copperhead: 'a copperhead slid off ahead of your light.',
   carrion: 'vultures turning low showed you something dead.', alarm: 'jays scolding told you something was walking under them.', scent: 'a bear came on the wind toward what you carried.',
   slide: 'you came on the raw scar of a landslide.', blowdown: 'you came on a whole stand of timber laid flat by a storm.', slidesign: 'cracks across a soaked hollow told you it was about to go.', flint: 'you learned to strike a spark from chert.',
-  heron: 'a heron went up off the shallows.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.',
+  heron: 'a heron went up off the shallows.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.', numb: 'your fingers went stiff with the cold.',
   bobcat: 'you saw a bobcat, for about a second.', cache: 'you found a deer raked over with leaves, somebody else\'s dinner.',
   ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.', hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
 };
@@ -191,6 +191,8 @@ export const NOTES = {
   beaver: 'Never drink below beavers. Still water, and they foul it.',
   river: 'Big-river water has been past every farm upstream. Boil it.',
   flood: 'In a flood, all water is bad water.',
+  strainer: 'A tree down across the current is a strainer: the water goes through its branches and you do not. They lie on the outsides of bends, where the bank is cut from under the roots, and you hear the water hiss through them. Keep to the inside. If one has you, do not wait: spend what wind you have going up over the top.',
+  numb: 'Fingers go before the rest of you. Stiff, they drop matches and slip knots; numb, they will not hold a limb. Wet and wind do it soonest. Gloves keep it off if they are dry, and a fire brings the feeling back; without one, get out of the wind, or crouch with your hands empty and tuck them under your arms.',
   current: 'Water deeper than your knees and faster than a walk will take your feet. Cross where it spreads wide and shallow over gravel: at a riffle, at a ford.',
   brook: 'The little fast brooks off the high ground run clean, mostly.',
   pool: 'Trout lie in the deep pool under a cut bank, on the outside of a bend. Fish there, at dusk.',

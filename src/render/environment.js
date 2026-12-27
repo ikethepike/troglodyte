@@ -426,6 +426,35 @@ export class Environment {
     this.kind = kind;
   }
 
+  // The sky a walk begins under: somewhere in the middle of the weather, not at the start of a fair spell. Mostly a front is on
+  // its way and showing (late in the fair weather before it, or the prefront itself), its rain five to fifteen minutes' walk
+  // off; one morning in seven the last one has just gone through, cold and gusty, with the creeks still up behind it.
+  // By the world's seed (rnd), so the same mountains again have the same morning.
+  begin(rnd) {
+    const st = 0.6 + rnd() * 0.5;
+    if (rnd() < 0.14) {
+      this.syn = { phase: 'postfront', t: 60 + rnd() * 200, dur: 400 + rnd() * 400, strength: st };
+      this.front = -4 * st; this.rainAccum = Math.max(this.rainAccum, 2); W.flood.fast = Math.max(W.flood.fast, 0.35); // (the small creeks: not the big river, over the johnboats on its banks)
+    } else {
+      const rainIn = 300 + rnd() * 600, pre = 300 + rnd() * 200; // (s: a prefront is as long as any other: synoptic, below)
+      if (rainIn <= pre) this.syn = { phase: 'prefront', t: pre - rainIn, dur: pre, strength: st };
+      else { const dur = 1300 + rnd() * 300; this.syn = { phase: 'fair', t: dur - (rainIn - pre), dur, strength: st, pre }; }
+    }
+    this.nextWeather = 0; this.synoptic(0);
+    const T = this.target; for (const k of ['wind', 'cloud', 'fog']) this.weather[k] = T[k];
+    this.region.rain = T.rain; this.region.storm = T.storm; this.windAngle = this.windDir;
+  }
+  // the weather as it stands, kept with the walk: a front on its way is still on its way when you come back to it
+  toJSON() {
+    const r = (v) => Math.round((v || 0) * 1000) / 1000, o = (q) => { const n = {}; for (const k in q) n[k] = typeof q[k] === 'number' ? r(q[k]) : q[k]; return n; };
+    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog) }, region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
+  }
+  fromJSON(d) {
+    if (!d) return; // (a walk kept before the sky was)
+    this.syn = d.syn ? { ...d.syn } : undefined; Object.assign(this.weather, d.w); Object.assign(this.region, d.region); Object.assign(this.target, d.target);
+    this.kind = d.kind; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
+  }
+
   // ---- synoptic weather: fronts pass through on a cycle of a day or three. Each phase has
   // its sky, wind and temperature; a summer afternoon can boil up a thunderstorm on its own.
   // Events (main.js) can override for a while by calling setWeatherTarget + nextWeather.
@@ -441,6 +470,7 @@ export class Environment {
       if (sy.phase === 'warmfront' && Math.random() < 0.35 * S.dry) sy.phase = 'coldfront';
       const DUR = { fair: [700, 1500 + S.dry * 900], prefront: [300, 500], warmfront: [300, 700], coldfront: [120, 240], postfront: [400, 800] }[sy.phase];
       sy.t = 0; sy.dur = DUR[0] + Math.random() * (DUR[1] - DUR[0]);
+      if (sy.phase === 'prefront' && sy.pre) { sy.dur = sy.pre; sy.pre = 0; } // (the first of a walk: begin)
       sy.strength = 0.5 + Math.random() * 0.6;
     }
     const f = sy.t / sy.dur, st = sy.strength ?? 0.8;

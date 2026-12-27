@@ -148,7 +148,7 @@ export class Player {
     this.pos.set(x, this.game.groundY(x, z), z);
     this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = 0;
-    this.slide = null; this.footing = 1; this.steepT = 0; this.lurch = 0; this.lurchSide = 1; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0; this.jumpT = 0; this.offT = 1; this.flankT = 0;
+    this.pin = null; this.slide = null; this.footing = 1; this.steepT = 0; this.lurch = 0; this.lurchSide = 1; this.buried = 0; this.getupT = 0; this.stuckT = 0; this.slideLook = 0; this.stepY = 0; this.jumpT = 0; this.offT = 1; this.flankT = 0;
     this.fallStartY = null; this.onGround = true; // (set down here: not a fall from wherever you were before)
   }
 
@@ -238,13 +238,13 @@ export class Player {
       if (depth > 1.3 || dv > 1.1) { this.swimming = true; speed = depth > 1.3 ? 2.1 : 1.2; }
       this.drift = this.swimming ? v * 0.85 : clamp((dv - 0.45) / 0.65, 0, 1) * v * 0.8;
       if (dv > 0.45) {
-        st.stamina = Math.max(0, st.stamina - dv * 9 * dt);
+        if (!this.pin) st.stamina = Math.max(0, st.stamina - dv * 9 * dt); // (held on a strainer, it is that which tires you)
         if (!this.currentWarned || g.time - this.currentWarned > 40) {
           this.currentWarned = g.time;
           g.toast(dv > 1.1 ? 'The current takes your feet out from under you!' : 'The current leans hard on your legs.');
           g.learn?.('current');
         }
-        if (dv > 1.1 && (water.speed ?? 0) > 1.3 && Math.random() < dt * 0.6) this.hurt?.(6, 'rapids');
+        if (dv > 1.1 && !this.pin && (water.speed ?? 0) > 1.3 && Math.random() < dt * 0.6) this.hurt?.(6, 'rapids');
       }
     }
 
@@ -352,13 +352,13 @@ export class Player {
 
     // stamina
     if (sprint && !this.slide) st.stamina = Math.max(0, st.stamina - 22 * dt);
-    else if (!(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
+    else if (!this.pin && !(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
     // jump & gravity
     // (Space a moment before you come down is a jump as you do, and a moment after you have stepped off an edge is one from it)
     this.jumpT = input.pressed('Space') ? 0.13 : Math.max(0, (this.jumpT || 0) - dt);
     if (this.onGround) { this.offT = 0; this.springs = this.groundSlope < 0.84; } else this.offT = (this.offT ?? 1) + dt; // (no footing to spring from on ground over ~40°)
-    const free = !V && !this.slide && !(this.buried > 0) && !this.swimming && !g.riding && this.jumpT > 0;
+    const free = !V && !this.slide && !(this.buried > 0) && !this.swimming && !g.riding && this.jumpT > 0 && !this.pin;
     if (free && gap?.climb && this.onGround && st.stamina > 6) { this.jumpT = 0; this.vault = { ...gap.climb, t: 0 }; this.vel.y = 0; st.stamina -= 6; g.audio?.rustle?.(); }
     else if (free && (this.onGround || this.offT < 0.1 && this.vel.y <= 0) && st.stamina > 8 && this.springs) {
       this.jumpT = 0; this.offT = 1; this.vel.y = 5.2; this.onGround = false; st.stamina -= 8; if (this.fallStartY == null) this.fallStartY = this.pos.y;
@@ -414,6 +414,9 @@ export class Player {
       const pen = rockBlocked(g.rockTops, nx, nz, y, rr, _out);
       if (pen > 0) { const l = Math.hypot(_out.px, _out.pz); if (l > 1e-6) { const k = Math.min(pen, 2.5 * dt) / l; if (rockBlocked(g.rockTops, nx + _out.px * k, nz + _out.pz * k, y, rr) < pen) { nx += _out.px * k; nz += _out.pz * k; } } }
     }
+    // a tree down across the current: it holds you, or is only in the way (game/strainers.js)
+    if (this.pin && (within || g.riding)) this.pin = null;
+    if (!within && !over && !g.riding) { const q = g.strainers.hold(this, nx, nz, dt, water, depth, moving || input.key('Space')); if (q) { nx = q.x; nz = q.z; } }
     nx = clamp(nx, -g.bound, g.bound); nz = clamp(nz, -g.bound, g.bound);
     // the walls of a cave or a mine, and its roof over your head (in the water too, if that is where it has you)
     if (within) {
@@ -569,7 +572,9 @@ export class Player {
     { const k = 1 - Math.exp(-dt * 9), wy = this.yaw - (this._ly ?? this.yaw), wp = this.pitch - (this._lp ?? this.pitch); this._ly = this.yaw; this._lp = this.pitch;
       this.lagX = lerp(this.lagX || 0, clamp(Math.atan2(Math.sin(wy), Math.cos(wy)) / Math.max(dt, 1e-3) * 0.012, -0.05, 0.05), k); this.lagY = lerp(this.lagY || 0, clamp(-wp / Math.max(dt, 1e-3) * 0.01, -0.04, 0.04), k); }
     const flail = Math.max(this.slideLook || 0, Math.abs(lu) * 9); // (sliding: the hands go up and grab at things)
-    const hx = bobX + this.lagX + flail * Math.sin(g.time * 11) * 0.05, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004 + flail * (0.06 + Math.sin(g.time * 9.7) * 0.04);
+    // (and cold hands shake: numb.js)
+    const shiver = Math.max(0, (this.numb || 0) - 0.25) * 0.012 * (0.6 + 0.4 * Math.sin(g.time * 2.3));
+    const hx = bobX + this.lagX + flail * Math.sin(g.time * 11) * 0.05 + Math.sin(g.time * 47) * shiver, hy = bobY + this.lagY + Math.sin(g.time * 1.15) * 0.004 + flail * (0.06 + Math.sin(g.time * 9.7) * 0.04) + Math.sin(g.time * 39 + 1) * shiver;
     this.bobX = hx; this.bobY = hy;
     // which hand holds the light: the right if it's the chosen tool, else the left while it's lit
     const hb = g.hotbar, held = hb ? hb.held : 'torch', up = hb ? hb.raise > 0.5 : false;

@@ -213,6 +213,10 @@ export class Boat {
     b.bumpT = Math.max(0, (b.bumpT || 0) - dt);
     const rc = resolveCircle(g.colliders, nx, nz, 0.8, b.y);
     if (rc && finite(rc.x) && finite(rc.z) && (rc.x !== nx || rc.z !== nz)) { if (can(rc.x, rc.z)) { nx = rc.x; nz = rc.z; } else { nx = b.x; nz = b.z; } b.ux *= 0.5; b.uz *= 0.5; }
+    // a tree down across the current stops her; if there is weight in the water behind her, it lays her over against it
+    const tree = g.strainers.boat(b, nx, nz, cv, dt);
+    if (tree?.roll) { b.pinT = 0; b.x = tree.x; b.z = tree.z; return this.over(b, 'The current lays her broadside on the fallen tree and rolls her under it.'); }
+    if (tree) { nx = tree.x; nz = tree.z; if (!can(nx, nz)) { nx = b.x; nz = b.z; } if (!b.treeT || g.time - b.treeT > 15) { b.treeT = g.time; g.audio?.thud?.(); g.toast('She fetches up in the branches of a fallen tree. Work her round the end of it, quick.'); } }
     if (Math.abs(nx) < 2030 && Math.abs(nz) < 2030) { b.x = nx; b.z = nz; }
     // white water: thrown about, and shipping it; a fall, or a boat full of river, puts you in
     const rough = iced || !w ? 0 : clamp(((w.speed ?? 0) - 1.25) / 1.2, 0, 1) * clamp(cv / 1.2, 0, 1);

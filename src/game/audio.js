@@ -98,6 +98,7 @@ export class Audio {
     // ---- running water: the body, the wash, and the babble (bubbles: update)
     this.riverG = gain(); loop(this.brown, flt('lowpass', 520, 0.6), this.riverG).connect(this.amb);
     this.riverMid = gain(); loop(this.pink, flt('bandpass', 1100, 0.6), flt('lowpass', 3500, 0.5), this.riverMid).connect(this.amb);
+    this.sieveG = gain(); loop(this.pink, flt('bandpass', 2300, 1.1), this.sieveG).connect(this.amb); // (water combed through branches: game/strainers.js)
     // ---- fire: a soft roar under the crackle (grains: update); and the wildfire's
     this.fireG = gain(); loop(this.brown, flt('lowpass', 380, 0.6), this.fireG).connect(this.amb);
     this.fireG2 = gain(); loop(this.brown, flt('lowpass', 700, 0.5), this.fireG2).connect(this.amb);
@@ -303,6 +304,7 @@ export class Audio {
     const near = Math.max(0, 1 - s.riverDist / 40), flood = s.flood || 0;
     this.set(this.riverG.gain, near * near * (0.08 + flood * 0.1), k);
     this.set(this.riverMid.gain, near * near * (0.04 + flood * 0.04), k);
+    this.set(this.sieveG.gain, under ? 0 : (s.sieve || 0) * 0.075, k);
     if (near > 0.25 && !under) {
       // the babble: bubbles bursting where the water runs over stones
       this.babbleT -= dt * (8 + near * 30);

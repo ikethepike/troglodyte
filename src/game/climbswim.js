@@ -136,7 +136,7 @@ export class ClimbSwim {
     if (going) {
       // (off the ground, and into the crown, slower)
       const ends = Math.min(1, 0.3 + Math.min(L.up, 1 - L.up) * C.n * 0.7);
-      L.up = clamp(L.up + (L.phase === 'up' ? dt / C.up : -dt / C.down) * ends, 0, 1);
+      L.up = clamp(L.up + (L.phase === 'up' ? dt / C.up : -dt / C.down) * ends * (1 - 0.45 * (P.numb || 0)), 0, 1);
     }
     const ph = L.up * C.n, k = Math.floor(ph), low = ph, high = C.n - ph; // (pulls done, and pulls from either end)
     if (going && k !== C.last) { C.last = k; if (low > 0.4 && high > 0.4) { this.game.audio?.hold?.(0.35 + Math.random() * 0.2); if (Math.random() < 0.3) this.game.audio?.brush?.(); } }

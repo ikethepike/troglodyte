@@ -56,6 +56,8 @@ import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
 import { Loose } from './game/loose.js';
 import { Jams } from './game/jams.js';
+import { Strainers } from './game/strainers.js';
+import { handsWant, stepNumb, fumble, CLUMSY, DEAD } from './game/numb.js';
 import { Wildfire } from './game/wildfire.js';
 import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
@@ -191,6 +193,7 @@ class Game {
     this.beavers = new Beavers(this); // the dams they raise, leave and lose (game/beavers.js)
     this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
     this.loose = new Loose(this); // water let go by a dam or a jam, on the ground (game/loose.js)
+    this.strainers = new Strainers(this); // trees down across the current (game/strainers.js)
     this.jams = new Jams(this); // drift at the bridges, beds shifted, the company's dam (game/jams.js)
     this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
     this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
@@ -279,7 +282,7 @@ class Game {
     this.work.init();
     this.folk.init();
     this.snakes.init();
-    this.boat.init(); this.cable.init(); this.overgrowth.init();
+    this.boat.init(); this.cable.init(); this.overgrowth.init(); this.strainers.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
     for (const m of this.water) m.receiveShadow = true;
@@ -602,6 +605,7 @@ class Game {
     if (this.season === 'winter' || rnd() < 0.3) { this.inv.add('coat', 1); this.worn.add('coat'); }
     this.player.torchLit = false;
     this.titleFire.burn = 60;
+    this.env.begin(mulberry32(this.seed + 47)); // (some way into the weather, not at the start of a fair spell)
     this.startPlaying();
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
     this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
@@ -715,6 +719,7 @@ class Game {
     const tree = fromTower ? null : this.nav.climbableTree(P.pos);
     if (tree) {
       if (P.stats.energy < 10 || P.sprain > 0) { this.toast(P.sprain > 0 ? 'Not on that ankle.' : 'You haven\'t the strength to climb.'); return; }
+      if (P.numb >= DEAD) { this.toast('You can\'t feel your hands. They would not hold a limb.'); return; }
       P.stats.energy -= 6; P.stats.stamina = Math.max(0, P.stats.stamina - 40);
       this.toast(`You climb the ${CLIMB_NAME[tree.t] || 'pine'}, branch over branch, until the trunk sways under you.`);
       this.tell(`you climbed a big ${CLIMB_NAME[tree.t] || 'pine'} to look out over the country.`, 'lookout');
@@ -1052,6 +1057,8 @@ class Game {
     const r = RECIPES.find((x) => x.id === id);
     if (!r || !this.canCraft(r)) return;
     const P = this.player, st = P.stats;
+    // (a knot, in fingers that can't feel the cord; at a fire they come round as you work)
+    if (r.needs.cordage && id !== 'campfire' && id !== 'bowdrill' && !this.nearFire(4) && Math.random() < fumble(P.numb) * 1.4) { this.env.time += 5 / 1440; this.toast('Your fingers can\'t feel the cord, and the knot slips. Five minutes gone, and nothing tied.'); return; }
     if (id === 'campfire' || id === 'bowdrill') {
       // a step ahead of you; in a house, on its floor and inside the room you stand in (never through its wall)
       let fx = P.pos.x - Math.sin(P.yaw) * 1.8, fz = P.pos.z - Math.cos(P.yaw) * 1.8;
@@ -1213,6 +1220,19 @@ class Game {
     if (this.inv.has('chert') && this.inv.has('charcloth') && (this.inv.has('firesteel') || this.inv.has('hatchet'))) return 'flint';
     return null;
   }
+  // your hands, a step on: colder or warmer, and what you notice of it
+  feelHands(dt, s) {
+    const P = this.player, was = P.numb || 0, n = P.numb = stepNumb(was, handsWant(s), s, dt);
+    if (this.sleeping) return;
+    if (was < CLUMSY && n >= CLUMSY) { this.toast('Your fingers are going stiff with the cold. Warm them before you need them.'); this.learn('numb'); }
+    else if (was < DEAD && n >= DEAD) this.toast('You can\'t feel your hands.');
+    else if (was >= CLUMSY && n < CLUMSY) this.toast('The feeling comes back into your fingers, and it hurts.');
+  }
+  // a match, in fingers that may not hold it. True if it was dropped
+  dropMatch() {
+    if (Math.random() >= fumble(this.player.numb)) return false;
+    this.toast('Your fingers won\'t close on the match. It drops, and is gone. Get some feeling into your hands first.'); return true;
+  }
   // One try at it. A match flares and may die in the wet; a spark has to land on char cloth and be blown into
   // flame in the tinder, which the wet makes harder still, and the back of a hatchet throws a poorer spark
   // than a fire steel. True if it took.
@@ -1221,11 +1241,12 @@ class Game {
     if (how === 'drill') return this.bowDrill();
     if (how === 'match') {
       this.inv.remove('matches');
+      if (this.dropMatch()) return false;
       if (Math.random() < (wetness + wetWood) * 0.6) { this.toast('The match flares and dies in the wet. (-1 match, -1 tinder)'); this.audio.hiss(); return false; }
       return true;
     }
     this.inv.remove('charcloth');
-    const steel = this.inv.has('firesteel'), fail = 0.12 + (steel ? 0 : 0.18) + (wetness * 1.3 + Math.max(0, wetWood)) * 0.75;
+    const steel = this.inv.has('firesteel'), fail = 0.12 + (steel ? 0 : 0.18) + (wetness * 1.3 + Math.max(0, wetWood)) * 0.75 + fumble(this.player.numb) * 0.7;
     this.audio.chop?.(); this.later(0.25, () => this.audio.chop?.());
     if (Math.random() < fail) { this.toast(steel ? 'Sparks, and sparks, and the char cloth will not take in the damp. (-1 char cloth)' : 'The hatchet\'s back throws a poor spark. Nothing takes. (-1 char cloth)'); return false; }
     this.toast('A spark lands on the char cloth and spreads, a red ring. You fold it into the tinder and blow it into flame.'); this.learn('flint');
@@ -1239,7 +1260,7 @@ class Game {
     const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1);
     const wood = this.work.wet || 0, cold = this.env.tempAt(P.pos.y) < 0 ? 0.1 : 0;
     if (st.energy < 18) { this.toast('You have not the strength left for it.'); return false; }
-    const p = Math.max(0, 0.8 - wood * 1.6 - wetness * 1.2 - cold - (st.energy < 35 ? 0.2 : 0));
+    const p = Math.max(0, 0.8 - wood * 1.6 - wetness * 1.2 - cold - (st.energy < 35 ? 0.2 : 0) - fumble(P.numb) * 0.6);
     st.energy -= 15; st.stamina = 0; this.env.time += 10 / 1440;
     if (this.inv.has('cordage') && Math.random() < 0.15) { this.inv.remove('cordage'); this.later(1.5, () => this.toast('The cord frays through on the last strokes.')); }
     if (Math.random() >= p) { this.toast(wood > 0.25 ? 'Ten minutes sawing and the wet spindle only polishes the board. Dry wood, or nothing.' : 'Smoke, and black dust, but the dust will not hold a coal. Your arms are shaking.'); return false; }
@@ -1262,7 +1283,8 @@ class Game {
     }
     if (!this.inv.has('matches')) { this.toast('No matches. Light it from a fire' + (this.inv.has('chert') ? ', or strike the chert into char cloth.' : '.')); return; }
     if (this.env.weather.rain > 0.6 && !this.env.indoor && Math.random() < 0.35) { this.inv.remove('matches'); this.toast('The match sputters out.'); return; }
-    this.inv.remove('matches'); P.torchLit = true; this.audio.ignite();
+    this.inv.remove('matches'); if (this.dropMatch()) return;
+    P.torchLit = true; this.audio.ignite();
     this.toast(`You strike a match. (${this.inv.count('matches')} left)`);
   }
   toggleLantern() {
@@ -1481,7 +1503,7 @@ class Game {
     for (let k = 0; k < this.fire.state.length; k++) if (this.fire.state[k] === 2) burnt.push(k); else if (this.fire.state[k] === 3) burnt.push(-k - 1); // (negative: greened over)
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
-      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum,
+      time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum, sky: this.env.toJSON(), numb: +(P.numb || 0).toFixed(2),
       picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), lopped: this.limbCuts.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), scour: this.loose.toJSON(), jams: this.jams.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
@@ -1510,7 +1532,7 @@ class Game {
     d.worn.forEach((k) => this.worn.add(k));
     Object.assign(P.stats, d.stats); // (as you were: a rest that left you weak leaves you weak)
     this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
-    if (d.snowMap) this.env.snow.fromJSON(d.snowMap); else this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0;
+    if (d.snowMap) this.env.snow.fromJSON(d.snowMap); else this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0; this.env.fromJSON(d.sky); P.numb = d.numb || 0;
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
@@ -1752,7 +1774,7 @@ class Game {
     this.snakes.update(dt);
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.limbCuts.update(dt); this.aftermath.update(dt); this.poles?.update(dt);
-    this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt);
+    this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt); this.strainers.update(dt);
     this.structures.update(dt); this.overgrowth.update();
     this.collapse.update(dt);
     this.floodWreck.update(dt);
@@ -1828,7 +1850,7 @@ class Game {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
       riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
-      fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
+      sieve: this.strainers.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
     };
@@ -1880,6 +1902,8 @@ class Game {
     dw = clamp(dw, -0.7, 1.6);
     st.warmth = clamp(st.warmth + dw * dt, 0, 100);
     this.shineChill = Math.max(0, (this.shineChill || 0) - dt);
+    // your hands go long before you do (game/numb.js)
+    this.feelHands(dt, { T, wind: wind * exposure, wet: P.wet, swimming: P.swimming || !!P.pin, warmth: st.warmth, fireHeat, shelter, sun, gloves: this.worn.has('gloves'), running: !sleeping && P.vel.lengthSq() > 30, flame: P.torchLit || P.lanternLit, tucked: sleeping || (P.crouch && P.vel.lengthSq() < 0.3 && this.hotbar.held === 'hands') });
     // walking on in wet clothes in the cold wears you down until you take sick
     if (P.wet > 0.3 && comfort < 12 && fireHeat < 0.2) this.chill = (this.chill || 0) + dt * P.wet;
     else this.chill = Math.max(0, (this.chill || 0) - dt * 0.5);
@@ -1901,7 +1925,7 @@ class Game {
     if (heat > 0.6 && !sleeping) { P.hurt(dt * Math.min(25, (heat - 0.6) * 6), 'fire'); st.warmth = Math.min(100, st.warmth + dt * heat * 3); if (Math.random() < dt * 0.8) this.audio.cough(); }
     else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
     this.firefight.breathe(dt, sleeping);
-    if (P.swimming) {
+    if (P.swimming && !P.pin) {
       const w = this.waterHere(P.pos.x, P.pos.z, P.pos.y);
       if (w && w.speed > 2.5) { st.stamina = Math.max(0, st.stamina - dt * 9); if (st.stamina <= 0) P.hurt(dt * 6, 'drown'); }
     }
