@@ -40,7 +40,7 @@ import { buildWater } from './world/water.js';
 import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
 import { updateUnders } from './world/caverns.js';
 import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
-import { SpatialHash, rockTopAt, solidTopAt } from './util/spatial.js';
+import { resolveCircle, SpatialHash, rockTopAt, solidTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
 import { Fauna } from './game/fauna.js';
@@ -590,7 +590,38 @@ class Game {
   later(t, fn) { this.tasks.push({ t, fn }); }
   distToExtraction() { const t = this.extraction || site('town'); return t ? Math.hypot(t.x - this.player.pos.x, t.z - this.player.pos.z) : 0; }
   insulation() { let s = 4; for (const k of this.worn) s += ITEMS[k].insul || 0; return s; }
-  nearFire(d) { const P = this.player.pos; return this.fires.some((f) => f.burn > 0 && Math.hypot(f.x - P.x, f.z - P.z) < d); }
+  nearFire(d) { const P = this.player.pos; return this.fires.some((f) => f.burn > 0 && Math.hypot(f.x - P.x, f.z - P.z) < d && Math.abs(f.y - P.y) < Math.max(4, d)); } // (not one at the foot of the tower you are up)
+  // Where a thing goes that you set down in front of you, up to d metres off and r across: { x, y, z, floor }. On a floor
+  // (a fire tower's cab, a porch, a room, a deck) it stays on that floor, in the room you are in and on your side of its
+  // walls: as far ahead as there is room, else round to one side, else at your feet. from: ahead of there, not of you.
+  setDown(d, r = 0.3, from = null, yaw = this.player.yaw) {
+    const P = this.player.pos, O = from || P, S = this.surfaceInfo(O.x, O.z, O.y + 0.1), y = S.ground;
+    if (!S.onFloor || S.cave || S.boat) { const x = O.x - Math.sin(yaw) * d, z = O.z - Math.cos(yaw) * d; return { x, z, y: this.surfaceInfo(x, z, O.y + 0.3).ground, floor: false }; }
+    const room = this.inside(this.indoors, O.x, O.z);
+    const flat = (x, z) => { const q = this.surfaceInfo(x, z, y + 0.1); return q.onFloor && Math.abs(q.ground - y) < 0.2; };
+    const clear = (x, z, w) => { const q = resolveCircle(this.colliders, x, z, w, y - 0.35, true); return Math.hypot(q.x - x, q.z - z) < 0.01; }; // (anything over ankle height)
+    for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.9, -1.9, 2.5, -2.5, Math.PI]) for (let s = d; s > (a ? 0.6 : 0.4); s -= 0.2) {
+      const ux = -Math.sin(yaw + a), uz = -Math.cos(yaw + a), x = O.x + ux * s, z = O.z + uz * s;
+      if (![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([ox, oz]) => flat(x + ox, z + oz)) || this.inside(this.indoors, x, z) !== room || !clear(x, z, r)) continue;
+      let ok = true; for (let q = 0.3; q < s && ok; q += 0.15) ok = clear(O.x + ux * q, O.z + uz * q, 0.05);
+      if (ok) return { x, y, z, floor: true };
+    }
+    return { x: O.x, y, z: O.z, floor: true };
+  }
+  // A thing set down on a floor comes down with it when the boards go (a tower felled, a porch burnt). gone(): it has been
+  // taken up; to(y): move it there
+  perch(o, gone, to) { (this.perched ||= []).push({ o, gone, to }); }
+  updatePerched(dt) {
+    if (!this.perched?.length || (this.perchT = (this.perchT || 0) - dt) > 0) return; this.perchT = 0.4;
+    this.perched = this.perched.filter((Q) => {
+      if (Q.gone()) return false;
+      const S = this.surfaceInfo(Q.o.x, Q.o.z, Q.o.y + 0.1); if (S.ground > Q.o.y - 0.4) return true;
+      Q.to(S.ground); Q.o.y = S.ground; this.audio.thud?.(); return S.onFloor;
+    });
+  }
+  perchFire(f) {
+    this.perch(f, () => !this.fires.includes(f), (y) => { const dy = y - f.y; f.mesh.position.y += dy; f.light.pos.y += dy; f.interact.y += dy; f.smoke.points.position.y += dy; f.burn = 0; f.inside = undefined; }); // (scattered: it goes out)
+  }
 
   // ===================================================================== game flow
   newGame() {
@@ -715,7 +746,7 @@ class Game {
   lookOut(fromTower = false) {
     const P = this.player;
     if (this.look) return this.endLook();
-    if (P.swimming || P.slide || this.riding) return;
+    if (P.swimming || P.slide || this.riding || this.climbswim.ladder) return;
     if (this.inUnder || this.inCave) { this.toast('Rock on every side. You will have to get out from under it to see any country.'); return; }
     if (this.env.weather.fog > 0.5) { this.toast('Fog fills everything past arm\'s length. Wait for it to lift.'); return; }
     if (this.inCloud) { this.toast('You are up inside the cloud. Grey on every side. Wait for it to lift, or get down below it.'); return; }
@@ -768,6 +799,7 @@ class Game {
   }
   // done with at once, wherever you had got to: set down somewhere else, taken off flying, the tree gone from under you
   dropLook() {
+    this.climbswim?.offLadder();
     if (!this.look) return;
     this.climbswim.endClimb(); this.look = null; G.uHideR.value = 0;
     const P = this.player; P.liftY = P.swayX = P.swayZ = 0;
@@ -819,7 +851,8 @@ class Game {
   }
   // ===================================================================== interaction
   focusInteract() {
-    const P = this.player, eye = this.camera.position;
+    const P = this.player, eye = this.camera.position, La = this.climbswim.ladder;
+    if (La) { this.focus = this.waterFocus = null; this.ui.prompt(La.dir > 0 ? 'Climb back down · Space lets go' : 'Climb back up · Space lets go', 'E'); return; }
     // (going down the hill there is only one thing to do with your hands)
     if (P.slide && !P.slide.carry) { this.focus = null; this.waterFocus = null; this.ui.prompt(P.trunkNear(5) ? 'Hold, to catch a tree' : ''); return; }
     const f = _v.set(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
@@ -857,6 +890,7 @@ class Game {
   }
 
   labelFor(o) {
+    if (o.on && !o.on()) return ''; // (what it was part of has come down, or it is out of reach from here)
     const wl = this.work.label(o) ?? this.folk.label(o) ?? this.boat.label(o) ?? this.cable.label(o); if (wl != null) return wl;
     switch (o.kind) {
       case 'pickup': return this.forage.label(o) || 'Pick up ' + { sticks: 'sticks', stone: 'a stone (' + WG.rockName(o.x, o.z) + ')', mushroom: 'mushrooms', berry: 'berries', sang: 'herbs' }[o.item];
@@ -903,7 +937,7 @@ class Game {
         this.toast('Found: ' + Object.entries(o.loot).map(([k, n]) => `${n} ${ITEMS[k].name}`).join(', '));
         break;
       case 'sleep': this.unlock(); this.sleepShelter = o.shelter || 1; this.ui.openSleep((h) => this.sleep(h)); break;
-      case 'climb': this.fadeTo(() => { P.pos.copy(o.up ? o.top : o.bottom); P.vel.set(0, 0, 0); P.fallStartY = null; }, 0.35); break;
+      case 'climb': this.climbswim.startLadder(o.ladder, o.up); break; // (game/climbswim.js)
       case 'survey': this.lookOut(o.label && o.label.includes('ladder') ? true : P.pos.y > height(P.pos.x, P.pos.z) + 5); break;
       case 'door': {
         const D = o.door;
@@ -1020,10 +1054,11 @@ class Game {
   // a snare standing in the world (new, or out of a save: s carries what is known of it)
   setSnare(s) {
     const g = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 4, 10), new THREE.MeshLambertMaterial({ color: s.robbed ? 0x5a4a3a : s.caught ? 0xb08a60 : 0x8a7a60 }));
-    g.position.set(s.x, height(s.x, s.z) + 0.15, s.z); this.scene.add(g);
+    const y = s.y ?? height(s.x, s.z); g.position.set(s.x, y + 0.15, s.z); this.scene.add(g); // (s.y: set on a floor)
     s.mesh = g; s.habitat = 1 - forestDensity(s.x, s.z) * 0.4;
     this.snares.push(s);
-    this.interactables.insert({ x: s.x, y: g.position.y, z: s.z, r: 1, kind: 'snare', snare: s });
+    const io = { x: s.x, y: g.position.y, z: s.z, r: 1, kind: 'snare', snare: s }; this.interactables.insert(io);
+    if (s.y != null) this.perch(s, () => !this.snares.includes(s), (y2) => { g.position.y = io.y = y2 + 0.15; });
     return s;
   }
 
@@ -1055,18 +1090,16 @@ class Game {
     const r = RECIPES.find((x) => x.id === id);
     if (!r || !this.canCraft(r)) return;
     const P = this.player, st = P.stats;
+    if (this.climbswim.ladder) { this.toast('Both hands are on the ladder.'); return; }
+    if (id === 'leanto' && this.surfaceInfo(P.pos.x, P.pos.z, P.pos.y).onFloor) { this.toast('A lean-to wants open ground: poles to set, and leaves to bank against it. Not on a floor.'); return; }
     // (a knot, in fingers that can't feel the cord; at a fire they come round as you work)
     if (r.needs.cordage && id !== 'campfire' && id !== 'bowdrill' && !this.nearFire(4) && Math.random() < fumble(P.numb) * 1.4) { this.env.time += 5 / 1440; this.toast('Your fingers can\'t feel the cord, and the knot slips. Five minutes gone, and nothing tied.'); return; }
     if (id === 'campfire' || id === 'bowdrill') {
-      // a step ahead of you; in a house, on its floor and inside the room you stand in (never through its wall)
-      let fx = P.pos.x - Math.sin(P.yaw) * 1.8, fz = P.pos.z - Math.cos(P.yaw) * 1.8;
+      // a step ahead of you; on a floor, on that floor, inside the room (or the tower's cab) you stand in, never through its wall
       const room = this.inside(this.indoors, P.pos.x, P.pos.z);
-      for (const d of [1.8, 1.4, 1.0, 0.7, 0.45]) {
-        fx = P.pos.x - Math.sin(P.yaw) * d; fz = P.pos.z - Math.cos(P.yaw) * d;
-        const R2 = this.inside(this.indoors, fx, fz);
-        if (room ? R2 === room && this.inside([{ ...room, hx: room.hx - 0.3, hz: room.hz - 0.3 }], fx, fz) : !R2) break;
-      }
-      const fy = this.surfaceInfo(fx, fz, P.pos.y + 0.3).ground; // (the floor it is built on, not the ground under the house)
+      let at = this.setDown(1.8, 0.35);
+      if (!at.floor && !this.inUnder) for (const d of [1.8, 1.4, 1.0, 0.7, 0.45]) { at = this.setDown(d); if (!this.inside(this.indoors, at.x, at.z)) break; } // (nor in at a house from outside it)
+      const fx = at.x, fz = at.z, fy = at.y; // (the floor it is built on, not the ground under the house)
       if (this.inUnder && !(this.caveAt(fx, fz, P.pos.y)?.wall > 0.4)) { this.toast('Not against the rock. Turn into the open.'); return; }
       const w = this.waterHere(fx, fz, P.pos.y);
       if (w && w.level > (this.inUnder ? fy : height(fx, fz)) - 0.1) { this.toast('Not in the water.'); return; }
@@ -1077,9 +1110,9 @@ class Game {
       const wetWood = this.work.wetLight(wetness); // (wet sticks; fatwood answers it)
       if (!this.strike(how, wetness, wetWood)) { if (how !== 'drill') this.inv.remove('tinder'); return; } // (a drill that made no coal leaves you the wood)
       // (a cold ring of your own where you would have built it is built in again, not built beside)
-      const old = this.fires.find((q) => !q.folk && q !== this.titleFire && q.burn <= 0 && Math.hypot(q.x - fx, q.z - fz) < 2.5);
+      const old = this.fires.find((q) => !q.folk && q !== this.titleFire && q.burn <= 0 && Math.hypot(q.x - fx, q.z - fz) < 2.5 && Math.abs(q.y - fy) < 1.5);
       const f = old || makeCampfire(this, fx, fy, fz);
-      if (old) { old.burn = 210; old.smoky = 0; old.inside = undefined; } else this.fires.push(f);
+      if (old) { old.burn = 210; old.smoky = 0; old.inside = undefined; } else { this.fires.push(f); if (at.floor) this.perchFire(f); }
       if (room && !f.hearth) this.later(2.5, () => { if (f.burn > 0 && f.inside) this.toast('There is no chimney over it. The smoke climbs to the ceiling and spreads.'); });
       this.work.lit(f);
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
@@ -1120,6 +1153,7 @@ class Game {
   useItem(k) {
     const P = this.player, st = P.stats;
     if (!this.inv.has(k)) return;
+    if (this.climbswim.ladder) { this.toast('Both hands are on the ladder.'); return; }
     const it = ITEMS[k];
     if (it.wear) { if (this.worn.has(k)) this.worn.delete(k); else this.worn.add(k); this.toast(this.worn.has(k) ? `You put on the ${it.name.toLowerCase()}.` : `You take off the ${it.name.toLowerCase()}.`); return; }
     const eat = (h, msg, extra) => { st.hunger = Math.min(100, st.hunger + h); this.audio.eat(); this.toast(msg); extra?.(); this.inv.remove(k); };
@@ -1141,7 +1175,8 @@ class Game {
       case 'bandage': if (P.sprain) { P.sprain = 0; this.toast('You bind the ankle tight.'); } else this.toast('You bind the wound.'); P.bleeding = 0; this.inv.remove(k); return;
       case 'salve': st.health = Math.min(100, st.health + 15); P.bleeding = Math.max(0, P.bleeding - 0.4); this.inv.remove(k); this.toast('Bitter-smelling, but it helps.'); return;
       case 'snare': {
-        this.setSnare({ x: P.pos.x, z: P.pos.z, setAt: this.absTime(), caught: false });
+        const at = this.surfaceInfo(P.pos.x, P.pos.z, P.pos.y);
+        this.setSnare({ x: P.pos.x, z: P.pos.z, ...(at.onFloor && !at.cave ? { y: at.ground } : {}), setAt: this.absTime(), caught: false });
         this.inv.remove(k);
         this.toast('Snare set. Come back in a few hours.');
         return;
@@ -1542,6 +1577,7 @@ class Game {
     const openIds = Array.isArray(d.doors) ? new Set(d.doors) : null;
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = openIds ? openIds.has(D.id) : d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);
+    { const S = this.surfaceInfo(d.pos[0], d.pos[2], d.pos[1] + 0.1); if (S.onFloor && !S.cave && S.ground > P.pos.y) P.pos.y = S.ground; } // (up a fire tower: on its floor, not on the ground under it)
     // (under the ground when it was kept: set down in there, not on the hill over it; and if there is rock there now, a
     // walk kept before the caves were dug as they are, at the nearest mouth)
     if (d.pos[1] < this.groundY(d.pos[0], d.pos[2]) - 1.2) {
@@ -1555,7 +1591,7 @@ class Game {
     this.limbCuts.fromJSON(d.lopped); this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
-    for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); } // (a hearth's fire is the hearth's again)
+    for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); if (!H && this.surfaceInfo(x, z, f.y + 0.1).onFloor) this.perchFire(f); } // (a hearth's fire is the hearth's again)
     this.work.fromJSON(d.work);
     this.poles.fromJSON(d.poles); this.poles.powerFrom(d.power);
     for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
@@ -1719,7 +1755,7 @@ class Game {
     if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
     if (ui.mode) { this.hotbar.overlay.style.opacity = this.hotbar.glass.scale.style.opacity = this.hotbar.glass.el.style.opacity = 0; /* (the glasses don't black out the page; they are back as it shuts) */ this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
-    if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.climbswim.ladder) this.climbswim.turnBack(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
     if (inp.pressed('KeyQ')) this.lookOut();
     if (this.look) this.updateLook(dt); else this.glassGaze(dt);
     this.updateGlance(dt);
@@ -1776,7 +1812,7 @@ class Game {
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.limbCuts.update(dt); this.aftermath.update(dt); this.poles?.update(dt);
     this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt); this.strainers.update(dt);
-    this.structures.update(dt); this.overgrowth.update();
+    this.structures.update(dt); this.overgrowth.update(); this.updatePerched(dt);
     this.collapse.update(dt);
     this.floodWreck.update(dt);
     this.houseFire.update(dt); this.roomSmoke.update(); this.weathering.update(dt);

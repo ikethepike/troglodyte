@@ -7,6 +7,8 @@
 //               the way up; they are part of the tree (its material, its instance), so they lean with it in the wind. Every
 //               pose is a function of how far up you are and nothing else, so coming down is the same thing backwards,
 //               and you can change your mind half way.
+//   the ladder – the same hands on a fire tower's rungs, and you really go up it: it is your feet that move, not only your
+//               eye. Every pose is a function of how far along it you are, stepping on and off at either end with the rest.
 //   the swim  – a breaststroke while you are going anywhere, a slow sculling while you are not.
 import * as THREE from 'three';
 import { merge, M } from '../world/geometries.js';
@@ -21,6 +23,7 @@ const UP = V(0, 1, 0), SIZE = 0.66; // (the hands are modelled half as large aga
 const PULL = 1.15, UP_V = 3, DOWN_V = 3.6; // metres a pull, metres a second
 const BACK = 0.5;                 // how far your eye keeps from the bark
 const GRAB = 0.42;                // a hold is taken this far over your eye
+const RUNGS = 0.6, ON = 0.6, OFF = 1.4; // a ladder: metres a pull; metres of stepping on at the foot, and off at the head
 const smooth = (t) => t * t * (3 - 2 * t);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -62,7 +65,7 @@ export class ClimbSwim {
   constructor(game) {
     this.game = game;
     this.stow = 0;   // 0: what you hold is in your hands .. 1: it is put away
-    this.climb = null;
+    this.climb = null; this.ladder = null;
     this.phase = 0; this.go = 0; this.lift = 0; this.nod = 0; this.inK = 0;
     const mesh = (parts) => { const m = new THREE.Mesh(merge(parts, false), heldMaterial()); m.visible = false; m.layers.enable(MASK_LAYER); m.frustumCulled = false; game.scene.add(m); return m; };
     // on a limb that stands out to your side: thumb inward, the forearm hanging from it
@@ -79,7 +82,7 @@ export class ClimbSwim {
 
   hide() { for (const L of [this.grip, this.loose, this.open]) for (const m of L) m.visible = false; }
   // both hands wanted for something else than what they hold
-  get busy() { return this.game.player.swimming || !!(this.climb && this.game.look?.phase !== 'top'); }
+  get busy() { return this.game.player.swimming || !!this.ladder || !!(this.climb && this.game.look?.phase !== 'top'); }
 
   // ------------------------------------------------------------------------------------------ the climb
   // tree: its collider (world/chunks.js), lift: how far your eye goes up. Returns the climb for main.js's look-out to run.
@@ -128,7 +131,70 @@ export class ClimbSwim {
     for (const L of [this.grip, this.loose]) for (const m of L) m.visible = false;
   }
   // a hand on the mouse: from then on you look where you like
-  free() { if (this.climb) this.climb.led = false; }
+  free() { if (this.climb) this.climb.led = false; if (this.ladder) this.ladder.led = false; }
+
+  // ----------------------------------------------------------------------------------------- the ladder
+  // D: a ladder (world/landmarks.js buildLookout). Can you take hold of it from here, at its foot (up) or its head?
+  atLadder(D, up) {
+    const P = this.game.player, p = P.pos, dx = p.x - D.x, dz = p.z - D.z, o = dx * D.out.x + dz * D.out.z, s = Math.abs(dx * D.side.x + dz * D.side.z);
+    if (P.swimming || P.slide || this.game.riding) return false;
+    return up ? o > 0.2 && o < 2 && s < 1.4 && Math.abs(p.y - D.y0) < 1.6 : o < 0 && o > -2 && s < 1.2 && Math.abs(p.y - D.y1) < 0.6;
+  }
+  startLadder(D, up) {
+    const g = this.game, P = g.player; if (this.ladder || g.look) return;
+    g.glance = null; const ring = document.getElementById('glanceRing'); if (ring) ring.style.opacity = 0;
+    // along it, in metres: on at the foot, the rungs, and off over the head of it
+    const y0 = D.y0 + 0.25, y1 = D.y1 - 0.3, lift = y1 - y0, n = Math.max(2, Math.round(lift / RUNGS)), S = lift / n, holds = [], face = Math.atan2(D.out.x, D.out.z);
+    const last = D.rungs[D.rungs.length - 1].y, basis = (ax) => { const ay = V().crossVectors(D.out, ax); return new THREE.Quaternion().setFromRotationMatrix(this._m.makeBasis(ax, ay, D.out)); };
+    const qR = basis(D.side), qU = [basis(V(0, 1, 0)), basis(V(0, -1, 0))]; // (on a rung; on a rail, thumb up, left and right)
+    for (let k = 0; k <= n + 1; k++) {
+      const s = k % 2, d = s ? 1 : -1, y = y0 + P.height + k * S + GRAB; let p, q;
+      if (y < last + 0.1) { let r = null; for (const e of D.rungs) if (e.up() && (!r || Math.abs(e.y - y) < Math.abs(r.y - y))) r = e; p = V(D.x, r.y, D.z).addScaledVector(D.side, d * 0.19); q = qR; }
+      else { p = V(D.x, Math.min(y, D.rail - 0.12), D.z).addScaledVector(D.side, d * D.hw); q = qU[s]; } // (past the top rung, up the rails)
+      holds.push({ p, q });
+    }
+    const C = this.ladder = { D, n, S, y0, y1, holds, away: D.out, side: D.side, face, dir: up ? 1 : -1, at: up ? 0 : ON + lift + OFF, end: ON + lift + OFF, lift, led: true, last: up ? 0 : n, ease: 0, off: V() };
+    C.off.copy(P.pos).sub(this.onLadder(C, V())); // (from where you stood, over the first moment)
+    P.vel.set(0, 0, 0); P.onGround = false; P.fallStartY = null; g.hotbar.raised = false;
+  }
+  // where your feet are, that far along it
+  onLadder(C, out) {
+    const D = C.D, h = C.at - ON, hang = _a.set(D.x, 0, D.z).addScaledVector(D.out, BACK);
+    if (h < 0) { const t = smooth(C.at / ON); return out.set(lerp(D.foot.x, hang.x, t), lerp(D.y0, C.y0, t), lerp(D.foot.z, hang.z, t)); }
+    if (h > C.lift) { const t = (h - C.lift) / OFF, e = smooth(clamp((t - 0.25) / 0.75, 0, 1)); return out.set(lerp(hang.x, D.top.x, e), lerp(C.y1, D.y1, smooth(clamp(t / 0.45, 0, 1))), lerp(hang.z, D.top.z, e)); }
+    const ph = h / C.S, k = Math.floor(ph), f = ph - k, sway = Math.sin(ph * Math.PI) * 0.03;
+    return out.set(hang.x - D.side.x * sway, C.y0 + C.S * (k + f - Math.sin(f * 2 * Math.PI) / (2 * Math.PI) * 0.6), hang.z - D.side.z * sway);
+  }
+  turnBack() { if (this.ladder) this.ladder.dir *= -1; }
+  offLadder() {
+    if (!this.ladder) return; this.ladder = null; this.game.player.climbRoll = 0;
+    for (const L of [this.grip, this.loose]) for (const m of L) m.visible = false;
+  }
+  // both hands off it: you go
+  letGo() {
+    const C = this.ladder, P = this.game.player; if (!C) return; this.offLadder();
+    if (C.at > ON && C.at < C.end - OFF * 0.6) P.vel.set(C.away.x * 1.2, 0, C.away.z * 1.2);
+    P.onGround = false; P.fallStartY = P.pos.y;
+  }
+  // a step along it, from player.js: where your feet come to, or null if you are not on one (any more)
+  stepLadder(dt, input) {
+    const C = this.ladder, g = this.game, P = g.player; if (!C) return null;
+    if (!C.D.sound()) { this.letGo(); g.toast('The ladder goes out from under your hands.'); return null; }
+    if (input.pressed('Space')) { this.letGo(); return null; }
+    if (input.key('KeyW') || input.key('ArrowUp')) C.dir = 1; else if (input.key('KeyS') || input.key('ArrowDown')) C.dir = -1;
+    const st = P.stats, on = C.at > ON && C.at < C.end - OFF;
+    let v = C.dir > 0 ? 1.55 : 1.9; v *= (1 - 0.45 * (P.numb || 0)) * (P.sprain > 0 ? 0.6 : 1) * (st.stamina < 6 ? 0.5 : 1);
+    if (C.dir > 0 && on) st.stamina = Math.max(0, st.stamina - 19 * dt); // (and your breath comes back all the while: player.js)
+    C.at = clamp(C.at + C.dir * v * dt, 0, C.end);
+    const ph = clamp((C.at - ON) / C.S, 0, C.n), k = Math.floor(ph); C.ph = ph;
+    if (k !== C.last) { C.last = k; if (on) { g.audio?.hold?.(0.3 + Math.random() * 0.15); if (Math.random() < 0.12) g.audio?.creak?.(); } }
+    P.climbRoll = on ? Math.sin(ph * Math.PI) * 0.02 : 0;
+    if (C.led) { const e = 1 - Math.exp(-dt * 6), d = wrap(C.face - P.yaw) * e, pitch = !on ? 0 : C.dir > 0 ? 0.22 : -0.45; P.yaw += d; P.yawAcc += d; P.pitch += (pitch - P.pitch) * e; }
+    C.ease = Math.min(1, C.ease + dt / 0.55);
+    const p = this.onLadder(C, this._p ||= V()).addScaledVector(C.off, 1 - smooth(C.ease));
+    if (C.ease >= 1 && (C.at <= 0 && C.dir < 0 || C.at >= C.end && C.dir > 0)) this.offLadder();
+    return p;
+  }
 
   // a step of it. L: main.js's look-out ({ up: 0..1, phase }). Moves L.up on, and sets where your eye is off your feet.
   step(L, dt) {
@@ -162,18 +228,25 @@ export class ClimbSwim {
 
   // where a hand is at ph pulls up: on its hold, or between that and the next (whichever way you are going)
   placeClimb() {
-    const C = this.climb, L = this.game.look, cam = this.game.camera, ph = L.up * C.n;
-    const show = Math.min(smooth(clamp(ph / 0.5, 0, 1)), smooth(clamp((C.n - ph - 0.35) / 0.8, 0, 1)));
+    const C = this.climb, L = this.game.look, ph = L.up * C.n;
+    this.placeHands(C, ph, L.phase === 'top' ? 0 : Math.min(smooth(clamp(ph / 0.5, 0, 1)), smooth(clamp((C.n - ph - 0.35) / 0.8, 0, 1))));
+  }
+  placeLadder() {
+    const C = this.ladder;
+    this.placeHands(C, C.ph || 0, Math.min(smooth(clamp((C.at - ON * 0.3) / (ON * 0.6), 0, 1)), smooth(clamp((C.end - OFF * 0.35 - C.at) / 0.45, 0, 1))));
+  }
+  placeHands(C, ph, show) {
+    const cam = this.game.camera, sway = (A) => (C.m ? lean(C.m, C.o, A.h, _a) : _a.set(0, 0, 0)); // (a tree's holds move with it)
     for (let s = 0; s < 2; s++) {
       const G0 = this.grip[s], L0 = this.loose[s]; G0.visible = L0.visible = false;
-      if (show <= 0.01 || L.phase === 'top') continue;
+      if (show <= 0.01) continue;
       // hand s has the holds k = s, s+2, ...: it takes k as you come to k pulls up, has it for a little over one
       // pull, and in the rest of the next goes on to k + 2
       let k = 2 * Math.floor((ph - s) / 2) + s; const w = ph - k, t = smooth(clamp((w - 1.08) / 0.84, 0, 1));
       const A = C.holds[Math.max(s, k)], B = C.holds[Math.min(k + 2, C.holds.length - (C.holds.length % 2 === s ? 2 : 1))] || A;
       const m = t > 0.1 && t < 0.9 ? L0 : G0, a = Math.sin(t * Math.PI);
       m.visible = true;
-      m.position.copy(A.p).add(lean(C.m, C.o, A.h, _a)).lerp(_b.copy(B.p).add(lean(C.m, C.o, B.h, _a)), t);
+      m.position.copy(A.p).add(sway(A)).lerp(_b.copy(B.p).add(sway(B)), t);
       m.position.addScaledVector(C.away, a * 0.1).addScaledVector(C.side, (s ? 1 : -1) * a * 0.05);
       m.position.y -= (1 - show) * 0.9;
       m.quaternion.copy(A.q).slerp(B.q, t);
@@ -223,7 +296,7 @@ export class ClimbSwim {
     this.stow = clamp(this.stow + (this.busy && !g.fly ? dt : -dt) * 4, 0, 1);
     if (!swim) this.go = Math.max(0, this.go - dt * 2);
     if (out) return this.hide();
-    if (this.climb && g.look) this.placeClimb();
+    if (this.climb && g.look) this.placeClimb(); else if (this.ladder) this.placeLadder();
     if (this.inK > 0) this.placeSwim(); else for (const m of this.open) m.visible = false;
   }
 }
