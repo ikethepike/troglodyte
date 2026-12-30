@@ -1,4 +1,4 @@
-// The habitat map ecology.js reads off a world (oak, hemlock, open, cover, water, burn: 64 x 64 cells), written
+// The habitat map ecology.js reads off a world (oak, hemlock, open, cover, water, burn: 64 m cells), written
 // to a file so tools/popsim.mjs can run the food web for decades in node without the browser.
 //   PORT=5199 SEED=4242 OUT=habitat.json node tools/ecodump.mjs
 import { launch } from './_launch.mjs';
