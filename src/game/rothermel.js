@@ -1,6 +1,6 @@
 // How fast a fire on the ground runs, how hard it burns and how high its flames stand: Rothermel's surface fire model (1972, with
 // Albini's 1976 changes), as every fire service in the country works it out, for the fuels of these hills. Every rate is metres a
-// second and is the real one: a leaf fire on a still day backs down a slope at a metre or two an hour... and the same leaves with a
+// second and is the real one: a leaf fire on a still day backs into the wind at some twenty metres an hour, and the same leaves with a
 // gale behind them and a hill in front go faster than you can climb.
 //   Metres, seconds, kW and fractions in and out; the equations inside are in the feet, pounds and Btu they were fitted in.
 //   Pure: tools/rotest.mjs runs it in node against the published table (Anderson 1982).

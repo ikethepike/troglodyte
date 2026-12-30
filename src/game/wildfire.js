@@ -43,6 +43,13 @@ const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1], OFF = 
 const mid = (k) => [-HALF + ((k % GRID) + 0.5) * CELL, -HALF + (((k / GRID) | 0) + 0.5) * CELL];
 const inTri = (x, z, a, b, c, d, e, f) => { const p = (c - a) * (z - b) - (d - b) * (x - a), q = (e - c) * (z - d) - (f - d) * (x - c), r = (a - e) * (z - f) - (b - f) * (x - e); return (p >= 0 && q >= 0 && r >= 0) || (p <= 0 && q <= 0 && r <= 0); };
 
+const JUMP = 2.5;       // flames this long (m) lick over a road or a creek; lower ones stop at its edge
+// how far along the way from one cell's middle to another's a road or a water first lies across it, 0: nothing does
+function barrier(a, b) {
+  const [ax, az] = mid(a), [bx, bz] = mid(b);
+  for (let i = 1; i < 8; i++) { const x = ax + (bx - ax) * i / 8, z = az + (bz - az) * i / 8; if (roadDist(x, z) < 1.2 || wetAtRest(x, z)) return i / 8; }
+  return 0;
+}
 const WEEDS = new Set(['homestead', 'shack', 'lookout', 'mill', 'schoolhouse', 'tobaccobarn', 'still', 'bridge']);
 export class Wildfire {
   constructor(game) {
@@ -69,14 +76,14 @@ export class Wildfire {
     this.smokes = [];
     this.renderT = 0;
     this.lights = [];
-    this.nearest = 1e9;
+    this.nearest = 1e9; this.part = 4;
   }
 
   reset() {
     this.state.fill(0); this.sev.fill(0); this.line.length = this.glow.length = this.brands.length = 0; this.embers.count = 0;
     this.prog?.fill(0);
     this.burning.clear(); this.warm.clear(); this.damp.clear(); this.bare.fill(0); this.tick = 0; this.pass = null;
-    this.nearest = 1e9; this.nearestCell = null;
+    this.nearest = 1e9; this.nearestCell = null; this.part = 4; this.list = [];
     this.game.burns?.reset();
     for (const s of this.smokes) s.dispose(this.game.scene);
     this.smokes = [];
@@ -149,7 +156,7 @@ export class Wildfire {
   // The summer after a fire the black ground is green again: grass, fireweed and sprouts up through the
   // ash under the dead standing timber. Deer come to it (ecology counts it as the best of browse), and
   // it will burn again, fast and light. Returns how many cells turned.
-  greenUp() { let n = 0; const st = this.state; for (let k = 0; k < st.length; k++) if (st[k] === 2) { st[k] = 3; n++; } if (n) this.ver++; return n; }
+  greenUp() { let n = 0; const st = this.state; for (let k = 0; k < st.length; k++) if (st[k] === 2) { st[k] = 3; n++; } if (n) this.ver++; for (const p of this.game.poles?.list || []) if (!p.down) p.burned = false; return n; } // (a pole the last one only blacked can go in the next)
 
   // dead-fuel moisture now (fraction): drought, rain, snow, night, slope aspect, cove damp
   moisture(k) {
@@ -231,14 +238,16 @@ export class Wildfire {
     while (this.tick >= STEP) { this.tick -= STEP; if (this.pass) this.work(Infinity); this.begin(); }
     if (this.pass) this.work(this.tick / STEP);
     this.renderT -= dt;
-    if (this.renderT <= 0) { this.renderT = 0.25; this.draw(); }
+    // (laid out four times a second, a part of it a frame, so that a great fire never has all of it to do in one)
+    if (dt > 0.1) { if (this.renderT <= 0) { this.renderT = 0.25; this.draw(); } }
+    else { if (this.renderT <= 0) { this.renderT = 0.25; this.part = 0; } if (this.part < 4) this.draw(this.part++); }
   }
 
   // A step of the fire over the ground, begun on the half second and worked through over the frames before the next: however
   // much is alight, no one frame has it all to do
   begin() {
     if (this.pass) this.finish();
-    this.steps++; if (this.steps % 240 === 0) this._f?.clear(); // (floods and slides move the ground)
+    this.steps++;
     this.pass = { cells: [...this.burning.keys()], i: 0, lit: [] }; // (lit: what catches in this step burns from the next, so fire can't run on through several cells in one)
   }
   finish() {
@@ -288,7 +297,11 @@ export class Wildfire {
         const past = b.pr[d] >= 0.5, bare = !this.fuel(q) || (DX[d] && DZ[d] && this.bare[k + DX[d]] && this.bare[k + DZ[d] * GRID]); // (a break raked cornerwise is a break: it can't slip between)
         if (bare && past) { b.pr[d] = 0.5; b.done |= 1 << d; continue; }
         const R = b.rl[d] * (1 - (b.out || 0)); if (!(R > 0) || (past && this.damp.has(q))) continue;
-        going = true; b.pr[d] += R * dt / LEN[d];
+        const from = b.pr[d]; b.pr[d] += R * dt / LEN[d];
+        // (a road or a creek can lie between two cells' middles and be in neither: low flames stop at it all the same)
+        if (!b.cut) b.cut = new Float32Array(8).fill(-1); if (b.cut[d] < 0) b.cut[d] = barrier(k, q);
+        if (b.cut[d] > 0 && from < b.cut[d] && b.pr[d] >= b.cut[d] && b.hl[d] < JUMP) { b.pr[d] = b.cut[d]; b.done |= 1 << d; continue; }
+        going = true;
         if (!past && b.pr[d] >= 0.5) { b.pr[d] = Math.min(b.pr[d], 0.55); b.look = 0; } // (into the next one's fuel: weighed again)
         if (b.pr[d] >= 1) { b.done |= 1 << d; P.lit.push([q, Math.min(4, (b.pr[d] - 1) * LEN[d] / R)]); b.pr[d] = 1; }
         if (!bare) { this.prog[q] = Math.max(this.prog[q], b.pr[d]); this.warm.set(q, this.steps); }
@@ -332,7 +345,7 @@ export class Wildfire {
   }
   // the front, laid out afresh: every line of it within r of a point, nearest first
   trace(px, pz, r) {
-    const L = this.line, seen = new Set(); L.length = 0;
+    const L = this.line, seen = new Set(); L.length = 0; this.lx = px; this.lz = pz;
     for (const [k, b] of this.burning) {
       if (!b.pr || k < 0 || Math.abs(b.x - px) > r || Math.abs(b.z - pz) > r) continue;
       const i = k % GRID, j = (k / GRID) | 0; if (i < 1 || j < 1 || i > GRID - 3 || j > GRID - 3) continue;
@@ -345,13 +358,14 @@ export class Wildfire {
   }
 
   // the ground under a point (looked up once a half metre: the fire goes over the same ground many times)
-  foot(x, z) { const M = this._f || (this._f = new Map()), i = Math.round(x * 2), j = Math.round(z * 2), k = i * 65536 + j; let y = M.get(k); if (y === undefined) { if (M.size > 30000) M.clear(); M.set(k, (y = height(i / 2, j / 2))); } return y; }
+  foot(x, z) { const M = this._f || (this._f = new Map()), i = Math.round(x * 2), j = Math.round(z * 2), k = i * 65536 + j; let y = M.get(k); if (y === undefined) { M.set(k, (y = height(i / 2, j / 2))); } return y; }
 
   // What the front throws at a point as heat, kW/m² (y: how high it is; the noonday sun is about 1, bare skin stands 2 or so for as long
   // as you like and 5 for a quarter of a minute, and boards take fire at about 12). The flames are a wall as long as the front and as high as they stand
   heatAt(x, z, y = null) {
-    let q = 0; if (y === null) y = this.foot(x, z) + 1;
+    let q = 0; if (y === null) y = this.foot(x, z) + 1; const at = Math.hypot(x - (this.lx || 0), z - (this.lz || 0));
     for (const L of this.line) {
+      if (L.d > at + 80) break; if (L.d < at - 80) continue; // (they lie nearest first, from where you were as they were laid out)
       const dx = L.x1 - L.x0, dz = L.z1 - L.z0, l = Math.hypot(dx, dz), t = l > 0.01 ? clamp(((x - L.x0) * dx + (z - L.z0) * dz) / (l * l), 0, 1) : 0, cx = L.x0 + dx * t, cz = L.z0 + dz * t, h = L.h0 + (L.h1 - L.h0) * t;
       const D2 = (cx - x) ** 2 + (cz - z) ** 2; if (D2 > 3600 || h <= 0) continue;
       const y0 = this.foot(cx, cz), up = y < y0 ? y0 - y : y > y0 + h ? y - y0 - h : 0;
@@ -360,23 +374,29 @@ export class Wildfire {
     return Math.min(90, q);
   }
 
-  draw() {
-    const g = this.game, P = g.player.pos, list = [];
-    let nearest = 1e9, nb = null;
-    for (const b of this.burning.values()) {
-      const d = Math.hypot(b.x - P.x, b.z - P.z);
-      if (d < nearest) { nearest = d; nb = b; }
-      if (d < 650) list.push([d, b]);
+  // part: 0 where it lies, 1 the flames, 2 the coals and the light, 3 the smoke; all of them, if none is asked for
+  draw(part = -1) {
+    if (part < 0) { this.part = 4; for (let i = 0; i < 4; i++) this.draw(i); return; }
+    const g = this.game, P = g.player.pos, list = part ? this.list || [] : this.list = [], line = this.line;
+    if (part === 0) {
+      let nearest = 1e9, nb = null;
+      for (const b of this.burning.values()) {
+        const d = Math.hypot(b.x - P.x, b.z - P.z);
+        if (d < nearest) { nearest = d; nb = b; }
+        if (d < 650) list.push([d, b]);
+      }
+      this.nearest = nearest; this.nearestCell = nb;
+      list.sort((a, b) => a[0] - b[0]);
+      this.trace(P.x, P.z, 700);
+      if (line.length && line[0].d < nearest) this.nearest = Math.max(0, line[0].d - 1);
+      if (this._f) { let n = Math.min(400, this._f.size >> 6); for (const k of this._f.keys()) { if (n-- <= 0) break; this._f.delete(k); } } // (floods and slides move the ground: the oldest looked up again, a few at a time)
     }
-    this.nearest = nearest; this.nearestCell = nb;
-    list.sort((a, b) => a[0] - b[0]);
-    const line = this.trace(P.x, P.z, 700);
-    if (line.length && line[0].d < nearest) this.nearest = Math.max(0, line[0].d - 1);
     // the flames: tongues all along the front, close set and each its own height near you, fewer and broader far off
     const F = g.flames, S = F?.sheet('wild');
-    if (S) {
+    if (S && part === 1) {
       S.begin();
       for (const L of line) {
+        if (S.n >= S.max) break;
         const l = Math.hypot(L.x1 - L.x0, L.z1 - L.z0), h = (L.h0 + L.h1) / 2 || FLAME0, far = Math.max(1, L.d / 45), n = Math.max(1, Math.min(24, Math.round(l / Math.max(0.3, h * 0.4) / far)));
         const nx = -(L.z1 - L.z0) / (l || 1), nz = (L.x1 - L.x0) / (l || 1);
         for (let i = 0; i < n; i++) {
@@ -390,9 +410,12 @@ export class Wildfire {
       // sparks off it, the more the harder it burns
       for (const L of line) { if (L.d > 120) break; const h = Math.max(L.h0, L.h1); if (Math.random() < Math.min(0.4, 0.012 * h * h + 0.004) / (1 + L.d / 40)) F.spark(L.x0, this.foot(L.x0, L.z0) + h * 0.6, L.z0, h); }
     }
-    this.bedOfCoals(list);
-    // the light of it: two places on the front nearest you, brighter the higher it stands
-    this.lights = []; for (const L of line) { if (this.lights.length > 1 || L.d > 220) break; const x = (L.x0 + L.x1) / 2, z = (L.z0 + L.z1) / 2, h = Math.max(L.h0, L.h1); if (this.lights.length && Math.hypot(this.lights[0].pos.x - x, this.lights[0].pos.z - z) < 14) continue; this.lights.push({ pos: new THREE.Vector3(x, this.foot(x, z) + 0.6 + h * 0.5, z), color: new THREE.Color(1, 0.45, 0.15), intensity: 9 + 14 * Math.min(6, h), flicker: 0.35, range: 24 + 8 * Math.min(6, h) }); }
+    if (part === 2) {
+      this.bedOfCoals(list);
+      // the light of it: two places on the front nearest you, brighter the higher it stands
+      this.lights = []; for (const L of line) { if (this.lights.length > 1 || L.d > 220) break; const x = (L.x0 + L.x1) / 2, z = (L.z0 + L.z1) / 2, h = Math.max(L.h0, L.h1); if (this.lights.length && Math.hypot(this.lights[0].pos.x - x, this.lights[0].pos.z - z) < 14) continue; this.lights.push({ pos: new THREE.Vector3(x, this.foot(x, z) + 0.6 + h * 0.5, z), color: new THREE.Color(1, 0.45, 0.15), intensity: 9 + 14 * Math.min(6, h), flicker: 0.35, range: 24 + 8 * Math.min(6, h) }); }
+    }
+    if (part !== 3) return;
     // the smoke: one raymarched volume over the whole front (render/volsmoke.js), or, with that off,
     // a few particle columns over it
     const vs = g.post?.smoke;
@@ -409,11 +432,12 @@ export class Wildfire {
   }
   // the ember bed: four tiles a cell, each laid on the slope of the ground under it, red from when the front went over it till it cools
   bedOfCoals(list) {
-    let e = 0; const P = this.game.player.pos, A = this.embers.instanceMatrix.array, m = new THREE.Matrix4(), s = new THREE.Vector3(CELL * 0.62, 1, CELL * 0.62), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3(), tq = new THREE.Quaternion();
+    let e = 0, made = 0; const P = this.game.player.pos, A = this.embers.instanceMatrix.array, m = new THREE.Matrix4(), s = new THREE.Vector3(CELL * 0.62, 1, CELL * 0.62), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3(), tq = new THREE.Quaternion();
     const put = (em, t, v) => { if (v < 0.12 || e >= 1600) return; for (let i = 0; i < 16; i++) A[e * 16 + i] = em[t * 16 + i]; this.emberA.array[e++] = v; }, cool = (since) => Math.exp(-since / 70);
     for (const [d, b] of list) {
       if (d > 220 || !b.pr) break;
       if (!b.em) {
+        if (made++ > 40) continue; // (forty cells' worth a time, the nearest first)
         b.em = new Float32Array(64); b.eh = new Float32Array(4).fill(-1);
         for (let t = 0; t < 4; t++) {
           const ex = b.x + (t & 1 ? 2 : -2), ez = b.z + (t & 2 ? 2 : -2);
