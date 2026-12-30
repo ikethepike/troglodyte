@@ -167,7 +167,7 @@ export class FireTouch {
   // all the heat there is at a point, kW/m². y: its height (your chest). inside: the room you are in, if you are in one, or 'cave' (walls keep out most of what is beyond them)
   heat(x, y, z, inside = null) {
     const g = this.game; let q = 0, out = 0;
-    for (const f of g.fires) { if (f.burn <= 0 && !(f.coal > 0.05)) continue; const d2 = (f.x - x) ** 2 + (f.y + 0.4 - y) ** 2 * 0.4 + (f.z - z) ** 2; if (d2 > 900) continue; const v = fireKW(f) * QK / (d2 + 0.35); if (!inside || (inside === 'cave' ? d2 < 200 : g.inside([inside], f.x, f.z))) q += v; else out += v; }
+    for (const f of g.fires) { if (f.burn <= 0 && !(f.coal > 0.05)) continue; const d2 = (f.x - x) ** 2 + (f.y + 0.4 - y) ** 2 * 0.4 + (f.z - z) ** 2; if (d2 > 900) continue; const v = fireKW(f) * QK / (d2 + 0.35); if (!inside || (inside === 'cave' ? d2 < 200 : g.inside([inside], f.x, f.z, f.y))) q += v; else out += v; }
     const H = g.houseFire?.hot || []; let own = null; if (inside && inside !== 'cave' && H.length) own = g.houseFire.roomAt(x, z, y)?.S || null;
     for (const o of H) { const d2 = (o.p.x - x) ** 2 + (o.p.y - y) ** 2 + (o.p.z - z) ** 2; if (d2 > 14400) continue; const v = o.kW * QK / (d2 + 0.3); if (!inside || o.S === own) q += v; else out += v; }
     for (const o of this.items) { const y1 = clamp(y, o.y, o.y + o.h), d2 = (o.x - x) ** 2 + (y1 - y) ** 2 + (o.z - z) ** 2; if (d2 < 10000) out += o.kW * QK * this.power(o) / (d2 + 0.3 + o.w * o.w * 0.5); }

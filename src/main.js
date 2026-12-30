@@ -555,15 +555,17 @@ class Game {
     if (r === gnd) return { ground: r, onFloor: false, rock: true, wood: rw };
     return { ground: gnd, onFloor };
   }
-  inside(list, x, z) {
+  // (y: your feet, or where the thing stands. A room up in the air, a fire tower's cab, is not one from the ground under it)
+  inside(list, x, z, y) {
     for (const f of list) {
+      if (f.floorY != null && y < f.floorY - 0.5) continue;
       const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
       if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz) return f;
     }
     return null;
   }
   // under a roof: in a room, and the roof of the building over this spot still there (world/structure)
-  roofedAt(x, z) { if (!this.inside(this.indoors, x, z)) return false; let ok = true; this.structures.near(x, z, 1, (S) => { if (S.roofAt(x, z) === 0) ok = false; }); return ok; }
+  roofedAt(x, z, y = -1e9) { if (!this.inside(this.indoors, x, z, y)) return false; let ok = true; this.structures.near(x, z, 1, (S) => { if (S.roofAt(x, z) === 0) ok = false; }); return ok; }
   // a loose board in front of you, on an old building: to pry off for the fire (world/structure)
   salvageSpot() {
     const P = this.player, eye = this.camera.position, f = new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
@@ -601,12 +603,12 @@ class Game {
   setDown(d, r = 0.3, from = null, yaw = this.player.yaw) {
     const P = this.player.pos, O = from || P, S = this.surfaceInfo(O.x, O.z, O.y + 0.1), y = S.ground;
     if (!S.onFloor || S.cave || S.boat) { const x = O.x - Math.sin(yaw) * d, z = O.z - Math.cos(yaw) * d; return { x, z, y: this.surfaceInfo(x, z, O.y + 0.3).ground, floor: false }; }
-    const room = this.inside(this.indoors, O.x, O.z);
+    const room = this.inside(this.indoors, O.x, O.z, y);
     const flat = (x, z) => { const q = this.surfaceInfo(x, z, y + 0.1); return q.onFloor && Math.abs(q.ground - y) < 0.2; };
     const clear = (x, z, w) => { const q = resolveCircle(this.colliders, x, z, w, y - 0.35, true); return Math.hypot(q.x - x, q.z - z) < 0.01; }; // (anything over ankle height)
     for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.9, -1.9, 2.5, -2.5, Math.PI]) for (let s = d; s > (a ? 0.6 : 0.4); s -= 0.2) {
       const ux = -Math.sin(yaw + a), uz = -Math.cos(yaw + a), x = O.x + ux * s, z = O.z + uz * s;
-      if (![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([ox, oz]) => flat(x + ox, z + oz)) || this.inside(this.indoors, x, z) !== room || !clear(x, z, r)) continue;
+      if (![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(([ox, oz]) => flat(x + ox, z + oz)) || this.inside(this.indoors, x, z, y) !== room || !clear(x, z, r)) continue;
       let ok = true; for (let q = 0.3; q < s && ok; q += 0.15) ok = clear(O.x + ux * q, O.z + uz * q, 0.05);
       if (ok) return { x, y, z, floor: true };
     }
@@ -903,7 +905,7 @@ class Game {
       case 'deadwood': return 'Break off dry wood';
       case 'loot': return this.looted.has(o.id) ? '(searched)' : o.label;
       case 'door': return o.door.open ? 'Close the door' : 'Open the door';
-      case 'fire': return o.fire.burn > 0 && o.fire.inside && !o.fire.hearth ? 'Kick the fire apart (it is smoking up the house)' : o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, a light)';
+      case 'fire': return o.fire.burn > 0 && o.fire.inside && !o.fire.hearth ? (o.fire.inside.R.f.floorY != null ? 'Kick the fire apart (it is on bare boards)' : 'Kick the fire apart (it is smoking up the house)') : o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, a light)';
       case 'hearth': return o.fire && o.fire.burn > 0 ? '' : this.inv.count('sticks') >= 3 ? 'Lay a fire on the hearth' : o.pried ? 'The hearth (you need sticks)' : 'Pry loose boards for the hearth';
       case 'snare': return o.snare.caught ? 'Take the rabbit from the snare' : 'Check the snare';
       default: return o.label || '';
@@ -982,7 +984,7 @@ class Game {
       case 'fire': {
         const f = o.fire;
         if (f.burn > 0 && f.inside && !f.hearth) { // (no flue: scatter it and stamp it out)
-          f.burn = 0; this.audio.crash?.(); this.toast(f.burnsHouse ? 'You kick the fire apart, but the boards under it are already burning.' : 'You kick the brands apart and stamp them out. The smoke hangs under the ceiling.'); break;
+          f.burn = 0; this.audio.crash?.(); this.toast(f.burnsHouse ? 'You kick the fire apart, but the boards under it are already burning.' : 'You kick the brands apart and stamp them out. ' + (f.inside.R.f.floorY != null ? 'The smoke drifts off through the open sides.' : 'The smoke hangs under the ceiling.')); break;
         }
         if (this.inv.count('sticks') < 2) { this.toast('You need 2 sticks.'); break; }
         if (f.burn <= 0) {
@@ -1045,14 +1047,14 @@ class Game {
     if (w && w.level > f.y + 0.1) { f.burn = 0; if (near && !f.folk) this.toast('Floodwater swamps your fire.'); return; }
     const rain = near ? this.env.weather.rain : this.env.rainAt(f.x, f.z);
     if (rain < 0.2 || f.folk) return; // (other people know where to build one)
-    if (this.work.covered(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return;
+    if (this.work.covered(f.x, f.z, f.y) || this.caveAt(f.x, f.z, f.y)) return;
     f.burn -= dt * rain * (this.env.precipSnow ? 0.5 : 1.8) * (1 - (this.canopyAt?.(f.x, f.z) ?? 0.5) * 0.5);
     if (f.burn <= 0) { f.burn = 0; if (near) { this.toast(this.sleeping ? 'The rain has beaten your fire out while you slept.' : 'The rain has beaten your fire out.'); this.learn('rainfire'); } }
   }
   // a fire of yours in the open, in a dry wind, throws sparks into the leaves (awake or asleep)
   sparks(f, dt) {
     if (f.burn <= 0 || f === this.titleFire || f.folk || f.hearth || Math.random() >= dt * 0.0015 * this.env.drynessAt(f.x, f.z) * this.env.weather.wind) return;
-    if (f.inside || this.roofedAt(f.x, f.z) || this.caveAt(f.x, f.z, f.y)) return; // (under a roof or rock they go nowhere)
+    if (f.inside || this.roofedAt(f.x, f.z, f.y) || this.caveAt(f.x, f.z, f.y)) return; // (under a roof or rock they go nowhere)
     if (this.fire.ignite(f.x + (Math.random() - 0.5) * 12, f.z + (Math.random() - 0.5) * 12)) this.toast('Sparks from your fire catch in the dry leaves!');
   }
   // a snare standing in the world (new, or out of a save: s carries what is known of it)
@@ -1100,9 +1102,9 @@ class Game {
     if (r.needs.cordage && id !== 'campfire' && id !== 'bowdrill' && !this.nearFire(4) && Math.random() < fumble(P.numb) * 1.4) { this.env.time += 5 / 1440; this.toast('Your fingers can\'t feel the cord, and the knot slips. Five minutes gone, and nothing tied.'); return; }
     if (id === 'campfire' || id === 'bowdrill') {
       // a step ahead of you; on a floor, on that floor, inside the room (or the tower's cab) you stand in, never through its wall
-      const room = this.inside(this.indoors, P.pos.x, P.pos.z);
+      const room = this.inside(this.indoors, P.pos.x, P.pos.z, P.pos.y);
       let at = this.setDown(1.8, 0.35);
-      if (!at.floor && !this.inUnder) for (const d of [1.8, 1.4, 1.0, 0.7, 0.45]) { at = this.setDown(d); if (!this.inside(this.indoors, at.x, at.z)) break; } // (nor in at a house from outside it)
+      if (!at.floor && !this.inUnder) for (const d of [1.8, 1.4, 1.0, 0.7, 0.45]) { at = this.setDown(d); if (!this.inside(this.indoors, at.x, at.z, at.y)) break; } // (nor in at a house from outside it)
       const fx = at.x, fz = at.z, fy = at.y; // (the floor it is built on, not the ground under the house)
       if (this.inUnder && !(this.caveAt(fx, fz, P.pos.y)?.wall > 0.4)) { this.toast('Not against the rock. Turn into the open.'); return; }
       const w = this.waterHere(fx, fz, P.pos.y);
@@ -1117,7 +1119,7 @@ class Game {
       const old = this.fires.find((q) => !q.folk && q !== this.titleFire && q.burn <= 0 && Math.hypot(q.x - fx, q.z - fz) < 2.5 && Math.abs(q.y - fy) < 1.5);
       const f = old || makeCampfire(this, fx, fy, fz);
       if (old) { old.burn = 210; old.smoky = 0; old.inside = undefined; } else { this.fires.push(f); if (at.floor) this.perchFire(f); }
-      if (room && !f.hearth) this.later(2.5, () => { if (f.burn > 0 && f.inside) this.toast('There is no chimney over it. The smoke climbs to the ceiling and spreads.'); });
+      if (room && !f.hearth) this.later(2.5, () => { if (f.burn > 0 && f.inside) this.toast(room.floorY != null ? 'The smoke goes out at the open sides. But it is bare boards under the coals: they will not stand it for long.' : 'There is no chimney over it. The smoke climbs to the ceiling and spreads.'); });
       this.work.lit(f);
       this.toast('You coax a fire out of the tinder. The dark backs off a step.');
       this.tell(how === 'drill' ? 'you made fire with a bow drill.' : how === 'flint' ? 'you struck a fire from chert and steel.' : this.env.weather.rain > 0.3 ? 'you got a fire going in the rain.' : 'you made a fire.', 'fire');
@@ -1792,7 +1794,8 @@ class Game {
     updateUnders(this.unders, P.pos); this.underTick(dt);
     this.inCave = cv && cv.u > 1.5 ? cv : null;
     this.env.underground = !!(cv && cv.u > 4);
-    this.env.indoor = this.roofedAt(P.pos.x, P.pos.z) || !!this.inCave; // (in a room with its roof still over you: a hole lets the weather in)
+    this.env.indoor = this.roofedAt(P.pos.x, P.pos.z, P.pos.y) || !!this.inCave; // (in a room with its roof still over you: a hole lets the weather in)
+    { const R = this.env.indoor && !this.inCave && this.inside(this.indoors, P.pos.x, P.pos.z, P.pos.y); this.env.airy = R && R.open ? R : null; } // (open-sided: you see the rain come down outside)
     this.env.update(dt, P);
     this.far.update(dt);
     this.beacons.update(dt);
@@ -1912,7 +1915,7 @@ class Game {
     const P = this.player, st = P.stats, env = this.env;
     const sleeping = this.sleeping;
     const T = this.inCave ? 12 : env.tempAt(P.pos.y); // deep in the rock it is the same all year
-    const room = this.inside(this.indoors, P.pos.x, P.pos.z);
+    const room = this.inside(this.indoors, P.pos.x, P.pos.z, P.pos.y);
     const shut = room && room.doors && room.doors.length && room.doors.every((d) => !d.open);
     const shelter = Math.max(this.shelterAt(P.pos.x, P.pos.z), env.indoor ? (shut ? 3 : 2) : 0);
     const canopy = forestDensity(P.pos.x, P.pos.z);
