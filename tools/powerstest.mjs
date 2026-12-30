@@ -31,7 +31,7 @@ if (E.PART !== 'phone') {
   watch(page);
   await page.goto(URL);
   await ready(page);
-  await page.evaluate(async () => { game.newGame(); game.ui.hide(); const m = await import('/src/world/worldgen.js'); game._W = m.W; game._WG = m; });
+  await page.evaluate(async () => { game.newGame(); game.ui.hide(); game._W = WG.W(); /* (the game's own: importing the module again can give a second, empty one, once a file has changed under the server) */ });
   await wait(page, 1.5);
   await page.evaluate(() => { game.setFly(true); game.env.time = 0.45; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); game.env.nextWeather = 900; });
   // a waiting hollow near the start, and dry fuel beside it
