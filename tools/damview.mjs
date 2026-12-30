@@ -5,7 +5,7 @@ const OUT = process.env.OUT, SEED = process.env.SEED || 4242, KIND = process.env
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${process.env.SEASON || "summer"}&ice=${process.env.ICE || 0}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${process.env.SEASON || "summer"}&ice=${process.env.ICE || 0}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); game.hideVM = true; if (+(new URLSearchParams(location.search).get('ice') || 0)) { game.env.ice = 18; game.env.snowCover = 0.8; } });
 const views = ['below', 'pond'];

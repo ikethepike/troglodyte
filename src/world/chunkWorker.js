@@ -242,6 +242,12 @@ function layChunk(cx, cz) {
     return false;
   };
 
+  // (nor through a mill's dam, its apron and its walls)
+  for (const D of WORLD.dams || []) {
+    if (D.kind !== 'mill' || Math.abs(D.x - x0 - CHUNK / 2) > CHUNK / 2 + 40 || Math.abs(D.z - z0 - CHUNK / 2) > CHUNK / 2 + 40) continue;
+    const S = D.w * 0.95 + 1; for (let v = -D.pw - 5; v <= D.pw + 5; v += 0.9) { occupy(D.x - D.dz * v - D.dx * 0.3, D.z + D.dx * v - D.dz * 0.3, 1.1); if (Math.abs(v) < S) for (let a = 1; a < 4.5; a += 0.9) occupy(D.x - D.dz * v + D.dx * a, D.z + D.dx * v + D.dz * a, 0.9); }
+  }
+
   // ---- thickets and rocks.
   // Rhododendron hells choke the creeks of sheltered north-facing coves; mountain laurel
   // (and blueberry) forms the heath of dry ridges and south faces. Moss grows on cove rocks.

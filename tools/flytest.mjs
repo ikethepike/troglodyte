@@ -13,7 +13,7 @@ const logs = [];
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error' || /GL_INVALID|WebGL/.test(m.text())) logs.push('CONSOLE: ' + m.text().slice(0, 300)); });
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed && getComputedStyle(document.getElementById('titlemenu')).visibility === 'visible', null, { timeout: 120000 });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}/phone_title.png` });
@@ -55,7 +55,7 @@ const logs = [];
 {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   await page.evaluate(() => { game.newGame(); game.ui.hide(); });
   await page.waitForTimeout(1000);

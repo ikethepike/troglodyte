@@ -10,6 +10,8 @@
 // back to the streams (out()) to the last litre.
 //
 // It carries what it can: fast water takes up the bed, slack water lets it fall (z: how far the ground has gone up or down since).
+// A river in flood holds it up as well (heads: places in a channel, each with the level the river stands at there): what the channel can't
+// hold goes out over the country till the land about stands level with it, and comes back in as it falls (game/freshet.js).
 //   Pure: no scene, no world queries (tools/shallowtest.mjs runs it in node). load(cx, cz) gives a square's ground and bed.
 const N = 48, M = N + 2, C = 80 / 48, G = 9.8, DRY = 0.004, VMAX = 9;
 export const SN = N, SM = M, SC = C;
@@ -17,15 +19,17 @@ const DIG = 1.4;             // (as deep as it can dig: past that is the rock)
 const XH = new Float64Array(M * M), XA = XH.slice(), XB = XH.slice(), XT = XH.slice(), ZH = XH.slice(), ZA = XH.slice(), ZB = XH.slice(), ZT = XH.slice();
 const PORO = 1.6;            // (a metre of stone in the water lies down as so much of a bar)
 export class Shallow {
-  constructor({ load, out = () => {}, max = 48, sediment = true }) { this.load = load; this.out = out; this.max = max; this.sed = sediment; this.tiles = new Map(); this.list = []; this.t = 0; this.acc = 0; this.lost = 0; this.vmax = 0; this.sources = []; }
+  constructor({ load, out = () => {}, max = 48, sediment = true }) { this.load = load; this.out = out; this.max = max; this.sed = sediment; this.tiles = new Map(); this.list = []; this.t = 0; this.acc = 0; this.lost = 0; this.vmax = 0; this.sources = []; this.heads = []; this.wash = 1; this.free = 0; this.made = 0; }
   key(cx, cz) { return (cx + 512) * 1024 + (cz + 512); }
-  // a square, if there is ground for it (made the first time water comes to it)
+  // a square, if there is ground for it (made the first time water comes to it; make 1: one to an update, and false till its turn comes: each
+  // is some milliseconds' work, and a river coming up wants a dozen at once)
   tile(cx, cz, make = false) {
     const k = this.key(cx, cz); let T = this.tiles.get(k); if (T || !make) return T;
+    if (make === 1 && this.heads.length && this.free <= 0) { if (this.made > 0) return false; this.made++; }
     if (this.list.length >= this.max) return null;
     const L = this.load(cx, cz); if (!L) return null;
     const f = () => new Float32Array(M * M);
-    T = { cx, cz, k, g: L.g, b: f(), w: L.w, h: f(), hu: f(), hv: f(), s: f(), c: f(), z: f(), hard: L.hard, top: f(), flux: [0, 0], wet: 0, act: 0, dry: 0, ver: 0, vol: 0, nb: null };
+    T = { cx, cz, k, L, g: L.g, b: f(), w: L.w, h: f(), hu: f(), hv: f(), s: f(), c: f(), z: f(), hard: L.hard, top: f(), flux: [0, 0], wet: 0, act: 0, dry: 0, ver: 0, vol: 0, nb: null };
     this.bed(T); this.tiles.set(k, T); this.list.push(T); this.link(); return T;
   }
   // (g: the ground, w: a stream's or lake's surface over it or -1e4, both M × M with the row beyond each edge)
@@ -41,16 +45,30 @@ export class Shallow {
     let lo = 1e9; for (const [T, k] of at) lo = Math.min(lo, T.b[k] + T.h[k]); const low = at.filter(([T, k]) => T.b[k] + T.h[k] < lo + 0.6), d = m3 / (low.length * C * C); for (const [T, k] of low) { T.h[k] += d; T.wet = 1; T.dry = 0; }
     return true;
   }
+  // the river at its channel: water let in as fast as rate (m/s) till it stands at the head, and taken off again, slower, when it stands over it
+  hold(dt) {
+    for (const H of this.heads) {
+      let T = H.T; if (!T || T.dead) { const i = Math.round(H.x / C), j = Math.round(H.z / C), cx = Math.floor(i / N), cz = Math.floor(j / N); T = this.tile(cx, cz); if (!T) { if (!(H.over > 0.03)) continue; T = this.tile(cx, cz, 1); if (!T) continue; } H.T = T; H.k = (j - cz * N + 1) * M + i - cx * N + 1; }
+      const k = H.k, up = H.level - T.b[k] - T.h[k];
+      if (up > 0) { const d = Math.min(up, H.rate * dt); T.h[k] += d; T.hu[k] += d * H.u; T.hv[k] += d * H.v; if (T.h[k] > DRY) { T.wet = 1; T.dry = 0; } }
+      else if (T.h[k] > 0 && this.free <= 0) { // (not a dam's wave on its way through: free, how long that is still about)
+        const d = Math.min(T.h[k], -up * 0.25 * dt), q = 1 - d / T.h[k]; T.h[k] -= d; T.hu[k] *= q; T.hv[k] *= q; }
+    }
+  }
+  // a square given up, whatever is on it (left far behind)
+  forget(T) { if (T.vol > 0) this.out(...this.mid(T), T.vol + T.flux[0] * C * C); T.flux[0] = 0; T.vol = 0; T.h.fill(0); T.hu.fill(0); T.hv.fill(0); T.wet = 0; T.dry = 99; }
   update(dt) {
-    this.t += dt; if (!this.list.length && !this.sources.length) return false;
-    this.acc = Math.min(this.acc + dt, 0.6); // (a long frame loses time here, not water)
+    this.t += dt; if (!this.list.length && !this.sources.length && !this.heads.length) return false;
+    this.made = 0; this.free = Math.max(0, this.free - dt); this.acc = Math.min(this.acc + dt, 0.6); // (a long frame loses time here, not water)
     // (the step by the deepest and fastest water there is)
-    while (this.acc > 1e-3) { const s = Math.min(this.acc, 0.16, 0.42 * C / Math.max(3, this.vmax * 1.1)); this.step(s); this.acc -= s; }
-    return true;
+    // (and no shorter: what is left over waits for the next frame, so a flood that stands for an hour is not worked sixty times a second)
+    let did = false; for (;;) { const s = Math.min(0.07, 0.42 * C / Math.max(3, this.vmax * 1.1)); if (this.acc < s - 1e-6) break; this.step(s); this.acc -= s; did = true; }
+    return did;
   }
   step(dt) {
     for (const S of this.sources) { const s = Math.min(dt, S.t); this.drop(S.x, S.z, S.r, S.rate * s); S.t -= s; } if (this.sources.length) this.sources = this.sources.filter((S) => S.t > 1e-4);
-    const L = this.list, sed = this.sed, f = dt / C; let vm = 0;
+    if (this.heads.length) this.hold(dt);
+    const L = this.list, sed = this.sed, wash = this.wash, f = dt / C; let vm = 0;
     // the row beyond each edge: the neighbour's, or a wall till there is one
     for (const T of L) this.ghosts(T);
     for (const T of L) {
@@ -75,7 +93,7 @@ export class Shallow {
           const can = sp > 1.2 ? nh * 0.005 * (sp - 1.2) * (sp - 1.2) * (sp > 4 ? 4 / sp : 1) : 0;
           if (nh <= DRY) { z[k] += m * PORO; m = 0; }
           else if (m > can) { const d = (m - can) * Math.min(1, dt * 0.35); m -= d; z[k] += d * PORO; }
-          else if (nh > 0.05) { const d = Math.max(0, Math.min((can - m) * Math.min(1, dt * 0.35) * (1 - hard[k]), (z[k] + DIG) / PORO * 0.1)); m += d; z[k] -= d * PORO; }
+          else if (nh > 0.05) { const d = Math.max(0, Math.min((can - m) * Math.min(1, dt * 0.35) * (1 - hard[k]) * wash, (z[k] + DIG) / PORO * 0.1)); m += d; z[k] -= d * PORO; }
           s[k] = m; const nb = g[k] + z[k]; b[k] = nb > w[k] ? nb : w[k];
         }
         if (nh > top[k] && nh > 0.05) top[k] = nh;
@@ -119,7 +137,7 @@ export class Shallow {
   reach(T) {
     for (let d = 0; d < 4; d++) {
       if (T.nb[d]) continue; let v = 0; for (let i = 1; i <= N; i++) { const k = d === 0 ? i * M + 1 : d === 1 ? i * M + N : d === 2 ? M + i : N * M + i; if (T.h[k] > 0.02) v += T.h[k]; }
-      if (!v) continue; const cx = T.cx + (d === 0 ? -1 : d === 1 ? 1 : 0), cz = T.cz + (d === 2 ? -1 : d === 3 ? 1 : 0); if (this.tile(cx, cz, true)) continue;
+      if (!v) continue; const cx = T.cx + (d === 0 ? -1 : d === 1 ? 1 : 0), cz = T.cz + (d === 2 ? -1 : d === 3 ? 1 : 0), O = this.tile(cx, cz, 1); if (O || O === false) continue; // (false: its turn will come; a wall till then)
       let m = 0; for (let i = 1; i <= N; i++) for (let u = 0; u < 3; u++) { const k = d === 0 ? i * M + 1 + u : d === 1 ? i * M + N - u : d === 2 ? (1 + u) * M + i : (N - u) * M + i; const q = T.h[k] * 0.5; m += q; T.h[k] -= q; T.hu[k] *= 0.5; T.hv[k] *= 0.5; T.z[k] += T.s[k] * 0.5 * PORO; T.s[k] *= 0.5; }
       const [x, z] = this.mid(T); this.out(x + (d === 0 ? -40 : d === 1 ? 40 : 0), z + (d === 2 ? -40 : d === 3 ? 40 : 0), m * C * C);
     }

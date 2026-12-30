@@ -5,7 +5,7 @@ const E = process.env, SEED = E.SEED || 9009, RIS = E.RIS.split(',').map(Number)
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); const st = document.createElement('style'); st.textContent = 'body > *:not(#c) { display: none !important; }'; document.head.appendChild(st); game.godMode = true; game.env.time = 0.5; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); });
 const hideTrees = () => page.evaluate(() => { game.chunks.pool.without = /oak|maple|poplar|sycamore|beech|birch|hemlock|pine|spruce|snag|chestnut|dogwood|rhodo|laurel|sapling|cedar|sumac/; game.chunks.pool.touch(); });

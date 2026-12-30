@@ -16,6 +16,7 @@ const R = await page.evaluate(() => {
     const sg = W.segs[Math.floor(rnd() * W.segs.length)]; if (!sg) continue;
     const t = rnd(), x = sg.ax + (sg.bx - sg.ax) * t, z = sg.az + (sg.bz - sg.az) * t, w = WG.waterAt(x, z);
     if (!w || w.level - WG.groundAt(x, z) > 1.1 || w.level - WG.groundAt(x, z) < 0.05 || (w.vel ?? 0) * (w.level - WG.groundAt(x, z)) > 0.4) continue;
+    if (Math.max(Math.abs(x), Math.abs(z)) > g.bound - 40) continue; // (the edge of the world holds you, not the bank)
     if (pts.some((p) => Math.hypot(p.x - x, p.z - z) < 120)) continue;
     const l = Math.hypot(sg.bx - sg.ax, sg.bz - sg.az) || 1;
     pts.push({ x, z, nx: -(sg.bz - sg.az) / l, nz: (sg.bx - sg.ax) / l, wa: +(sg.wa || 0).toFixed(1) });

@@ -6,7 +6,7 @@ const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit
 const page = await browser.newPage({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) }, deviceScaleFactor: +(process.env.DPR || 1) });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR ' + e.message));
-await page.goto(`${process.env.URL || 'http://localhost:5199/'}?seed=${SEED}&season=${SEASON}`);
+await page.goto(`${process.env.URL || `http://localhost:${process.env.PORT || 5199}/`}?seed=${SEED}&season=${SEASON}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.loadedFraction() > 0.9 && window.game.chunks.chunks.size > 12, null, { timeout: 90000 });
 await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42;

@@ -16,7 +16,7 @@ const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.WINTER ? 'winter' : 'summer'}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.WINTER ? 'winter' : 'summer'}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45; game.env.setWeatherTarget?.('clear'); });
   const rows = await page.evaluate(() => {

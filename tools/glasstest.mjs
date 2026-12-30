@@ -52,7 +52,7 @@ ok('cheaply', V.flick.ms < 6, `nine frames in ten under ${V.flick.ms.toFixed(1)}
 ok('nothing past their reach', V.far < V.reach * 1.05 + 20, `${V.far.toFixed(0)} m of ${V.reach.toFixed(0)}`);
 // a deer put where they point, in the clear; then the hill between
 const B = await page.evaluate(async () => {
-  const g = game, P = g.player, D = g.fauna.deer[0], o = g.camera.position, N0 = (await import('/src/world/worldgen.js')).height; let best = null;
+  const g = game, P = g.player, D = g.fauna.deer[0], o = g.camera.position, N0 = WG.height; let best = null;
   for (let i = 0; i < 64 && !best; i++) for (const d of [70, 50, 30, 20, 12]) { const a = i / 64 * 6.283, x = P.pos.x - Math.sin(a) * d, z = P.pos.z - Math.cos(a) * d, y = N0(x, z), v = o.clone().set(x, y + 0.8, z).sub(o); if (GL.clear(o, v, v.length())) { best = { a, d, x, y, z, v }; break; } }
   if (!best) { let gr = 0, tr = 0; const rs = {}; g.colliders.query(P.pos.x, P.pos.z, 20, (c) => { if (c.kind === 2) { tr++; rs[(c.r || 0).toFixed(1)] = (rs[(c.r || 0).toFixed(1)] || 0) + 1; } }); return { said: `none in the clear: ${o.y - P.pos.y} up, ground ${N0(P.pos.x, P.pos.z) - P.pos.y}, ${tr} trunks ${JSON.stringify(rs)}`, hid: 1, d: 0 }; }
   D.pos.set(best.x, best.y, best.z); D.m.position.copy(D.pos); D.m.visible = true; D.state = 'graze'; D.t = 0;
@@ -74,7 +74,7 @@ const down = (v) => v.fov === 74 && !v.dark && !v.scale;
 ok('down when you fly', C.u1 < 20 && down(C.fly), JSON.stringify(C.fly)); ok('and when you die', C.u2 < 20 && down(C.dead), JSON.stringify(C.dead));
 if (OUT) { // from a rock overlook, down its most open line, at each power as the survey runs out; then the map
   await page.evaluate(async () => {
-    const { W } = await import('/src/world/worldgen.js'), g = game, P = g.player, s = W.sites.find((q) => q.kind === 'lookout') || W.sites.find((q) => q.kind === 'overlook'); P.spawn(s.x + 4, s.z, 0); g.fixHere();
+    const W = WG.W(), g = game, P = g.player, s = W.sites.find((q) => q.kind === 'lookout') || W.sites.find((q) => q.kind === 'overlook'); P.spawn(s.x + 4, s.z, 0); g.fixHere();
     const N = g.nav, keep = N.seen.slice(), eye = P.pos.y + 12; let by = 0, bn = 0; GL.i = 1;
     for (let i = 0; i < 16; i++) { P.yaw = i * 0.393; N.seen.fill(0); GL.ox = undefined; GL.done?.fill(0); let n = 0; for (let j = 0; j < 20; j++) n += GL.survey(1 / 30, eye); if (n > bn) { bn = n; by = P.yaw; } }
     N.seen.set(keep); GL.ox = undefined; P.yaw = by; P.pitch = -0.03; H.raised = true;

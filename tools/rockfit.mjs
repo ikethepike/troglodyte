@@ -7,7 +7,7 @@ const SEED = process.env.SEED || 9009, SPOTS = +(process.env.SPOTS || 4), TREES 
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; });
 const all = [];

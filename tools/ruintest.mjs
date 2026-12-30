@@ -4,7 +4,7 @@
 import { launch } from './_launch.mjs';
 const SEED = process.env.SEED || 3, browser = await launch(), page = await browser.newPage({ viewport: { width: 480, height: 270 } }), logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 4).join('\n')));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 12, null, { timeout: 180000 });
 const PARTS = (process.env.PART || 'walk,car,vines,grow,rest').split(',');
 console.log('seed ' + SEED + ' ready');

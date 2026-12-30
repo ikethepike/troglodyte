@@ -191,6 +191,8 @@ export const NOTES = {
   beaver: 'Never drink below beavers. Still water, and they foul it.',
   river: 'Big-river water has been past every farm upstream. Boil it.',
   flood: 'In a flood, all water is bad water.',
+  highwater: 'A river in flood does not stay in its bed. It takes the whole bottom, foot of the hill to foot of the hill, meadow, road and dooryard. Go up, not along: ten metres of hill is worth a kilometre of running.',
+  driftlog: 'High water is full of timber. On your feet in it a log will break you; swimming down with it, an arm over one will carry you till the river slackens.',
   strainer: 'A tree down across the current is a strainer: the water goes through its branches and you do not. They lie on the outsides of bends, where the bank is cut from under the roots, and you hear the water hiss through them. Keep to the inside. If one has you, do not wait: spend what wind you have going up over the top.',
   numb: 'Fingers go before the rest of you. Stiff, they drop matches and slip knots; numb, they will not hold a limb. Wet and wind do it soonest. Gloves keep it off if they are dry, and a fire brings the feeling back; without one, get out of the wind, or crouch with your hands empty and tuck them under your arms.',
   current: 'Water deeper than your knees and faster than a walk will take your feet. Cross where it spreads wide and shallow over gravel: at a riffle, at a ford.',

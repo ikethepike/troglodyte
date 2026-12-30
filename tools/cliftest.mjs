@@ -1,7 +1,7 @@
 // tools/cliftest.mjs — no way up a rock face. Finds the steepest faces in a world (ground rising more than
 // ~50° over several metres), stands at the foot of each, and tries every way up a player would: walking
 // straight at it, strafing along it, zigzagging, and jumping at it over and over. Reports the height each
-// gained. PORT=5199 SEED=4242 node tools/cliftest.mjs
+// gained, on ground of about 50° and over: the scramble beside a face, that leads round it, is fair. PORT=5199 SEED=4242 node tools/cliftest.mjs
 import { launch } from './_launch.mjs';
 const browser = await launch(), page = await browser.newPage();
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
@@ -32,17 +32,18 @@ const R = await page.evaluate(() => {
   for (const F of faces) {
     const row = { at: `${F.x.toFixed(0)},${F.z.toFixed(0)}`, rise: +(F.top - F.foot).toFixed(1) };
     for (const [name, keys] of Object.entries(tries)) {
-      P.spawn(F.x, F.z, Math.atan2(-F.ux, -F.uz)); P.onGround = true; const y0 = P.pos.y; let gain = 0, stood = 0, on = 0;
+      P.spawn(F.x, F.z, Math.atan2(-F.ux, -F.uz)); P.onGround = true; const y0 = P.pos.y; let gain = 0, stood = 0, on = 0, held = y0, best = 0;
       for (let i = 0; i < 360; i++) {
         P.stats.health = 100; P.stats.stamina = 100; P.stats.energy = 90;
         inp.down.clear(); inp.hit.clear(); for (const k of keys(i)) { inp.down.add(k); if (k === 'Space') inp.hit.add(k); }
         P.update(1 / 60, inp); inp.hit.clear();
-        if (P.onGround && !P.slide) gain = Math.max(gain, P.pos.y - y0); // (standing there: a moment on it before sliding off is not a way up)
+        if (P.onGround && !P.slide) { if (P.groundSlope > 1.15) gain += P.pos.y - held; held = P.pos.y; } else if (P.slide) { gain = Math.max(0, gain + Math.min(0, P.pos.y - held)); held = P.pos.y; } // (what a slide takes back is not gained)
+        best = Math.max(best, gain);
         // the steepest ground you stood on for a third of a second together
         const fall = () => { const e = 0.45, x = P.pos.x, z = P.pos.z, hx = (gA(x + e, z) - gA(x - e, z)) / (2 * e), hz = (gA(x, z + e) - gA(x, z - e)) / (2 * e), l = Math.hypot(hx, hz) || 1; return gA(x, z) - gA(x - hx / l * 1.6, z - hz / l * 1.6); };
         if (P.onGround && !P.slide && P.groundSlope > 1.25 && fall() > 1.5) { /* (on it, the ground falling away under you: not at its foot) */ if ((on += 1 / 60) > 0.33) stood = Math.max(stood, P.groundSlope); } else on = 0;
       }
-      row[name] = +gain.toFixed(1); row.stood = Math.max(row.stood || 0, +stood.toFixed(2));
+      row[name] = +best.toFixed(1); row.stood = Math.max(row.stood || 0, +stood.toFixed(2));
     }
     inp.down.clear();
     out.push(row);

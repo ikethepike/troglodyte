@@ -3,7 +3,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${process.env.SEED || 4242}&season=summer`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; game.player.yaw = +(new URLSearchParams(location.search).get('yaw') || 0.8); });
 await page.evaluate((y) => { game.player.yaw = y; }, +(process.env.YAW || 0.8));

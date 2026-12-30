@@ -7,7 +7,7 @@ const browser = await launch();
 for (const seed of seeds) {
   const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-  await page.goto(`http://localhost:5199/?seed=${seed}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${seed}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; });
   const sites = await page.evaluate(() => WG.W().sites.filter((s) => ['homestead', 'shack', 'mill', 'town', 'ghosttown', 'camp', 'lookout', 'still', 'start', 'beaver', 'quarry'].includes(s.kind)).map((s) => ({ kind: s.kind, x: s.x, z: s.z })));

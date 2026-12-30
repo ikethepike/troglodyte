@@ -1,7 +1,7 @@
 import { launch } from './_launch.mjs';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
-await page.goto(`http://localhost:5199/?seed=4242&season=summer`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=4242&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 for (const [label, wind] of [['calm', 0.0], ['breeze', 0.4], ['gale', 1.1]]) {
   await page.evaluate((w) => { if (game.state !== 'playing') { game.newGame(); game.ui.hide(); } game.env.nextWeather = 999; Object.assign(game.env.target, { wind: w, rain: 0, storm: 0, cloud: 0.2, fog: 0 }); Object.assign(game.env.weather, game.env.target); game.player.pitch = 0.35; game.post.uniforms.uBoil && (game.post.uniforms.uBoil.value = 0); }, wind);

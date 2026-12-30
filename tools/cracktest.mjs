@@ -29,7 +29,8 @@ ok(r.n > 0, `${r.n} hollows round you have cracked open in the soaked ground`);
 ok(r.bare > 0.5, `raw soil shows in the crack (${r.bare.toFixed(2)})`);
 ok(before - after > -0.05, `the head has parted (${(before - after).toFixed(2)} m let down at the crack line)`);
 ok(r.cnt > 0 && r.worst < 0.35, `the drawn ground agrees with the ground you stand on over the crack (worst ${r.worst.toFixed(2)} m over ${r.cnt})`);
-if (OUT) { await page.evaluate((S) => { const P = game.player, u = S.Ls * 0.45; P.spawn(S.x + S.ux * u, S.z + S.uz * u, Math.atan2(S.ux, S.uz)); P.pitch = 0.25; }, S); await page.waitForTimeout(2500); await page.screenshot({ path: `${OUT}/cracks.png` }); }
+await page.waitForFunction(() => game.notes.has('slidesign'), null, { timeout: 45000 }).catch(() => {}); // (said on the game's clock, slow on a loaded machine)
 ok(await page.evaluate(() => game.notes.has('slidesign')), 'walking under it, you are told, and it goes in your notes');
+if (OUT) { await page.evaluate((S) => { const P = game.player, u = S.Ls * 0.45; P.spawn(S.x + S.ux * u, S.z + S.uz * u, Math.atan2(S.ux, S.uz)); P.pitch = 0.25; }, S); await page.waitForTimeout(2500); await page.screenshot({ path: `${OUT}/cracks.png` }); }
 ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
 await browser.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
