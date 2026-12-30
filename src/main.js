@@ -56,6 +56,7 @@ import { Beavers } from './game/beavers.js';
 import { Creek } from './game/creek.js';
 import { Runoff } from './game/runoff.js';
 import { Loose } from './game/loose.js';
+import { Freshet } from './game/freshet.js';
 import { Jams } from './game/jams.js';
 import { Strainers } from './game/strainers.js';
 import { handsWant, stepNumb, fumble, CLUMSY, DEAD } from './game/numb.js';
@@ -193,6 +194,7 @@ class Game {
     this.fire = new Wildfire(this);
     this.beavers = new Beavers(this); // the dams they raise, leave and lose (game/beavers.js)
     this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
+    this.freshet = new Freshet(this); // a river over its banks, the crest coming down, the timber in it (game/freshet.js)
     this.loose = new Loose(this); // water let go by a dam or a jam, on the ground (game/loose.js)
     this.strainers = new Strainers(this); // trees down across the current (game/strainers.js)
     this.jams = new Jams(this); // drift at the bridges, beds shifted, the company's dam (game/jams.js)
@@ -1337,6 +1339,7 @@ class Game {
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
         if ((woke = this.blowdown.update(dt))) break;
         if ((woke = this.beavers.update(dt) || this.jams.update(dt))) break;
+        if ((woke = this.freshet.sleepTick())) break; // (the river, come up to where you lie)
         this.hunters.update(dt);
         if ((woke = this.train.update(dt))) break;
       }
@@ -1426,14 +1429,15 @@ class Game {
     }
   }
   // A flash flood is the runoff model's own: when the headwater reservoir climbs fast under a hard rain and you
-  // are down by a small creek in a hollow, you hear it coming (not before it is so)
+  // are down by a small creek in a hollow, you hear it coming (not before it is so). In ten seconds of a hard front a
+  // creek's flash comes up 0.025 to 0.05, in steady rain 0.015 at most
   watchFlood() {
     const F = W.flood, P = this.player.pos, D = this.dir;
     // (the creek nearest you: under a burn it answers sooner, and harder)
     const r = WG.riverRaw(P.x, P.z), Q = r.d < 60 ? this.runoff.at(r.ri, r.i) : { fast: F.fast, b: 0, ash: 0 }, fast = Q.fast;
     const rise = D.lastRi === r.ri ? fast - (D.lastFast ?? fast) : 0; D.lastFast = fast; D.lastRi = r.ri;
-    if (rise > 0.08 && fast > 0.45 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
-      D.floodT = this.time; this.audio.roar(); this.moment('flood');
+    if (rise > 0.022 && fast > 0.33 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
+      D.floodT = this.time; this.audio.roar(); this.moment('flood'); if (r.d < 60) this.freshet.send(r.ri, r.i, clamp(0.3 + rise * 10, 0.5, 1)); // (and the crest of it, on its way down to you)
       const black = Q.b > 0.3 && Q.ash > 0.2;
       this.toast(black ? 'A roar comes down off the burn, and the creek is rising black with ash. Get up out of the bottom!' : 'A roar comes down the hollow, and the creek is rising brown. Get up out of the bottom!', true);
       this.tell(black ? 'the creek came down off the burn in a black flood.' : 'the creek came down the hollow in a brown flood.', 'flood');
@@ -1463,7 +1467,7 @@ class Game {
         { // (a pulse let go some 400 m up the creek you are by, and on its way down it: game/hydrology.js)
           const r = WG.riverRaw(P.pos.x, P.pos.z); if (r.d > 200) break;
           const R = W.rivers[r.ri]; let i = r.i; for (let L = 0; i > 0 && L < 400; i--) L += Math.hypot(R[i].x - R[i - 1].x, R[i].z - R[i - 1].z);
-          this.runoff.pour(r.ri, i, 900 * Math.max(1, R[r.i].w * R[r.i].w));
+          this.runoff.pour(r.ri, i, 900 * Math.max(1, R[r.i].w * R[r.i].w)); this.freshet.send(r.ri, r.i, 1);
         }
         this.audio.roar();
         this.toast('A roar comes down the hollow. FLASH FLOOD — get to high ground!', true);
@@ -1785,7 +1789,7 @@ class Game {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
-    this.fire.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
+    this.fire.update(dt); this.runoff.update(dt); this.freshet.update(dt); this.loose.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
@@ -1851,7 +1855,7 @@ class Game {
       rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
       riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
-      sieve: this.strainers.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
+      sieve: this.strainers.sound, bore: this.freshet.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
       hush: this.eco.hush, season: this.season, hour: this.env.time * 24, temp: this.inCave ? 12 : this.env.tempAt(P.pos.y), underground: this.env.underground,
       water: this.nearRiver(P.pos.x, P.pos.z), still: this.stillWaterDist(P.pos.x, P.pos.z), canopy: forestDensity(P.pos.x, P.pos.z),
     };

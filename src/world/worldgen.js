@@ -200,7 +200,7 @@ export function initWorld(data) {
   // How each reach answers a flood: stage rise = fast·kf + slow·ks − drought·kd. Headwaters answer
   // the flash, big rivers the slow wave. Near its mouth a stream's water stands at the stage of what
   // it runs into (backwater): a lake's, or the bigger river's. Shared by the drawn water and waterAt().
-  for (const r of W.rivers) for (const p of r) { const re = p.resp ?? 0.5; p.kf = (1 - re) * 1.8; p.ks = re * 3; p.kd = (1 - re) * 0.14; }
+  for (const r of W.rivers) for (const p of r) { const re = p.resp ?? 0.5; p.kf = (1 - re) * 1.8; p.ks = re * 3; p.kd = (1 - re) * 0.14; p.hf = p.hs = 0; }
   // Water can't stand higher than the ground at the edge of its reach: past that it would
   // spread, and both the drawn sheet and waterAt() stop at the reach, so a higher stage would be a
   // ribbon or shelf of water standing in the air. In a narrow hollow the extra flow goes into speed,
@@ -232,7 +232,12 @@ export function initWorld(data) {
     for (let i = r.length - 2; i >= 0; i--) held[i] = Math.min(held[i], held[i + 1] + 0.0014 * (al[i + 1] - al[i]));
     for (let i = 0; i < r.length; i++) {
       const p = r[i], R = p.kf * 1.4 + p.ks * 1.2, m = held[i];
-      if (R > m) { const s = m / R; p.kf *= s; p.ks *= s; }
+      if (R > m) {
+        // (what is held back is not lost: near you it goes out over the land, hf and hs of it to the flash and the swell: game/freshet.js.
+        // Less of it on a rill, and where a steep bed takes it off in speed)
+        const s = m / R, o = (1 - s) * (0.45 + 0.5 * smoothstep(0.6, 7, p.w)) * (1 - 0.5 * smoothstep(0.05, 0.2, p.steep || 0)) * (p.pool ? 0 : 1);
+        p.hf = p.kf * o; p.hs = p.ks * o; p.kf *= s; p.ks *= s;
+      }
     }
   }
   W.mouths = []; // (where each stream runs into another, and how far up the backwater reaches: game/runoff.js)
@@ -240,14 +245,14 @@ export function initWorld(data) {
     const e = r[r.length - 1];
     let rk = null, rl = 0, to = null;
     const lid = lakeAt(e.x, e.z);
-    if (lid >= 0) { rk = [0, 0.8, 0]; rl = W.lakes[lid].level; }
+    if (lid >= 0) { rk = [0, 0.8, 0, 0, 0]; rl = W.lakes[lid].level; }
     else {
       let best = 1e9;
       for (const sg of segHash.get(Math.floor(e.x / SH) * 100003 + Math.floor(e.z / SH)) || []) {
         if (sg.ri === ri) continue;
         const vx = sg.bx - sg.ax, vz = sg.bz - sg.az, L2 = vx * vx + vz * vz || 1, t = clamp(((e.x - sg.ax) * vx + (e.z - sg.az) * vz) / L2, 0, 1);
         const d = Math.hypot(e.x - sg.ax - vx * t, e.z - sg.az - vz * t) - lerp(sg.wa, sg.wb, t);
-        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd]; rl = lerp(sg.la, sg.lb, t); to = [sg.ri, sg.i]; }
+        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd, q.hf, q.hs]; rl = lerp(sg.la, sg.lb, t); to = [sg.ri, sg.i]; }
       }
     }
     if (!rk) return;
@@ -255,7 +260,7 @@ export function initWorld(data) {
     for (let i = r.length - 1; i >= 0; i--) {
       const p = r[i], bw = 1 - smoothstep(0.2, 1.5, p.lvl - rl);
       if (bw <= 0) break;
-      p.kf = lerp(p.kf, rk[0], bw); p.ks = lerp(p.ks, rk[1], bw); p.kd = lerp(p.kd, rk[2], bw);
+      p.kf = lerp(p.kf, rk[0], bw); p.ks = lerp(p.ks, rk[1], bw); p.kd = lerp(p.kd, rk[2], bw); p.hf = lerp(p.hf, rk[3], bw); p.hs = lerp(p.hs, rk[4], bw);
       back.push([i, bw]);
     }
     if (to && back.length) W.mouths.push({ ri, to, bw: back });

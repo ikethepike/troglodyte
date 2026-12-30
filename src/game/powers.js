@@ -14,7 +14,7 @@
 // environment.js, slides.js, the flood stage in W.flood), and they do the rest as they would anyway: the
 // fire runs by the fuel, the wind and the slope, the slide dams the creek it comes down on.
 import * as THREE from 'three';
-import { W, groundAt, waterAt, cellIndex, GRID, CELL, HALF } from '../world/worldgen.js';
+import { W, groundAt, riverRaw, waterAt, cellIndex, GRID, CELL, HALF } from '../world/worldgen.js';
 import { slideDist } from '../world/slides.js';
 import { clamp } from '../util/noise.js';
 
@@ -338,8 +338,9 @@ export class Powers {
   flood(dir) {
     const F = W.flood, env = this.game.env;
     const st = (F.fast || 0) * 0.5 + (F.slow || 0);
-    if (dir > 0) { this.floodTo = { fast: clamp((F.fast || 0) + 0.45, 0, 1.4), slow: clamp(st + 0.35, 0, 1.2), t: 10 }; env.rainAccum = Math.max(env.rainAccum, 3.5); this.game.toast(st > 0.7 ? 'The rivers come up brown and roaring, over their banks.' : 'The creeks rise, and run brown and loud.'); }
-    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); this.game.runoff.hydro.calm(); this.game.toast('The water drops back into its channels.'); }
+    if (dir > 0) { const M = this.mark; if (M) { const r = riverRaw(M.x, M.z); if (r.d < 150) this.game.freshet.send(r.ri, r.i, 0.8); }
+      this.floodTo = { fast: clamp((F.fast || 0) + 0.45, 0, 1.4), slow: clamp(st + 0.35, 0, 1.2), t: 10 }; env.rainAccum = Math.max(env.rainAccum, 3.5); this.game.toast(st > 0.7 ? 'The rivers come up brown and roaring, over their banks.' : 'The creeks rise, and run brown and loud.'); }
+    else { this.floodTo = { fast: 0, slow: Math.max(0, (F.slow || 0) - 0.5), t: 10 }; env.rainAccum = Math.min(env.rainAccum, 0.5); this.game.runoff.hydro.calm(); this.game.freshet.fronts = []; this.game.toast('The water drops back into its channels.'); }
   }
   // (each frame: environment.js has had its turn; ease the stage toward where it was sent)
   tickFlood(dt) {

@@ -301,9 +301,11 @@ export class Audio {
       }
     }
     // running water
-    const near = Math.max(0, 1 - s.riverDist / 40), flood = s.flood || 0;
-    this.set(this.riverG.gain, near * near * (0.08 + flood * 0.1), k);
-    this.set(this.riverMid.gain, near * near * (0.04 + flood * 0.04), k);
+    const flood = s.flood || 0, near = Math.max(0, 1 - s.riverDist / 40), bore = under ? 0 : s.bore || 0, far = under ? 0 : Math.max(0, 1 - s.riverDist / (40 + flood * 110)); // (a river in flood is heard over the next rise; bore: a crest coming down on you)
+    this.set(this.riverG.gain, near * near * 0.08 + far * far * flood * 0.13 + bore * bore * 0.5, k);
+    this.set(this.riverMid.gain, near * near * 0.04 + far * far * flood * 0.05 + bore * bore * bore * 0.22, k);
+    // stones the size of a stove going along the bed: you feel it in your feet
+    if (flood > 0.6 && far > 0.4 || bore > 0.3) { this.knockT = (this.knockT || 0) - dt; if (this.knockT < 0) { this.knockT = rnd(0.25, 2.2) / (0.4 + flood + bore); this.burst(0.35, rnd(50, 95), 1.2, 0.3 * Math.max(far * far * flood * 0.7, bore), 'lowpass', this.out(1, rnd(-0.6, 0.6), 0.2), this.brown, 0, 0.004); } }
     this.set(this.sieveG.gain, under ? 0 : (s.sieve || 0) * 0.075, k);
     if (near > 0.25 && !under) {
       // the babble: bubbles bursting where the water runs over stones
