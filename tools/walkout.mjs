@@ -38,7 +38,10 @@ for (const seed of seeds) {
         if (d < 25) { B.end = 'reached the flag stop'; break; }
         if (P.dead || g.state === 'dead') { B.end = 'died: ' + (B.cause || P.lastCause || '?'); break; }
         if (B.t > MAXMIN * 60) { B.end = `still walking after ${MAXMIN} min, ${(d / 1000).toFixed(1)} km short`; break; }
-        if ((B.chk = (B.chk || 0) - dt) <= 0) { B.chk = 2; const mv = Math.hypot(P.pos.x - B.lx, P.pos.z - B.lz); B.lx = P.pos.x; B.lz = P.pos.z; if (mv < 1.2) { B.turn = (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 0.8); B.turnT = 3 + Math.random() * 3; } }
+        if ((B.chk = (B.chk || 0) - dt) <= 0) { B.chk = 2; const mv = Math.hypot(P.pos.x - B.lx, P.pos.z - B.lz); B.lx = P.pos.x; B.lz = P.pos.z; 
+          // (still in the same few metres of laurel: turn farther each time, till it goes back the way it came and round)
+          if (B.jam && Math.hypot(P.pos.x - B.jam.x, P.pos.z - B.jam.z) > 25) B.jam = null;
+          if (mv < 1.2 && !B.camp) { B.jam ||= { x: P.pos.x, z: P.pos.z, n: 0 }; const n = B.jam.n++; B.turn = (Math.random() < 0.5 ? -1 : 1) * Math.min(Math.PI, 0.8 + Math.random() * 0.8 + n * 0.3); B.turnT = 3 + Math.random() * 3 + Math.min(8, n); } }
         if ((B.turnT = (B.turnT || 0) - dt) <= 0) B.turn = 0;
         P.yaw = Math.atan2(-dx, -dz) + B.turn;
         // the body, as a player would see to it: drink when water is near (a short way off the line), pick up what
