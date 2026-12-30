@@ -140,6 +140,8 @@ export class FireTouch {
   // ---------------------------------------------------------------- poles, and what you have put up yourself
   things() {
     const g = this.game, F = g.fire, again = (x, z) => this.again.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.3), over = (x, z) => (F.state[cellIndex(x, z)] === 1 && F.burntAt(x, z)) || again(x, z), at = (x, z) => F.burning.get(cellIndex(x, z)), once = (o) => { if (this.busy.has(o)) return false; this.busy.add(o); return true; };
+    // (what is set down on a floor is over the heads of the flames on the ground, till they are as high as it is or the boards by it are burning)
+    const hot = g.houseFire.hot, got = (o) => (over(o.x, o.z) && (again(o.x, o.z) || (o.y ?? -1e9) - groundAt(o.x, o.z) < Math.max(1, at(o.x, o.z)?.flame || 0))) || (o.y != null && hot.some((h) => Math.hypot(h.p.x - o.x, h.p.y - o.y, h.p.z - o.z) < 1.1));
     for (const p of g.poles?.list || []) {
       if (p.wood <= 0 || p.burned || !over(p.x, p.z) || this.busy.has(p)) continue;
       const top = at(p.x, p.z)?.top || 0; if (!again(p.x, p.z) && (top < 0.7 || clearOf(p.x, p.z) > 0.25 + top * 0.3)) { p.burned = !p.down; continue; } // (a low fire goes by it, and only blacks it)
@@ -147,10 +149,10 @@ export class FireTouch {
       if (D) { const L = p.h * 0.5; this.light({ key: p, x: p.x + D.fx * L, y: groundAt(p.x + D.fx * L, p.z + D.fz * L), z: p.z + D.fz * L, h: 1.2, w: p.h * 0.3, n: 6, life: 200, kW: 300, done: () => { p.wood = 0; if (p.mesh) p.mesh.visible = false; g.poles.unstring(p); } }); }
       else this.light({ key: p, x: p.x, y: p.y, z: p.z, h: 2.4, w: 0.3, n: 3, life: 90 + clearOf(p.z, p.x) * 90, kW: 150, done: () => { p.burned = true; const w = g.windVec, l = Math.hypot(w.x, w.z) || 1; g.poles.burnt?.(p, w.x / l, w.z / l); } });
     }
-    for (const L of [...(g.leanBuilt || [])]) if (over(L.x, L.z) && once(L)) { this.say(L, 'The fire has your lean-to.'); this.light({ key: L, x: L.x, y: L.y, z: L.z, h: 3, w: 1.2, n: 6, life: 45, kW: 900, done: () => g.dropLeanTo(L) }); }
-    for (const p of [...g.work.piles]) if (over(p.x, p.z) && once(p)) { this.say(p, 'Your woodpile has caught.'); this.light({ key: p, x: p.x, y: p.y, z: p.z, h: 1.4, w: 0.6, n: 4, life: 60 + p.n * 14, kW: 60 + p.n * 8, done: () => { const i = g.work.piles.indexOf(p); if (i < 0) return; g.interactables.remove(p.io); p.mesh.visible = false; g.work.piles.splice(i, 1); } }); }
-    for (const r of [...g.forage.racks]) if (over(r.x, r.z) && once(r)) this.light({ key: r, x: r.x, y: r.y, z: r.z, h: 1.6, w: 0.6, n: 3, life: 25, kW: 60, done: () => { if (g.forage.racks.includes(r)) g.forage.removeRack(r); } });
-    for (const s of [...g.snares]) if (over(s.x, s.z)) { g.snares.splice(g.snares.indexOf(s), 1); s.mesh && g.scene.remove(s.mesh); g.interactables.query(s.x, s.z, 1.5, (o) => { if (o.snare === s) this.took = o; }); if (this.took) { g.interactables.remove(this.took); this.took = null; } }
+    for (const L of [...(g.leanBuilt || [])]) if (got(L) && once(L)) { this.say(L, 'The fire has your lean-to.'); this.light({ key: L, x: L.x, y: L.y, z: L.z, h: 3, w: 1.2, n: 6, life: 45, kW: 900, done: () => g.dropLeanTo(L) }); }
+    for (const p of [...g.work.piles]) if (got(p) && once(p)) { this.say(p, 'Your woodpile has caught.'); this.light({ key: p, x: p.x, y: p.y, z: p.z, h: 1.4, w: 0.6, n: 4, life: 60 + p.n * 14, kW: 60 + p.n * 8, done: () => { const i = g.work.piles.indexOf(p); if (i < 0) return; g.interactables.remove(p.io); p.mesh.visible = false; g.work.piles.splice(i, 1); } }); }
+    for (const r of [...g.forage.racks]) if (got(r) && once(r)) this.light({ key: r, x: r.x, y: r.y, z: r.z, h: 1.6, w: 0.6, n: 3, life: 25, kW: 60, done: () => { if (g.forage.racks.includes(r)) g.forage.removeRack(r); } });
+    for (const s of [...g.snares]) if (got(s)) { g.snares.splice(g.snares.indexOf(s), 1); s.mesh && g.scene.remove(s.mesh); g.interactables.query(s.x, s.z, 1.5, (o) => { if (o.snare === s) this.took = o; }); if (this.took) { g.interactables.remove(this.took); this.took = null; } }
     // trees that were down before it came
     for (const [, L] of g.aftermath.live) { const m = L.mesh, c = m?.instanceColor; if (!c || L.charred || F.state[cellIndex(L.ev.x, L.ev.z)] !== 1 || !over(L.ev.x, L.ev.z)) continue; L.charred = true; const e = L.ev, r = 5; if (m.instanceMatrix) { m.instanceMatrix.array[15] = 1.9; m.instanceMatrix.needsUpdate = true; } this.light({ x: e.x + e.fx * r, y: groundAt(e.x + e.fx * r, e.z + e.fz * r), z: e.z + e.fz * r, h: 1.6, w: 3, n: 6, life: 80, kW: 400 }); }
     this.again = [];

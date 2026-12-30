@@ -1092,7 +1092,7 @@ Rothermel's rate-of-spread model, the standard US one, with its published fuel c
   - **Trees:** bark black as high as the flames stood, leaves scorched. Most hardwoods live through a fire in the leaves; an evergreen over a hot one goes up like a torch, and so does nearly everything in a crown run. How hard each cell burned is kept in the save, so it looks the same when you come back.
   - **Buildings, bridges, trestles, fire towers, rail fences:** every wooden member takes the heat that reaches it, by how near and how high the flames are, how weathered and how wet it is, and catches when it has had enough. From there `housefire.js` has it. The yards of places left empty stand in dead weeds, which carry the fire up to the sills. Embers off tall flames come down on roofs and decks well ahead of the front, and a burning house lights the next one and the woods round it.
   - **Line poles** burn through at the foot in a hot fire and go over with their wires. A **lean-to, woodpile, drying rack or snare** in its way is lost.
-  - `tools/firetouchtest.mjs` checks all of this, and the heat.
+  - `tools/firetouchtest.mjs`, `tools/fireaftertest.mjs` checks all of this, and the heat.
 - **Heat** is in kW/m², summed at your chest from every fire there is: campfires, their coals (some minutes after the flame), the front, burning buildings, bushes and trees. Noon sun is about 1. It warms you, dries your clothes, thaws your hands and helps you sleep, going as its logarithm: a campfire is best at a metre or two, a burning house is felt 25 m off. Past 2.5 it burns you, a little more if you are wet. Indoors, walls keep out most of what is outside.
 - **A summer on, the scar is green:** grass, fireweed and sprouts under the grey dead timber, brighter than the woods round it and seen as such from the far ridge. It is the best browse there is, so the deer shift onto it (`ecology.js` scars), and it will carry a fire again: a fast, light grass fire, not the litter fire that made it.
 
@@ -1214,7 +1214,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `slideview.mjs`: photographs the world's landslides from the head of the chute, from the toe, from below in the woods and from across the hollow (`BARE=1` hides the trees, to see the ground)
 - `firetest.mjs`: a wildfire on a dry, windy fall day, run by the game's clock: how far it gets down the wind and against it, what it leaves black, that it keeps to what will burn, and the same spark in a hard rain (`OUT=dir` photographs it)
 - `rotest.mjs`: the spread model alone against published rates (no browser)
-- `firetouchtest.mjs`: what fire does to brush, trees, houses, bridges, fire towers, fences, poles and your own things, and what heat you get from it
+- `firetouchtest.mjs`, `fireaftertest.mjs`: what fire does to brush, trees, houses, bridges, fire towers, fences, poles and your own things, and what heat you get from it
 - `firelook.mjs`: photographs fire: `SHOT=camp|night|line|big|house|tower`
 - `firefighttest.mjs`: smoke, and putting fires out: where the smoke goes and what it does to you, one person against small and large fires, breaks, buckets (`OUT=dir` photographs it)
 - `jamtest.mjs`: what floods carry and break (`PART=bridge|dam|slide|bed`): a jam at a bridge, the company dam, a slide dam cut through with the ground drawn against the ground walked on and the drift left after, and the beds

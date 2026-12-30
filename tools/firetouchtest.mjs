@@ -25,14 +25,16 @@ const r = await page.evaluate(async () => {
   const fence = (S) => { if (S.members.length < 9 || S.members.length > 80 || S.radius < 6) return false; S.prepare(); return S.members.every((m) => m.kind === 'part' && m.mat !== 'iron' && m.mat !== 'stone' && Math.min(...m.obb.h) < 0.08 && S.toWorld(m.obb.c.clone()).y - H(S.center.x, S.center.z) < 1.6); };
   const wood = (S) => S.members.some((m) => m.mat === 'board' || m.mat === 'hewn' || m.mat === 'log');
   const pick = { house: at('homestead'), tower: at('lookout'), bridge: g.structures.list.filter((S) => S.members.length > 60 && S.radius > 12 && WG.waterNear(S.center.x, S.center.z) && S.members.every((m) => m.kind === 'part') && wood(S)), fence: g.structures.list.filter(fence) };
+  // (the wind and the dice the same each run: left as the page woke with them, the losses of a whole run went up and down together)
+  const air = e.air.at, rnd = Math.random; let blow = 0, sd = 1; e.air.at = (x, z, o = {}) => Object.assign(o, { x: Math.cos(blow) * 0.6, z: Math.sin(blow) * 0.6 }); Math.random = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (const wet of [0, 1]) for (const k in pick) {
     if (wet && k !== 'house') continue; const T = { of: 0, took: 0, s: [] }; kinds[k + (wet ? ' soaked' : '')] = T;
-    for (const S of pick[k].slice(0, 6)) {
+    const six = pick[k].slice(0, 6); for (const S of k === 'bridge' ? [...six, ...six, ...six] : six) { blow = T.of * 1.7 + 0.4; // (a bridge is lost or not by the way the wind has the fire come at it: three winds at each)
       g.houseFire.burning.clear(); clear(); if (wet) { e.dryness = 0.6; } dry(0.6); S.prepare(); for (const m of S.members) { m.burn = 0; m.heat = 0; m.wet = wet ? 0.95 : 0; } P.pos.set(S.center.x + 60, S.center.y, S.center.z); T.of++;
       const R = Math.ceil((S.radius + 14) / 8) * 8; for (let a = -R; a <= R; a += 8) for (const b of [-R, R]) { F.ignite(S.center.x + a, S.center.z + b, true); F.ignite(S.center.x + b, S.center.z + a, true); } let when = null; run(400, 0.5, (t) => { if (wet) for (const m of S.members) m.wet = 0.95; if (g.houseFire.burning.get(S)?.set.size) { when = t; return true; } }); if (when !== null) { T.took++; T.s.push(when); }
     }
   }
-  out.built = kinds; g.houseFire.burning.clear();
+  e.air.at = air; Math.random = rnd; out.built = kinds; g.houseFire.burning.clear();
   // --- poles, and your own things
   { clear(); const p = g.poles.list.find((q) => !q.down && q.wood > 0 && F.fuel(WG.cellIndex(q.x, q.z)) === 1) || g.poles.list.find((q) => F.fuel(WG.cellIndex(q.x, q.z)) > 0); if (p) { P.pos.set(p.x + 30, p.y, p.z); burnRound(p.x, p.z, 8); run(500); out.pole = { fuel: F.fuel(WG.cellIndex(p.x, p.z)), burned: p.burned, down: !!p.down }; } }
   { clear(); let q = 512 * 256 + 256; while (F.fuel(q) !== 2) q += 3; const x = -2048 + (q % 512 + 0.5) * 8, z = -2048 + ((q >> 9) + 0.5) * 8; P.pos.set(x + 20, H(x, z), z); g.buildLeanTo?.(x, z, 0); const n = g.leanBuilt?.length || 0, sh = g.shelters.length; burnRound(x, z, 8); run(700); out.lean = { n, left: g.leanBuilt?.length, sh, sh2: g.shelters.length }; }
