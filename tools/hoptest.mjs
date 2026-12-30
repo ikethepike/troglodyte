@@ -2,7 +2,7 @@
 // trees, logs, stumps, rocks and loose timbers of a few spots: running jumps, standing jumps from against it, jumps along
 // it, and hopping about on top. Counts, a frame at a time, what a hand on the keys would call a glitch:
 //   shove    you are moved more than your own speed could (a collider throwing you out)
-//   pop      the eye goes up or down more than 25 cm in a frame
+//   pop      the eye goes up or down more than 25 cm in a frame, and not with the hill you are walking on
 //   sunk     your shins are inside the drawn thing (feet more than 20 cm under a top that is over your feet's own column)
 //   killed   a jump loses nearly all its forward speed in one frame with nothing at knee height in front of you
 //   deaf     Space does nothing though you are standing still on something
@@ -61,7 +61,7 @@ const one = async (seed) => {
           log.push([f, P.pos.x - T.x, P.pos.z - T.z, P.pos.y - gA(P.pos.x, P.pos.z), P.vel.x, P.vel.y, P.vel.z, topAt(P.pos.x, P.pos.z)[0] - P.pos.y, g.surfaceInfo(P.pos.x, P.pos.z, P.pos.y).ground - P.pos.y].map((v) => +v.toFixed(2)).join(' ') + (P.onGround ? ' G' : '') + (P.slide ? ' S' : '') + (P.vault ? ' V' : '') + ' k' + (P.stuckT || 0).toFixed(1));
           if (press && was && P.vel.y < 2 && gs < 0.8 && !P.slide && !P.swimming) { if (resolveLimbs(g.colliders, P.pos.x, P.pos.z, P.pos.y, P.radius).ceil) r.limb = 1; else hit('deaf', gs); } press = 0; // (a limb over your head stops a jump)
           const mv = Math.hypot(P.pos.x - px, P.pos.z - pz); if (P.freed) r.freed = 1; else if (!sl0 && f > hz * 0.15 && mv > Math.max(sp, Math.hypot(P.vel.x, P.vel.z), 2.5) * dt + 5.5 * dt + 0.02) hit('shove', mv);
-          const E = P.pos.y + (P.stepY || 0); if (eye !== null && Math.abs(E - eye) > Math.max(0.25, Math.max(Math.abs(P.vel.y), Math.abs(vy)) * dt * 1.8 + 0.12)) hit('pop', E - eye); eye = E;
+          const E = P.pos.y + (P.stepY || 0); const most = Math.max(0.25, Math.max(Math.abs(P.vel.y), Math.abs(vy)) * dt * 1.8 + 0.12), hill = was && P.onGround ? gA(P.pos.x, P.pos.z) - gA(px, pz) : 0; if (eye !== null && Math.abs(E - eye) > most && Math.abs(E - eye - hill) > most) hit('pop', E - eye); eye = E;
           const [t, b] = topAt(P.pos.x, P.pos.z); if (t - P.pos.y > 0.2 && b < P.pos.y + 0.5) hit('sunk', t - P.pos.y);
           if (air && sp > 2 && Math.hypot(P.vel.x, P.vel.z) < sp * 0.4) { let wall = -1e9; for (let q = 0.1; q < 0.7; q += 0.1) wall = Math.max(wall, topAt(px + dx * q, pz + dz * q)[0], gA(px + dx * q, pz + dz * q)); const q = P.pos, s1 = Math.hypot(gA(q.x + e, q.z) - gA(q.x - e, q.z), gA(q.x, q.z + e) - gA(q.x, q.z - e)) / (2 * e); if (wall < P.pos.y + 0.5 && s1 < 1.1) hit('killed', sp); } // (you can't come down on a face: cliftest)
           if (P.slide && !sl0 && gs < 0.7) hit('slide', gs);

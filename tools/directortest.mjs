@@ -39,7 +39,7 @@ console.log('lured:', lured.join('; ') || 'none');
 {
   await page.evaluate(() => { const g = game, env = g.env; g.eco.lure = () => null; g.slides.soil = 0; env.nextWeather = 0; env.syn = { phase: 'fair', t: 0, dur: 2000, strength: 0.8 }; Object.assign(env.weather, { rain: 0, storm: 0 }); g.dir.quiet = 1e4; g.dir.log = []; });
   const seen = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) { // (it is one of the things it may pick, every ten seconds: give it the time to)
     await played(2.5);
     const r = await page.evaluate(() => { const P = game.player, st = P.stats; st.health = 100; st.warmth = 90; st.energy = 90; return { ph: game.env.syn.phase, rain: +game.env.weather.rain.toFixed(2), cirrus: +(game.env.cirrus ?? game.env.ahead ?? 0).toFixed(2), log: game.dir.log.map((q) => q.k) }; });
     seen.push(r.ph + (r.rain > 0.05 ? '+rain' : ''));
