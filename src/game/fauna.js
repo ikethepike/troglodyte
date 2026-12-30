@@ -317,7 +317,7 @@ export class Fauna {
         else if (D.state === 'graze' || D.state === 'travel' || D.state === 'spar') { D.state = 'alert'; D.t = 0; D.watch = M.pos; }
         else if (D.state === 'alert') { D.watch = M.pos; D.t = Math.min(D.t, 5); }
       }
-      if (g.fire.active && g.fire.nearest < 300 && (D.hc = (D.hc || 0) - dt) < 0) { D.hc = 0.5; if (g.fire.heatAt(D.pos.x, D.pos.z) > 0.5 && Math.random() < 0.3) { this.killDeer(D, 'fire'); continue; } }
+      if (g.fire.active && g.fire.nearest < 300 && (D.hc = (D.hc || 0) - dt) < 0) { D.hc = 0.5; if (g.fire.heatAt(D.pos.x, D.pos.z) > 12 && Math.random() < 0.3) { this.killDeer(D, 'fire'); continue; } }
       if (rising && D.state !== 'flee' && nearestWaterDist(D.pos.x, D.pos.z) < 16) { D.state = 'flee'; D.t = 0; D.from = null; D.up = true; }
       // they hear a running person a long way off; a quiet one gets close — and they smell you
       // from twice as far if the wind is carrying your scent to them

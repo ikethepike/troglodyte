@@ -232,7 +232,7 @@ export class Slides {
     const fin = { ...S, p: 1 };
     const E = this.ev = { S, i, fin, rec, wrecks, t: 0, T: 9 + (S.Ls + S.Ld) / 14, chunks: [], trees: [], dust: [], knocked: false, mx, mz };
     for (const c of near) { E.chunks.push(this.grab(c, fin, i)); g.chunks.refresh(c, true); this.sweep(c, E); }
-    for (let u = 0; u <= S.Ls + S.Ld; u += (S.Ls + S.Ld) / 6) { const x = S.x + S.ux * u, z = S.z + S.uz * u, s = new Smoke(g, new THREE.Vector3(x, groundAt(x, z) - 1, z), 4); s.rate = 0; E.dust.push({ s, u }); }
+    for (let u = 0; u <= S.Ls + S.Ld; u += (S.Ls + S.Ld) / 6) { const x = S.x + S.ux * u, z = S.z + S.uz * u, s = new Smoke(g, new THREE.Vector3(x, groundAt(x, z) - 1, z), 4, null); s.rate = 0; E.dust.push({ s, u }); }
     g.toast?.(d < 400 ? 'A crack like a rifle shot up the slope, then a roar. The hillside is coming down!' : 'A crack, then a roar off across the hollow: the hillside is coming down.', d < 400);
     if (wrecks.length && d < 700) { g.later?.(5, () => g.toast?.('It has come down on the old place below. The walls went over and the yard is buried to the sills.')); g.tell?.('the hill came down on an old house and buried it to the sills.', 'slide'); }
     else if (S.hits?.rail && d < 700) g.later?.(5, () => g.toast?.('It has come down across the railroad. The track is buried under it.'));

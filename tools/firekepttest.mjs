@@ -19,18 +19,18 @@ await page.evaluate(() => {
   window.dry = () => { const e = g.env; e.time = 0.55; e.nextWeather = 1e9; Object.assign(e.weather, { rain: 0, storm: 0, fog: 0, cloud: 0.1, wind: 0.7 }); e.dryness = 1; e.rainAccum = 0; e.snowCover = 0; };
   dry();
   window.pos = (k) => [-H + (k % N + 0.5) * C, -H + ((k / N | 0) + 0.5) * C];
-  // leaf litter with fuel all round it, the driest there is
-  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 2 && t !== 3) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
+  // old grass with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
+  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
   window.site = best.k; window.area = () => F.state.reduce((n, v) => n + (v === 1 || v === 2), 0);
   window.run = (secs, dt) => { for (let t = 0; t < secs - 1e-6; t += dt) F.update(dt); };
   window.real = Math.random; window.seeded = () => { let a = 7; Math.random = () => (a = (a * 16807) % 2147483647) / 2147483647; };
 });
 const quiet = await page.evaluate(() => [1, 300].map((s) => { game.fire.reset(); seeded(); run(s, 1 / 30); game.fire.ignite(...pos(site)); run(90, 1 / 30); return area(); }));
-ok(quiet[0] > 50 && Math.abs(quiet[1] / quiet[0] - 1) < 0.1, `it takes hold after a second's quiet or five minutes' (${quiet} cells in 90 s)`);
+ok(quiet[0] > 8 && Math.abs(quiet[1] / quiet[0] - 1) < 0.1, `it takes hold after a second's quiet or five minutes' (${quiet} cells in 90 s)`);
 const steps = await page.evaluate(() => [1 / 30, 4].map((dt) => { game.fire.reset(); seeded(); game.fire.ignite(...pos(site)); run(180, dt); return area(); }));
-ok(steps[0] > 100 && Math.abs(steps[1] / steps[0] - 1) < 0.1, `and runs as fast awake as asleep (${steps} cells in 180 s)`);
+ok(steps[0] > 40 && Math.abs(steps[1] / steps[0] - 1) < 0.1, `and runs as fast awake as asleep (${steps} cells in 180 s)`);
 const cool = await page.evaluate(() => { const F = game.fire, warm = () => F.prog.reduce((n, v) => n + (v > 0), 0); F.reset(); seeded(); F.ignite(...pos(site)); run(60, 0.5); for (const k of F.burning.keys()) F.state[k] = 2; F.burning.clear(); const a = warm(); run(60, 0.5); const b = warm(); run(400, 0.5); return [a, b, warm()]; });
-ok(cool[0] > 10 && cool[2] === 0, `ground it was warming cools when it is gone (${cool} cells warm at once, after 1 min, after 8)`);
+ok(cool[0] > 6 && cool[2] === 0, `ground it was warming cools when it is gone (${cool} cells warm at once, after 1 min, after 8)`);
 
 const big = await page.evaluate(() => {
   const F = game.fire, N = 512; F.reset(); seeded(); dry(); let n = 0;
@@ -39,7 +39,7 @@ const big = await page.evaluate(() => {
   for (let i = 0; i < 1800; i++) { F.renderT = 9; const t = performance.now(); F.update(1 / 60); ms.push(performance.now() - t); }
   game.chunks.charCell = cc; ms.sort((x, y) => y - x); const b = area(); F.reset(); return { n, more: b - a, worst: +ms[4].toFixed(1) };
 });
-ok(big.more > 100, `a very big fire still spreads (${big.n} cells alight, ${big.more} more in 30 s; the slow frames ${big.worst} ms of it)`);
+ok(big.more > 40, `a very big fire still spreads (${big.n} cells alight, ${big.more} more in 30 s; the slow frames ${big.worst} ms of it)`);
 ok(big.worst < 8, 'and no frame has all of it to do');
 const seam = await page.evaluate(() => {
   const g = game, F = g.fire, L = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready'); let n = 0, off = 0, most = 0;

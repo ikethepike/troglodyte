@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { groundAt, waterNear } from '../world/worldgen.js';
+import { W, groundAt, waterNear, roadDist } from '../world/worldgen.js';
 import { STANDING, FALLEN, GONE, colours, MATS as SMATS } from '../world/structure/structure.js';
 import { obbAabb, obbContainsXZ, obbCorners, obbDist, obbTouch } from '../world/structure/obb.js';
-import { makeFlame, Smoke } from '../render/fx.js';
+import { Smoke } from '../render/fx.js';
 import { G } from '../render/materials.js';
 
 // ------------------------------------------------------------------ a house on fire
@@ -23,7 +23,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
 export class HouseFire {
   constructor(game) {
-    this.game = game; this.burning = new Map(); this.rooms = new Map(); this.lights = []; this.flames = []; this.smokes = []; this.t = 0; this.cough = 0; this.speed = 1; // (tools: faster)
+    this.game = game; this.burning = new Map(); this.rooms = new Map(); this.lights = []; this.hot = []; this.smokes = []; this.t = 0; this.cough = 0; this.speed = 1; // (tools: faster)
   }
   // ---------------------------------------------------------------- where a point is: structure, room
   roomAt(x, z, y) {
@@ -51,11 +51,19 @@ export class HouseFire {
     if (!B.told && why) { B.told = true; this.onStart(S, why); }
     return true;
   }
+  // what you would call it
+  called(S) {
+    let s = null, d = 60; for (const q of W.sites) { const e = Math.hypot(q.x - S.center.x, q.z - S.center.z); if (e < d) { d = e; s = q; } }
+    if (S.members.some((m) => m.kind === 'roofing') || S.rooms?.length) return s?.kind === 'lookout' ? 'The fire tower' : 'The old house';
+    if (roadDist(S.center.x, S.center.z) < 5 && S.members.length > 6 && waterNear(S.center.x, S.center.z)) return 'The bridge';
+    return s?.kind === 'lookout' ? 'The fire tower' : s?.kind === 'beaver' ? 'The beaver dam' : 'The old timber';
+  }
   onStart(S, why) {
     const g = this.game, c = S.center, d = Math.hypot(c.x - g.player.pos.x, c.z - g.player.pos.z);
+    const what = this.called(S), an = what.toLowerCase().replace(/^the /, /^the [aeiou]/i.test(what) ? 'an ' : 'a ');
     g.moment?.('housefire');
-    if (d < 90) g.toast?.(why === 'floor' ? 'The floorboards under the fire have caught. Flame is running along them.' : why === 'spark' ? 'Sparks from the old chimney have caught in the shakes. The roof is burning.' : why === 'torch' ? 'The torch takes hold. Flame climbs the old boards.' : why === 'lightning' ? 'Lightning has struck the old house. It is burning.' : 'The fire has reached the old house. It is burning.', d < 30);
-    g.tell?.(why === 'torch' ? 'you put a torch to an old house.' : why === 'floor' ? 'a fire you built on the floor of an old house set it alight.' : why === 'wildfire' ? 'the wildfire took an old house.' : 'an old house burned.', 'fire');
+    if (d < 90) g.toast?.(why === 'floor' ? 'The floorboards under the fire have caught. Flame is running along them.' : why === 'spark' ? 'Sparks from the old chimney have caught in the shakes. The roof is burning.' : why === 'torch' ? 'The torch takes hold. Flame climbs the old boards.' : why === 'lightning' ? 'Lightning has struck ' + what.toLowerCase() + '. It is burning.' : why === 'ember' ? 'An ember has come down on dry boards. ' + what + ' is burning.' : 'The fire has reached ' + what.toLowerCase() + '. It is burning.', d < 30);
+    g.tell?.(why === 'torch' ? `you put a torch to ${an}.` : why === 'floor' ? 'a fire you built on the floor of an old house set it alight.' : why === 'wildfire' || why === 'ember' ? `the wildfire took ${an}.` : `${an} burned.`, 'fire');
   }
   // ---------------------------------------------------------------- each tick
   update(dt0) {
@@ -68,7 +76,6 @@ export class HouseFire {
     this.t += dt;
     this.campfires(dt);
     this.spread(dt);
-    if ((this.wt = (this.wt || 0) - dt) <= 0) { this.wt = 2; this.fromWildfire(); }
   }
   // asleep the hours go by in long steps: taken in short ones here, with nothing drawn. Returns a reason to wake
   sleepTick(dt0) {
@@ -180,8 +187,12 @@ export class HouseFire {
       if (B.changed) { B.changed = false; S.settle('fire'); }
       // the char comes into the colours (every second or so)
       if ((B.ct = (B.ct || 0) - dt) <= 0) { B.ct = 1.2; this.charColours(S, B); }
-      // a house afire lights the woods round it
-      if (B.set.size > 25 && (B.wt = (B.wt || 0) - dt) <= 0) { B.wt = 6; const c = S.center; g.fire?.ignite(c.x + (Math.random() - 0.5) * 14, c.z + (Math.random() - 0.5) * 14); }
+      // it lights the woods round it: what burns by the ground the leaves beside it, and embers off the roof further down the wind
+      if (B.set.size + B.down.size > 2 && (B.wt = (B.wt || 0) - dt) <= 0) {
+        B.wt = 3; const L = [...B.set, ...B.down], m = L[Math.floor(Math.random() * L.length)], p = m.rest ? _v.set(...m.rest.p) : S.toWorld(_v.copy(m.obb.c)), a = Math.random() * 6.283, y = p.y - groundAt(p.x, p.z), n = Math.min(1, L.length / 60), u = Math.hypot(wind.x, wind.z);
+        if (y < 2.5) g.fire?.ignite(p.x + Math.cos(a) * (0.5 + Math.random() * 2), p.z + Math.sin(a) * (0.5 + Math.random() * 2));
+        if (u > 0.2 && Math.random() < n * 0.25 * Math.min(1.5, u)) { const d = 6 + Math.random() * Math.random() * 45 * u, x = p.x + wind.x / u * d + (Math.random() - 0.5) * d * 0.5, z = p.z + wind.z / u * d + (Math.random() - 0.5) * d * 0.5; if (!g.fire?.ignite(x, z)) g.fire?.brands.push([x, z]); }
+      }
       if (!B.set.size && !B.down.size) { this.burning.delete(S); this.lights.splice(this.lights.indexOf(B.light), 1); S.dirty = true; if (!B.outTold && Math.hypot(S.center.x - g.player.pos.x, S.center.z - g.player.pos.z) < 120) { B.outTold = true; g.toast?.('The fire has burned itself out. The chimney stands over the ashes.'); } }
     }
   }
@@ -227,22 +238,6 @@ export class HouseFire {
     }
     S.dirty = true;
   }
-  // a wildfire's heat on the buildings it comes up to
-  fromWildfire() {
-    const g = this.game, W = g.fire; if (!W?.active) return;
-    for (const b of W.burning.values()) {
-      if (b.flame < 1.2) continue;
-      g.structures?.near(b.x, b.z, 10, (S) => {
-        S.prepare();
-        for (const m of S.members) {
-          if (m.state !== STANDING || m.burn || !(m.layer === 'outer' || m.kind === 'roofing' || m.kind === 'post' || m.kind === 'floor')) continue;
-          const p = S.toWorld(_v.copy(m.obb.c)), d = Math.hypot(p.x - b.x, p.z - b.z); if (d > 10) continue;
-          m.heat = (m.heat || 0) + 2 * b.flame / (4 + d * d) * (0.6 + m.wx * 0.6);
-          if (m.heat > 1) this.ignite(S, m, 'wildfire');
-        }
-      });
-    }
-  }
   // lightning: the tallest thing standing near where it struck
   strike(x, z) {
     let best = null, top = -1e9;
@@ -260,43 +255,44 @@ export class HouseFire {
     if (Math.random() < dt * bad * 0.01) { const roof = S.members.filter((m) => m.state === STANDING && m.kind === 'roofing' && m.mat === 'shake'); if (roof.length) this.ignite(S, roof[Math.floor(Math.random() * roof.length)], 'spark'); }
   }
   // ---------------------------------------------------------------- what it looks like
+  // hot: where each burning piece is and what it gives off (firetouch.js heat); all: the feet of its flames, nearest first
   draw(dt) {
-    const g = this.game, P = g.player.pos;
-    // the flames on the burning members nearest you (a pool)
-    const all = [];
+    const g = this.game, P = g.player.pos; this.hot.length = 0; this.all = []; if (!this.burning.size && !this.smokes.length) return;
+    const all = this.all;
     for (const [S, B] of this.burning) {
       let n = 0; _w.set(0, 0, 0);
       for (const m of B.set) {
         const o = m.obb, k = o.h[0] >= o.h[1] && o.h[0] >= o.h[2] ? 0 : o.h[1] >= o.h[2] ? 1 : 2;
         // up its length a flame every metre or so, sitting on its top face (not stood up inside it)
         const top = o.h[0] * Math.abs(o.u[0].y) + o.h[1] * Math.abs(o.u[1].y) + o.h[2] * Math.abs(o.u[2].y);
-        const nf = Math.max(1, Math.min(3, Math.round(2 * o.h[k] / 1.1)));
-        const vis = m.layer === 'outer' || m.kind === 'roofing' ? 0.15 : m.layer === 'inner' ? 0.6 : 1;
+        const nf = Math.max(1, Math.min(4, Math.round(2 * o.h[k] / 1.1))), up = Math.abs(o.u[k].y) > 0.8; // (a post burns up its side)
+        const vis = m.layer === 'outer' || m.kind === 'roofing' ? 0.15 : m.layer === 'inner' ? 0.6 : 1, kW = (30 + Math.min(150, (m.mass || 10) * 1.6)) * Math.min(1, m.burnT / 12 + 0.2);
         for (let q = 0; q < nf; q++) {
           const t = nf === 1 ? 0 : (q / (nf - 1) - 0.5) * 1.6 * o.h[k];
-          const lp = _v.copy(o.c).addScaledVector(o.u[k], t); lp.y += top;
+          const lp = _v.copy(o.c).addScaledVector(o.u[k], t); if (!up) lp.y += top - 0.05;
           const p = S.toWorld(lp, new THREE.Vector3());
-          if (q === 0) { _w.add(p); n++; }
-          all.push([p.distanceToSquared(P) * vis, p, m]);
+          if (q === 0) { _w.add(p); n++; this.hot.push({ S, p, kW }); }
+          all.push([p.distanceToSquared(P) * vis, p, m, q]);
         }
       }
-      for (const m of B.down) if (m.rest) { const p = new THREE.Vector3(...m.rest.p); p.y += Math.min(...m.obb.h); _w.add(p); n++; all.push([p.distanceToSquared(P), p, m]); }
-      if (n) { B.light.pos.copy(_w.multiplyScalar(1 / n)).y += 1; B.light.intensity = Math.min(60, 10 + n * 1.2); }
+      for (const m of B.down) if (m.rest) { const p = new THREE.Vector3(...m.rest.p); p.y += Math.min(...m.obb.h) * 0.5; _w.add(p); n++; all.push([p.distanceToSquared(P), p, m, 0]); this.hot.push({ S, p, kW: (15 + Math.min(80, (m.mass || 10) * 0.8)) * m.burn }); }
+      if (n) { B.light.pos.copy(_w.multiplyScalar(1 / n)).y += 1; B.light.intensity = Math.min(110, 10 + n * 1.4); B.light.range = Math.min(60, 26 + n * 0.3); B.at = B.light.pos; B.n = n; }
     }
     all.sort((a, b) => a[0] - b[0]);
-    const N = Math.min(64, all.length);
-    while (this.flames.length < N) { const f = makeFlame(0.8, 1.1); g.scene.add(f); this.flames.push(f); }
-    this.flames.forEach((f, i) => {
-      if (i >= N) { f.visible = false; return; }
-      const [, p, m] = all[i], s = (0.75 + Math.min(0.55, Math.sqrt(m.vol) * 0.9)) * Math.min(1, m.burnT / 5 + 0.35);
-      f.visible = true; f.position.copy(p); f.scale.set(s, s * 1.1, s); f.userData.u.uPower.value = Math.min(1, m.burn);
-    });
-    // smoke: a column off each burning building, at the vents of each smoky room
+    // smoke: a column off each burning building, by how much of it is alight; at the vents of each smoky room
     const want = [];
-    for (const [S, B] of this.burning) { const c = S.center, k = Math.min(1, B.set.size / 120); want.push([c.x, c.y + 2, c.z, 1.5 + k * 5]); if (k > 0.3) want.push([c.x + 1.5, c.y + 5, c.z - 1, 2 + k * 6], [c.x - 1.2, c.y + 4, c.z + 1.4, 2 + k * 5]); }
-    for (const st of this.rooms.values()) if (st.level > 0.15 || st.column) { const c = st.column || { x: st.R.f.x, y: st.y1, z: st.R.f.z }; want.push([c.x, st.y1 + 0.6, c.z, 0.8 + st.level]); st.column = null; }
+    for (const [S, B] of this.burning) { if (!B.n) continue; const c = B.at, n = B.set.size + B.down.size, mw = Math.min(25, n * 0.09); want.push([c.x, c.y, c.z, { q: 0.02 + mw, r0: Math.min(S.radius * 0.55, 0.35 + Math.sqrt(n) * 0.3), dens: 0.6 + 0.6 / (0.4 + Math.sqrt(n) * 0.12), tint: 0.62, glow: 0.8 }]); }
+    for (const st of this.rooms.values()) if (st.level > 0.15 || st.column) { const c = st.column || { x: st.R.f.x, y: st.y1, z: st.R.f.z }; want.push([c.x, st.y1 + 0.6, c.z, { q: 0.05, r0: 0.4 + st.level * 0.6, dens: 0.3 + st.level * 0.5, tint: 0.3, glow: 0 }]); st.column = null; }
     while (this.smokes.length < want.length) this.smokes.push(new Smoke(g, new THREE.Vector3(), 1));
-    this.smokes.forEach((s, i) => { const w = want[i]; if (!w) { s.rate = 0; return; } s.points.position.set(w[0], w[1], w[2]); s.u.uScale.value = w[3]; s.rate = 1; });
+    this.smokes.forEach((s, i) => { const w = want[i]; if (!w) { s.rate = 0; return; } s.points.position.set(w[0], w[1], w[2]); Object.assign(s.plume, w[3]); s.u.uScale.value = 1 + w[3].r0; s.rate = 1; });
+  }
+  // the flames on what burns (with every other loose thing alight: firetouch.js draw)
+  flame(F) {
+    const g = this.game, A = this.all || [], n = Math.min(700, A.length);
+    for (let i = 0; i < n; i++) {
+      const [d, p, m, q] = A[i], sd = ((m.i || 0) * 0.618 + q * 0.37) % 1, k = Math.min(1, m.burnT / 6 + 0.25) * Math.min(1, m.burn * 1.4), h = (0.9 + Math.min(1.5, Math.sqrt(m.vol) * 2.2)) * (0.55 + sd * 0.9) * (0.4 + 0.6 * k);
+      F.add(p.x, p.y, p.z, h, h * 0.85, sd, Math.max(0.35, k)); if (Math.random() < 0.0025 && d < 14400) g.flames.spark(p.x, p.y + h * 0.5, p.z, 0.6);
+    }
   }
   // ---------------------------------------------------------------- on you
   onPlayer(dt) {
@@ -315,7 +311,7 @@ export class HouseFire {
       }
     }
     // the heat off burning members close to you
-    for (const [S, B] of this.burning) { if (Math.hypot(S.center.x - P.pos.x, S.center.z - P.pos.z) > S.radius + 4) continue; const lp = S.toLocal(_v.set(P.pos.x, P.pos.y + 1, P.pos.z)); for (const m of B.set) if (obbDist(m.obb, lp) < 0.9) { P.hurt(dt * 6, 'fire'); break; } for (const m of B.down) if (m.rest && Math.hypot(m.rest.p[0] - P.pos.x, m.rest.p[1] - P.pos.y - 0.3, m.rest.p[2] - P.pos.z) < 0.7) { P.hurt(dt * 4, 'fire'); break; } }
+    for (const [S, B] of this.burning) { if (Math.hypot(S.center.x - P.pos.x, S.center.z - P.pos.z) > S.radius + 4) continue; const lp = S.toLocal(_v.set(P.pos.x, P.pos.y + 1, P.pos.z)); for (const m of B.set) if (obbDist(m.obb, lp) < 0.5) { P.hurt(dt * 6, 'fire'); break; } for (const m of B.down) if (m.rest && Math.hypot(m.rest.p[0] - P.pos.x, m.rest.p[1] - P.pos.y - 0.3, m.rest.p[2] - P.pos.z) < 0.7) { P.hurt(dt * 4, 'fire'); break; } }
     G.uSmokeRoom && (G.uSmokeRoom.value = this.inSmoke);
   }
 }
