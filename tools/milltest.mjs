@@ -11,7 +11,12 @@ if (process.env.KIND === 'beaver') {
       for (const c of [-0.6, -0.25, 0, 0.3, 0.6].map((k) => k * D.wide)) for (const sd of [-1, 1]) { const from = at(D.mid + sd * 3, c); if (WG.groundAt(...at(D.mid, c)) > D.top - 0.75) continue; tried++; P.spawn(...from, Math.atan2(D.dx * sd, D.dz * sd)); P.vel.set(0, 0, 0);
         for (let t = 0; t < 3; t += 1 / 30) { g.time += 1 / 30; P.stats.stamina = P.stats.health = 100; g.input.down.clear(); g.input.down.add('KeyW'); g.updatePlaying(1 / 30); if (g.ui.mode) g.closeMenus(); const a = (P.pos.x - D.x) * D.dx + (P.pos.z - D.z) * D.dz - D.mid; near = Math.min(near, Math.abs(a)); if (Math.abs(a) < 0.6 && P.pos.y < D.top - 0.55) deep++; } } g.input.down.clear(); return { deep, tried, near, raised: !!D.raised }; }, n);
     ok(`${r.raised ? 'one raised since' : 'one from the start'}: you do not go through it`, r.tried > 1 && r.deep === 0 && r.near < 2, `${r.deep} steps in it, ${r.tried} tries`);
+    // the lodge: walked at from four sides, and never in it
+    const l = await page.evaluate((n) => { const g = game, P = g.player, D = __B[n], C = []; g.colliders.query(D.x, D.z, 40, (o) => { if (o.lodge) C.push(o); }); if (!C[0]) return null; const c = C[0]; let near = 9;
+      for (let a = 0; a < 6.28; a += Math.PI / 2) { P.spawn(c.x + Math.cos(a) * 4.5, c.z + Math.sin(a) * 4.5, Math.atan2(Math.cos(a), Math.sin(a))); P.vel.set(0, 0, 0); for (let t = 0; t < 4; t += 1 / 30) { g.time += 1 / 30; P.stats.stamina = P.stats.health = 100; g.input.down.clear(); g.input.down.add('KeyW'); g.updatePlaying(1 / 30); if (g.ui.mode) g.closeMenus(); if (P.pos.y < c.y1 - 0.5) near = Math.min(near, Math.hypot(P.pos.x - c.x, P.pos.z - c.z)); } } g.input.down.clear(); return { near, r: c.r }; }, n);
+    if (l) ok('…nor through its lodge', l.near > l.r && l.near < l.r + 1.5, `${l.near.toFixed(2)} m from the middle of it, ${l.r} m across the half`); else console.log('  (no lodge at this one)');
   }
+  ok('and none of that goes in the save', await page.evaluate(() => !/_cells|"cols"/.test(JSON.stringify(game.beavers.toJSON()))));
   ok('no errors', !logs.length, logs.slice(0, 3).join('\n')); await browser.close(); process.exit(failed() ? 1 : 0);
 }
 const n = await page.evaluate(() => { game.newGame(); game.ui.hide(); game.env.nextWeather = 1e9; game.eventT = 1e9; game.settings.glance = false; game.glance = null; /* (it would turn you as you walk) */ return (window.__M = WG.W().dams.filter((d) => d.kind === 'mill')).length; });

@@ -120,7 +120,7 @@ export class Beavers {
     D.floors = []; for (let v = -D.e[0]; v <= D.e[1]; v += 0.8) { const f = { x: D.x + ax * v + D.dx * 0.4, z: D.z + az * v + D.dz * 0.4, hx: 0.5, hz: 0.5, ca: 1, sa: 0, br: 0.75, y: 0, cross: true }; D.floors.push(f); this.game.floors.push(f); }
     // (and a body: a bank thick at the waist and narrow at the top, as high as it has got: level)
     const m = (D.e[1] - D.e[0]) / 2, l = (D.e[0] + D.e[1]) / 2 + 0.4; D.cols = [0.7, 1.1].map((t) => { const c = boxCollider(D.x + ax * m + D.dx * 0.4, D.z + az * m + D.dz * 0.4, l, t, Math.atan2(az, ax), bot - 2, bot); this.game.colliders.insert(c); return c; });
-    if (D.lodge) { const c = { x: D.lodge.position.x, z: D.lodge.position.z, r: 1.6, kind: 0, y0: -1e9, y1: -1e9 }; this.game.colliders.insert(c); D.cols.push(c); }
+    if (D.lodge) { const c = { x: D.lodge.position.x, z: D.lodge.position.z, r: 1.6, kind: 0, lodge: true, y0: -1e9, y1: -1e9 }; this.game.colliders.insert(c); D.cols.push(c); }
   }
   // the works and the water at the height they have got to
   level(D) {
@@ -130,7 +130,7 @@ export class Beavers {
     D.mesh.scale.y = sy; D.mesh.position.y = bot - (D.up < 0.05 ? 0.5 : 0); D.mesh.updateMatrixWorld();
     for (const f of D.floors) f.y = bot + (D.top - bot + 0.25) * sy;
     if (D.cols) { D.cols[0].y1 = bot + (D.top - bot + 0.2) * sy; D.cols[1].y1 = bot + (D.top - bot) * 0.72 * sy; }
-    if (D.lodge) { const k = smoothstep(0.3, 1, D.up); D.lodge.visible = k > 0 || D.state === 'gone'; D.lodge.scale.y = Math.max(0.05, k); D.lodge.position.y = D.lodge.userData.y1; D.lodge.updateMatrixWorld(); if (D.cols?.[2]) D.cols[2].y1 = D.lodge.userData.y1 + 1 * k; }
+    if (D.lodge) { const k = smoothstep(0.3, 1, D.up); D.lodge.visible = k > 0 || D.state === 'gone'; D.lodge.scale.y = Math.max(0.05, k); D.lodge.position.y = D.lodge.userData.y1; D.lodge.updateMatrixWorld(); if (D.cols?.[2]) D.cols[2].y1 = k > 0 ? D.lodge.userData.y1 + k : -1e9; }
   }
   wet() { this.game.slides.showPonds(); this.game._still = null; }
   // nobody mends it, and the water has it: the pond goes down the creek
@@ -241,7 +241,7 @@ export class Beavers {
   }
 
   census() { return { colonies: this.colonies.length, beavers: this.colonies.reduce((a, c) => a + c.n, 0), dams: this.dams.map((D) => `${D.state} ${D.up.toFixed(2)}`) }; }
-  toJSON() { return { c: this.colonies, d: this.dams.map(({ S, mesh, lodge, floors, was, ...D }) => ({ ...D, up: this.going.some((B) => B.D.id === D.id) ? 0 : +D.up.toFixed(3), cut: +D.cut.toFixed(3) })), nid: this.nid, yr: this.yr }; }
+  toJSON() { return { c: this.colonies, d: this.dams.map(({ S, mesh, lodge, floors, cols, was, ...D }) => ({ ...D, up: this.going.some((B) => B.D.id === D.id) ? 0 : +D.up.toFixed(3), cut: +D.cut.toFixed(3) })), nid: this.nid, yr: this.yr }; }
   fromJSON(d) {
     if (!d) return;
     for (const D of this.dams) this.clear(D);
