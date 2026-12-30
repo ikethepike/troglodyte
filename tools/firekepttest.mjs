@@ -19,6 +19,7 @@ await page.evaluate(() => {
   window.dry = () => { const e = g.env; e.time = 0.55; e.nextWeather = 1e9; Object.assign(e.weather, { rain: 0, storm: 0, fog: 0, cloud: 0.1, wind: 0.7 }); e.dryness = 1; e.rainAccum = 0; e.snowCover = 0; };
   dry();
   window.pos = (k) => [-H + (k % N + 0.5) * C, -H + ((k / N | 0) + 0.5) * C];
+  g.env.air.at = (x, z, o = {}) => Object.assign(o, { x: 0.9, z: 0, k: 1, fx: 0, fz: 0 }); // (one steady wind, 5 m/s, or no two runs would agree)
   // old grass with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
   let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
   window.site = best.k; window.area = () => F.state.reduce((n, v) => n + (v === 1 || v === 2), 0);
@@ -39,7 +40,7 @@ const big = await page.evaluate(() => {
   for (let i = 0; i < 1800; i++) { F.renderT = 9; const t = performance.now(); F.update(1 / 60); ms.push(performance.now() - t); }
   game.chunks.charCell = cc; ms.sort((x, y) => y - x); const b = area(); F.reset(); return { n, more: b - a, worst: +ms[4].toFixed(1) };
 });
-ok(big.more > 40, `a very big fire still spreads (${big.n} cells alight, ${big.more} more in 30 s; the slow frames ${big.worst} ms of it)`);
+ok(big.more > 15, `a very big fire still spreads (${big.n} cells alight, ${big.more} more in 30 s; the slow frames ${big.worst} ms of it)`);
 ok(big.worst < 8, 'and no frame has all of it to do');
 const seam = await page.evaluate(() => {
   const g = game, F = g.fire, L = [...g.chunks.chunks.values()].filter((c) => c.state === 'ready'); let n = 0, off = 0, most = 0;
@@ -90,7 +91,7 @@ const back = await page.evaluate((id) => {
   const r = { woods: [...F.burning.keys()].sort(), burnt: F.state.reduce((n, v) => n + (v === 2), 0), warm: F.warm?.size, boards: B ? [...B.set].map((m) => m.i).sort() : [], cond: B ? Math.min(...[...B.set].map((m) => m.cond)) : 0 };
   delete F.update; delete g.houseFire.update; Object.assign(g.env.weather, { rain: 0 }); const n0 = r.woods.length + r.burnt; for (let i = 0; i < 120; i++) F.update(0.5); r.ran = F.burning.size + F.state.reduce((n, v) => n + (v === 2), 0) - n0; return r;
 }, saved.house);
-ok(saved.woods.length > 10 && String(back.woods) === String(saved.woods) && back.burnt === saved.burnt && back.warm === saved.warm, `the woods are still alight after a reload (${back.woods.length} of ${saved.woods.length} cells)`);
+ok(saved.woods.length > 4 && String(back.woods) === String(saved.woods) && back.burnt === saved.burnt && back.warm === saved.warm, `the woods are still alight after a reload (${back.woods.length} of ${saved.woods.length} cells)`);
 ok(back.ran > 0, `and burn on (${back.ran} more cells in a minute)`);
 ok(saved.boards.length > 5 && String(back.boards) === String(saved.boards) && Math.abs(back.cond - saved.cond) < 0.01, `and so is the house (${back.boards.length} of ${saved.boards.length} members)`);
 

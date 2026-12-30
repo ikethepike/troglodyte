@@ -487,6 +487,9 @@ void main(){
     c = mix(c, vec3(lv * 0.96, lv * 0.97, lv * 1.04) * 1.12 + 0.025, aer * 0.5);
   }
 
+  // smoke is grey, whatever the paper is
+  if (smA > 0.01) { float sv = dot(c, LW); c = mix(c, vec3(sv * 1.0, sv * 0.985, sv * 0.99), smA * 0.7); }
+
   if (uWashK.z > 0.5) {
     c *= mix(vec3(1.0), vec3(1.16, 1.02, 0.78), clamp(wash.x * 0.8 + wash.y * 0.35, 0.0, 1.0));
   }

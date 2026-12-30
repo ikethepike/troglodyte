@@ -49,7 +49,7 @@ for (const seed of seeds) {
   ok(r.roof, 'you are under its roof');
   ok(r.lit, `"${r.label1}" in a downpour: the hearth is lit`);
   // (twenty of the game's seconds, stepped by hand: drawn slowly, the game does not keep up with the clock on the wall)
-  const ran = await page.evaluate(() => { const g = game, t0 = g.time, raf = window.requestAnimationFrame, draw = g.post.render; window.requestAnimationFrame = () => 0; g.post.render = () => {}; try { for (let i = 0; i < 800 && g.time - t0 < 20; i++) g.frame(g.last + 50); } finally { g.last = performance.now(); g.post.render = draw; window.requestAnimationFrame = raf; } return g.time - t0; });
+  const ran = await page.evaluate(() => { const g = game, t0 = g.time, raf = window.requestAnimationFrame, draw = g.post.render; window.requestAnimationFrame = () => 0; g.post.render = () => {}; try { for (let i = 0; i < 800 && g.time - t0 < 20; i++) g.frame(g.last + 50); } finally { g.last = 0; g.post.render = draw; window.requestAnimationFrame = raf; } return g.time - t0; });
   ok(ran >= 20 && ran < 20.2, `${ran.toFixed(1)} s of the game's time go by`);
   const r2 = await page.evaluate(() => ({ wet: game.player.wet, warmth: game.player.stats.warmth, wild: game.fire.active, note: game.notes.has('hearth') }));
   ok(r2.wet < 0.75 && r2.warmth > 24, `twenty seconds in front of it: wet ${r2.wet.toFixed(2)} (from 1), warmth ${r2.warmth.toFixed(1)} (from 20)`);

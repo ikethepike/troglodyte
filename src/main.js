@@ -1880,7 +1880,7 @@ class Game {
     const shelter = Math.max(this.shelterAt(P.pos.x, P.pos.z), env.indoor ? (shut ? 3 : 2) : 0);
     const canopy = forestDensity(P.pos.x, P.pos.z);
     // every fire there is, by what it throws on you: a campfire and its coals, the woods, a house, a bush going up (game/firetouch.js)
-    const heat = this.inCave && !this.fires.length ? 0 : this.burns.heat(P.pos.x, P.pos.y + 0.9, P.pos.z, room || null), fireHeat = feel(heat);
+    const heat = this.burns.heat(P.pos.x, P.pos.y + 0.9, P.pos.z, room || (this.inCave ? 'cave' : null)), fireHeat = feel(heat);
     this.heatOnYou = heat;
     // wind chill: exposure falls under canopy and in shelter; the wind itself is stronger on the
     // ridges and summits and dies away in the sheltered hollows and coves
