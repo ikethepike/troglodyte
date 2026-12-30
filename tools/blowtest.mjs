@@ -56,10 +56,11 @@ ok('cured, it burns far harder than the litter', f.cured.flame > f.bare.flame * 
 ok('and is used up', f.cured.spent > 10);
 const r = await page.evaluate(() => {
   const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < 64;) E.scars();
-  const c = E.ci(P.x, P.z), k1 = E.capR(c); const g = E.gap[c]; E.gap[c] = 0; const k0 = E.capR(c);
+  let c = E.ci(P.x, P.z); for (const u of [-0.7, 0, 0.7]) for (const v of [-0.7, 0, 0.7]) { const q = E.ci(P.x + P.fx * P.a * u - P.fz * P.b * v, P.z + P.fz * P.a * u + P.fx * P.b * v); if (E.gap[q] > E.gap[c]) c = q; } // (the cell with the most of it in: its middle may lie in a corner of one)
+  const k1 = E.capR(c); const g = E.gap[c]; E.gap[c] = 0; const k0 = E.capR(c);
   const j = JSON.parse(JSON.stringify(B.toJSON())), s0 = B.down.reduce((a, b) => a + b, 0); B.patches = []; B.down.fill(0); B.fromJSON(j);
   return { g, k0, k1, s0, s1: B.down.reduce((a, b) => a + b, 0) };
 });
-ok('it holds rabbits', r.k1 > r.k0 * 1.3, `${r.k0.toFixed(2)} → ${r.k1.toFixed(2)} a cell`); ok('kept with the save', Math.abs(r.s0 - r.s1) < 1e-3);
+ok('it holds rabbits', r.k1 > r.k0 + 0.15, `${r.k0.toFixed(2)} → ${r.k1.toFixed(2)} a cell`); ok('kept with the save', Math.abs(r.s0 - r.s1) < 1e-3);
 ok('no errors', !logs.length, logs.slice(0, 4).join('\n'));
 await browser.close(); process.exit(bad ? 1 : 0);

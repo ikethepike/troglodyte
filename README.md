@@ -1205,7 +1205,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - **`window.WG`:** world queries for the console (`WG.sample`, `WG.riverAt`, `WG.waterAt`, `WG.W()`).
 
 `tools/` holds the Playwright scripts used against a running dev server (`npx vite --port 5199`):
-- `_launch.mjs`: the one browser launcher the tools share (Chrome on Metal on a Mac, the bundled Chromium on SwiftShader anywhere else)
+- `_launch.mjs`: the one browser launcher the tools share (Chrome on Metal on a Mac, the bundled Chromium on SwiftShader anywhere else; `SLOW=3` in front of any of them lets every wait on the page run three times as long, for a loaded machine)
 - `gallery.mjs`: many photographs from one loaded world: `SHOTS=` a module of shots, each a camera, season, hour, weather, snow, flood and anything to run first (`tools/shots/survey.mjs` is a tour of the range in every light)
 - `audit.mjs`: runs `game.audit()` across several seeds (`SEEDS="1 2 3"`)
 - `simsuite.mjs`: four seasons of weather and hydrology, flagging physical nonsense (summer frost, winter thunderstorms, unbounded floods, frozen-up summers)
