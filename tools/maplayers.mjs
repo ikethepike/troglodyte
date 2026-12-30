@@ -5,7 +5,7 @@ const OUT = process.env.OUT, SEED = process.env.SEED || 4242, LAYERS = (process.
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 1000 } });
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 8, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); });
 await page.waitForTimeout(800);

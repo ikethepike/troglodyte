@@ -1,7 +1,7 @@
 import { launch } from './_launch.mjs';
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
-await page.goto(`http://localhost:5199/?seed=4242&season=summer`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=4242&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); });
 await page.waitForTimeout(3000);

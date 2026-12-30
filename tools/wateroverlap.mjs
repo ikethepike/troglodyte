@@ -10,7 +10,7 @@ const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=summer`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   const r = await page.evaluate((flood) => {
     const W = WG.W(), F = flood ? { fast: 1, slow: 1 } : { fast: 0, slow: 0 };

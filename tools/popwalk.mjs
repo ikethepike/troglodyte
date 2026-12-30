@@ -11,7 +11,7 @@ const E = process.env, SEED = E.SEED || 9009, STEPS = +(E.STEPS || 60), STEP = +
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 const start = await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45;

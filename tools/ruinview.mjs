@@ -5,7 +5,7 @@ const { OUT, SEED = 3, SEASON = 'summer', ONLY = '' } = process.env;
 const browser = await launch(), page = await browser.newPage({ viewport: { width: 1100, height: 640 } }), logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 5).join('\n')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('console: ' + m.text()); });
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${SEASON}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${SEASON}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 180000 }).catch((e) => logs.push(String(e).slice(0, 200)));
 if (logs.length) { console.log(logs.slice(0, 5).join('\n')); }
 await page.evaluate(() => { game.newGame(); game.ui.hide(); document.getElementById('hud').style.opacity = 0; game.godMode = true; game.env.time = 0.45; });

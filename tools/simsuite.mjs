@@ -23,7 +23,7 @@ let fails = 0;
 for (const season of ['spring', 'summer', 'autumn', 'winter']) {
   const page = await browser.newPage({ viewport: { width: 480, height: 300 } });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=${season}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${season}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 8, null, { timeout: 120000 });
   const a = await page.evaluate((days) => {
     game.newGame(); game.ui.hide?.(); game.godMode = true; game.env.holdYear = true; // (each season judged as itself: the calendar stands still)

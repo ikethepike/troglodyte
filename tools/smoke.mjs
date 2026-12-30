@@ -5,7 +5,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text()); });
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 4).join('\n')));
-await page.goto(process.env.URL || 'http://localhost:5199/');
+await page.goto(process.env.URL || `http://localhost:${process.env.PORT || 5199}/`);
 const t0 = Date.now();
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.loadedFraction() > 0.9 && window.game.chunks.chunks.size > 12, null, { timeout: 90000 }).catch(() => logs.push('TIMEOUT waiting for title'));
 console.log('ready ms', Date.now() - t0);

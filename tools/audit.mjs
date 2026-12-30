@@ -9,7 +9,7 @@ for (const seed of seeds) {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-  await page.goto(`${process.env.URL || 'http://localhost:5199/'}?seed=${seed}`);
+  await page.goto(`${process.env.URL || `http://localhost:${process.env.PORT || 5199}/`}?seed=${seed}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 12, null, { timeout: 120000 }).catch(() => errs.push('TIMEOUT'));
   await page.evaluate(() => window.game.newGame()).catch((e) => errs.push('start: ' + e.message));
   await page.waitForTimeout(2500);
