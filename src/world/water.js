@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { half } from '../util/packed.js';
 import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt, bankCrest } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 import { smoothstep } from '../util/noise.js';
@@ -179,24 +180,23 @@ export function buildWater(scene) {
     for (let i = 0; i < n; i++) t.idx.push(b, b + 1 + ((i + 1) % n), b + 1 + i);
     t.n += n + 1;
   }
-  const meshes = [];
+  const meshes = []; let most = 0; for (const t of tiles.values()) most = Math.max(most, t.n);
+  const flat = new Int8Array(most * 4); for (let i = 0; i < most; i++) flat[i * 4 + 1] = 127; const level = new THREE.BufferAttribute(flat, 4, true); // (level: a byte a side says it, and one lot of them does for every tile)
   for (const t of tiles.values()) {
     if (!t.n) continue;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3));
     g.setAttribute('aFlow', new THREE.Float32BufferAttribute(t.flow, 3));
-    g.setAttribute('aFlow2', new THREE.Float32BufferAttribute(t.flow2, 2));
+    g.setAttribute('aFlow2', half(t.flow2, 2));
     g.setAttribute('aBank', new THREE.Float32BufferAttribute(t.bank, 2));
-    g.setAttribute('aRise', new THREE.Float32BufferAttribute(t.rise, 3));
+    g.setAttribute('aRise', half(t.rise, 3));
     g.setAttribute('aAcross', new THREE.Float32BufferAttribute(t.acr, 2));
-    g.setAttribute('aStain', new THREE.Float32BufferAttribute(t.stain, 1));
-    g.setAttribute('aBurn', new THREE.Float32BufferAttribute(new Float32Array(t.n * 2), 2)); // (bare ground upstream, and ash: game/runoff.js)
+    g.setAttribute('aStain', new THREE.BufferAttribute(Uint8Array.from(t.stain, (v) => Math.round(Math.min(1, Math.max(0, v)) * 255)), 1, true));
+    g.setAttribute('aBurn', new THREE.BufferAttribute(new Uint8Array(t.n * 2), 2, true)); // (bare ground upstream, and ash, 0..1 in a byte: game/runoff.js)
     g.setAttribute('aSrc', new THREE.Int16BufferAttribute(t.src, 2)); // (which stream: a breach surge runs down one)
-    g.setAttribute('aMouth', new THREE.Float32BufferAttribute(t.mouth, 1));
+    g.setAttribute('aMouth', half(t.mouth, 1));
     g.userData.src = g.attributes.aSrc.array; // (debug.js and runoff.js read it)
-    const nrm = new Int8Array(t.n * 4); // (level: a byte a side says it)
-    for (let i = 0; i < t.n; i++) nrm[i * 4 + 1] = 127;
-    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 4, true));
+    g.setAttribute('normal', level);
     g.setIndex(t.n > 65000 ? new THREE.Uint32BufferAttribute(t.idx, 1) : new THREE.Uint16BufferAttribute(t.idx, 1));
     g.computeBoundingSphere();
     g.boundingSphere.radius += 4;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Steps, Roots, ROOTS, toRoot, whole } from '../../util/packed.js';
 import { groundAt } from '../worldgen.js';
 import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners, obbDist } from './obb.js';
 
@@ -45,7 +46,7 @@ export function guessMat(g) {
 // its members' corners end to end in one array and their colours in another (16 bits a channel), and a member only
 // where its own begin (o) and how many there are (n). A member's normals follow from its corners and its uv is the one
 // plain texel, so neither is kept. What is asked for is made on the spot:
-//   m.view   its corners and colours where they lie: written to, they change (read colours with getX, not the array)
+//   m.view   its corners and colours where they lie: written to, they change (read them with getX, not the array)
 //   m.geo    a geometry of its own, whole, to clone, merge or draw: a copy, but for its corners
 export class Member {
   constructor(i, geo, o = {}) {
@@ -69,21 +70,21 @@ export class Member {
     this.bed = !!o.bed;               // (laid in a bed of mortar: it stands on what is under it, and hangs from nothing)
     this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
   }
-  // (its corners: an array, and from where to where in it)
-  get span() { return this.raw ? [this.raw.attributes.position.array, 0, this.n * 3] : [this.pack.pos, this.o * 3, (this.o + this.n) * 3]; }
+  // (its corners: an array, from where to where in it, and what one of it is in metres)
+  get span() { return this.raw ? [this.raw.attributes.position.array, 0, this.n * 3, 1] : [this.pack.pos, this.o * 3, (this.o + this.n) * 3, this.pack.step]; }
   get view() {
     if (this.raw) return this.raw;
     const g = new THREE.BufferGeometry(), a = this.o * 3, b = a + this.n * 3;
-    g.setAttribute('position', new THREE.BufferAttribute(this.pack.pos.subarray(a, b), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.pack.col.subarray(a, b), 3, true));
+    g.setAttribute('position', new Steps(this.pack.pos.subarray(a, b), this.pack.step));
+    g.setAttribute('color', new Roots(this.pack.col.subarray(a, b)));
     return g;
   }
   get geo() {
     if (this.raw) return this.raw;
     const g = this.view, q = g.attributes.color.array, c = new Float32Array(q.length), uv = new Float32Array(this.n * 2);
-    for (let i = 0; i < c.length; i++) c[i] = q[i] / 65535;
+    for (let i = 0; i < c.length; i++) c[i] = ROOTS[q[i]];
     for (let i = 0; i < uv.length; i += 2) { uv[i] = this.uv[0]; uv[i + 1] = this.uv[1]; }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('position', new THREE.BufferAttribute(whole(g.attributes.position), 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.computeVertexNormals(); return g;
   }
   get standing() { return this.state === STANDING; }
@@ -101,12 +102,12 @@ export function compact(parts) {
   let n = 0; for (const p of parts) { if (p.g.index) p.g = p.g.toNonIndexed(); n += p.g.attributes.position.count; }
   const N = Math.max(3, n), pos = new Float32Array(N * 3), nrm = new Int8Array(N * 4), col = new Uint16Array(N * 4), uv = new Uint16Array(N * 2); let o = 0;
   for (const p of parts) {
-    const A = p.g.attributes, P = A.position.array, C = A.color.array, U = A.uv?.array, q = C instanceof Uint16Array ? 1 : 65535, L = A.position.count, cov = p.cov ? 65535 : 0, e = p.m?.elements;
+    const A = p.g.attributes, P = whole(A.position), C = A.color.array, U = A.uv?.array, root = A.color instanceof Roots, q = C instanceof Uint16Array ? 1 : 65535, L = A.position.count, cov = p.cov ? 65535 : 0, e = p.m?.elements;
     if (e) for (let k = 0, a = o * 3; k < L * 3; k += 3, a += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; pos[a] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[a + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[a + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
     else pos.set(P, o * 3);
     for (let k = 0; k < L; k++) {
       const c = (o + k) * 4, t = (o + k) * 2;
-      for (let i = 0; i < 3; i++) col[c + i] = Math.min(65535, C[k * 3 + i] * q);
+      for (let i = 0; i < 3; i++) col[c + i] = root ? ROOTS[C[k * 3 + i]] * 65535 : Math.min(65535, C[k * 3 + i] * q);
       col[c + 3] = cov; uv[t] = (U ? U[k * 2] : p.uv[0]) * 65535; uv[t + 1] = (U ? U[k * 2 + 1] : p.uv[1]) * 65535;
     }
     o += L;
@@ -151,15 +152,16 @@ export class Structure {
   repack() {
     const keep = this.members.filter((m) => m.state !== GONE && (!m.raw || flatUv(m.raw)));
     let n = 0; for (const m of keep) n += m.n;
-    const pack = { pos: new Float32Array(n * 3), col: new Uint16Array(n * 3) }; let o = 0;
+    let far = 1; for (const m of keep) { const [P, a, b, s] = m.span; for (let k = a; k < b; k++) { const v = Math.abs(P[k] * s); if (v > far) far = v; } }
+    const step = far * 1.02 / 32767, pack = { pos: new Int16Array(n * 3), col: new Uint8Array(n * 3), step }; let o = 0; // (the corners in 16 bits: half a millimetre in a house, a few in a long trestle)
     for (const m of keep) {
       if (m.raw) {
         const c = m.raw.attributes.color.array, u = m.raw.attributes.uv.array;
-        pack.pos.set(m.raw.attributes.position.array, o * 3);
-        for (let k = 0; k < c.length; k++) pack.col[o * 3 + k] = Math.round(Math.min(1, Math.max(0, c[k])) * 65535);
+        const P = m.raw.attributes.position.array; for (let k = 0; k < P.length; k++) pack.pos[o * 3 + k] = Math.round(P[k] / step);
+        for (let k = 0; k < c.length; k++) pack.col[o * 3 + k] = toRoot(c[k]);
         if (!this.uv || this.uv[0] !== u[0] || this.uv[1] !== u[1]) this.uv = [u[0], u[1]];
         m.uv = this.uv; m.raw = null;
-      } else { const a = m.o * 3, b = a + m.n * 3; pack.pos.set(m.pack.pos.subarray(a, b), o * 3); pack.col.set(m.pack.col.subarray(a, b), o * 3); }
+      } else { const a = m.o * 3, b = a + m.n * 3; const P = m.pack.pos, t = m.pack.step / step; for (let k = a; k < b; k++) pack.pos[o * 3 + k - a] = Math.round(P[k] * t); pack.col.set(m.pack.col.subarray(a, b), o * 3); }
       m.pack = pack; m.o = o; o += m.n;
     }
     for (const m of this.members) if (m.state === GONE) { m.raw = null; m.pack = pack; m.o = m.n = 0; m.uv ||= [0, 0]; }
@@ -171,9 +173,9 @@ export class Structure {
     const g = new THREE.BufferGeometry(), s = g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9, r = 0;
     if (!list.length) return g;
-    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+    for (const m of list) { const [P, a, b, s] = m.span; for (let k = a; k < b; k += 3) { const x = P[k] * s, y = P[k + 1] * s, z = P[k + 2] * s; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const d = (P[k] - cx) ** 2 + (P[k + 1] - cy) ** 2 + (P[k + 2] - cz) ** 2; if (d > r) r = d; } }
+    for (const m of list) { const [P, a, b, s] = m.span; for (let k = a; k < b; k += 3) { const d = (P[k] * s - cx) ** 2 + (P[k + 1] * s - cy) ** 2 + (P[k + 2] * s - cz) ** 2; if (d > r) r = d; } }
     s.center.set(cx, cy, cz); s.radius = Math.sqrt(r);
     return g;
   }

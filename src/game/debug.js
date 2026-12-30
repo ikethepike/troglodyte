@@ -3,6 +3,7 @@
 //   M then 1..8   — map data layers (geology, drainage, moisture, fuel, forest, temperature, seen, off)
 //   game.audit()  — checks the world against the physical and game rules; returns a report
 //   game.sim(days, season) — runs the atmosphere/hydrology forward and returns a log
+import { whole } from '../util/packed.js';
 import { W, GEO, GRID, CELL, HALF, CHUNK, SEG, caveHole, tunnelPortals, groundAt, sample, height, waterAt, riseK, riseAt, floodAt, riverAt, forestDensity, openAt, trailDist, cellIndex, site, ROCK, bridgeAt } from '../world/worldgen.js';
 
 const ROCKN = ['sandstone', 'shale', 'limestone', 'crystalline'];
@@ -323,7 +324,7 @@ export class Debug {
     const C = 2, NX = Math.ceil(HALF * 2 / C), top = new Float32Array(NX * NX).fill(-1e4);
     try {
       for (const m of this.game.water) {
-        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = m.geometry.attributes.aRise.array, R = m.geometry.userData.src, I = m.geometry.index.array;
+        const P = m.geometry.attributes.position.array, B = m.geometry.attributes.aBank.array, K = whole(m.geometry.attributes.aRise), R = m.geometry.userData.src, I = m.geometry.index.array;
         const sy = (v) => { const y = P[v * 3 + 1] + (R[v * 2] < 0 ? riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F) : riseAt(R[v * 2], R[v * 2 + 1], 0, K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F)); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];
@@ -356,10 +357,10 @@ export class Debug {
     let n = 0, bad = 0, worst = 0, at = '';
     try {
       for (const m of this.game.water) {
-        const P = m.geometry.attributes.position.array, FL = m.geometry.attributes.aFlow.array, F2 = m.geometry.attributes.aFlow2.array, I = m.geometry.index.array;
+        const P = m.geometry.attributes.position.array, FL = m.geometry.attributes.aFlow.array, F2 = whole(m.geometry.attributes.aFlow2), I = m.geometry.index.array;
         const B = m.geometry.attributes.aBank.array;
         // exactly as the water shader places the vertex
-        const K = m.geometry.attributes.aRise.array, R = m.geometry.userData.src;
+        const K = whole(m.geometry.attributes.aRise), R = m.geometry.userData.src;
         const surf = (v) => { const y = P[v * 3 + 1] + (R[v * 2] < 0 ? riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F) : riseAt(R[v * 2], R[v * 2 + 1], 0, K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F)); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
         for (let t = 0; t < I.length; t += 3) {
           const a = I[t], b = I[t + 1], c = I[t + 2];

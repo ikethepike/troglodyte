@@ -16,7 +16,7 @@ for (const SEED of SEEDS) {
     const W = WG.W(), F = flood ? { fast: 1, slow: 1 } : { fast: 0, slow: 0 };
     const cells = new Map(); // cell -> [[srcA, srcB, y], ...]
     for (const m of game.water) {
-      const A = m.geometry.attributes, P = A.position.array, B = A.aBank.array, K = A.aRise.array, S = m.geometry.userData.src, I = m.geometry.index.array;
+      const A = m.geometry.attributes, P = A.position.array, B = A.aBank.array, K = Array.from({ length: A.aRise.count * 3 }, (_, i) => [A.aRise.getX, A.aRise.getY, A.aRise.getZ][i % 3].call(A.aRise, (i / 3) | 0)), S = m.geometry.userData.src, I = m.geometry.index.array;
       const sy = (v) => { const y = P[v * 3 + 1] + WG.riseK(K[v * 3], K[v * 3 + 1], K[v * 3 + 2], F); return y < B[v * 2] ? Math.min(y, B[v * 2 + 1] - 1.2) : y; };
       for (let t = 0; t < I.length; t += 3) {
         const a = I[t], b = I[t + 1], c = I[t + 2], ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2];

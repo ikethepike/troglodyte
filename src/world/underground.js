@@ -7,6 +7,7 @@
 //   - the water: a cave stream or the pool a passage goes down into, a mine's drowned side. It rises and falls with the
 //     same flood the creeks do (worldgen riseK), so the way you came in at low water may be gone after a storm.
 import * as THREE from 'three';
+import { half, slim } from '../util/packed.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { W, GEO, HALF, CHUNK, SEG, height, groundAt, riseOf, floodAt, caveHole } from './worldgen.js';
 import { BEDS } from './geology.js';
@@ -401,7 +402,12 @@ export function dress(U, geo, m, col, kind, vary = 0.1) {
   g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('aIn', new THREE.BufferAttribute(a, 4)); g.setAttribute('aBed', U.beds(p.array));
   return g;
 }
-export const gather = (rock, parts) => mergeGeometries([rock, ...parts.map((g) => { const n = g.attributes.position.count, i = new Uint32Array(n); for (let k = 0; k < n; k++) i[k] = k; g.setIndex(new THREE.BufferAttribute(i, 1)); return g; })], false);
+// (then packed: util/packed.js. Its corners stay whole, and the lie of the beds)
+export function gather(rock, parts) {
+  const G = slim(mergeGeometries([rock, ...parts.map((g) => { const n = g.attributes.position.count, i = new Uint32Array(n); for (let k = 0; k < n; k++) i[k] = k; g.setIndex(new THREE.BufferAttribute(i, 1)); return g; })], false));
+  G.setAttribute('aIn', half(G.attributes.aIn.array, 4));
+  return G;
+}
 // What can be seen from outside (all of a cave; a mine's heading, straight in from the portal) put first in the index: from out there only that much need be drawn. Returns how much.
 export function mouthFirst(U, g) {
   const I = g.index.array, P = g.attributes.position.array, out = new Uint32Array(I.length); let a = 0, b = I.length;

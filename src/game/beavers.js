@@ -16,10 +16,11 @@ import { MATS, G } from '../render/materials.js';
 import { DAY_SECONDS } from '../render/environment.js';
 import { clamp, smoothstep, mulberry32 } from '../util/noise.js';
 import { unstand } from '../world/aftermath.js';
+const TRIES = Math.round(500 * (HALF / 2048) ** 2); // (places looked at for a dam: so many to the square kilometre, or a bigger country has fewer beavers in it)
 
 const HARD = TREES.filter((t) => !/hemlock|pine|spruce|fir|cedar|snag/.test(t));   // (they don't touch the evergreens if they can help it)
 const MUD = [0.25, 0.2, 0.14], STICK = [0.45, 0.38, 0.3], PEEL = [0.68, 0.6, 0.48];
-const REACH = 42, MAXC = 7, h1 = (x, z, s = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + s * 37.7) * 43758.5453; return v - Math.floor(v); };
+const REACH = 42, MAXC = Math.round(7 * (HALF / 2048) ** 2), h1 = (x, z, s = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + s * 37.7) * 43758.5453; return v - Math.floor(v); };
 
 export class Beavers {
   constructor(game) { this.game = game; this.colonies = []; this.dams = []; this.acc = 0; this.going = []; this.nid = 1; this.noteT = 0; }
@@ -35,14 +36,14 @@ export class Beavers {
       if (rnd() < 0.6) this.settle(C, 420, rnd, true);
     }
     // and one off by itself, wherever there is a creek for it
-    const S = this.site(null, 0, rnd); if (S) { const C = this.colony(S.p.x, S.p.z, { n: 3, food: 0.8 }); this.lay(C, S, true); }
+    for (let q = 0; q < 4; q++) { const S = this.site(null, 0, rnd); if (!S) continue; const C = this.colony(S.p.x, S.p.z, { n: 3, food: 0.8 }); if (this.lay(C, S, true)) break; this.colonies.pop(); }
   }
   colony(x, z, o = {}) { const C = { id: this.nid++, x, z, old: -1, food: 1, n: 2, since: this.now, floods: 0, ...o }; this.colonies.push(C); return C; }
 
   // ---- where they would build: a small slow creek, low banks, young hardwood, room to back water up
   site(from, within, rnd = Math.random) {
     let best = null, bs = 0.6;
-    for (let t = 0; t < 500; t++) {
+    for (let t = 0; t < TRIES; t++) {
       const ri = Math.floor(rnd() * W.rivers.length), r = W.rivers[ri]; if (r.length < 40) continue;
       const i = 12 + Math.floor(rnd() * (r.length - 24)), p = r[i], u = rnd();
       if (p.w < 0.6 || p.w > 3.2 || p.pool || (p.amd || 0) > 0.05 || (p.gorge || 0) > 0.3) continue;

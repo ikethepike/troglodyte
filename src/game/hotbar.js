@@ -10,6 +10,7 @@
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
 //              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
 import * as THREE from 'three';
+import { slim } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
@@ -116,7 +117,7 @@ export class Hotbar {
     B.push(prep(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 6), BRASS, M(0, 0.01, 0, Math.PI / 2, 0, 0)));
     // a hand round each barrel, fingers over the top and the thumb beneath
     B.push(...gripHand(0.036, { xf: M(0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(0.45, -0.8, 0.4) }), ...leftHand(0.036, { xf: M(-0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(-0.45, -0.8, 0.4) }));
-    this.glasses = new THREE.Mesh(merge(B, false), mat());
+    this.glasses = new THREE.Mesh(slim(merge(B, false)), mat());
     this.glasses.visible = false;
     cam.add(this.glasses);
     // a cut willow pole with a hand line

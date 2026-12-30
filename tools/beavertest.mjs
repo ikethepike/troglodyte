@@ -50,7 +50,8 @@ if (E.OUT) {
   ok('its water is a beaver pond', r.src === 'beaver'); ok('you can walk the crest', r.floor > 0.1 && r.floor < 0.4, r.floor);
   ok('the wood gone, they move', r.moved[0] && r.moved[1] > 80 && r.moved[2] === 'left', `${r.moved[1]} m off`);
   ok('high water takes the grey dam', r.gone[1] === 'gone' && !r.gone[2] && r.gone[3], `after ${r.gone[0]} days of it`);
-  ok('six years on there are beavers still', r.years.length === 6 && r.years.every((y) => y[0] >= 2 && y[0] <= 8), r.years.map((y) => y.join('/')).join('  ') + `  (${r.msYears} ms)`);
+  r.half = await page.evaluate(() => WG.HALF);
+  ok('six years on there are beavers still', r.years.length === 6 && r.years.every((y) => y[0] >= 2 && y[0] <= 8 * (r.half / 2048) ** 2), r.years.map((y) => y.join('/')).join('  ') + `  (${r.msYears} ms)`);
   ok('saved', r.save[0] && r.save[2] === r.save[3], `${r.save[1]} characters, ${r.save[3]} ponds`);
 }
 ok('no errors', !logs.length, logs.slice(0, 4).join('\n'));
