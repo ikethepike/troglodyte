@@ -185,7 +185,7 @@ const RAIN_BLEND = { transparent: true, depthWrite: false, side: THREE.DoubleSid
 
 const SNOW_V = /* glsl */`
 attribute vec4 aSeed;
-uniform float uTime, uSnowFall; uniform vec2 uWind, uWindOff; uniform vec3 uTorch; uniform float uDay;
+uniform float uTime, uSnowFall; uniform vec2 uWind, uWindOff; uniform vec3 uTorch; uniform vec4 uRoof; uniform float uDay;
 varying float vB;
 void main(){
   vec3 box = vec3(36.0, 20.0, 36.0);
@@ -195,7 +195,7 @@ void main(){
   p.xz += uWindOff * (2.0 + aSeed.w) + vec2(sin(uTime * 0.9 + aSeed.x * 40.0), cos(uTime * 0.7 + aSeed.z * 30.0)) * 0.6;
   vec3 c = cameraPosition;
   p = mod(p - c + box * 0.5, box) + c - box * 0.5;
-  float on = step(aSeed.w, uSnowFall);
+  float on = step(aSeed.w, uSnowFall) * step(uRoof.z, distance(p.xz, uRoof.xy));
   float dt = distance(p, uTorch);
   vB = (0.12 + uDay * 0.9 + 2.5 / (1.0 + dt * dt * 0.1)) * on;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -290,7 +290,7 @@ export class Environment {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SN * 3), 3));
     sg.setAttribute('aSeed', new THREE.BufferAttribute(ss, 4));
-    this.snowU = { uTime: G.uTime, uSnowFall: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: this.rainU.uTorch, uDay: { value: 1 } };
+    this.snowU = { uTime: G.uTime, uSnowFall: { value: 0 }, uWind: G.uWind, uWindOff: G.uWindOff, uTorch: this.rainU.uTorch, uRoof: { value: new THREE.Vector4(0, 0, -1, 0) }, uDay: { value: 1 } };
     this.snowPts = new THREE.Points(sg, new THREE.ShaderMaterial({ vertexShader: SNOW_V, fragmentShader: SNOW_F, uniforms: this.snowU, depthWrite: false, transparent: true }));
     this.snowPts.frustumCulled = false;
     scene.add(this.snowPts);
@@ -353,7 +353,7 @@ export class Environment {
     this.flash = 0;
     this.flashSeq = [];
     this.windAngle = Math.random() * 6.28;
-    this.indoor = false;
+    this.indoor = false; this.airy = null; // (airy: the open-sided room you are in, main.js)
     this.underground = false;
     this.c = { fog: new THREE.Color(), top: new THREE.Color(), hor: new THREE.Color() };
   }
@@ -901,8 +901,9 @@ export class Environment {
     this.skyU.uHor.value.copy(C.hor);
     G.uSkyCol.value.copy(C.hor).lerp(C.top, 0.65).addScalar(flash * 0.3); // (what still water reflects)
 
-    this.rainU.uRain.value = this.indoor ? 0 : W.rain;
-    this.snowU.uSnowFall.value = this.indoor ? 0 : W.rain;
+    this.rainU.uRain.value = this.indoor && !this.airy ? 0 : W.rain;
+    this.snowU.uSnowFall.value = this.indoor && !this.airy ? 0 : W.rain;
+    { const A = this.airy; this.snowU.uRoof.value.set(A ? A.x : 0, A ? A.z : 0, A ? Math.max(A.hx, A.hz) + 0.5 : -1, 0); }
     if (this.rain.visible) this.rainLands(this._ldt || 0);
     this.snowU.uDay.value = day;
     this.rainU.uFlash.value = flash;
@@ -916,6 +917,7 @@ export class Environment {
   rainLands(dt) {
     const g = this.game, c = g.camera.position, e = g.camera.matrixWorld.elements, now = G.uTime.value, R = this.rainU.uRoof.value;
     let b = 20; R.z = -1; for (const s of g.shelters || []) { const d = Math.hypot(s.x - c.x, s.z - c.z); if (d < b) { b = d; R.set(s.x, s.z, s.r * 0.75, 0); } }
+    if (this.airy) R.copy(this.snowU.uRoof.value); // (the roof over you, in an open-sided room)
     this.spDue = Math.min(16, this.spDue + dt * SPLASHES * 3.2 * this.rainU.uRain.value);
     for (; this.spDue >= 1; this.spDue--) {
       const a = Math.atan2(-e[10], -e[8]) + (Math.random() - 0.5) * 2.2, r = 1.2 + Math.random() * 10, x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;

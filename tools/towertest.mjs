@@ -2,8 +2,8 @@
 // is stepped by hand at 60 a second. Is every timber solid where it is drawn, and does nothing come down at rest? Do you go
 // up the ladder and down it by your own hands, without a jerk, a hand always on a rung, turn back half way, and fall if you
 // let go? Does all you set down in the cab stay in the cab, through a save? And when the legs go, does it all come down?
-//   PORT=5199 SEED=4242 OUT=dir node tools/towertest.mjs      (OUT: photographs; PART=save: only the save, apart so the
-//   two can be run side by side)
+//   PORT=5199 SEED=4242 OUT=dir node tools/towertest.mjs      (OUT: photographs; PART=save: only the save; PART=room: only
+//   the cab as a room, its roof, the rain and a fire in it; apart so they can be run side by side)
 import { launch } from './_launch.mjs';
 const E = process.env, OUT = E.OUT;
 const browser = await launch(), page = await browser.newPage({ viewport: { width: +(E.W || 640), height: +(E.H || 400) } });
@@ -47,6 +47,31 @@ if (E.PART === 'save') {
   });
   ok(now.state === 'playing' && Math.hypot(...was.map((v, i) => v - now.you[i])) < 0.1, 'you wake in the cab, where you saved');
   for (const k of ['fire', 'pile', 'snare', 'rack', 'stone']) ok(now[k], `${k} still in the cab after a save`); ok(now.perched === 5, `all five will come down with it (${now.perched})`);
+  ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | ')); await browser.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
+}
+
+if (E.PART === 'room') {
+  const rain = (v, snow = false) => page.evaluate(([v, snow]) => { const e = game.env; for (const o of [e.weather, e.target]) if (o) Object.assign(o, { rain: v, cloud: v ? 1 : 0.2, wind: 0.3, storm: 0, fog: 0 }); if (snow) { e.tempAt = () => -5; Object.defineProperty(e, 'precipSnow', { get: () => true, set() {}, configurable: true }); } }, [v, snow]);
+  await rain(0.9);
+  const spot = (y) => page.evaluate((up) => { const g = game, P = g.player; if (up) at(-1.2, -0.75, D.y1); else at(0.6, -2.1); P.wet = 0.5; step(600); const p = P.pos, e = g.env, R = e.rainU.uRoof.value; return { in: !!e.indoor, wet: P.wet, y: p.y - D.y0, cover: !!g.work.covered(p.x, p.z, p.y), rain: e.rainU.uRain.value, roof: Math.hypot(R.x - S.x, R.y - S.z) < 0.1 && R.z > 2 }; }, y);
+  const low = await spot(false), high = await spot(true);
+  ok(low.y < 2 && !low.in && !low.cover && low.wet > 0.5, `on the ground under it you are out in the rain (wet 0.50 to ${low.wet.toFixed(2)})`);
+  ok(high.y > 10 && high.in && high.cover && high.wet < 0.5, `in the cab you are indoors and drying (wet 0.50 to ${high.wet.toFixed(2)})`);
+  ok(high.rain > 0.5 && high.roof, 'you see it rain outside, and none of it falls in the cab');
+  const dry = await page.evaluate(() => { const cov = (m) => S.covered(m), hi = S.members.filter((m) => m.kind !== 'ladder' && m.obb.c.y > 14.02 && m.obb.c.y < 14.3); return { floor: hi.filter(cov).length, n: hi.length, legs: S.members.filter((m) => m.obb.c.y < 13.5 && cov(m)).length }; });
+  ok(dry.n >= 8 && dry.floor === dry.n && !dry.legs, `the cab's boards stay dry, the legs under it do not (${dry.floor} of ${dry.n}, ${dry.legs})`);
+  if (OUT) { await page.evaluate(() => { at(0, -1.2, D.y1); game.player.yaw += Math.PI; game.player.pitch = 0; step(60); }); await shot('cab_rain'); }
+  const fire = await page.evaluate(() => {
+    const g = game, P = g.player, I = g.inv, o = {}; at(-1.2, -0.75, D.y1); I.add('sticks', 20); I.add('stone', 6); I.add('tinder', 5); P.torchLit = true; P.numb = 0; g.work.wet = 0; const said = []; const t0 = g.toast.bind(g); g.toast = (m, b) => { said.push(m); t0(m, b); };
+    g.work.placePile(D.x - D.out.x * 1 + D.side.x * 1, D.z - D.out.z * 1 + D.side.z * 1, 6, 0.8, D.y1); const p = g.work.piles.at(-1); g.craft('campfire'); const f = g.fires.at(-1), b0 = f.burn; o.up = cab(f);
+    step(1200); o.lost = b0 - f.burn; o.pile = p.wet; o.label = g.labelFor(f.interact); g.houseFire.speed = 6; let k = 0, smoke = 0; for (; k < 60 && !g.houseFire.burning.has(S); k++) { step(60); smoke = Math.max(smoke, g.houseFire.inSmoke); f.burn = Math.max(f.burn, 100); } o.caught = 20 + k * 6; o.burns = g.houseFire.burning.has(S); o.smoke = smoke; g.houseFire.speed = 1; g.houseFire.burning.clear(); f.burn = 0; o.said = said; return o;
+  });
+  ok(fire.up && fire.lost < 22, `twenty seconds of hard rain take nothing off a fire in the cab but what it burns (${fire.lost.toFixed(1)} s)`);
+  ok(fire.pile < 0.8, `a wet woodpile dries there (0.80 to ${fire.pile.toFixed(3)})`);
+  ok(fire.smoke < 0.05 && fire.burns, `its smoke goes out at the sides, and the boards under it catch, in ${fire.caught} s (${fire.label})`);
+  if (OUT) { await rain(0.9, true); await page.evaluate(() => { at(0, -1.2, D.y1); game.player.yaw += Math.PI; step(90); }); await shot('cab_snow'); }
+  const roof = await page.evaluate(() => { at(-1.2, -0.75, D.y1); const m = S.members.find((q) => q.kind === 'roofing'); S.fall(m, 'struck'); S.settle('struck'); step(30); return { in: !!game.env.indoor, y: game.player.pos.y - D.y1 }; });
+  ok(!roof.in && Math.abs(roof.y) < 0.1, 'the roof off it, you are out in the weather again');
   ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | ')); await browser.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
 }
 

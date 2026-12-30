@@ -28,7 +28,7 @@ export class HouseFire {
   // ---------------------------------------------------------------- where a point is: structure, room
   roomAt(x, z, y) {
     let out = null;
-    this.game.structures?.near(x, z, 1, (S) => { if (out) return; S.prepare(); for (const R of S.rooms) if (R.on !== false && this.game.inside([R.f], x, z)) { out = { S, R }; return; } });
+    this.game.structures?.near(x, z, 1, (S) => { if (out) return; S.prepare(); for (const R of S.rooms) if (R.on !== false && this.game.inside([R.f], x, z, y)) { out = { S, R }; return; } });
     return out;
   }
   // the floor members right under a point (structure space)
@@ -121,7 +121,7 @@ export class HouseFire {
       const st = this.room(S, R);
       // the roof over the fire: open, it draws up through the hole; shut, it hangs under the ceiling
       const open = S.roofAt(f.x, f.z) === 0;
-      st.src += (open ? 0.15 : 1) * Math.min(1, f.burn / 40);
+      st.src += (open || R.f.open ? 0.15 : 1) * Math.min(1, f.burn / 40);
       st.vent = open ? 1 : st.vent;
       if (open) st.column = { x: f.x, y: f.y, z: f.z };
       // the floor under it: on stone (a hearthstone, a slab), nothing; on boards, they take the heat
@@ -137,7 +137,7 @@ export class HouseFire {
     // smoke in each room: what the fires put in, less what goes out the open doors, the broken glass, the holes
     for (const [R, st] of this.rooms) {
       const S = st.S, room = R.f;
-      let out = st.vent ? 1.2 : 0.06;
+      let out = st.vent || room.open ? 1.2 : 0.06; // (open: a room with no walls to speak of, a shed, a tower's cab)
       for (const D of this.game.doors || []) if (D.S === S && D.open && this.game.inside([{ ...room, hx: room.hx + 0.6, hz: room.hz + 0.6 }], D.interact.x, D.interact.z)) out += 0.35;
       out += (1 - (R.cover ?? 1)) * 2;
       // (a burning room fills fast)
@@ -151,7 +151,7 @@ export class HouseFire {
     let st = this.rooms.get(R);
     if (!st) {
       // the room's box: floor to ceiling (the underside of what is over it)
-      const lc = S.toLocal(_v.set(R.f.x, 0, R.f.z)), y0 = S.baseY(lc.x, lc.z);
+      const lc = S.toLocal(_v.set(R.f.x, 0, R.f.z)), y0 = R.f.floorY != null ? R.f.floorY - S.y : S.baseY(lc.x, lc.z);
       let y1 = y0 + 2.3; for (const k of R.cells) for (const i of k.over) { const A = obbAabb(S.members[i].obb); if (A.y0 > y0 + 1.6) y1 = Math.max(y1, Math.min(A.y0, y0 + 4)); }
       st = { S, R, level: 0, src: 0, vent: 0, y0: S.toWorld(_w.set(lc.x, y0, lc.z)).y, y1: S.toWorld(_w.set(lc.x, Math.min(y1, y0 + 3.2), lc.z)).y };
       st.vol = this.game.roomSmoke?.add(R.f, st);

@@ -242,10 +242,12 @@ export class Build {
     this.game.floors.push(f);
     return f;
   }
-  indoor(lx, lz, hx, hz) {
+  // (up: its floor's height, for a room up in the air with nothing but weather under it)
+  indoor(lx, lz, hx, hz, up) {
     const [wx, wz] = this.w(lx, lz);
     const box = boxCollider(wx, wz, hx, hz, -this.yaw);
     box.doors = this.doors || (this.doors = []);
+    if (up != null) box.floorY = this.y + up;
     this.game.indoors.push(box);
   }
   // a hinged door: lx,lz is the hinge on the doorway line, the leaf extends along +x (local)
@@ -303,7 +305,7 @@ export class Build {
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
     const exact = !tilt && this.parts.some((g) => g.userData.meta); // (the old builders' weathering and a lean move the parts: their boxes are fitted)
     for (const g of this.parts) {
-      const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
+      const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, layer: g.userData.layer, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
       if (g.userData.sound) g.userData.member = M;
       for (const c of g.userData.cols || []) { c.S = S; c.of = M.i; }
     }
@@ -405,15 +407,17 @@ function buildLookout(game, L) {
   }); });
   // the cab: two bearers over the legs, the floor laid across them, the posts and the walls breast high, the roof
   for (const x of [-1.3, 1.3]) box(0.2, 0.2, 4.0, x, T - 0.1, 0, WOOD_D);
+  const frame = b.parts.slice();
   for (let i = 0; i < 8; i++) box(4.0, 0.1, 0.49, 0, T + 0.05, -1.75 + i * 0.5, i % 2 ? WOOD : WOOD.map((v) => v * 0.9));
   const cab = b.parts.slice(-8);
   for (const [x, z] of C4) box(0.15, 2.45, 0.15, x * 1.9, F + 1.2, z * 1.9, WOOD_D);
   box(3.7, 0.9, 0.08, 0, F + 0.45, -1.94, WOOD_L); box(0.08, 0.9, 3.7, -1.94, F + 0.45, 0, WOOD_L); box(0.08, 0.9, 3.7, 1.94, F + 0.45, 0, WOOD_L);
   box(1.25, 0.9, 0.08, -1.23, F + 0.45, 1.94, WOOD_L); box(1.25, 0.9, 0.08, 1.23, F + 0.45, 1.94, WOOD_L);
-  b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0));
+  b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0)); b.parts.at(-1).userData.kind = 'roofing';
   // the fire-finder on its stand, and the ranger's footlocker
   const stand = box(0.8, 0.9, 0.8, 0, F + 0.45, 0, WOOD); b.cyl(0.25, 0.3, 0.3, 0, F + 1.05, 0, [0.7, 0.62, 0.45]);
   const locker = box(0.8, 0.42, 0.42, 1.4, F + 0.21, -1.62, WOOD_D); b.box(0.84, 0.06, 0.46, 1.4, F + 0.44, -1.62, WOOD);
+  const room = b.parts.length;
   // the ladder: up the outside of the front face, on stand-offs from the girts, its rails run on past the floor to hold by
   // as you step off
   const LZ = 2.14, HW = 0.35, SP = 0.3, RAIL = F + 1.05, [gx, gz] = b.w(0, LZ), g0 = groundAt(gx, gz) - b.y, rungs = [];
@@ -421,7 +425,9 @@ function buildLookout(game, L) {
   for (const x of [-HW, HW]) { for (const y of lv.slice(0, 4)) box(0.07, 0.07, LZ - at(y), x, y, (LZ + at(y)) / 2, WOOD_D); box(0.07, 0.07, 0.3, x, T - 0.04, LZ - 0.12, WOOD_D); }
   for (let y = F; y > g0 + 0.2; y -= SP) rungs.unshift({ y: b.y + y, g: box(2 * HW, 0.05, 0.05, 0, y, LZ, WOOD_L) });
   for (const g of [...rails, ...rungs.map((r) => r.g)]) g.userData.kind = 'ladder';
-  b.finish();
+  for (const g of [...frame, ...b.parts.slice(room)]) g.userData.layer = 'outer'; // (out in the weather: the roof keeps the cab dry, not what it stands on)
+  b.finish(); b.S.restGrid(); // (so what the roof covers is known the first time it is drawn)
+  b.indoor(0, 0, 1.9, 1.9, F); game.indoors.at(-1).open = true; // (a room, up there: open over its walls, so the smoke goes out and you see the rain fall past)
   const f = b.floor(0, 0, 2.0, 2.0, F); f.high = true;
   const o = b.worldPos(0, 0, 0), stands = (g) => { const m = g.userData.member; return () => m.standing; };
   const railUp = rails.map(stands), deckUp = stands(cab[7]), R = rungs.map((r) => ({ y: r.y, up: stands(r.g) }));
