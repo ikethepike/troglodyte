@@ -352,11 +352,14 @@ export class Structure {
     for (const i of order) {
       const m = ms[i]; load[i] += m.mass + (m.extLoad || 0); // (and what lies on it from outside: a tree)
       // (shared by what holds it, each as much as it can bear: the stiff members take the load, not the trim;
-      // what is on the ground takes it straight down; a chimney's weight goes down the chimney)
+      // what is on the ground takes it straight down; a chimney's weight goes down the chimney, and the framing
+      // beside it puts none on it; a stove's flue stands on the house, and there it does)
       let W = 0, k = 0;
+      const stack = m.kind === 'chimney' && m.links.some((j) => held[j] === 1 && ms[j].kind === 'chimney' && ms[j].obb.c.y < m.obb.c.y - 0.05);
       for (const j of m.links) {
         if (held[j] !== 1) continue;
-        const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it) if ((m.kind === 'chimney') !== (n.kind === 'chimney') && n.kind !== 'lintel' && m.kind !== 'lintel') continue;
+        const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it)
+        if (stack ? n.kind !== 'chimney' : n.kind === 'chimney' && m.kind !== 'chimney' && m.kind !== 'lintel') continue;
         const w = n.anchor ? 1e9 : cap[j] >= 0 ? cap[j] : (cap[j] = this.capacity(n)); sj[k] = j; sw[k++] = w; W += w;
       }
       for (let q = 0; q < k; q++) load[sj[q]] += load[i] * sw[q] / W;
