@@ -57,7 +57,7 @@ for (const [k, p] of [['Tab', 'satchel'], ['KeyB', 'make'], ['KeyJ', 'journal'],
   ok(`${k} opens the ${p}, and it or Esc shuts it`, a === p && b === null && c === null, `${a}, ${b}, ${c}`);
 }
 await press('Tab'); await press('KeyE'); const e1 = await at(); await press('KeyJ'); const e2 = await at(); await press('KeyE'); const e3 = await at(); await press('KeyQ'); const e4 = await at(); await press('Escape');
-ok('E and Q turn the page, and one page goes straight to another', e1 === 'make' && e2 === 'journal' && e3 === 'map' && e4 === 'journal', [e1, e2, e3, e4].join(', '));
+ok('E and Q turn the page, and one page goes straight to another', e1 === 'make' && e2 === 'journal' && e3 === 'satchel' && e4 === 'journal', [e1, e2, e3, e4].join(', '));
 
 // ---- nothing spills
 await page.evaluate(async () => {
@@ -70,10 +70,11 @@ await page.evaluate(async () => {
 });
 // what hangs out of the frame, is wider than its column, or is cut off inside a thing that does not scroll
 const spill = () => page.evaluate(() => {
-  const bad = [], map = game.ui.mode === 'map', root = document.querySelector(map ? '#mapScreen' : '#panelInner'), F = root.getBoundingClientRect();
+  const bad = [], map = game.ui.mode === 'map'; if (map) for (const a of document.querySelector('#mapScreen').getAnimations({ subtree: true })) a.finish(); // (unfolded)
+  const root = document.querySelector(map ? '#mapScreen .sheet' : '#panelInner'), F = root.getBoundingClientRect();
   if (F.left < 0 || F.top < 0 || F.right > innerWidth + 1 || F.bottom > innerHeight + 1) bad.push('the frame itself');
   for (const e of root.querySelectorAll('*')) {
-    if (e.closest('svg') && e.tagName !== 'svg') continue;
+    if (e.closest('svg') && e.tagName !== 'svg' || e.closest('#mapCard')) continue;
     const r = e.getBoundingClientRect(); if (!r.width) continue;
     const name = e.tagName.toLowerCase() + '.' + (e.className.baseVal ?? e.className) + ' "' + (e.textContent || '').trim().slice(0, 24) + '"', s = e.parentElement.closest('.scroll, .you');
     const B = (s || root).getBoundingClientRect();

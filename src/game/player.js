@@ -199,7 +199,7 @@ export class Player {
     const gap = this.gapHere(fx, fz), V = this.vault;
     const low = !!V || gap?.duck || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
     this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb && !g.climbswim.ladder; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
-    const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch && !(g.hotbar?.raise > 0.5); // (glasses up, Shift is your breath: glass.js)
+    const sprint = input.key('ShiftLeft') && !g.ui.map.spread && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch && !(g.hotbar?.raise > 0.5); // (glasses up, Shift is your breath: glass.js)
     let speed = 3.6;
     if (sprint) speed = 6.6;
     if (this.crouch) speed = 1.7;
