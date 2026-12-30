@@ -1,7 +1,19 @@
 // The mill dams: what the water runs down, and what you can and can't walk through (landmarks.js buildMill, worldgen spillway()).
-//   SEED=4242 node tools/milltest.mjs   (the seed's first mill; MILL=1, 2: the others)
+//   SEED=4242 node tools/milltest.mjs   (the seed's first mill; MILL=1, 2: the others; KIND=beaver: a beaver dam, the ones a world begins with and one raised since)
 import { open, ok, failed } from './_page.mjs';
 const { browser, page, logs } = await open(`seed=${process.env.SEED || 4242}&season=summer`, { w: 200, h: 120 }), t0 = Date.now();
+if (process.env.KIND === 'beaver') {
+  const at = await page.evaluate(() => { const g = game; g.newGame(); g.ui.hide(); g.env.nextWeather = 1e9; g.eventT = 1e9; g.settings.glance = false; g.glance = null; const D = WG.W().dams.filter((d) => d.kind === 'beaver').map((d) => ({ x: d.x, z: d.z, dx: d.dx, dz: d.dz, mid: -0.3, top: d.top + 0.2, wide: d.pw })); const B = g.beavers.dams.find((d) => d.S && d.up > 0.8); if (B) D.push({ x: B.x, z: B.z, dx: B.dx, dz: B.dz, mid: 0.4, top: B.cols[0].y1, wide: Math.min(...B.e), raised: true }); window.__B = [D[0], D.find((d) => d.raised)].filter(Boolean); return __B.length; });
+  for (let n = 0; n < at; n++) {
+    await page.evaluate((n) => { const D = __B[n]; game.player.spawn(D.x + D.dx * 9, D.z + D.dz * 9, 0); }, n);
+    for (let k = 0; k < 40; k++) if (await page.evaluate(async () => { for (let i = 0; i < 3; i++) { game.last = 0; game.frame(performance.now()); await new Promise((r) => setTimeout(r, 20)); } return game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0; })) break;
+    const r = await page.evaluate((n) => { const g = game, P = g.player, D = __B[n]; let deep = 0, tried = 0, near = 9; const at = (a, c) => [D.x + D.dx * a - D.dz * c, D.z + D.dz * a + D.dx * c];
+      for (const c of [-0.6, -0.25, 0, 0.3, 0.6].map((k) => k * D.wide)) for (const sd of [-1, 1]) { const from = at(D.mid + sd * 3, c); if (WG.groundAt(...at(D.mid, c)) > D.top - 0.75) continue; tried++; P.spawn(...from, Math.atan2(D.dx * sd, D.dz * sd)); P.vel.set(0, 0, 0);
+        for (let t = 0; t < 3; t += 1 / 30) { g.time += 1 / 30; P.stats.stamina = P.stats.health = 100; g.input.down.clear(); g.input.down.add('KeyW'); g.updatePlaying(1 / 30); if (g.ui.mode) g.closeMenus(); const a = (P.pos.x - D.x) * D.dx + (P.pos.z - D.z) * D.dz - D.mid; near = Math.min(near, Math.abs(a)); if (Math.abs(a) < 0.6 && P.pos.y < D.top - 0.55) deep++; } } g.input.down.clear(); return { deep, tried, near, raised: !!D.raised }; }, n);
+    ok(`${r.raised ? 'one raised since' : 'one from the start'}: you do not go through it`, r.tried > 1 && r.deep === 0 && r.near < 2, `${r.deep} steps in it, ${r.tried} tries`);
+  }
+  ok('no errors', !logs.length, logs.slice(0, 3).join('\n')); await browser.close(); process.exit(failed() ? 1 : 0);
+}
 const n = await page.evaluate(() => { game.newGame(); game.ui.hide(); game.env.nextWeather = 1e9; game.eventT = 1e9; game.settings.glance = false; game.glance = null; /* (it would turn you as you walk) */ return (window.__M = WG.W().dams.filter((d) => d.kind === 'mill')).length; });
 const m = +(process.env.MILL || 0); if (m >= n) console.log('no such mill in this seed'); else {
   await page.evaluate((m) => { const D = (window.D = __M[m]); game.player.spawn(D.x + D.dx * 12, D.z + D.dz * 12, 0); }, m);

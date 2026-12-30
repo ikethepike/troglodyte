@@ -1170,6 +1170,7 @@ function buildBeaver(game, L) {
   const lx = -D.dx * lu + ax * lv, lz = -D.dz * lu + az * lv, ly = drop - 0.6;
   const dome = new THREE.SphereGeometry(2.2, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2); jitter(dome, 0.3, 3);
   b.geom(dome, MUD, M(lx, ly, lz, 0, 0, 0, 1, 0.8, 1), 0.12);
+  game.colliders.insert({ x: D.x + lx, z: D.z + lz, r: 1.75, kind: 0, y0: D.bottom - 2, y1: D.bottom + ly + 1.1 });
   for (let k = 0; k < 40; k++) {
     const a = rnd() * 6.283, e = rnd() * 1.2;
     b.cyl(0.03, 0.04, 1.2 + rnd(), lx + Math.cos(a) * Math.cos(e) * 2.0, ly + Math.sin(e) * 1.6, lz + Math.sin(a) * Math.cos(e) * 2.0, rnd() < 0.25 ? PEEL : STICK, rnd() * 3, rnd() * 3, rnd() * 3, 4);
@@ -1191,6 +1192,10 @@ function buildBeaver(game, L) {
     b.geom(cone, PEEL, M(x, g + 0.2, z), 0.1);
   }
   b.finish();
+  // (solid as it is drawn: a bank, thick in the body and narrow at the top)
+  const ry = Math.atan2(az, ax);
+  game.colliders.insert(boxCollider(D.x - D.dx * 0.3, D.z - D.dz * 0.3, span, 0.7, ry, D.bottom - 2, D.top + 0.2));
+  game.colliders.insert(boxCollider(D.x - D.dx * 0.3, D.z - D.dz * 0.3, span, 1.1, ry, D.bottom - 2, D.bottom + drop * 0.72));
   damCrest(game, D, span - 0.5, D.top + 0.25, 0.4);
   L.note = 'Beavers. The dam is fresh mud and peeled sticks; the pond has drowned a whole stand of trees.';
 }

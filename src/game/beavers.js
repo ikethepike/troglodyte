@@ -7,6 +7,7 @@
 //   The ponds the world was made with (terrainGen dams) are the oldest works, and part of the ground: a colony may
 // live on one, or have left it. The dams built since are laid over the ground, and their water is the same as a
 // slide dam's (slides.js survey, worldgen setPonds): water wherever the ground in the basin is below its level.
+import { boxCollider } from '../util/spatial.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { W, HALF, CHUNK, groundAt, forestDensity, cellIndex } from '../world/worldgen.js';
@@ -117,6 +118,9 @@ export class Beavers {
     }
     this.game.scene.add(D.mesh);
     D.floors = []; for (let v = -D.e[0]; v <= D.e[1]; v += 0.8) { const f = { x: D.x + ax * v + D.dx * 0.4, z: D.z + az * v + D.dz * 0.4, hx: 0.5, hz: 0.5, ca: 1, sa: 0, br: 0.75, y: 0, cross: true }; D.floors.push(f); this.game.floors.push(f); }
+    // (and a body: a bank thick at the waist and narrow at the top, as high as it has got: level)
+    const m = (D.e[1] - D.e[0]) / 2, l = (D.e[0] + D.e[1]) / 2 + 0.4; D.cols = [0.7, 1.1].map((t) => { const c = boxCollider(D.x + ax * m + D.dx * 0.4, D.z + az * m + D.dz * 0.4, l, t, Math.atan2(az, ax), bot - 2, bot); this.game.colliders.insert(c); return c; });
+    if (D.lodge) { const c = { x: D.lodge.position.x, z: D.lodge.position.z, r: 1.6, kind: 0, y0: -1e9, y1: -1e9 }; this.game.colliders.insert(c); D.cols.push(c); }
   }
   // the works and the water at the height they have got to
   level(D) {
@@ -125,7 +129,8 @@ export class Beavers {
     this.game.slides.setLevel(D.S, L); D.S.mesh.visible = D.up > 0.05;
     D.mesh.scale.y = sy; D.mesh.position.y = bot - (D.up < 0.05 ? 0.5 : 0); D.mesh.updateMatrixWorld();
     for (const f of D.floors) f.y = bot + (D.top - bot + 0.25) * sy;
-    if (D.lodge) { const k = smoothstep(0.3, 1, D.up); D.lodge.visible = k > 0 || D.state === 'gone'; D.lodge.scale.y = Math.max(0.05, k); D.lodge.position.y = D.lodge.userData.y1; D.lodge.updateMatrixWorld(); }
+    if (D.cols) { D.cols[0].y1 = bot + (D.top - bot + 0.2) * sy; D.cols[1].y1 = bot + (D.top - bot) * 0.72 * sy; }
+    if (D.lodge) { const k = smoothstep(0.3, 1, D.up); D.lodge.visible = k > 0 || D.state === 'gone'; D.lodge.scale.y = Math.max(0.05, k); D.lodge.position.y = D.lodge.userData.y1; D.lodge.updateMatrixWorld(); if (D.cols?.[2]) D.cols[2].y1 = D.lodge.userData.y1 + 1 * k; }
   }
   wet() { this.game.slides.showPonds(); this.game._still = null; }
   // nobody mends it, and the water has it: the pond goes down the creek
@@ -144,6 +149,7 @@ export class Beavers {
     const g = this.game; if (D.S) { D.S.dead = true; if (D.S.mesh) { g.scene.remove(D.S.mesh); D.S.mesh.geometry.dispose(); } }
     for (const m of [D.mesh, D.lodge]) if (m) { g.scene.remove(m); m.geometry.dispose(); }
     if (D.floors) g.floors = g.floors.filter((f) => !D.floors.includes(f));
+    for (const c of D.cols || []) g.colliders.remove(c); D.cols = null;
     D.S = D.mesh = D.lodge = null; D.floors = []; this.wet();
   }
 
