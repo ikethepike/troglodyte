@@ -60,6 +60,8 @@ import { Jams } from './game/jams.js';
 import { Strainers } from './game/strainers.js';
 import { handsWant, stepNumb, fumble, CLUMSY, DEAD } from './game/numb.js';
 import { Wildfire } from './game/wildfire.js';
+import { FireTouch, feel, HURTS } from './game/firetouch.js';
+import { Flames } from './render/flames.js';
 import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
 import { UI } from './game/ui.js';
@@ -190,7 +192,9 @@ class Game {
     this.roomSmoke = new RoomSmoke(this);   // the smoke filling a room (render/roomsmoke.js)
     this.weathering = new Weathering(this); // gales, snow, rot, now (game/weathering.js)
     this.slides = new Slides(this); // landslides in a long wet spell (game/slides.js)
+    this.flames = new Flames(this.scene); // every flame there is (render/flames.js)
     this.fire = new Wildfire(this);
+    this.burns = new FireTouch(this); // what fire does to what it reaches, and the heat of it (game/firetouch.js)
     this.beavers = new Beavers(this); // the dams they raise, leave and lose (game/beavers.js)
     this.creek = new Creek(this); // the trout, reach by reach (game/creek.js)
     this.loose = new Loose(this); // water let go by a dam or a jam, on the ground (game/loose.js)
@@ -1143,11 +1147,17 @@ class Game {
   // (or out of a save: quiet)
   buildLeanTo(x, z, yaw, quiet = false) {
     const y = groundAt(x, z);
-    makeLeanTo(this, x, z, yaw);
+    const mesh = makeLeanTo(this, x, z, yaw);
     (this.leantos ||= []).push([+x.toFixed(2), +z.toFixed(2), +yaw.toFixed(3)]);
-    this.shelters.push({ x, z, r: 2.2, level: 1 });
-    this.interactables.insert({ x, y: y + 0.6, z, r: 1.6, kind: 'sleep', shelter: 1, label: 'Rest under the lean-to' });
+    const L = { x, y, z, mesh, saved: this.leantos.at(-1), shelter: { x, z, r: 2.2, level: 1 }, io: { x, y: y + 0.6, z, r: 1.6, kind: 'sleep', shelter: 1, label: 'Rest under the lean-to' } };
+    this.shelters.push(L.shelter); this.interactables.insert(L.io); (this.leanBuilt ||= []).push(L);
     if (!quiet) this.toast('A lean-to. Build a fire in front of it and it will hold the heat.');
+  }
+
+  // (gone: burnt)
+  dropLeanTo(L) {
+    const out = (A, o) => { const i = A.indexOf(o); if (i >= 0) A.splice(i, 1); };
+    out(this.leanBuilt, L); out(this.leantos, L.saved); out(this.shelters, L.shelter); this.interactables.remove(L.io); this.scene.remove(L.mesh); L.mesh.geometry.dispose();
   }
 
   useItem(k) {
@@ -1360,7 +1370,7 @@ class Game {
         G.uTime.value += dt; this.time = G.uTime.value;
         env.update(dt, this.player);
         for (const f of this.fires) { updateFire(f, dt); this.weatherFire(f, dt); this.sparks(f, dt); }
-        this.fire.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt);
+        this.fire.update(dt); this.burns.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt);
         this.forage.tick(dt); this.hatch.update(dt); this.work.update(dt); this.folk.update(dt);
         this.updateStats(dt);
         if (this.player.stats.warmth < 12) { woke = 'You wake shaking so hard your teeth rattle. You have to get warm.'; break; }
@@ -1543,8 +1553,9 @@ class Game {
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
+    d.burntHow = burnt.map((k) => this.fire.sev[k < 0 ? -k - 1 : k]); // (and how hard)
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
-    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON(); d.power = this.poles.powerJSON();
+    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
@@ -1570,6 +1581,7 @@ class Game {
     d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
+    (d.burnt || []).forEach((k, i) => { this.fire.sev[k < 0 ? -k - 1 : k] = d.burntHow?.[i] ?? 96; });
     this.fire.ver++;
     this.nav.fromJSON(d.seen);
     this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
@@ -1596,6 +1608,7 @@ class Game {
     this.poles.fromJSON(d.poles); this.poles.powerFrom(d.power);
     for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
     for (const o of d.snares || []) this.setSnare(o);
+    this.burns.fromJSON(d.alight);
     this.birds.fromJSON(d.birds);
     this.snakes.fromJSON(d.snakes);
     this.folk.fromJSON(d.folk);
@@ -1683,6 +1696,7 @@ class Game {
       const mesh = new THREE.Mesh(box, m); mesh.position.copy(this.camera.position).y -= 30; mesh.castShadow = true; g.add(mesh);
     }
     this.scene.add(g);
+    for (const k in this.flames.sheets) { const S = this.flames.sheets[k]; S.begin(); S.add(this.camera.position.x, this.camera.position.y - 30, this.camera.position.z, 0.1, 0.1, 0); S.end(); }
     // every object visible and un-culled for one frame, so every program is linked *and used*
     // (a program that is only compiled still stalls on its first link-status check)
     // (but not what is hidden for being far off, unless nothing nearer is drawn with its material; nor, on a phone, what you
@@ -1704,13 +1718,13 @@ class Game {
     if (r.shadowMap.enabled) r.shadowMap.needsUpdate = true;
     try {
       r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera);
-      const sm = this.post.smoke; if (sm && !sm.active) { sm.active = true; sm.render(r, this.post.cam, 0); sm.active = false; }
+      const sm = this.post.smoke; if (sm) { const was = sm.active, any = sm.any, vis = sm.pool.map((m) => m.visible); sm.eye = this.camera; sm.active = true; sm.any = 1; sm.pool.forEach((m) => { m.visible = true; }); sm.render(r, this.post.cam, 0); sm.active = was; sm.any = any; sm.pool.forEach((m, i) => { m.visible = vis[i]; }); }
     } catch (e) { console.warn('warm-up', e); }
     r.setRenderTarget(null);
     for (const o of unmarked) o.layers.disable(MASK_LAYER);
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
-    this.scene.remove(g);
+    this.scene.remove(g); this.flames.clear();
     for (const m of g.children) if (m.isInstancedMesh) { MASKED.delete(m); m.dispose(); }
   }
 
@@ -1821,7 +1835,7 @@ class Game {
       const want = D.open ? D.swing : 0;
       if (Math.abs(D.angle - want) > 0.002) { D.angle += (want - D.angle) * Math.min(1, dt * 6); D.mesh.rotation.y = D.yaw + D.angle; }
     }
-    this.fire.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
+    this.fire.update(dt); this.burns.update(dt); this.runoff.update(dt); this.loose.update(dt); this.creek.update(dt); if ((this.creekT = (this.creekT || 0) - dt) < 0) { this.creekT = 2; this.creek.look(); }
     this.folk.update(dt); // (other people's fires, before the fires burn)
     for (const f of this.fires) {
       updateFire(f, dt);
@@ -1902,12 +1916,9 @@ class Game {
     const shut = room && room.doors && room.doors.length && room.doors.every((d) => !d.open);
     const shelter = Math.max(this.shelterAt(P.pos.x, P.pos.z), env.indoor ? (shut ? 3 : 2) : 0);
     const canopy = forestDensity(P.pos.x, P.pos.z);
-    let fireHeat = 0;
-    for (const f of this.fires) {
-      if (f.burn <= 0) continue;
-      const d = Math.hypot(f.x - P.pos.x, f.z - P.pos.z);
-      if (d < 7) fireHeat = Math.max(fireHeat, (1 - d / 7) * (0.6 + Math.min(1, f.burn / 120) * 0.4));
-    }
+    // every fire there is, by what it throws on you: a campfire and its coals, the woods, a house, a bush going up (game/firetouch.js)
+    const heat = this.burns.heat(P.pos.x, P.pos.y + 0.9, P.pos.z, room || (this.inCave ? 'cave' : null)), fireHeat = feel(heat);
+    this.heatOnYou = heat;
     // wind chill: exposure falls under canopy and in shelter; the wind itself is stronger on the
     // ridges and summits and dies away in the sheltered hollows and coves
     const k0 = Math.min(511, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
@@ -1958,9 +1969,8 @@ class Game {
     else st.energy = Math.max(0, st.energy - dt * (0.04 + (moving ? 0.06 : 0) + (st.warmth < 30 ? 0.03 : 0)));
     if (this.sick > 0) { this.sick -= dt; st.hunger = Math.max(0, st.hunger - dt * 0.06); }
 
-    const heat = this.fire.nearest < 30 ? this.fire.heatAt(P.pos.x, P.pos.z) : 0;
-    if (heat > 0.6 && !sleeping) { P.hurt(dt * Math.min(25, (heat - 0.6) * 6), 'fire'); st.warmth = Math.min(100, st.warmth + dt * heat * 3); if (Math.random() < dt * 0.8) this.audio.cough(); }
-    else if (heat > 0.15) st.warmth = Math.min(100, st.warmth + dt * heat * 4);
+    // (more than bare skin can stand: wet clothes buy you a little)
+    if (heat > HURTS + P.wet * 2 && !sleeping) { P.hurt(dt * Math.min(25, 0.9 * (heat - HURTS - P.wet * 2) ** 1.15), 'fire'); this.learn('fireheat'); }
     this.firefight.breathe(dt, sleeping);
     if (P.swimming && !P.pin) {
       const w = this.waterHere(P.pos.x, P.pos.z, P.pos.y);
@@ -2053,6 +2063,7 @@ class Game {
     for (const s of this.lightSources) { const d = P.distanceTo(s.pos); if (d < s.range + 40) cands.push([d, s]); }
     for (const f of this.fires) if (f.burn > 0) { const d = P.distanceTo(f.light.pos); if (d < 60) cands.push([d, f.light]); }
     for (const l of this.fire.lights) cands.push([P.distanceTo(l.pos) * 0.5, l]);
+    for (const l of this.burns.lights || []) cands.push([P.distanceTo(l.pos) * 0.6, l]);
     if (this.poles.light.intensity) cands.push([P.distanceTo(this.poles.light.pos) * 0.5, this.poles.light]);
     for (const l of this.tools.lights) cands.push([P.distanceTo(l.pos), l]);
     for (const l of this.houseFire.lights) cands.push([P.distanceTo(l.pos) * 0.6, l]);

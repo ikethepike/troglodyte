@@ -19,9 +19,9 @@ const FRAG = /* glsl */`
 precision highp float;
 uniform sampler2D tDepth, tSrc;
 uniform mat4 uInvProj, uCamWorld;
-uniform vec3 uBoxMin, uBoxMax, uAmb, uGlowCol;
+uniform vec3 uBoxMin, uBoxMax, uAmb, uGlowCol, uSunK, uSunDir;
 uniform vec2 uWind;
-uniform float uTime, uSteps, uDrift, uGround0, uGroundR, uDens, uHs;
+uniform float uTime, uSteps, uDrift, uGround0, uGroundR, uDens, uHs, uTint, uRise;
 varying vec2 vUv;
 float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
 float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -49,19 +49,68 @@ void main(){
     float h = p.y - (uGround0 + s0.g * uGroundR);
     if (h < 0.0) continue;
     // where this smoke came off the ground: upwind, further the higher it has risen
-    float src = textureLod(tSrc, (p.xz - uWind * h * uDrift - uBoxMin.xz) / bs, log2(1.0 + h * 0.07)).r;
-    float rho = src * smoothstep(0.0, 4.0, h) * exp(-h / uHs);
-    if (rho < 0.003) continue;
-    vec3 q = (p - vec3(uWind.x, 2.2, uWind.y) * uTime) * 0.05;
+    vec2 sp = (p.xz - uWind * h * uDrift - uBoxMin.xz) / bs; float lod = log2(1.0 + h * 0.055);
+    float src = textureLod(tSrc, sp, lod).r;
+    float rho = src * smoothstep(0.0, 3.0, h) * (1.0 - smoothstep(uHs * 0.45, uHs, h));
+    if (rho < 0.004) continue;
+    // (the billows ride up with it, and are bigger the higher they have got)
+    vec3 q = (p - vec3(uWind.x * 5.5, uRise, uWind.y * 5.5) * uTime) * 0.075 / (1.0 + h * 0.012);
     float nn = fbm(q);
-    rho *= smoothstep(0.28, 0.72, nn + rho * 0.25) * uDens;
+    float body = sqrt(rho); // (thick at the heart, ragged at the edge)
+    rho = body * smoothstep(0.5 - body * 0.55, 0.8 - body * 0.4, nn) * uDens;
+    if (rho < 0.0005) continue;
     float a = 1.0 - exp(-rho * dt);
+    // the side of it the sun is on: is there less of it that way?
+    float sh = textureLod(tSrc, sp + uSunDir.xz * (8.0 + h * 0.15) / bs, lod).r, lit = clamp(0.55 + (src - sh) * 1.6 + 0.35 * uSunDir.y, 0.0, 1.0), fold = smoothstep(0.35, 0.8, nn);
     // billows lit on their tops and dark in their folds and at the column's foot; orange from the fire below
-    vec3 Ls = uAmb * (0.2 + 0.8 * nn * nn) * (0.45 + 0.55 * smoothstep(0.0, 90.0, h)) + uGlowCol * s0.r * exp(-h / 14.0);
+    vec3 Ls = mix(vec3(1.0, 0.97, 0.92), vec3(0.2, 0.185, 0.175), uTint * exp(-h / 70.0)) * (uAmb * (0.4 + 0.6 * fold) + uSunK * lit * (0.25 + 0.75 * fold)) * (0.55 + 0.45 * smoothstep(0.0, 40.0, h))
+      + uGlowCol * s0.r * exp(-h / (4.0 + uTint * 14.0)) * (0.3 + 0.7 * fold);
     C += T * a * Ls; T *= 1.0 - a;
   }
   gl_FragColor = vec4(C, 1.0 - T);
 }`;
+
+// A single fire's smoke: a plume that rises as its heat drives it and bends over as the wind takes it (Briggs: the rise goes as the
+// distance to the two thirds), drawing in air and widening all the way. Raymarched in its own box, in billows that are born small at the
+// foot and grow with it, lit from the side the sun is and by the fire below.
+const PLUME_V = /* glsl */`
+varying vec4 vP; void main(){ vP = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); gl_Position = vP; }`;
+const PLUME_F = /* glsl */`
+precision highp float;
+uniform sampler2D tDepth; uniform mat4 uInvProj, uCamWorld; uniform vec3 uBoxMin, uBoxMax, uSrc, uAmb, uSunDir, uSunK; uniform vec4 uShape; // K (how it bends), r0, H, phase
+uniform vec4 uLook; // density, tint, glow, seed
+uniform vec2 uDir; uniform float uTime, uSteps; varying vec4 vP;
+float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i), h31(i+vec3(1,0,0)), f.x), mix(h31(i+vec3(0,1,0)), h31(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i+vec3(0,0,1)), h31(i+vec3(1,0,1)), f.x), mix(h31(i+vec3(0,1,1)), h31(i+vec3(1,1,1)), f.x), f.y), f.z); }
+void main(){
+  vec2 uv = vP.xy / vP.w * 0.5 + 0.5; float z = texture2D(tDepth, uv).x;
+  vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); vp /= vp.w;
+  vec3 ro = uCamWorld[3].xyz, rv = (uCamWorld * vec4(vp.xyz, 1.0)).xyz - ro; float sceneD = z >= 0.99999 ? 1e5 : length(rv); vec3 rd = normalize(rv);
+  vec3 inv = 1.0 / rd, t0 = (uBoxMin - ro) * inv, t1 = (uBoxMax - ro) * inv, tn = min(t0, t1), tf = max(t0, t1);
+  float ta = max(max(tn.x, tn.y), max(tn.z, 0.0)), tb = min(min(min(tf.x, tf.y), tf.z), sceneD); if (tb <= ta) discard;
+  float n = uSteps, dt = (tb - ta) / n, t = ta + dt * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uTime) * 43758.5453), T = 1.0; vec3 C = vec3(0.0);
+  float K = uShape.x, r0 = uShape.y, H = uShape.z;
+  for (int i = 0; i < 40; i++) {
+    if (float(i) >= n || T < 0.03) break;
+    vec3 p = ro + rd * t - uSrc; t += dt; float h = p.y; if (h < 0.0 || h > H) continue;
+    float kh = K * h, x = kh * sqrt(kh), sl = 1.5 * K * sqrt(kh), rr = r0 + 0.17 * h + 0.09 * x;
+    vec2 d = p.xz - uDir * x; float al = dot(d, uDir) / sqrt(1.0 + sl * sl), ac = d.x * uDir.y - d.y * uDir.x, u = length(vec2(al, ac)) / rr; if (u > 1.35) continue;
+    // (counted in its own widths up it, so that the billows widen as it does)
+    vec3 q = vec3(al / rr, log(rr / r0) * 5.0 - uShape.w, ac / rr) * 1.9 + uLook.w;
+    float nn = vn3(q) * 0.6 + vn3(q * 2.2 + 5.0) * 0.27 + vn3(q * 4.7 - 3.0) * 0.13;
+    float rho = (1.0 - smoothstep(0.35, 0.8, u + (0.5 - nn) * 2.4)) * uLook.x * pow(r0 / rr, 0.95) * (1.0 - smoothstep(0.45, 1.0, h / H)) * smoothstep(0.0, 0.25 + r0 * 0.7, h);
+    if (rho < 0.002) continue;
+    float a = 1.0 - exp(-rho * dt);
+    vec3 nrm = normalize(vec3(d.x, 0.25 * rr, d.y) + 1e-4); float lit = 0.5 + 0.5 * dot(nrm, uSunDir), fold = smoothstep(0.35, 0.72, nn);
+    vec3 alb = mix(vec3(1.0, 0.97, 0.92), vec3(0.17, 0.165, 0.165), uLook.y);
+    vec3 L = alb * (uAmb * (0.25 + 0.75 * fold) + uSunK * lit * (0.2 + 1.1 * fold)) + vec3(1.0, 0.36, 0.08) * uLook.z * exp(-h / (0.8 + r0 * 1.6)) * 0.5;
+    C += T * a * L; T *= 1.0 - a;
+  }
+  gl_FragColor = vec4(C, 1.0 - T);
+}`;
+const PLUMES = 10, REACH = 320, MS = 5.5; // (how many at once, how far off (m), and the wind in m/s to one of the shader's units)
 
 export class VolSmoke {
   constructor(post) {
@@ -81,23 +130,34 @@ export class VolSmoke {
       uBoxMin: { value: new THREE.Vector3() }, uBoxMax: { value: new THREE.Vector3() },
       uAmb: { value: new THREE.Vector3(0.1, 0.09, 0.08) }, uGlowCol: { value: new THREE.Vector3(1.6, 0.55, 0.12) },
       uWind: { value: new THREE.Vector2() }, uTime: { value: 0 }, uSteps: { value: this.steps },
-      uDrift: { value: 0.5 }, uGround0: { value: 0 }, uGroundR: { value: 1 }, uDens: { value: 0.3 }, uHs: { value: 80 },
+      uDrift: { value: 0.5 }, uGround0: { value: 0 }, uGroundR: { value: 1 }, uDens: { value: 0.12 }, uHs: { value: 80 }, uTint: { value: 0 }, uRise: { value: 3 }, uSunK: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.u, depthTest: false, depthWrite: false });
     this.scene = new THREE.Scene();
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); q.frustumCulled = false; this.scene.add(q);
+    this.plumes = new Set(); this.any = 0; this.pool = []; this.scene2 = new THREE.Scene(); this.plumeSteps = 26;
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    for (let i = 0; i < PLUMES; i++) {
+      const u = { tDepth: this.u.tDepth, uInvProj: this.u.uInvProj, uCamWorld: this.u.uCamWorld, uTime: this.u.uTime, uAmb: { value: new THREE.Vector3() }, uSunK: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() }, uSteps: { value: this.plumeSteps }, uBoxMin: { value: new THREE.Vector3() }, uBoxMax: { value: new THREE.Vector3() }, uSrc: { value: new THREE.Vector3() }, uShape: { value: new THREE.Vector4(0, 1, 1, 0) }, uLook: { value: new THREE.Vector4() }, uDir: { value: new THREE.Vector2(1, 0) } };
+      const m = new THREE.Mesh(box, new THREE.ShaderMaterial({ vertexShader: PLUME_V, fragmentShader: PLUME_F, uniforms: u, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+      m.frustumCulled = false; m.visible = false; this.scene2.add(m); this.pool.push(m);
+    }
     this.empty = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.empty.needsUpdate = true;
   }
   resize(w, h) { this.rt.setSize(Math.max(1, Math.floor(w * this.res)), Math.max(1, Math.floor(h * this.res))); }
-  get texture() { return this.active ? this.rt.texture : this.empty; }
+  get texture() { return this.active || this.any ? this.rt.texture : this.empty; }
 
   // the burning cells (wildfire.js draw()): {x, z, y, f, flame}. Rebuilds the box and the source texture.
   setFire(cells, wind, light) {
-    if (!cells.length) { this.active = false; return; }
+    if (!cells.length) { this.active = false; this.hs = 0; return; }
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const b of cells) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); z0 = Math.min(z0, b.z); z1 = Math.max(z1, b.z); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); }
-    const top = 260;
-    this.u.uDrift.value = 0.55; // (seconds of wind per metre of rise: smoke climbs about 2 m/s)
+    // how hard it burns, all told, is how fast it climbs, and so how far it leans and how high it gets: a fire in the leaves smokes low
+    // through the trees, a run in the crowns stands up a column over the ridge
+    let F1 = 0; for (const b of cells) F1 = Math.max(F1, b.flame || 1); const MW = cells.reduce((a, b) => a + (b.flame || 1) ** 2 * 0.35, 0), rise = 1.8 + 1.5 * Math.cbrt(MW);
+    const hs = Math.min(230, 28 + 26 * Math.sqrt(MW)); this.hs = this.hs ? this.hs + (hs - this.hs) * 0.02 : hs * 0.7; const top = this.hs + 10; // (it is a while building)
+    this.u.uHs.value = this.hs; this.u.uRise.value = rise; this.u.uTint.value = Math.min(0.85, F1 / 14); this.u.uDens.value = 0.05 + Math.min(0.13, F1 * 0.013);
+    this.u.uDrift.value = 5.5 / rise * 0.7; // (seconds of wind, as the shader's units go, per metre of rise)
     // the box: the burning ground, padded, and stretched downwind as far as the column leans
     const pad = 30, dx = wind.x * this.u.uDrift.value * top * 0.6, dz = wind.y * this.u.uDrift.value * top * 0.6;
     x0 = Math.min(x0, x0 + dx) - pad; x1 = Math.max(x1, x1 + dx) + pad; z0 = Math.min(z0, z0 + dz) - pad; z1 = Math.max(z1, z1 + dz) + pad;
@@ -109,8 +169,11 @@ export class VolSmoke {
     for (const b of cells) {
       const i = Math.floor((b.x - x0) / S * N), j = Math.floor((b.z - z0) / S * N);
       if (i < 0 || j < 0 || i >= N || j >= N) continue;
-      heat[j * N + i] += Math.min(1, 0.25 + (b.flame || 2) / 8) * (CELL * CELL) / ((S / N) * (S / N));
+      heat[j * N + i] += Math.min(1, 0.3 + (b.flame || 2) / 6) * Math.min(4, (CELL * CELL) / ((S / N) * (S / N)));
     }
+    // (spread over a few metres: burning cells side by side send up one smoke, not one each)
+    const r = Math.max(1, Math.min(6, Math.round(7 / (S / N)))), tmp = new Float32Array(N * N);
+    for (const [A, B, st, ln] of [[heat, tmp, 1, N], [tmp, heat, N, 1], [heat, tmp, 1, N], [tmp, heat, N, 1]]) for (let l = 0; l < N; l++) for (let q = 0; q < N; q++) { let s = 0; for (let w = -r; w <= r; w++) { const p = q + w; if (p >= 0 && p < N) s += A[l * ln + p * st]; } B[l * ln + q * st] = s / (2 * r + 1); }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const k = j * N + i, x = x0 + (i + 0.5) * S / N, z = z0 + (j + 0.5) * S / N;
       const gi = Math.min(GRID - 1, Math.max(0, Math.floor((x + HALF) / CELL))), gj = Math.min(GRID - 1, Math.max(0, Math.floor((z + HALF) / CELL)));
@@ -118,14 +181,35 @@ export class VolSmoke {
     }
     this.src.needsUpdate = true;
     this.u.uWind.value.copy(wind);
-    this.u.uAmb.value.set(0.075, 0.068, 0.06).multiplyScalar(light);
+    { const p = this.post.plumeLight; this.u.uAmb.value.set(0.185, 0.2, 0.225).multiplyScalar(p?.amb ?? light * 0.5); this.u.uSunK.value.set(0.33, 0.33, 0.32).multiplyScalar(p?.sun ?? 0); if (p) this.u.uSunDir.value.copy(p.dir); }
     this.active = true;
   }
 
+  // the plumes near enough to be drawn as such, the nearest last; the rest are left to their points. eye: the camera's matrix; wind (shader units);
+  // light: { amb, sun (how bright), dir (to the sun) }
+  setPlumes(eye, wind, light) {
+    const L = []; this.any = 0;
+    for (const p of this.plumes) { const d = Math.hypot(p.at.x - eye[12], p.at.z - eye[14]), on = this.enabled && d < REACH; if (on && p.rate > 0.02) L.push([d / (1 + p.r0), d, p]); p.points.visible = !on && p.rate > 0.02; }
+    L.sort((a, b) => a[0] - b[0]); for (const [, , p] of L.slice(PLUMES)) p.points.visible = true;
+    const N = L.slice(0, PLUMES).sort((a, b) => b[1] - a[1]), W = Math.hypot(wind.x, wind.y), dx = W > 0.001 ? wind.x / W : 1, dz = W > 0.001 ? wind.y / W : 0;
+    this.pool.forEach((m, i) => {
+      const p = N[i]?.[2]; m.visible = !!p; if (!p) return; this.any++;
+      const u = m.material.uniforms, H0 = Math.min(120, 8 + 38 * Math.pow(p.q, 0.42)), U = W * MS * (0.22 + 0.78 * Math.min(1, H0 / 45)), rise = 1.6 * Math.cbrt(8.8 * p.q), K = U / rise, H = Math.min(H0, K > 0 ? Math.pow(H0 * 1.3, 2 / 3) / K : H0);
+      const X = Math.pow(K * H, 1.5), R = (p.r0 + 0.17 * H + 0.09 * X) * 1.2, A = p.at, b0 = u.uBoxMin.value.set(A.x + Math.min(0, dx * X) - R, A.y, A.z + Math.min(0, dz * X) - R), b1 = u.uBoxMax.value.set(A.x + Math.max(0, dx * X) + R, A.y + H, A.z + Math.max(0, dz * X) + R);
+      m.position.addVectors(b0, b1).multiplyScalar(0.5); m.scale.subVectors(b1, b0); m.renderOrder = i;
+      // (the climb of it in its own widths, kept by the plume: a change in the wind must not throw all its billows about)
+      const now = this.u.uTime.value, w = Math.min(9, 1.1 + 2.2 * Math.cbrt(p.q * 8.8)); p.phase = (p.phase || 0) + Math.min(0.5, Math.max(0, now - (p.then ?? now))) * w / (p.r0 * 2.4 + 0.9) * 0.9; p.then = now;
+      u.uSrc.value.copy(A); u.uShape.value.set(K, p.r0, H, p.phase); u.uLook.value.set(p.dens * Math.min(1, p.rate), p.tint, p.glow, p.seed); u.uDir.value.set(dx, dz);
+      u.uAmb.value.set(0.185, 0.2, 0.225).multiplyScalar(light.amb); u.uSunK.value.set(0.33, 0.33, 0.32).multiplyScalar(light.sun); u.uSunDir.value.copy(light.dir); u.uSteps.value = this.plumeSteps;
+    });
+  }
+
   render(r, cam, time) {
-    if (!this.active) return;
     this.u.uTime.value = time; this.u.uSteps.value = this.steps;
+    if (!this.active && !this.any) return;
     r.setRenderTarget(this.rt);
-    r.render(this.scene, cam);
+    if (this.active) r.render(this.scene, cam); else { r.getClearColor(_c); const a = r.getClearAlpha(); r.setClearColor(0, 0); r.clear(true, false, false); r.setClearColor(_c, a); }
+    if (this.any) { const auto = r.autoClear; r.autoClear = false; r.render(this.scene2, this.eye); r.autoClear = auto; }
   }
 }
+const _c = new THREE.Color();

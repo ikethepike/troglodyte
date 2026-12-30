@@ -36,7 +36,7 @@ void main(){
   float core = 1.0 - smoothstep(0.0, w * 0.8 + 0.01, abs(x));
   core *= 1.0 - smoothstep(0.1, top, uv.y);
   vec3 c = mix(vec3(1.0, 0.32, 0.05), vec3(2.2, 1.35, 0.42), core);
-  gl_FragColor = vec4(c * uPower, 1.0);
+  gl_FragColor = vec4(c * uPower, 1.0 + (0.3 + 0.65 * core) * uPower); // (alpha: how hot, for the ink - post.js)
 }`;
 
 export class Player {

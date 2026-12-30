@@ -239,19 +239,18 @@ export class Powers {
     const f = this.game.fire; if (!f.fuelType) f.buildFuels();
     if (M.water) return 'Water. Nothing to burn.';
     if (f.burning.size && [...f.burning.values()].some((b) => Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R)) return 'Burning. Right-click: put it out.';
-    // how far it would run in the time each patch burns: the spread rate of wildfire.js on level ground
-    // with the wind behind it (a fair guess; the slope and the wind's real line decide)
-    const wv = this.game.env.air?.at(M.x, M.z) || this.game.windVec || { x: 0, z: 0 }, U = Math.hypot(wv.x, wv.z) * 0.6, phiW = 0.9 * Math.pow(U * 2.2, 1.4);
+    // how fast it would go there now, down the wind and up the hill (m/s: wildfire.js drive)
+    const wv = this.game.env.air?.at(M.x, M.z) || this.game.windVec || { x: 0, z: 0 }, wx = wv.x, wz = wv.z;
     let fuel = 0, burnt = 0, run = 0;
     for (const k of this.cellsNear(M.x, M.z, FIRE_R)) {
       if (f.state[k] === 2) burnt++;
       const t = f.fuel(k); if (!t) continue; fuel++;
-      const Md = f.model(k, t), mf = Math.max(0, 1 - f.moisture(k) / Md.Mx);
-      run = Math.max(run, Md.R0 * mf * mf * (1 + phiW) * Md.res / CELL);
+      const bed = f.bed(k, t); if (bed.R0 > 0) run = Math.max(run, bed.R0 * f.drive(k, bed, wx, wz).k);
     }
     if (!fuel) return burnt ? 'Burnt over. Nothing left here to burn.' : 'Bare rock or road. Nothing here to carry a fire.';
-    return run > 1.5 ? 'Click: set it alight. Dry enough to run, fastest uphill and downwind.'
-      : run > 0.5 ? 'Click: set it alight. Damp: it will creep, unless a wind gets up behind it.'
+    const m = run * 60, says = m >= 10 ? Math.round(m) : m.toFixed(1);
+    return m > 8 ? `Click: set it alight. It would run here, ${says} m a minute.`
+      : m > 0 ? `Click: set it alight. It would creep, ${says} m a minute, unless a wind gets up behind it.`
         : 'Click: set it alight, though it is too wet to carry. It will go out where it stands.';
   }
   cellsNear(x, z, r) {
@@ -310,7 +309,7 @@ export class Powers {
   // what burns near the mark dies to black ground
   quench(M) {
     const f = this.game.fire; let n = 0;
-    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; this.game.blowdown.burn(k); this.game.chunks.charCell(k); n++; }
+    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; f.scar(k, b); this.game.blowdown.burn(k); this.game.chunks.charCell(k); n++; }
     if (n) f.draw();
     return n;
   }
