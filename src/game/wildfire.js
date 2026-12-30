@@ -83,7 +83,7 @@ export class Wildfire {
     this.state.fill(0); this.sev.fill(0); this.line.length = this.glow.length = this.brands.length = 0; this.embers.count = 0;
     this.prog?.fill(0);
     this.burning.clear(); this.warm.clear(); this.damp.clear(); this.bare.fill(0); this.tick = 0; this.pass = null;
-    this.nearest = 1e9; this.nearestCell = null;
+    this.nearest = 1e9; this.nearestCell = null; this.part = 4; this.list = [];
     this.game.burns?.reset();
     for (const s of this.smokes) s.dispose(this.game.scene);
     this.smokes = [];
