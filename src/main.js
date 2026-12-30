@@ -1623,7 +1623,7 @@ class Game {
     let dt = (now - this.last) / 1000;
     this.last = now;
     this.frameEma = lerp(this.frameEma, dt * 1000, 0.05);
-    dt = Math.max(0, Math.min(dt, 0.05)); // (a frame can be stamped a hair before the clock was last read)
+    dt = Math.max(1e-4, Math.min(dt, 0.05)); // (a frame can be stamped a hair before the clock was last read; and never none at all: the creeks divide by it)
     const held = this.state === 'playing' && !!this.ui.mode; // (paused, or in the book: the world stands still, and what was to come later waits)
     if (!held) G.uTime.value += dt;
     this.time = G.uTime.value;
