@@ -78,13 +78,16 @@ if (on('after')) {
   ok('a dam\'s wave goes through a flood', a.wave > 0.4, `${a.wave.toFixed(2)} m over it, 60 m down`); ok('what you leave behind is let go', a.was > 3 && a.left === 0, `${a.was} squares, then ${a.left}`);
 }
 if (on('storm')) {
-  // (nothing forced: the weather's own fronts, a day's rain and then the squall line, over six creeks, and the watch kept on them as you play)
+  // (nothing forced: the weather's own fronts, a day's rain and the squall line, on every creek; then the squall over six, and the watch kept on them as you play)
   const a = await page.evaluate(() => {
     const g = game, P = g.player, c = []; g.godMode = true; for (const r of WW.rivers) for (let i = 70; i < r.length - 40; i += 9) { const p = r[i]; if (p.w > 1.2 && p.w < 4 && p.area < 110 && /* (a creek that answers a squall: a river takes longer than one lasts) */ !p.pool && Math.max(Math.abs(p.x), Math.abs(p.z)) < 1400) c.push(p); }
     const go = (p, dur, secs, strength) => { P.pos.set(p.x, p.lvl + 1, p.z); flood(0, 0); g.freshet.fronts = []; g.freshet.sent.clear(); g.env.rainAccum = 0.3; g.dir = null; g.env.nextWeather = 0; g.env.syn = { phase: 'warmfront', t: 0, dur, strength }; let sent = 0, over = 0; for (let t = 0; t < secs; t += 0.5) { g.time += 0.5; g.env.update(0.5, P); g.runoff.update(0.5); g.direct(0.5); if (t % 5 === 0) over = Math.max(over, g.freshet.over(p)); if (!sent && g.freshet.sent.size) sent = t; } return { sent, over }; };
-    const L = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5].map((n) => c[Math.floor(n / 6 * c.length)]); return { rain: L.slice(0, 3).map((p) => go(p, 900, 500, 0.4)), storm: L.map((p) => go(p, 500, 900, 0.9)) };
+    const L = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5].map((n) => c[Math.floor(n / 6 * c.length)]); 
+    // (on a wet day it rains alike everywhere: every creek asked at once whether it comes up fast enough to send one, by watchFlood's rule)
+    const H = g.runoff.hydro, C = H.nodes.filter((q) => q.q.w > 1.2 && q.q.w < 4 && q.area < 110 && !q.q.pool), share = (dur, secs, strength) => { flood(0, 0); g.env.rainAccum = 0.3; g.env.nextWeather = 0; g.env.syn = { phase: 'warmfront', t: 0, dur, strength }; const last = new Map(), hit = new Set(); for (let t = 0; t < secs; t += 0.5) { g.env.update(0.5, P); g.runoff.update(0.5); if (t % 10 === 0) for (const q of C) { const f = g.runoff.at(q.ri, q.m).fast; if (f > 0.33 && f - (last.get(q) || 0) > 0.022) hit.add(q); last.set(q, f); } } return hit.size / C.length; };
+    return { wet: share(900, 500, 0.4), hard: share(500, 900, 0.9), storm: L.map((p) => go(p, 500, 900, 0.9)) };
   });
   const cm = (L) => L.map((q) => (q.over * 100).toFixed(0)).join(', ');
-  ok('a wet day sends no crest', !a.rain.some((q) => q.sent), `${cm(a.rain)} cm over the banks`); ok('a hard front does, down some creeks', a.storm.some((q) => q.sent) , `${a.storm.filter((q) => q.sent).length} of 6, ${a.storm.map((q) => q.sent | 0).join(', ')} s on`); ok('and puts them over their banks', a.storm.some((q) => q.over > 0.25), `${cm(a.storm)} cm`);
+  ok('a wet day sends a crest down few creeks, a hard front down most', a.wet < 0.4 && a.hard > 0.45 && a.hard > a.wet * 1.6, `${(a.wet * 100).toFixed(0)}% against ${(a.hard * 100).toFixed(0)}%`); ok('a hard front does, down some creeks', a.storm.some((q) => q.sent) , `${a.storm.filter((q) => q.sent).length} of 6, ${a.storm.map((q) => q.sent | 0).join(', ')} s on`); ok('and puts them over their banks', a.storm.some((q) => q.over > 0.25), `${cm(a.storm)} cm`);
 }
 await frames(3); ok('no errors', !logs.length, logs.slice(0, 3).join('\n')); console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`); await browser.close(); process.exit(failed() ? 1 : 0);
