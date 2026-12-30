@@ -86,11 +86,12 @@ export class Jams {
   }
   // ---- what each flood near you does to the bed: once, as it goes down
   bed() {
-    const g = this.game, H = g.runoff.hydro, P = g.player.pos; if (g.sleeping || !H || g.loose.any) return;
+    const g = this.game, H = g.runoff.hydro, P = g.player.pos; if (g.sleeping || !H) return;
     for (const A of H.nodes) {
       const q = A.q, k = A.ri * 4096 + A.m, c = this.crest.get(k) || 0; if (Math.abs(q.x - P.x) > 260 || Math.abs(q.z - P.z) > 260 || q.w > 9) { if (c) this.crest.delete(k); continue; }
       const s = Math.max(0, riseOf(q)); if (s > c && s > 0.15) this.crest.set(k, s);
     }
+    if (g.loose.any) return; // (nor while there is water loose on it)
     // (a stream at a time, once all of it that was up is down to a third)
     const by = new Map(); for (const [k, c] of this.crest) { const ri = Math.floor(k / 4096); if (!by.has(ri)) by.set(ri, []); by.get(ri).push([k % 4096, c]); }
     for (const [ri, L] of by) {

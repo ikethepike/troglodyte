@@ -2,6 +2,7 @@
 // in turn - fire on the slope beside it, a bolt, the weather stepped through, the hollow brought down, the
 // rivers sent up and let down, the clock run, the seasons turned - with a picture after each. Then a phone:
 // a tap on the Fire slot lights the ground at the middle of the screen.
+//   PART=slide|fire|weather|flood|time|phone: only that (they may be run side by side; none: all of it)
 //   PORT=5341 SEED=9009 SEASON=autumn OUT=dir node tools/powerstest.mjs
 import { launch } from './_launch.mjs';
 import { mkdirSync } from 'fs';
@@ -9,7 +10,7 @@ const E = process.env, SEED = E.SEED || 9009, PORT = E.PORT || 5199, OUT = E.OUT
 mkdirSync(OUT, { recursive: true });
 const URL = `http://localhost:${PORT}/?seed=${SEED}&season=${E.SEASON || 'autumn'}`;
 const browser = await launch();
-const logs = [];
+const logs = [], on = (p) => !E.PART || E.PART === p;
 const watch = (page) => { page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message)); page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text().slice(0, 300)); }); };
 const ready = (page) => page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 180000 });
 // fly to a point off the target and look at it
@@ -25,7 +26,7 @@ const wait = (page, s) => page.waitForTimeout(s * 1000);
 const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png` });
 const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark; return { power: g.powers.id, hint: g.powers.hint, mark: M && { x: M.x | 0, z: M.z | 0, d: M.d | 0 }, markShown: g.powers.markMesh.visible, burning: g.fire.burning.size, weather: g.env.kind, rain: +g.env.weather.rain.toFixed(2), wind: +g.env.weather.wind.toFixed(2), valleyT: +g.env.valleyTemp.toFixed(1), snow: +g.env.snowCover.toFixed(2), flood: { fast: +W_flood().fast.toFixed(2), slow: +W_flood().slow.toFixed(2) }, clock: g.env.clock, day: g.env.day, season: g.season, slides: g.slides.gone.length, sliding: !!g.slides.ev }; function W_flood() { return g._W.flood; } });
 
-{
+if (E.PART !== 'phone') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   watch(page);
   await page.goto(URL);
@@ -45,6 +46,7 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   await lookAt(page, T.x - T.ux * 30, T.z - T.uz * 30, 230, 60, 120);
   await wait(page, 6);
 
+  if (on('slide')) {
   // ---- landslide: the mark is the hollow's outline
   await page.evaluate(() => game.powers.select(3));
   await wait(page, 0.5);
@@ -55,6 +57,8 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   await wait(page, 10); await shot(page, '3_slide_gone');
   console.log('slide after', JSON.stringify(await state(page)));
 
+  }
+  if (on('fire')) {
   // ---- fire: on the ground beside the hollow
   await page.evaluate(() => game.powers.select(0));
   const F = await page.evaluate(([x, z, ux, uz]) => {
@@ -85,6 +89,8 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   await page.evaluate(() => game.powers.use(true));
   await wait(page, 1); console.log('quenched', JSON.stringify(await state(page)));
 
+  }
+  if (on('weather')) {
   // ---- weather: step through, a picture of each
   await page.evaluate(() => game.powers.select(2));
   await lookAt(page, T.x, T.z, 300, 120);
@@ -97,6 +103,8 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   await page.evaluate(() => { game.powers.setSky(0); });
   await wait(page, 8);
 
+  }
+  if (on('flood')) {
   // ---- flood: up twice, then down
   await page.evaluate(() => { const W = game._W, rv = W.rivers.slice().sort((a, b) => (b[0].ord || 0) - (a[0].ord || 0))[0], p = rv[Math.floor(rv.length / 2)]; window._rv = p; });
   const RV = await page.evaluate(() => ({ x: _rv.x, z: _rv.z }));
@@ -105,12 +113,14 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   await wait(page, 4); await shot(page, '8_flood_0');
   const lvl = () => page.evaluate(([x, z]) => game.waterAt?.(x, z)?.level ?? null, [RV.x, RV.z]);
   console.log('river level before', await lvl());
-  await page.evaluate(() => game.powers.use()); await wait(page, 5); await page.evaluate(() => game.powers.use()); await wait(page, 12);
+  await page.evaluate(() => game.powers.use()); await wait(page, 5); await page.evaluate(() => game.powers.use()); await wait(page, 12); if (!await page.evaluate(() => game.freshet.sent.size)) logs.push('FAIL: no crest sent');
   console.log('flood up', JSON.stringify((await state(page)).flood), 'level', await lvl());
   await shot(page, '9_flood_up');
   await page.evaluate(() => game.powers.use(true)); await wait(page, 12);
   console.log('flood down', JSON.stringify((await state(page)).flood), 'level', await lvl());
 
+  }
+  if (on('time')) {
   // ---- time: held (as a finger on the slot does)
   await lookAt(page, T.x, T.z, 300, 120);
   await page.evaluate(() => { game.powers.select(5); game.powers.held = { i: 5 }; });
@@ -122,13 +132,14 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   // ---- seasons round
   await page.evaluate(() => game.powers.select(6));
   for (let i = 0; i < 4; i++) { await page.evaluate(() => game.powers.use()); await wait(page, 3); const s = await state(page); console.log('season', s.season, 'snow', s.snow); await shot(page, `11_season_${s.season}`); }
+  }
   // ---- land again: the hotbar is back and the mark gone
   await page.keyboard.press('KeyV'); await wait(page, 0.5);
   console.log('landed', await page.evaluate(() => ({ fly: !!game.fly, mark: game.powers.markMesh.visible, bar: getComputedStyle(document.getElementById('powers')).display, hotbar: getComputedStyle(document.getElementById('hotbar')).display })));
   await page.close();
 }
 // ---- a phone: a tap on Fire
-if (!E.NOPHONE) {
+if (!E.NOPHONE && on('phone')) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const page = await ctx.newPage(); watch(page);
   await page.goto(URL);
@@ -150,4 +161,4 @@ if (!E.NOPHONE) {
   await ctx.close();
 }
 console.log(logs.slice(0, 12).join('\n') || 'no errors');
-await browser.close();
+await browser.close(); process.exit(logs.length ? 1 : 0);

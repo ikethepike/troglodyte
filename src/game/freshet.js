@@ -34,10 +34,10 @@ export class Freshet {
     const g = this.game, r = W.rivers[ri]; if (!r || g.sleeping || r[i].pool || (g.env.ice || 0) > 3) return false;
     const a = this.way(ri), last = this.sent.get(ri); if (last !== undefined && g.time - last < 240 || this.fronts.some((F) => F.ri === ri)) return false;
     const from = Math.max(0, a[i] - 380); if (a[i] - from < 60) return false; // (at the very head of it there is no above for it to come from)
-    this.sent.set(ri, g.time); this.fronts.push({ ri, s: from, by: a[i], end: Math.min(a[r.length - 1], a[i] + 260), k, amp: k * (0.55 + 0.6 * smoothstep(0.6, 5, r[i].w)), d: 1e9, said: 0 }); this.pts = null; return true;
+    this.sent.set(ri, g.time); const base = Float32Array.from(r, (p) => this.over(p)); this.fronts.push({ ri, base, s: from, by: a[i], end: a[r.length - 1], k, amp: k * (0.55 + 0.6 * smoothstep(0.6, 5, r[i].w)), d: 1e9, said: 0 }); this.pts = null; return true;
   }
-  // what a front makes of the stage at a point of its stream: little before it, all of it and more behind
-  crest(p, o) { for (const F of this.fronts) if (F.ri === p.ri) { const b = F.s - this.way(p.ri)[p.ix]; return b < 0 ? o * 0.2 : o + F.amp * Math.exp(-b / 90) * smoothstep(0, 5, b + 1); } return o; }
+  // what a front makes of the stage at a point of its stream: before it the water as it was when it set out, behind it all there is and more
+  crest(p, o) { for (const F of this.fronts) if (F.ri === p.ri) { const b = F.s - this.way(p.ri)[p.ix]; return b < 0 ? Math.min(o, F.base[p.ix]) : o + F.amp * Math.exp(-b / 90) * smoothstep(0, 5, b + 1); } return o; }
 
   update(dt) {
     const g = this.game, S = g.loose.S; this.t += dt; if (g.sleeping) return;
@@ -45,9 +45,11 @@ export class Freshet {
     let near = 1e9; for (const F of this.fronts) if (F.amp > 0.1) near = Math.min(near, F.d); this.sound += (clamp(1 - near / 330, 0, 1) - this.sound) * Math.min(1, dt * 1.5);
     if (floodTop() < 0.05 && !this.fronts.length) { if (S.heads.length) S.heads = []; }
     else if ((this.stageT -= dt) <= 0) { this.stageT = this.fronts.length ? 0.15 : 0.5; this.stand(S); }
-    S.wash = S.heads.length && !S.sources.length ? 0.1 : 1; // (hours of it and not a dam's one minute: it cuts slower)
+    S.wash = S.heads.length && S.free <= 0 ? 0.1 : 1; // (hours of it and not a dam's one minute: it cuts slower)
     // the streams' own water under it, a square or two at a time
     if (S.heads.length && S.list.length) for (let q = 0; q < 2; q++) { const T = S.list[this.turn = (this.turn + 1) % S.list.length]; if (T.L) g.loose.restage(T); }
+    // (and squares you have left far behind given up, or walking down a flooded valley uses up all there can be)
+    if (S.free <= 0 && (this.farT = (this.farT || 0) - dt) <= 0) { this.farT = 1; const P = g.player.pos; for (const T of S.list) { const [x, z] = S.mid(T); if (T.wet && Math.hypot(x - P.x, z - P.z) > 330) S.forget(T); } }
     this.timber(dt); this.you(dt);
   }
   // the crest comes on: faster on a steep bed, and the bigger it is
@@ -55,7 +57,7 @@ export class Freshet {
     const g = this.game, r = W.rivers[F.ri], a = this.way(F.ri), P = g.player.pos; let i = F.i || 0; while (i < r.length - 1 && a[i + 1] <= F.s) i++; F.i = i; const p = r[i];
     if (F.s < F.end) F.s += dt * clamp(3 + Math.sqrt(p.steep || 0) * 6 + F.amp, 3.2, 6.5); if (F.s > F.by + 40) F.amp *= Math.exp(-dt / 45); if (F.amp < 0.06) F.done = true;
     F.x = p.x; F.z = p.z; F.d = Math.hypot(p.x - P.x, p.z - P.z);
-    if (F.d < 60) g.shake = Math.max(g.shake || 0, 0.1 * F.amp * (1 - F.d / 60));
+    if (F.d < 60 && !g.inUnder) g.shake = Math.max(g.shake || 0, 0.1 * F.amp * (1 - F.d / 60));
     if (!F.said && F.d < 95 && F.s < F.by && !g.inCave) { F.said = 1; g.toast('Here it comes: a wall of brown water and broken timber, filling the hollow from side to side!', true); g.audio?.crash?.(); }
     if (F.said === 1 && F.d < 25) { F.said = 2; g.tell?.('the crest of a flood went by you with whole trees in it.', 'flood'); g.learn?.('highwater'); }
   }
@@ -126,7 +128,7 @@ export class Freshet {
       if (l.s.mass < 100) continue; const ax = Math.sin(l.yaw), az = Math.cos(l.yaw), dx = at.x - l.x, dz = at.z - l.z, u = clamp(dx * ax + dz * az, -l.s.L / 2, l.s.L / 2), ox = dx - ax * u, oz = dz - az * u, d = Math.hypot(ox, oz); if (d > (b ? 1.1 : 0.9) + l.s.R) continue;
       // (how fast it is coming at you, not how fast you both go)
       const mx = b ? b.ax || 0 : P.vel.x + cx, mz = b ? b.az || 0 : P.vel.z + cz, rx = l.vx - mx, rz = l.vz - mz, v = d > 0.05 ? Math.max(0, (rx * ox + rz * oz) / d) : Math.hypot(rx, rz);
-      if (l.hit <= 0 && v > 0.9 && l.t > 0) {
+      if (l.hit <= 0 && v > 0.9 && (b || Math.abs(l.y - w.level) < 0.8)) { // (one just come up out of nowhere, deep under, is not there yet)
         l.hit = 3; g.moment?.('flood'); const k = Math.min(1, l.s.mass / 500);
         if (b) { g.boat.blow(b, 0.06 + v * 0.09 * k, 'A drift log rams her.'); return; }
         P.vel.x += rx * 0.8; P.vel.z += rz * 0.8; g.shake = Math.max(g.shake || 0, 0.35); g.audio?.thud?.(); g.audio?.splash?.(); P.stats.stamina = Math.max(0, P.stats.stamina - 15); P.hurt(Math.min(26, 3 + v * 6 * (0.6 + k * 0.6)), 'drift');
@@ -142,11 +144,11 @@ export class Freshet {
   }
   // asleep where the river has come to: true words for it, or null
   sleepTick() {
-    const g = this.game, P = g.player.pos; g.loose.S.heads = []; this.fronts = []; this.sound = 0; if (floodTop() < 0.2 || g.inCave) return null;
-    if (!this.pts || Math.hypot(P.x - this.px, P.z - this.pz) > 25) this.places();
+    const g = this.game, P = g.player.pos; g.loose.S.heads = []; this.fronts = []; this.sound = 0; for (const l of this.logs) g.scene.remove(l.mesh); this.logs = []; if (floodTop() < 0.2 || g.inCave) return null;
+    if (!this.pts || Math.hypot(P.x - this.px, P.z - this.pz) > 0.5) this.places(); // (the ground between is looked at once, and kept with them)
     // (the nearest reaches first: any of them that stands over your bed with no higher ground between)
-    const C = []; for (const e of this.pts) { const d = Math.hypot(e.p.x - P.x, e.p.z - P.z); if (e.t || d > 90) continue; const o = this.over(e.p), L = e.p.lvl + riseOf(e.p) + o * 0.9; if (o > 0.05 && L > P.y + 0.06) C.push([d, L, e.p]); }
-    C.sort((p, q) => p[0] - q[0]); if (!C.slice(0, 24).some(([, L, p]) => bankCrest(P.x, P.z, p.x, p.z, p.w, p.lvl) < L)) return null;
+    const C = []; for (const e of this.pts) { const d = Math.hypot(e.p.x - P.x, e.p.z - P.z); if (e.t || d > 90) continue; const o = this.over(e.p), L = e.p.lvl + riseOf(e.p) + o * 0.9; if (o > 0.05 && L > P.y + 0.06) C.push([d, L, e]); }
+    C.sort((p, q) => p[0] - q[0]); if (!C.slice(0, 24).some(([, L, e]) => (e.crest ??= bankCrest(P.x, P.z, e.p.x, e.p.z, e.p.w, e.p.lvl)) < L)) return null;
     g.player.wet = Math.max(g.player.wet, 0.7); this.stageT = 0; g.tell?.('the river came up in the night and into your blankets.', 'flood'); g.learn?.('highwater');
     return 'You wake in cold water. The river has come up over its banks and into your bed: get to high ground!';
   }

@@ -915,7 +915,7 @@ A stream's own sheet stops at the edge of its reach, and its stage is capped at 
 - **Asleep on the bottom** when the river comes up, you wake in it.
 - **Not counted twice:** what flows back is already in the river's stage, so only water let go by a dam or a jam is handed on to the reaches.
 - The solver takes its longest stable step, not one a frame, so a flood can stand for an hour.
-- Tools: `freshettest.mjs` (`PART=spread|front|timber|storm`, `SHOT=dir`).
+- Tools: `freshettest.mjs` (`PART=spread|front|timber|storm|after`, `SHOT=dir`).
 
 ### Loose water (`src/game/shallow.js`, `loose.js`)
 What a slide dam, a beaver dam, a jam or the company dam lets go within about 600 m of you runs over the ground itself. Further off, or while you sleep, it goes down the creek by reaches.

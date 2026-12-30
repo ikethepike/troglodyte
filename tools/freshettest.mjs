@@ -1,7 +1,7 @@
 // Rivers over their banks (game/freshet.js), in the game: a flood goes out over the bottomland, far past the river's own sheet, and comes
 // home again; the crest of a flash flood comes down the creek to you and is heard before it is there; the timber in it hurts a
 // wader and bears up a swimmer; asleep too low, it wakes you.
-//   PART=spread|front|timber|storm node tools/freshettest.mjs      (none: all; they may be run side by side. SHOT=dir: pictures)
+//   PART=spread|front|timber|storm|after node tools/freshettest.mjs      (none: all; they may be run side by side. SHOT=dir: pictures)
 import { open, ok, failed } from './_page.mjs';
 const t0 = Date.now(), SHOT = process.env.SHOT, PART = process.env.PART, on = (p) => !PART || PART === p, { browser, page, logs } = await open(`seed=${process.env.SEED || 7}&season=summer`, SHOT ? { w: 640, h: 400 } : { w: 240, h: 150 });
 await page.evaluate(() => {
@@ -61,6 +61,21 @@ if (on('timber')) {
   });
   ok('there is timber in it, going down', a.n > 4 && a.moved > 0.8 && !a.sunk, `${a.n} pieces, the fastest at ${a.moved.toFixed(1)} m/s`); ok('one breaks a wader', a.hurt > 5 && a.hurt < 30 && a.cause === 'drift', `${a.hurt.toFixed(0)} off 100`);
   ok('and bears up a swimmer', a.held && a.safe === 100 && a.free); ok('it wakes you, asleep too low', !!a.low && !a.high, a.low || 'it did not');
+}
+if (on('after')) {
+  // (what goes wrong only in company: a dam's wave on a flood, a crest on water already up, a long walk, the beds after)
+  await pick(1.4, 4); ok('the ground is there', await here());
+  const a = await page.evaluate(() => {
+    const g = game, S = g.loose.S, p = __p, r = WW.rivers[p.ri], lv = () => WG.waterAt(p.x, p.z)?.level ?? p.lvl, o = {}; g.godMode = true; flood(0.8, 0.3); o.fill = run(40);
+    let n = 0; const d = g.loose.draw; g.loose.draw = function () { n++; d.call(this); }; run(5, null, 1 / 60); g.loose.draw = d; o.drawn = n / 5;
+    g.jams.crest.clear(); g.jams.bed(); o.beds = g.jams.crest.size; o.any = g.loose.any;
+    const l0 = lv(); o.sent = g.freshet.send(p.ri, p.ix, 0.8); let low = 0; run(20, () => (low = Math.min(low, lv() - l0))); o.low = low; g.freshet.fronts = []; run(30);
+    const l1 = lv(); let u = p.ix; while (u > 0 && Math.hypot(r[u].x - p.x, r[u].z - p.z) < 60) u--; let top = 0; g.loose.release(p.ri, u, r[u].x, r[u].z, 6, 6000, 0); run(40, () => (top = Math.max(top, lv() - l1))); o.wave = top;
+    S.free = 0; const was = S.list.length; g.player.pos.x += p.x > 0 ? -700 : 700; run(12); o.was = was; o.left = S.list.filter((T) => T.wet && Math.hypot(S.mid(T)[0] - p.x, S.mid(T)[1] - p.z) < 300).length; return o;
+  });
+  ok('it is drawn as it moves', a.drawn > 9, `${a.drawn.toFixed(0)} times a second`); ok('no one frame has it all to make', a.fill.worst < 60, `${a.fill.ms.toFixed(1)} ms a frame, at worst ${a.fill.worst.toFixed(0)}`);
+  ok('the beds are kept count of under it', a.any && a.beds > 0, `${a.beds} reaches`); ok('a crest does not draw the river down before it', a.sent && a.low > -0.12, `${a.low.toFixed(2)} m`);
+  ok('a dam\'s wave goes through a flood', a.wave > 0.4, `${a.wave.toFixed(2)} m over it, 60 m down`); ok('what you leave behind is let go', a.was > 3 && a.left === 0, `${a.was} squares, then ${a.left}`);
 }
 if (on('storm')) {
   // (nothing forced: the weather's own fronts, a day's rain and then the squall line, over six creeks, and the watch kept on them as you play)

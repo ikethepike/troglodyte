@@ -26,7 +26,7 @@ export class Loose {
     for (let j = 1; j <= SN; j++) for (let i = 1; i <= SN; i++) {
       const k = j * SM + i, y = g[k] = P[((j - 1) * NV + i - 1) * 3 + 1], x = (cx * SN + i - 1) * SC, z = (cz * SN + j - 1) * SC, lid = lakeAt(x, z);
       const r = riverRaw(x, z); let bed = false;
-      if (lid >= 0) { const l = W.lakes[lid].level + (F.slow || 0) * 0.8; if (l > y) w[k] = l; }
+      if (lid >= 0) { const l = W.lakes[lid].level + (F.slow || 0) * 0.8; if (l > y) w[k] = l; at[k * 2] = -2 - lid; }
       else if (r.d < 1e8 && r.d + r.w < Math.max(r.reach || 0, r.w + 1)) { const l = r.lvl + riseAt(r.ri, r.i, r.t, r.kf, r.ks, r.kd, F); bed = r.d < 2; if (l > y + 0.02) w[k] = l; at[k * 2] = r.ri; at[k * 2 + 1] = r.i; k4[k * 5] = r.lvl; k4[k * 5 + 1] = r.t; k4[k * 5 + 2] = r.kf; k4[k * 5 + 3] = r.ks; k4[k * 5 + 4] = r.kd; }
       // (how the ground stands up to it: roots hold a wooded bank, a bed is loose, what has been built on is not to be dug from under)
       if (i % 4 === 1) firm = clearing(x, z) ? 1 : 0.35 + forestDensity(x, z) * 0.45; hard[k] = firm === 1 ? 1 : bed ? 0.2 : firm;
@@ -37,7 +37,7 @@ export class Loose {
   restage(T) {
     if (T.cut || T.wasCut) return; const { at, k4 } = T.L, F = W.flood;
     for (let j = 1; j <= SN; j++) for (let i = 1; i <= SN; i++) {
-      const k = j * SM + i, ri = at[k * 2]; if (ri < 0) continue; const q = k * 5, l = k4[q] + riseAt(ri, at[k * 2 + 1], k4[q + 1], k4[q + 2], k4[q + 3], k4[q + 4], F), y = T.g[k] + T.z[k], w = l > y + 0.02 ? l : -1e4; if (w === T.w[k]) continue;
+      const k = j * SM + i, ri = at[k * 2]; if (ri === -1) continue; const q = k * 5, l = ri < -1 ? W.lakes[-2 - ri].level + (F.slow || 0) * 0.8 : k4[q] + riseAt(ri, at[k * 2 + 1], k4[q + 1], k4[q + 2], k4[q + 3], k4[q + 4], F), y = T.g[k] + T.z[k], w = l > y + (ri < -1 ? 0 : 0.02) ? l : -1e4; if (w === T.w[k]) continue;
       const b = Math.max(y, w), d = b - T.b[k], h = T.h[k]; T.w[k] = w; T.b[k] = b; if (d > 0 && h > 0) { const n = Math.max(0, h - d); T.hu[k] *= n / h; T.hv[k] *= n / h; T.h[k] = n; } // (coming up, it takes what lay on it into itself)
     }
   }
@@ -57,16 +57,17 @@ export class Loose {
   release(ri, i, x, z, r, m3, secs = 0) {
     if (!(m3 > 0)) return false; const g = this.game, P = g.player.pos;
     if (g.sleeping || Math.hypot(P.x - x, P.z - z) > NEAR || !this.chunk(Math.floor(x / CHUNK), Math.floor(z / CHUNK))) { g.runoff.pour(ri, i, m3); return false; }
-    this.rel += m3; this.S.source(x, z, r, m3, secs); return true;
+    this.rel += m3; this.S.free = Math.max(this.S.free, secs + 240); this.S.source(x, z, r, m3, secs); return true;
   }
   update(dt) {
     const S = this.S, g = this.game;
     if (g.sleeping) { if (this.any) this.drain(); this.commit(); return; }
     if (this.jobs.length) { const t0 = performance.now(); while (this.jobs.length && performance.now() - t0 < 3) if (this.jobs[0].next().done) this.jobs.shift(); }
-    if (S.update(dt) && (this.drawT -= dt) <= 0) { this.drawT = 0.07; this.draw(); }
+    S.update(dt); if ((this.drawT -= dt) <= 0) { this.drawT = 0.07; this.draw(); } // (only the squares that have moved on since)
+    if (S.heads.length && S.free <= 0) this.rel = 0; // (what is left of an old wave is the flood's now)
     if (!this.any && !S.sources.length) this.rel = 0;
     if (!this.any && this.meshes.size) this.draw();
-    if (!this.any && this.todo.size) this.commit();
+    if (this.todo.size && (this.comT = (this.comT || 0) - dt) <= 0) { this.comT = 0.5; const L = [...this.todo.values()].filter(([cx, cz]) => !S.list.some((T) => Math.abs(T.cx - cx) < 3 && Math.abs(T.cz - cz) < 3)); if (L.length) this.commit(L); } // (where the water has gone; it may be about elsewhere)
     if (this.any && this.said <= 0) { const P = g.player.pos, w = S.at(P.x, P.z); if (w && w.h > 0.15) { this.said = 60; g.audio?.roar?.(); } } this.said -= dt;
   }
   // all of it back to the creeks at once (you have gone to sleep, or away)
@@ -109,8 +110,8 @@ export class Loose {
   }
   // the bed as a flood has left it (jams.js)
   dig(L) { for (const [cx, cz, z] of L) { addScour(cx, cz, z); this.todo.set(this.S.key(cx, cz), [cx, cz]); } }
-  commit() {
-    if (!this.todo.size) return; const g = this.game, L = [...this.todo.values()]; this.todo.clear();
+  commit(L = [...this.todo.values()]) {
+    if (!L.length) return; const g = this.game; for (const [cx, cz] of L) this.todo.delete(this.S.key(cx, cz));
     g.chunks.scour(scourList()); const near = new Set(); for (const [cx, cz] of L) for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) { const c = this.chunk(cx + a, cz + b); if (c) { c._raw = null; near.add(c); } }
     for (const [cx, cz] of L) g.chunks.stale({ x0: (cx - 1) * CHUNK, x1: (cx + 1) * CHUNK, z0: (cz - 1) * CHUNK, z1: (cz + 1) * CHUNK }); for (const c of near) g.chunks.refresh(c);
     for (const [cx, cz] of L) this.jobs.push(rebank(g.water, { x0: cx * CHUNK - 1, x1: (cx + 1) * CHUNK + 1, z0: cz * CHUNK - 1, z1: (cz + 1) * CHUNK + 1 }));

@@ -1434,7 +1434,7 @@ class Game {
   watchFlood() {
     const F = W.flood, P = this.player.pos, D = this.dir;
     // (the creek nearest you: under a burn it answers sooner, and harder)
-    const r = WG.riverRaw(P.x, P.z), Q = r.d < 60 ? this.runoff.at(r.ri, r.i) : { fast: F.fast, b: 0, ash: 0 }, fast = Q.fast;
+    const r = { ...WG.riverRaw(P.x, P.z) }, Q = r.d < 60 ? this.runoff.at(r.ri, r.i) : { fast: F.fast, b: 0, ash: 0 }, fast = Q.fast;
     const rise = D.lastRi === r.ri ? fast - (D.lastFast ?? fast) : 0; D.lastFast = fast; D.lastRi = r.ri;
     if (rise > 0.022 && fast > 0.33 && nearestWaterDist(P.x, P.z) < 30 && (!D.floodT || this.time - D.floodT > 300)) {
       D.floodT = this.time; this.audio.roar(); this.moment('flood'); if (r.d < 60) this.freshet.send(r.ri, r.i, clamp(0.3 + rise * 10, 0.5, 1)); // (and the crest of it, on its way down to you)
@@ -1465,7 +1465,7 @@ class Game {
       }
       case 'flashflood':
         { // (a pulse let go some 400 m up the creek you are by, and on its way down it: game/hydrology.js)
-          const r = WG.riverRaw(P.pos.x, P.pos.z); if (r.d > 200) break;
+          const r = { ...WG.riverRaw(P.pos.x, P.pos.z) }; if (r.d > 200) break;
           const R = W.rivers[r.ri]; let i = r.i; for (let L = 0; i > 0 && L < 400; i--) L += Math.hypot(R[i].x - R[i - 1].x, R[i].z - R[i - 1].z);
           this.runoff.pour(r.ri, i, 900 * Math.max(1, R[r.i].w * R[r.i].w)); this.freshet.send(r.ri, r.i, 1);
         }
