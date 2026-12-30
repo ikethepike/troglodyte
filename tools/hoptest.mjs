@@ -6,7 +6,7 @@
 //   sunk     your shins are inside the drawn thing (feet more than 20 cm under a top that is over your feet's own column)
 //   killed   a jump loses nearly all its forward speed in one frame with nothing at knee height in front of you
 //   deaf     Space does nothing though you are standing still on something
-//   frozen   you press on for 1 s and go nowhere, not up against anything over a metre high
+//   frozen   you press on for 1 s, and jump, and go nowhere, not up against anything over a metre high
 //   slide    a slide begins on ground that is itself no steeper than 35 degrees
 //   PORT=5321 SEED=9009 SPOTS=3 FROM=0 PER=10 node tools/hoptest.mjs     (V=1: where each happened, and the five frames before)
 import { open, ok, failed } from './_page.mjs';
@@ -55,7 +55,7 @@ const one = async (seed) => {
           const d = (T.x - px) * dx + (T.z - pz) * dz;
           const want = mode === 'run' ? !jumped && d < T.R + 0.9 : mode === 'hop' ? f % Math.round(hz * 0.9) === Math.round(hz * 0.6) : f % Math.round(hz * 0.8) === Math.round(hz * 0.2);
           if (mode === 'hop') { const k = Math.floor(f / hz / 0.9) % 4; inp.down.clear(); inp.down.add(['KeyW', 'KeyD', 'KeyS', 'KeyA'][k]); }
-          if (want && was && !P.slide && !(P.getupT > 0)) { inp.hit.add('Space'); jumped = 1; press = 1; }
+          if ((want || mode === 'run' && Math.abs(still - 0.5) < dt / 2) && was && !P.slide && !(P.getupT > 0)) { inp.hit.add('Space'); jumped = 1; press = 1; }
           const e = 0.45, gs = Math.hypot(gA(px + e, pz) - gA(px - e, pz), gA(px, pz + e) - gA(px, pz - e)) / (2 * e), sl0 = !!P.slide;
           P.freed = false; P.update(dt, inp);
           log.push([f, P.pos.x - T.x, P.pos.z - T.z, P.pos.y - gA(P.pos.x, P.pos.z), P.vel.x, P.vel.y, P.vel.z, topAt(P.pos.x, P.pos.z)[0] - P.pos.y, g.surfaceInfo(P.pos.x, P.pos.z, P.pos.y).ground - P.pos.y].map((v) => +v.toFixed(2)).join(' ') + (P.onGround ? ' G' : '') + (P.slide ? ' S' : '') + (P.vault ? ' V' : '') + ' k' + (P.stuckT || 0).toFixed(1));
