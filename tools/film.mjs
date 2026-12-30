@@ -208,13 +208,13 @@ const SHOTS = {
       return { cap: 'Mine water', sub: 'iron out of the old workings: the runnel off the gob and the creek below it run orange until enough clean water joins them', dur: 12, hide: 14, keys: K };
     } },
     { name: 'oldfield', setup: () => {
-      const s = WG.W().sites.filter((q) => q.kind === 'homestead' && q.age > 0.6 && q.age < 0.8 && Math.abs(q.x) < 1800 && Math.abs(q.z) < 1800)[0]; if (!s) return null;
+      const s = WG.W().sites.filter((q) => q.kind === 'homestead' && q.age > 0.6 && q.age < 0.8 && Math.abs(q.x) < WG.HALF - 248 && Math.abs(q.z) < WG.HALF - 248)[0]; if (!s) return null;
       game.env.time = 0.38; const y = __g(s.x, s.z);
       const K = []; for (let k = 0; k <= 3; k++) { const a = k / 3 * 1.4 + 0.6; K.push(__k(s.x + Math.cos(a) * 62, y + 14 - k * 2, s.z + Math.sin(a) * 62, s.x, y + 1, s.z)); }
       return { cap: 'An old field going back to woods', sub: 'broomsedge and blackberry, then red cedar and sumac, then poplar poles; the orchard down to a few apple trees, the wire fallen', dur: 12, hide: 30, keys: K };
     } },
     { name: 'treefall', setup: () => {
-      const s = WG.W().sites.filter((q) => q.kind === 'homestead' && Math.abs(q.x) < 1800 && Math.abs(q.z) < 1800)[1]; if (!s) return null;
+      const s = WG.W().sites.filter((q) => q.kind === 'homestead' && Math.abs(q.x) < WG.HALF - 248 && Math.abs(q.z) < WG.HALF - 248)[1]; if (!s) return null;
       game.env.time = 0.43; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); game.env.weather.wind = 1.1; game.aftermath.stormT = 1e9;
       const a = 0.9, tx = s.x + Math.cos(a) * 66, tz = s.z + Math.sin(a) * 66, cx = s.x + Math.cos(a) * 42 + Math.sin(a) * 6, cz = s.z + Math.sin(a) * 42 - Math.cos(a) * 6, y = __g(tx, tz);
       window.__fell = { tx, tz, done: false, dir: [Math.sin(a), -Math.cos(a)] };

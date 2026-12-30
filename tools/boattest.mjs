@@ -196,7 +196,7 @@ report(await page.evaluate(() => {
   if (!g.boat.aboard) { go(b.x + 1, b.z + 1); step(0.3); g.interact(b.io); step(0.5); }
   const trunk = WG.W().rivers.reduce((a, r) => (r.length > (a?.length || 0) ? r : a), null);
   let bi = 0, bd = 1e9; trunk.forEach((q, i) => { const d = Math.hypot(q.x - b.x, q.z - b.z); if (d < bd) { bd = d; bi = i; } });
-  let ri = -1; for (let i = bi + 5; i < trunk.length - 10; i++) { const w = WG.waterAt(trunk[i].x, trunk[i].z); if (w && w.speed > 1.4 && !trunk[i].fall && Math.abs(trunk[i].x) < 1900 && Math.abs(trunk[i].z) < 1900) { ri = i; break; } }
+  let ri = -1; for (let i = bi + 5; i < trunk.length - 10; i++) { const w = WG.waterAt(trunk[i].x, trunk[i].z); if (w && w.speed > 1.4 && !trunk[i].fall && Math.abs(trunk[i].x) < WG.HALF - 148 && Math.abs(trunk[i].z) < WG.HALF - 148) { ri = i; break; } }
   if (ri < 0) return [['(no riffle below her on this river)', true]];
   const q = trunk[Math.max(bi, ri - 12)]; b.x = q.x; b.z = q.z; b.bilge = 0; b.aground = false; b.ux = b.uz = 0; g.chunks.update(b.x, b.z); toasts.length = 0;
   let rough = 0, vmax = 0, t = 0, bmax = 0;

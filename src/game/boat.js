@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { slim, weld } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
-import { W, waterAt, height } from '../world/worldgen.js';
+import { HALF, W, waterAt, height } from '../world/worldgen.js';
 import { resolveCircle } from '../util/spatial.js';
 import { clamp, lerp } from '../util/noise.js';
 
@@ -61,7 +61,7 @@ export class Boat {
       const i0 = Math.floor(trunk.length * f), span = Math.floor(trunk.length * 0.12);
       for (let i = Math.max(4, i0 - span); i < Math.min(trunk.length - 6, i0 + span); i++) {
         const q = trunk[i], q2 = trunk[i + 1];
-        if (Math.abs(q.x) > 1850 || Math.abs(q.z) > 1850) continue;
+        if (Math.abs(q.x) > HALF - 200 || Math.abs(q.z) > HALF - 200) continue;
         let fall = false, white = 0; for (let k = -5; k <= 5; k++) if (trunk[i + k]?.fall) fall = true;
         for (let k = 4; k <= 40; k += 4) { const p = trunk[i + k], pw = p && waterAt(p.x, p.z); if (pw && (pw.speed ?? 0) > 1.2) white = 1; } // (not put in just above white water)
         const w = waterAt(q.x, q.z); if (fall || !w || w.lake || w.w < 3 || !(w.level - height(q.x, q.z) > 0.5)) continue;
@@ -309,7 +309,7 @@ export class Boat {
     const tree = g.strainers.boat(b, nx, nz, cv, dt);
     if (tree?.roll) { b.pinT = 0; b.x = tree.x; b.z = tree.z; b.blowT = 0; if (this.blow(b, 0.2, 'The current lays her broadside on the fallen tree.')) return; return this.over(b, 'The current lays her broadside on the fallen tree and rolls her under it.'); }
     if (tree) { nx = tree.x; nz = tree.z; if (!can(nx, nz)) { nx = b.x; nz = b.z; } if (!b.treeT || g.time - b.treeT > 15) { b.treeT = g.time; g.audio?.thud?.(); g.toast('She fetches up in the branches of a fallen tree. Work her round the end of it, quick.'); } }
-    if (Math.abs(nx) < 2030 && Math.abs(nz) < 2030) { /* (the way she has on: a rock's shove aside is none of it) */ const k = Math.min(1, dt * 8), q = Math.hypot(nx - b.x, nz - b.z), i = Math.min(1 / Math.max(dt, 1e-3), b.speed / Math.max(q, 1e-6)); b.ax = lerp(b.ax || 0, (nx - b.x) * i, k); b.az = lerp(b.az || 0, (nz - b.z) * i, k); b.x = nx; b.z = nz; }
+    if (Math.abs(nx) < HALF - 18 && Math.abs(nz) < HALF - 18) { /* (the way she has on: a rock's shove aside is none of it) */ const k = Math.min(1, dt * 8), q = Math.hypot(nx - b.x, nz - b.z), i = Math.min(1 / Math.max(dt, 1e-3), b.speed / Math.max(q, 1e-6)); b.ax = lerp(b.ax || 0, (nx - b.x) * i, k); b.az = lerp(b.az || 0, (nz - b.z) * i, k); b.x = nx; b.z = nz; }
     // white water: thrown about, and shipping it; a fall, or a boat full of river, puts you in
     const rough = iced || !w ? 0 : clamp(((w.speed ?? 0) - 1.25) / 1.2, 0, 1) * clamp(cv / 1.2, 0, 1);
     if (rough > 0) {
@@ -377,7 +377,7 @@ export class Boat {
     if (early && c && (depth < 0.9 || v < 0.3)) { const l = Math.hypot(c.x - b.x, c.z - b.z); if (l > 2) { nx += (c.x - b.x) / l * 0.5 * dt; nz += (c.z - b.z) / l * 0.5 * dt; } }
     if (early && thin(nx, nz)) { const o = this.off(b); nx = b.x + o.x * 0.35 * dt; nz = b.z + o.z * 0.35 * dt; if (thin(nx, nz)) { nx = b.x; nz = b.z; } }
     const t = this.game.strainers.empty(b, nx, nz, dt); if (t) { nx = t.x; nz = t.z; } // (a fallen tree combs her out along it till she is round the end)
-    if (thin(nx, nz) || Math.abs(nx) > 2020 || Math.abs(nz) > 2020) { if (!early) return stop(); nx = b.x; nz = b.z; }
+    if (thin(nx, nz) || Math.abs(nx) > HALF - 28 || Math.abs(nz) > HALF - 28) { if (!early) return stop(); nx = b.x; nz = b.z; }
     b.x = nx; b.z = nz; b.yaw += dt * 0.25; this.set(b);
   }
 

@@ -18,7 +18,7 @@ const spots = await page.evaluate(([KIND, N]) => {
     // the biggest rise over 6 m in layered rock, away from water and settlements
     const c = [];
     for (let t = 0; t < 20000; t++) {
-      const x = (R() * 2 - 1) * 1900, z = (R() * 2 - 1) * 1900;
+      const x = (R() * 2 - 1) * (WG.HALF - 148), z = (R() * 2 - 1) * (WG.HALF - 148);
       if (WG.rockAt(x, z, WG.height(x, z)) === 3 || WG.nearestWaterDist(x, z) < 30 || W.sites.some((q) => Math.hypot(q.x - x, q.z - z) < 90)) continue;
       const a = R() * 6.283, h0 = WG.height(x, z), h1 = WG.height(x + Math.cos(a) * 6, z + Math.sin(a) * 6);
       c.push({ x, z, a: h1 > h0 ? a : a + Math.PI, rise: Math.abs(h1 - h0) });
@@ -30,7 +30,7 @@ const spots = await page.evaluate(([KIND, N]) => {
     const c = [];
     for (let i = 20; i < trunk.length - 20; i += 4) {
       const p = trunk[i], q = trunk[i + 2], tl = Math.hypot(q.x - p.x, q.z - p.z) || 1, nx = -(q.z - p.z) / tl, nz = (q.x - p.x) / tl;
-      if (Math.abs(p.x) > 1900 || Math.abs(p.z) > 1900) continue;
+      if (Math.abs(p.x) > WG.HALF - 148 || Math.abs(p.z) > WG.HALF - 148) continue;
       if (KIND === 'shoal') { if (p.shoal) c.push({ x: p.x, z: p.z, nx, nz, w: p.w, v: 1, a: Math.atan2(q.z - p.z, q.x - p.x) }); continue; }
       const wall = Math.min(WG.height(p.x + nx * (p.w + 40), p.z + nz * (p.w + 40)), WG.height(p.x - nx * (p.w + 40), p.z - nz * (p.w + 40))) - p.lvl;
       c.push({ x: p.x, z: p.z, nx, nz, w: p.w, v: wall });

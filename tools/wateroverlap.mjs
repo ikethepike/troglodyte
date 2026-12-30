@@ -41,7 +41,7 @@ for (const SEED of SEEDS) {
         if (s1 === s2 && (s1 < 0 || Math.abs(i1 - i2) <= 2)) continue; // (the same lake, or neighbouring sections of one ribbon: they share their edges)
         why = s1 < 0 && s2 < 0 ? 'lake/quarry vs lake' : s1 < 0 || s2 < 0 ? 'lake vs stream' : s1 === s2 ? 'ribbon folded on a bend' : 'two streams (confluence, close loops)';
         // (examples: well inside the map, where the two sheets are nearest the same height: the worst flicker)
-        if (Math.max(Math.abs(x), Math.abs(z)) < 1900 && (!ex[why] || Math.abs(y1 - y2) < Math.abs(ex[why].dy))) ex[why] = { x, z, n: 1, a: `${s1}:${i1}`, b: `${s2}:${i2}`, dy: +(y1 - y2).toFixed(3) };
+        if (Math.max(Math.abs(x), Math.abs(z)) < WG.HALF - 148 && (!ex[why] || Math.abs(y1 - y2) < Math.abs(ex[why].dy))) ex[why] = { x, z, n: 1, a: `${s1}:${i1}`, b: `${s2}:${i2}`, dy: +(y1 - y2).toFixed(3) };
       }
       if (why) cat[why] = (cat[why] || 0) + 1;
     }

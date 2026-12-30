@@ -26,7 +26,7 @@ const R = await page.evaluate(() => {
   const g = game, P = g.player, cam = g.camera; g.marks = []; let n = 0, worst = 0, off = 0, longest = 0;
   const y0 = cam.position.y; cam.position.y += 60; g.fixHere(); g.reck.ex = P.pos.x + 150; g.reck.ez = P.pos.z - 80;
   for (let i = 0; i < 48; i++) { cam.rotation.set(-0.1, i / 48 * 6.283, 0, 'YXZ'); cam.updateMatrixWorld(true); const h = GL.cast(); if (!h || h.d < 40) continue; const m = GL.sight(); if (!m) continue; n++; longest = Math.max(longest, h.d);
-    const d = Math.hypot(m.x - g.reck.ex, m.z - g.reck.ez); if (Math.max(Math.abs(m.x), Math.abs(m.z)) < 2047) { worst = Math.max(worst, Math.abs(d - h.d) / h.d); off = Math.max(off, Math.hypot(m.x - h.x - 150, m.z - h.z + 80) / h.d); } }
+    const d = Math.hypot(m.x - g.reck.ex, m.z - g.reck.ez); if (Math.max(Math.abs(m.x), Math.abs(m.z)) < WG.HALF - 1) { worst = Math.max(worst, Math.abs(d - h.d) / h.d); off = Math.max(off, Math.hypot(m.x - h.x - 150, m.z - h.z + 80) / h.d); } }
   const said = g.toasts.at(-1), many = g.marks.length;
   cam.rotation.set(1.2, 0, 0, 'YXZ'); cam.updateMatrixWorld(true); GL.sight(); const sky = g.toasts.at(-1), after = g.marks.length;
   g.env.weather.fog = 1; const thick = GL.reach(); g.env.weather.fog = 0; cam.position.y = y0; return { n, worst, off, longest, said, many, sky, after, thick };

@@ -13,7 +13,7 @@ const found = await page.evaluate((only) => {
     lime: (x, z, h, c) => (c > 8 ? Math.abs(G.bedAt(x, z, h, c) - 12) : 99), coal: (x, z, h, c) => (c > 8 ? Math.abs(G.bedAt(x, z, h, c) - 45.5) : 99), mud: (x, z, h, c) => (c > 8 && G.bedAt(x, z, h, c) < 11 ? Math.abs(G.mudAt(x, z) - 0.05) * 60 : 99) };
   const best = {}; let s = 5; const R = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   for (let t = 0; t < 45000; t++) {
-    const x = (R() * 2 - 1) * 1900, z = (R() * 2 - 1) * 1900, h = WG.height(x, z), gx = (WG.height(x + 1.5, z) - h) / 1.5, gz = (WG.height(x, z + 1.5) - h) / 1.5, sl = Math.hypot(gx, gz);
+    const x = (R() * 2 - 1) * (WG.HALF - 148), z = (R() * 2 - 1) * (WG.HALF - 148), h = WG.height(x, z), gx = (WG.height(x + 1.5, z) - h) / 1.5, gz = (WG.height(x, z + 1.5) - h) / 1.5, sl = Math.hypot(gx, gz);
     if (sl < 1.3 || WG.nearestWaterDist(x, z) < 16 || WG.W().sites.some((q) => Math.hypot(q.x - x, q.z - z) < 45)) continue;
     const c = G.contact(x, z, h); for (const k in near) { const d = near[k](x, z, h, c); if (d > 3) continue; const sc = Math.min(sl, 2.5) - d * 0.5; if (!best[k] || sc > best[k].sc) best[k] = { sc, x, z, h, d, ux: gx / sl, uz: gz / sl }; }
   }

@@ -25,7 +25,7 @@ const spots = await page.evaluate((N) => {
   const W = WG.W(), out = []; let s = 11; const R = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   // steep forested slopes, creek banks, the big river's bottomland, homeplaces
   for (let t = 0; t < 4000 && out.length < N; t++) {
-    const x = (R() * 2 - 1) * 1800, z = (R() * 2 - 1) * 1800, k = out.length % 3;
+    const x = (R() * 2 - 1) * (WG.HALF - 248), z = (R() * 2 - 1) * (WG.HALF - 248), k = out.length % 3;
     const h = WG.height(x, z), sl = Math.hypot(WG.height(x + 2, z) - h, WG.height(x, z + 2) - h) / 2;
     if (k === 0 && sl > 0.7 && WG.forestDensity(x, z) > 0.6) out.push([x, z, 'steep']);
     if (k === 1 && WG.nearestWaterDist(x, z) < 6 && WG.nearestWaterDist(x, z) > 2) out.push([x, z, 'creek']);

@@ -13,7 +13,7 @@ const at = await page.evaluate(async ([time, rain, fog, burn]) => {
   let best = null;
   for (const s of W.sites) if (s.kind === 'lookout' || s.kind === 'overlook') for (let i = 0; i < 24; i++) {
     const a = i / 24 * Math.PI * 2; let n = 0, top = -1e9; const ey = height(s.x, s.z) + 14;
-    for (let d = 40; d < 4000; d += 16) { const x = s.x - Math.sin(a) * d, z = s.z - Math.cos(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > 2040) break; const t = (height(x, z) + 14 - ey) / d; if (t > top) { top = t; if (d > 500) n++; } }
+    for (let d = 40; d < 4000; d += 16) { const x = s.x - Math.sin(a) * d, z = s.z - Math.cos(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > WG.HALF - 8) break; const t = (height(x, z) + 14 - ey) / d; if (t > top) { top = t; if (d > 500) n++; } }
     if (!best || n > best.n) best = { x: s.x, z: s.z, a, n, kind: s.kind };
   }
   P.spawn(best.x, best.z, best.a); P.pitch = -0.05; g.hideVM = true;

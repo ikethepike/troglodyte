@@ -12,7 +12,7 @@ const list = await page.evaluate((N) => {
   const W = WG.W(), out = [];
   W.rivers.forEach((r, ri) => {
     const e = r[r.length - 1], q = WG.riverAt(e.x + 0.01, e.z + 0.01);
-    if (r.length < 30 || Math.abs(e.x) > 1800 || Math.abs(e.z) > 1800) return;
+    if (r.length < 30 || Math.abs(e.x) > WG.HALF - 248 || Math.abs(e.z) > WG.HALF - 248) return;
     // the receiving river at the mouth
     let rv = null, bd = 1e9; W.rivers.forEach((r2, rj) => { if (rj === ri) return; for (const p of r2) { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < bd) { bd = d; rv = p; } } });
     if (!rv || bd > rv.w + 10) return;
