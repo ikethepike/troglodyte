@@ -85,6 +85,7 @@ export class HouseFire {
       for (const f of g.fires) if (f.hearth && f.burn > 0) this.hearth(f, dt);
       this.step(dt);
     }
+    this.look(); // (where it is hot now, for whatever is beside it)
     // (what a fire brought down is laid where it fell: nobody saw it fall)
     for (const S of this.burning.keys()) hot.add(S);
     for (const S of hot) if (S.pend?.length) S.flush();
@@ -256,9 +257,8 @@ export class HouseFire {
   }
   // ---------------------------------------------------------------- what it looks like
   // hot: where each burning piece is and what it gives off (firetouch.js heat); all: the feet of its flames, nearest first
-  draw(dt) {
-    const g = this.game, P = g.player.pos; this.hot.length = 0; this.all = []; if (!this.burning.size && !this.smokes.length) return;
-    const all = this.all;
+  look() {
+    const P = this.game.player.pos, all = this.all = []; this.hot.length = 0;
     for (const [S, B] of this.burning) {
       let n = 0; _w.set(0, 0, 0);
       for (const m of B.set) {
@@ -279,6 +279,9 @@ export class HouseFire {
       if (n) { B.light.pos.copy(_w.multiplyScalar(1 / n)).y += 1; B.light.intensity = Math.min(110, 10 + n * 1.4); B.light.range = Math.min(60, 26 + n * 0.3); B.at = B.light.pos; B.n = n; }
     }
     all.sort((a, b) => a[0] - b[0]);
+  }
+  draw(dt) {
+    const g = this.game; this.look(); if (!this.burning.size && !this.smokes.length && !this.rooms.size) return;
     // smoke: a column off each burning building, by how much of it is alight; at the vents of each smoky room
     const want = [];
     for (const [S, B] of this.burning) { if (!B.n) continue; const c = B.at, n = B.set.size + B.down.size, mw = Math.min(25, n * 0.09); want.push([c.x, c.y, c.z, { q: 0.02 + mw, r0: Math.min(S.radius * 0.55, 0.35 + Math.sqrt(n) * 0.3), dens: 0.6 + 0.6 / (0.4 + Math.sqrt(n) * 0.12), tint: 0.62, glow: 0.8 }]); }

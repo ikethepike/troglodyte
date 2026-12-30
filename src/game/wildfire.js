@@ -192,10 +192,12 @@ export class Wildfire {
 
   // out: black, and done. How hard it burned stays with it
   dead(k, b) {
-    this.burning.delete(k); this.state[k] = 2; this.ver++; this.sev[k] = clamp(Math.round((b.top || b.flame) / 8 * 255), 1, 255);
+    this.burning.delete(k); this.state[k] = 2; this.ver++; this.scar(k, b);
     if (b.em) { this.glow.push({ x: b.x, z: b.z, em: b.em, eh: b.eh, at: this.steps, t: b.t }); if (this.glow.length > 300) this.glow.shift(); }
     this.game.blowdown?.burn(k); this.game.chunks.charCell(k);
   }
+  // (a light fire over an old burn doesn't bring back the timber the first one killed)
+  scar(k, b) { this.sev[k] = Math.max(this.sev[k], clamp(Math.round((b.top || b.flame) / 8 * 255), 1, 255)); }
   // put out by hand, water or beating
   quell(k) { const b = this.burning.get(k); if (b) { b.em = null; this.dead(k, b); this.renderT = 0; } }
   // raked to bare earth: nothing to burn till the leaves come down again (leafFall)
@@ -209,14 +211,14 @@ export class Wildfire {
   // what is alight and how far it has got, and the ground warming in front of it (the burnt and the greened are kept by main.js save)
   toJSON() {
     const r = (v) => +v.toFixed(2);
-    return { b: [...this.burning].map(([k, b]) => [k, r(b.t), r(b.life), b.model, r(b.flame), [...b.pr].map(r), b.done, r(b.idle), r(b.top || 0)]), w: [...this.warm.keys()].map((k) => [k, r(this.prog[k])]), c: [...this.bare.keys()].filter((k) => this.bare[k]) };
+    return { b: [...this.burning].map(([k, b]) => [k, r(b.t), r(b.life), b.model, r(b.flame), [...b.pr].map(r), b.done, r(b.idle), r(b.top || 0), this.sev[k]]), w: [...this.warm.keys()].map((k) => [k, r(this.prog[k])]), c: [...this.bare.keys()].filter((k) => this.bare[k]) };
   }
   // (after the blowdowns are laid: they are part of what burns)
   fromJSON(d) {
     if (!d) return;
     if (!this.fuelType) this.buildFuels();
     for (const k of d.c || []) this.bare[k] = 1;
-    for (const [k, t, life, model, flame, pr, done, idle, top] of d.b || []) { const b = Object.assign(this.kindle(k, model), { t, life, flame }); if (pr) { b.pr.set(pr); Object.assign(b, { done, idle, top }); } }
+    for (const [k, t, life, model, flame, pr, done, idle, top, sev] of d.b || []) { this.sev[k] = sev || 0; const b = Object.assign(this.kindle(k, model), { t, life, flame }); if (pr) { b.pr.set(pr); Object.assign(b, { done, idle, top }); } }
     for (const [k, p] of d.w || []) { this.prog[k] = p; this.warm.set(k, this.steps); }
     this.renderT = 0;
   }
@@ -236,7 +238,7 @@ export class Wildfire {
   // much is alight, no one frame has it all to do
   begin() {
     if (this.pass) this.finish();
-    this.steps++;
+    this.steps++; if (this.steps % 240 === 0) this._f?.clear(); // (floods and slides move the ground)
     this.pass = { cells: [...this.burning.keys()], i: 0, lit: [] }; // (lit: what catches in this step burns from the next, so fire can't run on through several cells in one)
   }
   finish() {

@@ -34,7 +34,7 @@ export function burnt(t, sev, seed) {
 
 export class FireTouch {
   constructor(game) { this.game = game; this.reset(); }
-  reset() { for (const o of this.items || []) this.end(o, true); this.items = []; this.t = 0; this.st = 0; this.row = 0; this.hot = 0; this.busy = new Set(); this.took = null; }
+  reset() { for (const o of this.items || []) this.end(o, true); this.items = []; this.t = 0; this.st = 0; this.row = 0; this.hot = 0; this.busy = new Set(); this.took = null; this.again = []; }
 
   // ---------------------------------------------------------------- things alight on their own
   // o: { x, y, z, h (flames, m), w (how far they spread), life s, kW, on(u), done() }
@@ -44,8 +44,9 @@ export class FireTouch {
 
   update(dt) {
     const g = this.game, F = g.fire;
-    if (this.items.length) this.items = this.items.filter((o) => { o.t += dt; const u = Math.min(1, o.t / o.life); o.on?.(u); if (o.smoke) { o.smoke.rate = this.power(o); o.smoke.plume.glow = this.power(o) * 0.8; } if (u < 1) return true; this.end(o); return false; });
-    if (F.active || F.brands.length) {
+    if (this.items.length) this.items = this.items.filter((o) => { o.t += dt; const u = Math.min(1, o.t / o.life); if (o.gone?.()) { this.end(o, true); return false; } o.on?.(u); if (o.smoke) { o.smoke.rate = this.power(o); o.smoke.plume.glow = this.power(o) * 0.8; } if (u < 1) return true; this.end(o); return false; });
+    // (a house afire, a tree, a pole: each has its own heat on what is by it, with no wildfire going at all)
+    if (F.active || F.brands.length || this.items.length || this.again.length || g.houseFire.burning.size) {
       if ((this.t -= dt) <= 0) { this.t = 0.25; this.plants(); }
       if ((this.st -= dt) <= 0) { const el = Math.min(4, 2 - this.st); this.st = 2; this.built(el); this.things(); }
     }
@@ -76,10 +77,10 @@ export class FireTouch {
     m[o + 15] = 1.02;
     const under = UNDER.includes(t);
     if (!tree && !under) { m.fill(0, o, o + 16); if (H > 0.6 && seed < 0.3) this.light({ x, y, z, h: H * 1.4, w: 0.25, life: 3 + seed * 4, kW: 30 }); return; } // (the ferns and grass go in a breath)
-    const torch = tree && to > 0.6, set = (v) => { m[o + 15] = 1 + v; C.dirty(c); };
+    const torch = tree && to > 0.6, gone = () => m[o + 15] === 0, set = (v) => { m[o + 15] = 1 + v; C.dirty(c); }; // (gone: felled, or swept off, while it burned)
     if (tree && !torch) { set(to); return; }
     let last = 0; const on = (u) => { const v = to * smoothstep(0.05, 0.75, u); if (v - last > 0.06 || u >= 1) { last = v; set(u >= 1 ? to : Math.max(0.02, v)); } };
-    this.light(torch ? { x, y: y + H * 0.12, z, h: H * 0.95, w: Math.max(0.8, (D?.r || 2) * s * 0.5), n: 7, life: 22 + seed * 25, kW: 2500, tree: true, on } : { x, y, z, h: Math.min(5, H * 1.5 + 0.4), w: Math.max(0.3, (D?.r || 0.6) * s * 0.6), n: 3, life: 8 + seed * 10 + H * 3, kW: 80 * H, on });
+    this.light(torch ? { x, y: y + H * 0.12, z, h: H * 0.95, w: Math.max(0.8, (D?.r || 2) * s * 0.5), n: 7, life: 22 + seed * 25, kW: 2500, tree: true, on, gone } : { x, y, z, h: Math.min(5, H * 1.5 + 0.4), w: Math.max(0.3, (D?.r || 0.6) * s * 0.6), n: 3, life: 8 + seed * 10 + H * 3, kW: 80 * H, on, gone });
   }
 
   // ---------------------------------------------------------------- what was built
@@ -138,12 +139,12 @@ export class FireTouch {
 
   // ---------------------------------------------------------------- poles, and what you have put up yourself
   things() {
-    const g = this.game, F = g.fire, over = (x, z) => F.state[cellIndex(x, z)] === 1 && F.burntAt(x, z), at = (x, z) => F.burning.get(cellIndex(x, z)), once = (o) => { if (this.busy.has(o)) return false; this.busy.add(o); return true; };
+    const g = this.game, F = g.fire, again = (x, z) => this.again.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.3), over = (x, z) => (F.state[cellIndex(x, z)] === 1 && F.burntAt(x, z)) || again(x, z), at = (x, z) => F.burning.get(cellIndex(x, z)), once = (o) => { if (this.busy.has(o)) return false; this.busy.add(o); return true; };
     for (const p of g.poles?.list || []) {
       if (p.wood <= 0 || p.burned || !over(p.x, p.z) || this.busy.has(p)) continue;
-      const top = at(p.x, p.z).top || 0; if (top < 0.7 || clearOf(p.x, p.z) > 0.25 + top * 0.3) { p.burned = !p.down; continue; } // (a low fire goes by it, and only blacks it)
+      const top = at(p.x, p.z)?.top || 0; if (!again(p.x, p.z) && (top < 0.7 || clearOf(p.x, p.z) > 0.25 + top * 0.3)) { p.burned = !p.down; continue; } // (a low fire goes by it, and only blacks it)
       once(p); const D = p.down;
-      if (D) { const L = p.h * 0.5; this.light({ key: p, x: p.x + D.fx * L, y: groundAt(p.x + D.fx * L, p.z + D.fz * L), z: p.z + D.fz * L, h: 1.2, w: p.h * 0.3, n: 6, life: 200, kW: 300, done: () => { p.wood = 0; if (p.mesh) p.mesh.visible = false; } }); }
+      if (D) { const L = p.h * 0.5; this.light({ key: p, x: p.x + D.fx * L, y: groundAt(p.x + D.fx * L, p.z + D.fz * L), z: p.z + D.fz * L, h: 1.2, w: p.h * 0.3, n: 6, life: 200, kW: 300, done: () => { p.wood = 0; if (p.mesh) p.mesh.visible = false; g.poles.unstring(p); } }); }
       else this.light({ key: p, x: p.x, y: p.y, z: p.z, h: 2.4, w: 0.3, n: 3, life: 90 + clearOf(p.z, p.x) * 90, kW: 150, done: () => { p.burned = true; const w = g.windVec, l = Math.hypot(w.x, w.z) || 1; g.poles.burnt?.(p, w.x / l, w.z / l); } });
     }
     for (const L of [...(g.leanBuilt || [])]) if (over(L.x, L.z) && once(L)) { this.say(L, 'The fire has your lean-to.'); this.light({ key: L, x: L.x, y: L.y, z: L.z, h: 3, w: 1.2, n: 6, life: 45, kW: 900, done: () => g.dropLeanTo(L) }); }
@@ -152,7 +153,11 @@ export class FireTouch {
     for (const s of [...g.snares]) if (over(s.x, s.z)) { g.snares.splice(g.snares.indexOf(s), 1); s.mesh && g.scene.remove(s.mesh); g.interactables.query(s.x, s.z, 1.5, (o) => { if (o.snare === s) this.took = o; }); if (this.took) { g.interactables.remove(this.took); this.took = null; } }
     // trees that were down before it came
     for (const [, L] of g.aftermath.live) { const m = L.mesh, c = m?.instanceColor; if (!c || L.charred || F.state[cellIndex(L.ev.x, L.ev.z)] !== 1 || !over(L.ev.x, L.ev.z)) continue; L.charred = true; const e = L.ev, r = 5; if (m.instanceMatrix) { m.instanceMatrix.array[15] = 1.9; m.instanceMatrix.needsUpdate = true; } this.light({ x: e.x + e.fx * r, y: groundAt(e.x + e.fx * r, e.z + e.fz * r), z: e.z + e.fz * r, h: 1.6, w: 3, n: 6, life: 80, kW: 400 }); }
+    this.again = [];
   }
+  // what of yours, and what poles, were alight as you saved: lit again when you come back, or the fire would have let them off
+  toJSON() { return this.items.filter((o) => o.key).map((o) => [+o.key.x.toFixed(2), +o.key.z.toFixed(2)]); }
+  fromJSON(d) { this.again = d || []; }
   say(o, s) { const P = this.game.player.pos; if (Math.hypot(o.x - P.x, o.z - P.z) < 60) this.game.toast?.(s); }
 
   // ---------------------------------------------------------------- what it gives off

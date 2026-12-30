@@ -309,7 +309,7 @@ export class Powers {
   // what burns near the mark dies to black ground
   quench(M) {
     const f = this.game.fire; let n = 0;
-    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; f.sev[k] = Math.max(1, Math.min(255, (b.top || 1) * 32)); this.game.blowdown.burn(k); this.game.chunks.charCell(k); n++; }
+    for (const [k, b] of f.burning) if (Math.hypot(b.x - M.x, b.z - M.z) < QUENCH_R) { f.burning.delete(k); f.state[k] = 2; f.scar(k, b); this.game.blowdown.burn(k); this.game.chunks.charCell(k); n++; }
     if (n) f.draw();
     return n;
   }
