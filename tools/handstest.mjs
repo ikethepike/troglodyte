@@ -23,13 +23,14 @@ const A = await page.evaluate(() => {
   // somewhere open and level: the start clearing
   game.inv.add('stone', 6); game.hotbar.select('hands', true);
   P.pitch = 0.3; P.vel.set(0, 0, 0); P.thrustT = 0;
+  const crowns = F.targets; F.targets = []; // (a fruit tree's crown takes the way off a stone: this one is thrown clear)
   let calls = 0; const old = game.fauna.stoneHit; game.fauna.stoneHit = (p, v) => { calls++; return null; };
   const n0 = game.inv.count('stone');
   game.hotbar.use();
   const s = F.shots.find((q) => q.on); if (!s) return { err: 'no shot' };
   const p0 = s.m.position.clone(), v0 = s.v.clone(); let t = 0, top = -1e9, first = null;
   while (s.on && t < 12) { F.tickShots(1 / 60); t += 1 / 60; if (!first) top = Math.max(top, s.m.position.y); if (!first && (s.bounces || !s.on)) first = { x: s.m.position.x, z: s.m.position.z, t }; }
-  game.fauna.stoneHit = old;
+  game.fauna.stoneHit = old; F.targets = crowns;
   const d = F.drops.filter((q) => q.on && q.item === 'stone').pop();
   const range = first ? Math.hypot(first.x - p0.x, first.z - p0.z) : -1;
   // the same throw in a vacuum, stepped finely against the same ground
