@@ -917,7 +917,9 @@ The flood stages above are the range's as a whole. Each stream keeps how far it 
 - **What goes by it:** snow lying, how damp the woods are to a fire, sparks and lightning, the soil that lets a hillside go, a fish trap, the evening rise and the mill wheels all go by the rain or the creek where they are, not by where you stand or the range's average.
 - **Down the valley:** streams are cut into reaches of about 45 m, each a store that empties into the next in the time the water takes to cross it. A crest passes you, goes on down, and flattens as other water joins it.
 - **The same in the shader:** each point's stage goes to the water shader in a small texture, by the rule `riseAt` uses, so the water drawn is the water you wade in.
-- Tools: `hydrotest.mjs` (no browser), `stormtest.mjs` (`PART=audit` for the drawn water).
+- **Behind the levee:** where the bank stands lower a little way up the stream (or down it), a flood comes in over it there and along behind. The drawn sheet (`overBank`) and the water you wade in (`waterAt`) both go by that, and it stands no higher there than the river does alongside.
+- **In from the edge:** the big river's bed and water run on out past the edge of the map where it comes in, straight across it (`comesIn`), so no corner of it is left bare.
+- Tools: `hydrotest.mjs` (no browser), `stormtest.mjs` (`PART=audit` for the drawn water), `floodtest.mjs` (no browser: the water drawn against the water there is, both ways, over several worlds and stages of a flood).
 
 ### Rivers over their banks (`src/game/freshet.js`)
 A stream's own sheet stops at the edge of its reach, and its stage is capped at what the ground there will hold (above): on most of the water in a world that is 10 to 35 cm of rise, where the runoff asks for about two metres. What is held back (`hf`, `hs` on each point, less of it on rills and steep beds) goes out over the land, within about 175 m of you (110 m on the low setting).

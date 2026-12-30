@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { half } from '../util/packed.js';
-import { W, height, bankCrest } from './worldgen.js';
+import { W, height, bankCrest, overBank } from './worldgen.js';
 import { MATS } from '../render/materials.js';
 
 // The meshes of the rivers and lakes, from the parts waterlay.js worked out (in order), a tile at a time.
@@ -40,7 +40,7 @@ export function* rebank(meshes, b) {
     for (let v = 0; v < P.length / 3; v++) {
       const ri = src[v * 2]; if (ri < 0) continue; const x = P[v * 3], z = P[v * 3 + 2], p = W.rivers[ri][src[v * 2 + 1]];
       if (Math.max(x, p.x) < b.x0 || Math.min(x, p.x) > b.x1 || Math.max(z, p.z) < b.z0 || Math.min(z, p.z) > b.z1) continue;
-      const h = height(x, z), c = A[v * 2]; if (c > -9e3 && c < 9e3) A[v * 2] = Math.max(h, bankCrest(x, z, p.x, p.z, p.w, p.lvl)); A[v * 2 + 1] = c > -9e3 ? Math.min(h, A[v * 2 + 1]) : h;
+      const h = height(x, z), c = A[v * 2]; if (c > -9e3 && c < 9e3) A[v * 2] = overBank(x, z, h, p, Math.max(h, bankCrest(x, z, p.x, p.z, p.w, p.lvl))); A[v * 2 + 1] = c > -9e3 ? Math.min(h, A[v * 2 + 1]) : h;
       if (++n % 24 === 0) yield;
     }
     if (n) G.attributes.aBank.needsUpdate = true;

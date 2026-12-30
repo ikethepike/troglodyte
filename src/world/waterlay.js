@@ -1,5 +1,5 @@
-import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt } from './worldgen.js';
-import { smoothstep } from '../util/noise.js';
+import { W, CELL, GRID, HALF, height, riverRaw, lastRiver, insideBigger, groundAt, lakeAt, overBank, comesIn } from './worldgen.js';
+import { smoothstep, clamp } from '../util/noise.js';
 
 // Rivers are ribbons along the generated drainage network; lakes are flat sheets over their basins.
 // Ribbons extend over the floodplain: at normal flow the terrain hides the outer parts,
@@ -40,15 +40,20 @@ export function layWater(from, to, lakes) {
       const f = 1 - smoothstep(0, r[j].reach * 1.3, back); if (f <= 0) break;
       face.set(i, [r[j].damDir, f]);
     }
-    for (let i = i0; i <= i1; i++) {
-      const p = r[i], along = p.along; // (worldgen initWorld)
+    // a river coming in over the edge of the map is laid in from out past it, square to the edge, and on over its first
+    // point as far as its own width: whichever way it turns there no corner is left bare (worldgen comesIn). These come
+    // before its own sections, a hair under them where the two overlap
+    const run = i0 === 0 ? comesIn(r) : null, EXT = 4, ext = run ? Math.ceil((run.L + r[0].w) / EXT) + 1 : 0;
+    if (run) for (let i = -ext; i < 0; i++) face.set(i, [[run.dx, run.dz], 1]);
+    for (let i = i0 - ext; i <= i1; i++) {
+      const e = (i + ext) * EXT - (run?.L || 0), p = i < 0 ? { ...r[0], x: r[0].x + run.dx * e, z: r[0].z + run.dz * e, along: e, reach: run.reach } : r[i], along = p.along; // (worldgen initWorld)
       // (at a waterfall's lip the section faces the incoming water, so it can't swing out over the drop)
-      const a = r[Math.max(0, i - 1)], b = p.fall && i > 0 ? p : r[Math.min(r.length - 1, i + 1)];
+      const a = r[Math.max(0, i - 1)], b = p.fall && i > 0 ? p : r[clamp(i + 1, 0, r.length - 1)];
       let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       // far out the section swings onto the stream's heading over about ±12 m: across a wide ribbon a degree
       // or two of wobble between sections 2 m apart is enough to cross them (two sheets in one place,
       // fighting in the depth buffer). Near the channel it stays square to the water it belongs to.
-      const a6 = r[Math.max(0, i - 6)], b6 = p.fall && i > 0 ? p : r[Math.min(r.length - 1, i + 6)];
+      const a6 = r[Math.max(0, i - 6)], b6 = p.fall && i > 0 ? p : r[clamp(i + 6, 0, r.length - 1)];
       let ux = b6.x - a6.x, uz = b6.z - a6.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
       const fd = face.get(i);
       if (fd) {
@@ -63,7 +68,7 @@ export function layWater(from, to, lakes) {
       // whole outer strip under the ground where a creek's mouth or a bar stands at the edge)
       const offs = [0, p.w * 0.5, p.w * 0.75, p.w * 0.9];
       const verts = new Array(R);
-      const cl = cuts.get(ri * 100000 + i) || cuts.get(ri * 100000 + i - 1);
+      const cl = i < 0 ? null : cuts.get(ri * 100000 + i) || cuts.get(ri * 100000 + i - 1);
       for (const sd of [-1, 1]) {
         // walking out from the channel: the bank crest so far, and the lowest ground on each span (a
         // vertex the water can't reach is tucked under all of it, so its triangles never bridge a
@@ -97,14 +102,14 @@ export function layWater(from, to, lakes) {
           }
           prev = o;
           const [dx3, dz3] = dirAt(o), x = p.x + dx3 * o * sd, z = p.z + dz3 * o * sd, hg = height(x, z);
-          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : o === shore ? -1e4 : crest, ground: o === shore ? hg : Math.min(hg, low), mouth: Math.max(-20, insideBigger(x, z, ri, p.w, p.lvl)), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
+          verts[SIDE + sd * k] = { x, z, crest: o >= stop ? 1e4 : o === shore ? -1e4 : crest > -9e3 ? overBank(x, z, hg, p, crest) : crest, ground: o === shore ? hg : Math.min(hg, low), mouth: Math.max(-20, insideBigger(x, z, ri, p.w, p.lvl)), f: 0.5 + (o / Math.max(halfW, 0.01)) * 0.5 * sd, acr: o * sd, cw: p.w };
         }
       }
-      cs.push({ verts, lvl: p.lvl, along, ff, steep, speed: 0.5 + Math.min(3, steep * 25), k: [p.kf, p.ks, p.kd], stain: p.amd || 0 });
+      cs.push({ verts, lvl: i < 0 ? p.lvl - 0.04 : p.lvl, along, ff, steep, speed: 0.5 + Math.min(3, steep * 25), k: [p.kf, p.ks, p.kd], stain: p.amd || 0 });
     }
-    for (let i = i0; i < i1; i++) {
-      if (r[i].fall) continue; // drawn as a falling veil instead (waterfalls.js)
-      const a = cs[i - i0], b = cs[i + 1 - i0];
+    for (let i = i0 - ext; i < i1; i++) {
+      if (i === -1 || i >= 0 && r[i].fall) continue; // drawn as a falling veil instead (waterfalls.js)
+      const a = cs[i - i0 + ext], b = cs[i + 1 - i0 + ext];
       const t = tile((a.verts[SIDE].x + b.verts[SIDE].x) / 2, (a.verts[SIDE].z + b.verts[SIDE].z) / 2);
       // (a section is laid once in a tile, and shared by the water above it and the water below)
       const lay = (c, n) => { if (t.at === ri * 100000 + n) return t.from; t.from = t.n; t.at = ri * 100000 + n; for (const v of c.verts) {
@@ -119,7 +124,7 @@ export function layWater(from, to, lakes) {
         t.rise.push(c.k[0], c.k[1], c.k[2]);
         t.acr.push(v.acr, v.cw); // across the stream in metres, and the channel's half-width
         t.stain.push(c.stain); // (iron from a mine upstream: worldgen coalMines)
-        t.src.push(ri, n); // (which stream and section drew it: debug.js overlaps)
+        t.src.push(ri, Math.max(0, n)); // (which stream and section drew it: debug.js overlaps)
         t.mouth.push(v.mouth); // (how far out over a bigger stream it has run: the shader lets that one's water take over)
       } t.n += R; return t.from; };
       const qa = lay(a, i), qb = lay(b, i + 1);

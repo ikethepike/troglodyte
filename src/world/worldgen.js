@@ -178,7 +178,15 @@ export function initWorld(data) {
   layRuns();
   // a stream that comes in across the map edge (or out of a lake) starts square at its first point:
   // its first segment doesn't round back behind it (there's no water drawn there)
-  for (const sg of W.segs) if (sg.i === 0 && W.rivers[sg.ri][0].w > 2) {
+  // (one that comes in across the edge comes in across it: its bed and its water run on out past it, straight
+  // over the edge, whichever way its first steps happen to lie: it may go along the edge a good while)
+  for (const r of W.rivers) {
+    const run = comesIn(r); if (!run) continue; const a = r[0], o = W.segs.find((q) => q.ri === a.ri && q.i === 0), s = { ...o, ax: a.x - run.dx * run.L, az: a.z - run.dz * run.L, bx: a.x, bz: a.z, la: a.lvl, lb: a.lvl, wa: a.w, wb: a.w, da: a.depth, db: a.depth, sha: a.shoalB || 0, shb: a.shoalB || 0, ga: a.gorge || 0, gb: a.gorge || 0, ca: 0, cb: 0, fall: 0, ra: run.reach, rb: run.reach, along: 0, sa: 0, sb: 0, comes: 1 };
+    const m = Math.max(a.w + 44, run.reach + 4);
+    for (let cx = Math.floor((Math.min(s.ax, s.bx) - m) / SH); cx <= Math.floor((Math.max(s.ax, s.bx) + m) / SH); cx++) for (let cz = Math.floor((Math.min(s.az, s.bz) - m) / SH); cz <= Math.floor((Math.max(s.az, s.bz) + m) / SH); cz++) add(cx, cz, s);
+    W.segs.push(s);
+  }
+  for (const sg of W.segs) if (sg.i === 0 && W.rivers[sg.ri][0].w > 2 && !comesIn(W.rivers[sg.ri])) {
     const L = Math.hypot(sg.bx - sg.ax, sg.bz - sg.az) || 1;
     sg.cut0 = [sg.ax, sg.az, -(sg.bx - sg.ax) / L, -(sg.bz - sg.az) / L];
   }
@@ -186,7 +194,7 @@ export function initWorld(data) {
   // A fall's line is square to the water coming in; a dam's is the dam's own, which is built square to the
   // creek going out: where the creek bends at the lip the pond still ends all along the dam, not askew of it
   {
-    const segOf = new Map(); for (const sg of W.segs) segOf.set(sg.ri * 100000 + sg.i, sg);
+    const segOf = new Map(); for (const sg of W.segs) if (!sg.comes) segOf.set(sg.ri * 100000 + sg.i, sg);
     W.rivers.forEach((r, ri) => {
       for (let j = 1; j < r.length; j++) {
         if (!r[j].fall) continue;
@@ -561,15 +569,16 @@ const QD = new Float64Array(4096), QT = new Float64Array(4096); // scratch: each
 // than the best so far is passed over whole, and the answer is the same as if every one had been measured.
 const RUN = 8, GL = new Float64Array(4096), GC = new Float64Array(4096), GE = new Uint8Array(4096); // (each run's nearest possible water, nearest possible middle line, and whether it has been measured)
 let RB4 = new Float64Array(0), runOf = new Map(); // (a run's number, by stream and stretch)
-function layRuns() { RB4 = new Float64Array(Math.ceil(W.segs.length / RUN + W.rivers.length + 1) * 4); runOf = new Map(); }
+function layRuns() { RB4 = new Float64Array(Math.ceil(W.segs.length / RUN + W.rivers.length * 2 + 1) * 4); runOf = new Map(); }
 function runsOf(a) {
   const n = Math.min(a.length, 4096), st = [], id = [];
   for (let j = 0; j < n; j++) {
-    const s = a[j], k = s.ri * 100000 + ((s.i / RUN) | 0); if (j && a[j - 1].ri === s.ri && ((a[j - 1].i / RUN) | 0) === ((s.i / RUN) | 0)) continue;
+    const s = a[j], k = s.comes ? -1 - s.ri : s.ri * 100000 + ((s.i / RUN) | 0); if (j && !s.comes && !a[j - 1].comes && a[j - 1].ri === s.ri && ((a[j - 1].i / RUN) | 0) === ((s.i / RUN) | 0)) continue;
     let r = runOf.get(k);
     if (r === undefined) {
       runOf.set(k, (r = runOf.size));
-      const L = W.rivers[s.ri], i0 = ((s.i / RUN) | 0) * RUN, i1 = Math.min(L.length - 1, i0 + RUN); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, w = 0, R = 0;
+      // (what a river comes in by, out past the edge, is a stretch of its own)
+      const L = s.comes ? [{ x: s.ax, z: s.az, w: s.wa }, { x: s.bx, z: s.bz, w: s.wb }] : W.rivers[s.ri], i0 = s.comes ? 0 : ((s.i / RUN) | 0) * RUN, i1 = Math.min(L.length - 1, i0 + RUN); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, w = 0, R = 0;
       for (let i = i0; i <= i1; i++) { const p = L[i]; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); w = Math.max(w, p.w); }
       const x = (x0 + x1) / 2, z = (z0 + z1) / 2; for (let i = i0; i <= i1; i++) R = Math.max(R, Math.hypot(L[i].x - x, L[i].z - z));
       RB4[r * 4] = x; RB4[r * 4 + 1] = z; RB4[r * 4 + 2] = R + 1e-6; RB4[r * 4 + 3] = w;
@@ -1168,6 +1177,26 @@ export function bankCrest(x, z, cx, cz, w, lvl = 1e9) {
   }
   return crest;
 }
+// Where a river comes in over the edge of the map: the way in (dx, dz), square to the edge, how far out past its first
+// point it is carried on (L, m), and how far its water may spread there; null for a stream that begins inside it.
+export function comesIn(r) {
+  const a = r[0], ax = Math.abs(a.x) > Math.abs(a.z); if (a.w <= 2 || a.spring || a.outlet || HALF - Math.max(Math.abs(a.x), Math.abs(a.z)) > 30) return null;
+  return { dx: ax ? -Math.sign(a.x) : 0, dz: ax ? 0 : -Math.sign(a.z), L: 32, reach: Math.min(a.reach, a.w * 1.15 + 4) };
+}
+// The bank between a point behind it and the water of the stream's section p, as the point itself is flooded: where the
+// bank stands lower a little way up the stream (or down it), the water comes in over it there and along behind. In
+// terms of p's own water: what p must rise to for the point to be wet. (crest: straight across from p; h: the ground there)
+export function overBank(x, z, h, p, crest) {
+  const r = W.rivers[p.ri]; if (crest <= Math.max(h, p.lvl) + 0.005 || p.reach < 5 || h > p.lvl + (p.kf || 0) * 1.4 + (p.ks || 0) * 1.2) return crest; // (its own ground holds it out, or no flood comes so high)
+  for (const way of [-1, 1]) for (let n = 1, i; (i = p.ix + way * n) >= 0 && i < r.length; n += n < 3 ? 1 : 4) {
+    const q = r[i], dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz) || 1, up = q.lvl - p.lvl; if (d >= q.reach || Math.abs(up) > 0.4 || q.fall) break;
+    // (bankCrest, walked from the bank's end, where it is highest: most are given up at the first step or two)
+    let c = -1e9, s = 1.5; const edge = d - q.w * 0.85, top = crest + up - 0.01; while (s < edge) s += s < 30 ? 1.8 : 3;
+    for (s -= s <= 30 ? 1.8 : 3; s > 1 && c < top; s -= s <= 30 ? 1.8 : 3) { c = Math.max(c, height(x + dx / d * s, z + dz / d * s)); if (rq.d < 1e8 && rq.lvl < q.lvl - 0.4) c = 1e9; }
+    if (c < top) { crest = Math.max(h, c - up); if (crest <= Math.max(h, p.lvl) + 0.005) return crest; }
+  }
+  return crest;
+}
 // Water out past the banks: the highest stage of any reach whose water can get here, over the
 // ground in between, within its reach. A reach never spreads over ground that belongs to a lower
 // one (the next meander loop down, a lower stream): there the lower water is what you'd find.
@@ -1281,6 +1310,9 @@ function waterFrom(o, F) {
   const h = o.h;
   const c = spillFrom(o, F);
   if (!c) return null;
+  // (come over the bank further up the same stream, it has run down behind it to here: it stands no higher than the
+  // stream does alongside, and ground over that is dry)
+  if (found && c.s.ri === ri && c.stage > stage) { if (h >= stage - 0.03) return null; c.stage = stage; c.lvl = lvl; }
   const S = c.s, own = found && S.ri === ri && Math.abs(S.i - ii) <= 6, out = !found || c.stage - lvl > 0.12 || !own || o.d > 6;
   // (the ice is the reach's own: the drawn sheet out here is that reach's, frozen or open with it)
   const cRise = c.stage - c.lvl, cSlope = lerp(S.sa, S.sb, c.t);
