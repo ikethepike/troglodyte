@@ -173,7 +173,7 @@ export class FireTouch {
     for (const o of this.items) { const y1 = clamp(y, o.y, o.y + o.h), d2 = (o.x - x) ** 2 + (y1 - y) ** 2 + (o.z - z) ** 2; if (d2 < 10000) out += o.kW * QK * this.power(o) / (d2 + 0.3 + o.w * o.w * 0.5); }
     for (const s of g.tools?.spots || []) out += 8 * QK / ((s.x - x) ** 2 + (s.z - z) ** 2 + 0.3);
     if (g.fire.line.length) out += g.fire.heatAt(x, z, y);
-    return Math.min(90, q + out * (inside ? 0.12 : 1));
+    return Math.min(90, q + out * (!inside ? 1 : inside.open ? 0.7 : 0.12)); // (open: a fire tower's cab, walled only to the waist)
   }
   draw() {
     const S = this.game.flames?.sheet('things'), g = this.game; if (!S) return; S.begin(); const P = g.player.pos; this.lights = [];
