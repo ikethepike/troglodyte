@@ -96,7 +96,7 @@ export class Flames {
     this.scene = scene; this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTime: G.uTime, uWind: G.uWind }, ...blend }); this.sheets = {};
     const g = new THREE.BufferGeometry(); this.S = new THREE.BufferAttribute(new Float32Array(SPARKS * 4).fill(-1e4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3)); g.setAttribute('aS', this.S); this.i = 0;
     this.sparks = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: SPARK_V, fragmentShader: SPARK_F, uniforms: { uTime: G.uTime, uWind: G.uWind, uPx: { value: 900 } }, ...blend })); this.sparks.frustumCulled = false; scene.add(this.sparks);
-    this.sheet('wild', 3000); this.sheet('things', 1200);
+    this.sheet('wild', 3000); this.sheet('things', 2000); // (160 things alight at seven each, and a house's 700)
   }
   sheet(k, max = 800) { return this.sheets[k] || (this.sheets[k] = new Sheet(this.scene, this.mat, max)); }
   spark(x, y, z, r = 0.3) { const a = this.S.array, o = this.i * 4; a[o] = x + (Math.random() - 0.5) * r; a[o + 1] = y; a[o + 2] = z + (Math.random() - 0.5) * r; a[o + 3] = G.uTime.value - Math.random() * 0.2; this.i = (this.i + 1) % SPARKS; this.S.needsUpdate = true; }

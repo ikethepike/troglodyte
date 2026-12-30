@@ -125,6 +125,7 @@ export class FireTouch {
   warm(S, m, q, dt, why) {
     const fuel = SMATS[m.mat]?.fuel ?? 0; if (q < TOOK * 0.6 || fuel <= 0.05) return;
     const rain = this.game.env.weather.rain, dry = (1 - Math.min(0.95, m.wet || 0)) ** 2 * (1 - Math.min(0.9, rain)); // (soaked, it has all that to boil off first)
+    const now = this.game.time; if (m.heat && m.warmed) m.heat *= Math.pow(0.5, Math.max(0, now - m.warmed - 4) / 120); m.warmed = now; // (left alone it cools: half in two minutes)
     m.heat = (m.heat || 0) + dt * (Math.min(60, q) - TOOK * 0.6) / 90 * fuel * dry * (0.6 + (m.wx || 0) * 0.7) / Math.sqrt(1 + (m.mass || 10) / 60);
     if (m.heat > 1) this.game.houseFire.ignite(S, m, why);
   }
