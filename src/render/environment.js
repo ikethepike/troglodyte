@@ -860,6 +860,7 @@ export class Environment {
     if (this.game.post) { const wb = this.game.post.uniforms.uWB.value, k = clamp(day - clamp(dusk, 0, 1), 0, 1) * 0.45; wb.set(lerp(1, 1 / 1.0, k), lerp(1, 1 / 0.86, k), lerp(1, 1 / 0.66, k)); }
     this.hemi.groundColor.setRGB(0.46, 0.37, 0.26);
     this.hemi.intensity = (0.05 + 0.09 * this.moonLight * night + 1.55 * day + 0.35 * dusk) * (1 - W.cloud * 0.15 - W.storm * 0.3) + flash * 4.5; // (cloud scatters the light more than it stops it)
+    { const p = this.game.post; if (p) { const l = p.plumeLight ||= { dir: G.uSunDirW.value }; l.amb = 0.06 + this.hemi.intensity * 0.5; l.sun = this.sun.intensity * 0.42 * (1 - W.cloud * 0.5); } } // (what lights a plume of smoke: volsmoke.js)
     // (going in, the hand and the tool in it dim with the daylight; the walls do by their own: materials.js byDay)
     this.hemi.intensity *= 0.2 + 0.8 * dayIn; this.sun.intensity *= 0.35 + 0.65 * dayIn;
     G.uAmb.value = clamp((this.hemi.intensity + this.sun.intensity * 0.35) / 2.3, 0, 1.2);

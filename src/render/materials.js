@@ -182,7 +182,7 @@ uniform vec2 uWindOff;
 uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
 uniform vec3 uEye; // (the eye, not whichever camera is drawing: the shadow pass draws from the sun)
 uniform vec4 uLod;
-varying float vIRand; varying float vBloom; varying vec2 vBand; // (which of the stipple's dots it is drawn through: from, to)
+varying float vBurn, vCharH; varying float vIRand; varying float vBloom; varying vec2 vBand; // (which of the stipple's dots it is drawn through: from, to)
 varying vec3 vWPos;
 #ifdef FLEX
 attribute vec4 aLimb1, aLimb2; attribute vec2 aSwing; // (the joints a corner hangs from, how far it turns about each, and where each is in its swing: world/flora.js hang)
@@ -199,7 +199,7 @@ const BEGIN = /* glsl */`
 #include <begin_vertex>
 vec2 windOff = vec2(0.0);
 float grow = 1.0; // (how much of its size it is drawn at)
-vIRand = 0.0;
+vIRand = 0.0; vBurn = 0.0; vCharH = 0.0;
 vBloom = 0.0;
 vBand = vec2(0.0, 1.0);
 #ifdef USE_COLOR
@@ -215,6 +215,7 @@ vBand = vec2(0.0, 1.0);
   float iRand = instanceMatrix[1][3];
   float iMode = instanceMatrix[2][3];
   vec3 iPos = instanceMatrix[3].xyz;
+  vBurn = max(0.0, instanceMatrix[3][3] - 1.0); // (what fire has done to it, over the 1 that says it stands: game/firetouch.js)
   vIRand = iRand;
   float pp, dEye = distance(iPos, uEye);
   #ifdef IMPOSTOR
@@ -304,7 +305,8 @@ vBand = vec2(0.0, 1.0);
 const PROJECT = /* glsl */`
 vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
-  mat4 iM = instanceMatrix; iM[0][3] = 0.0; iM[1][3] = 0.0; iM[2][3] = 0.0;
+  mat4 iM = instanceMatrix; iM[0][3] = 0.0; iM[1][3] = 0.0; iM[2][3] = 0.0; iM[3][3] = 1.0;
+  vCharH = max(PY, 0.0) * length(iM[1].xyz);
   #ifdef IMPOSTOR
     // the picture stands where the trunk does, along the tree's own lean, and turns about it to face the eye
     vec3 impUp = iM[1].xyz, impE = uEye - iPos; impE.y *= 0.25; impE = normalize(impE); vec3 impS = normalize(cross(impUp, impE));
@@ -350,6 +352,35 @@ const BARE_FRAG = /* glsl */`
   }
   #endif
 `;
+// Fire: the leaves scorch brown, then go, twig by twig from the ones that burned first; the bark is black from the foot up to where
+// the flames stood against it, and all the way up on a tree that went to the top
+const BURN_FRAG = /* glsl */`
+  #ifdef USE_MAP
+  if (vBurn > 0.34) {
+    #ifdef IMPOSTOR
+      vec2 bc = floor(vImpUv * vec2(64.0, 110.0)); bool twig = impLeaf > 0.4;
+    #else
+      vec2 bc = floor(vMapUv * vec2(52.0, 26.0)); bool twig = !(vMapUv.x > 0.74 && vMapUv.y < 0.25);
+    #endif
+    bc += floor(vIRand * 64.0); bc = fract(bc * vec2(0.1031, 0.1030)); bc += dot(bc, bc.yx + 33.33);
+    if (twig && fract((bc.x + bc.y) * bc.x) < smoothstep(0.34, 0.9, vBurn) * 1.02) discard;
+  }
+  #endif
+`;
+const CHAR_FRAG = /* glsl */`
+  if (vBurn > 0.001) {
+    #ifdef IMPOSTOR
+      float wood = 1.0 - impLeaf;
+    #else
+      float wood = vMapUv.x > 0.74 && vMapUv.y < 0.25 ? 1.0 : 0.0;
+    #endif
+    float lum = dot(diffuseColor.rgb, vec3(0.35, 0.5, 0.15)), up = vBurn * vBurn * 26.0 + vBurn * 3.5;
+    float rag = 0.7 * sin(vWPos.x * 9.0 + vWPos.y * 2.0) * sin(vWPos.z * 8.0 - vWPos.y * 1.3) + 0.5 * sin(vWPos.y * 3.7 + vIRand * 40.0);
+    float ch = 1.0 - smoothstep(0.7, 1.15, (vCharH + rag * (0.25 + vBurn)) / max(up, 0.05));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(lum * vec3(1.15, 0.72, 0.4), vec3(0.035, 0.03, 0.028), smoothstep(0.45, 0.8, vBurn)), (1.0 - wood) * smoothstep(0.14, 0.36, vBurn));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.04, 0.037) * (0.7 + 0.6 * lum), wood * ch * 0.93);
+  }
+`;
 const LEAF_FRAG = /* glsl */`
   #if defined( USE_COLOR ) || defined( IMPOSTOR )
   if (vBloom > 0.5) diffuseColor.rgb = vBloom > 1.5 ? vec3(0.98, 0.78, 0.86) : vec3(0.97, 0.95, 0.9);
@@ -380,7 +411,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     if (leaf) {
       sh.uniforms.uLeafTint = G.uLeafTint;
       sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: BAREK[key] ?? 0.7 };
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn, uBare, uBareK;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn, uBare, uBareK;\nvarying float vBurn, vCharH;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG + CHAR_FRAG);
     }
     sh.uniforms.uTime = G.uTime;
     sh.uniforms.uWind = G.uWind;
@@ -410,6 +441,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
         if (!bark && dc < ${near}) discard;
       }
       ${BARE_FRAG}
+      ${BURN_FRAG}
       #include <alphatest_fragment>`)
       // a leaf card's normals say where in the crown it is, not which way the card faces: seen from behind it is lit
       // the same (three turns them round on a back face, and half of every crown went black)
@@ -419,7 +451,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst8' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst9' + sway + key + push;
   return mat;
 }
 
@@ -860,11 +892,11 @@ function depthMat(sway, map = null, bare = 0) {
       .replace('#include <begin_vertex>', BEGIN)
       .replace('#include <project_vertex>', PROJECT);
     sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: bare };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBand; varying float vIRand;\nuniform float uBare, uBareK;\n')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBand; varying float vIRand, vBurn;\nuniform float uBare, uBareK;\n')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.y < 0.5) discard; // (not yet inked in: no shadow yet)')
-      .replace('#include <alphatest_fragment>', BARE_FRAG + '\n#include <alphatest_fragment>');
+      .replace('#include <alphatest_fragment>', BARE_FRAG + BURN_FRAG + '\n#include <alphatest_fragment>');
   };
-  m.customProgramCacheKey = () => 'depth5' + sway + (map ? 'm' : '') + bare;
+  m.customProgramCacheKey = () => 'depth6' + sway + (map ? 'm' : '') + bare;
   return m;
 }
 // The things to pick up, drawn into the ink's mask (post.js): the same instances, lean, leaf shapes and inking-in as the
@@ -885,7 +917,7 @@ function maskMat(sway, map) {
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vBand.y < 0.5) discard; // (not yet inked in: no line yet)')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + MASK_OUT);
   };
-  m.customProgramCacheKey = () => 'mask1' + sway;
+  m.customProgramCacheKey = () => 'mask2' + sway;
   return m;
 }
 export const DEPTH = {};
