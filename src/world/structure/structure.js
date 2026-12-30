@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Steps, Roots, ROOTS, toRoot, whole } from '../../util/packed.js';
 import { groundAt } from '../worldgen.js';
 import { obbOfGeometry, obbAabb, obbTouch, obbVolume, obbContainsXZ, obbCorners, obbDist } from './obb.js';
 
@@ -45,7 +46,7 @@ export function guessMat(g) {
 // its members' corners end to end in one array and their colours in another (16 bits a channel), and a member only
 // where its own begin (o) and how many there are (n). A member's normals follow from its corners and its uv is the one
 // plain texel, so neither is kept. What is asked for is made on the spot:
-//   m.view   its corners and colours where they lie: written to, they change (read colours with getX, not the array)
+//   m.view   its corners and colours where they lie: written to, they change (read them with getX, not the array)
 //   m.geo    a geometry of its own, whole, to clone, merge or draw: a copy, but for its corners
 export class Member {
   constructor(i, geo, o = {}) {
@@ -66,23 +67,24 @@ export class Member {
     this.links = null;                // the members it touches (prepare)
     this.sides0 = 0;                  // which ends it rested on when sound (bit 1: −, bit 2: +)
     this.salvage = !!o.salvage;
+    this.bed = !!o.bed;               // (laid in a bed of mortar: it stands on what is under it, and hangs from nothing)
     this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
   }
-  // (its corners: an array, and from where to where in it)
-  get span() { return this.raw ? [this.raw.attributes.position.array, 0, this.n * 3] : [this.pack.pos, this.o * 3, (this.o + this.n) * 3]; }
+  // (its corners: an array, from where to where in it, and what one of it is in metres)
+  get span() { return this.raw ? [this.raw.attributes.position.array, 0, this.n * 3, 1] : [this.pack.pos, this.o * 3, (this.o + this.n) * 3, this.pack.step]; }
   get view() {
     if (this.raw) return this.raw;
     const g = new THREE.BufferGeometry(), a = this.o * 3, b = a + this.n * 3;
-    g.setAttribute('position', new THREE.BufferAttribute(this.pack.pos.subarray(a, b), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.pack.col.subarray(a, b), 3, true));
+    g.setAttribute('position', new Steps(this.pack.pos.subarray(a, b), this.pack.step));
+    g.setAttribute('color', new Roots(this.pack.col.subarray(a, b)));
     return g;
   }
   get geo() {
     if (this.raw) return this.raw;
     const g = this.view, q = g.attributes.color.array, c = new Float32Array(q.length), uv = new Float32Array(this.n * 2);
-    for (let i = 0; i < c.length; i++) c[i] = q[i] / 65535;
+    for (let i = 0; i < c.length; i++) c[i] = ROOTS[q[i]];
     for (let i = 0; i < uv.length; i += 2) { uv[i] = this.uv[0]; uv[i + 1] = this.uv[1]; }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('position', new THREE.BufferAttribute(whole(g.attributes.position), 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.computeVertexNormals(); return g;
   }
   get standing() { return this.state === STANDING; }
@@ -100,12 +102,12 @@ export function compact(parts) {
   let n = 0; for (const p of parts) { if (p.g.index) p.g = p.g.toNonIndexed(); n += p.g.attributes.position.count; }
   const N = Math.max(3, n), pos = new Float32Array(N * 3), nrm = new Int8Array(N * 4), col = new Uint16Array(N * 4), uv = new Uint16Array(N * 2); let o = 0;
   for (const p of parts) {
-    const A = p.g.attributes, P = A.position.array, C = A.color.array, U = A.uv?.array, q = C instanceof Uint16Array ? 1 : 65535, L = A.position.count, cov = p.cov ? 65535 : 0, e = p.m?.elements;
+    const A = p.g.attributes, P = whole(A.position), C = A.color.array, U = A.uv?.array, root = A.color instanceof Roots, q = C instanceof Uint16Array ? 1 : 65535, L = A.position.count, cov = p.cov ? 65535 : 0, e = p.m?.elements;
     if (e) for (let k = 0, a = o * 3; k < L * 3; k += 3, a += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; pos[a] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[a + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[a + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
     else pos.set(P, o * 3);
     for (let k = 0; k < L; k++) {
       const c = (o + k) * 4, t = (o + k) * 2;
-      for (let i = 0; i < 3; i++) col[c + i] = Math.min(65535, C[k * 3 + i] * q);
+      for (let i = 0; i < 3; i++) col[c + i] = root ? ROOTS[C[k * 3 + i]] * 65535 : Math.min(65535, C[k * 3 + i] * q);
       col[c + 3] = cov; uv[t] = (U ? U[k * 2] : p.uv[0]) * 65535; uv[t + 1] = (U ? U[k * 2 + 1] : p.uv[1]) * 65535;
     }
     o += L;
@@ -150,15 +152,16 @@ export class Structure {
   repack() {
     const keep = this.members.filter((m) => m.state !== GONE && (!m.raw || flatUv(m.raw)));
     let n = 0; for (const m of keep) n += m.n;
-    const pack = { pos: new Float32Array(n * 3), col: new Uint16Array(n * 3) }; let o = 0;
+    let far = 1; for (const m of keep) { const [P, a, b, s] = m.span; for (let k = a; k < b; k++) { const v = Math.abs(P[k] * s); if (v > far) far = v; } }
+    const step = far * 1.02 / 32767, pack = { pos: new Int16Array(n * 3), col: new Uint8Array(n * 3), step }; let o = 0; // (the corners in 16 bits: half a millimetre in a house, a few in a long trestle)
     for (const m of keep) {
       if (m.raw) {
         const c = m.raw.attributes.color.array, u = m.raw.attributes.uv.array;
-        pack.pos.set(m.raw.attributes.position.array, o * 3);
-        for (let k = 0; k < c.length; k++) pack.col[o * 3 + k] = Math.round(Math.min(1, Math.max(0, c[k])) * 65535);
+        const P = m.raw.attributes.position.array; for (let k = 0; k < P.length; k++) pack.pos[o * 3 + k] = Math.round(P[k] / step);
+        for (let k = 0; k < c.length; k++) pack.col[o * 3 + k] = toRoot(c[k]);
         if (!this.uv || this.uv[0] !== u[0] || this.uv[1] !== u[1]) this.uv = [u[0], u[1]];
         m.uv = this.uv; m.raw = null;
-      } else { const a = m.o * 3, b = a + m.n * 3; pack.pos.set(m.pack.pos.subarray(a, b), o * 3); pack.col.set(m.pack.col.subarray(a, b), o * 3); }
+      } else { const a = m.o * 3, b = a + m.n * 3; const P = m.pack.pos, t = m.pack.step / step; for (let k = a; k < b; k++) pack.pos[o * 3 + k - a] = Math.round(P[k] * t); pack.col.set(m.pack.col.subarray(a, b), o * 3); }
       m.pack = pack; m.o = o; o += m.n;
     }
     for (const m of this.members) if (m.state === GONE) { m.raw = null; m.pack = pack; m.o = m.n = 0; m.uv ||= [0, 0]; }
@@ -170,9 +173,9 @@ export class Structure {
     const g = new THREE.BufferGeometry(), s = g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
     let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9, r = 0;
     if (!list.length) return g;
-    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const x = P[k], y = P[k + 1], z = P[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
+    for (const m of list) { const [P, a, b, s] = m.span; for (let k = a; k < b; k += 3) { const x = P[k] * s, y = P[k + 1] * s, z = P[k + 2] * s; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; } }
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-    for (const m of list) { const [P, a, b] = m.span; for (let k = a; k < b; k += 3) { const d = (P[k] - cx) ** 2 + (P[k + 1] - cy) ** 2 + (P[k + 2] - cz) ** 2; if (d > r) r = d; } }
+    for (const m of list) { const [P, a, b, s] = m.span; for (let k = a; k < b; k += 3) { const d = (P[k] * s - cx) ** 2 + (P[k + 1] * s - cy) ** 2 + (P[k + 2] * s - cz) ** 2; if (d > r) r = d; } }
     s.center.set(cx, cy, cz); s.radius = Math.sqrt(r);
     return g;
   }
@@ -314,6 +317,7 @@ export class Structure {
           if (m.state !== STANDING) continue;
           let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
           if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+          if (!down && m.bed && !m.anchor && !this.bedded(m)) down = true;
           if (!down && m.kind === 'ladder' && m.upright && m.long > 6 && !m.links.some((j) => ms[j].state === STANDING && ms[j].kind !== 'ladder')) down = true; // (a tall ladder, and nothing left to steady it)
           if (down) { this.fall(m, cause); fell.push(m); any = true; }
         }
@@ -329,22 +333,33 @@ export class Structure {
     this.flush();
     return fell;
   }
+  // is there masonry (or a lintel) under it still? Brick is only stacked: a length of wall with nothing beneath drops out,
+  // whatever it is toothed to at its ends, and so a hole in a wall works upward to an arch
+  bedded(m) {
+    const o = m.obb; let lo = 0;
+    for (const j of m.links) { const n = this.members[j]; if (n.state !== STANDING || !(n.bed || n.kind === 'lintel' || n.mat === 'stone') || (n.kind === 'lintel' ? n.y0 > m.y0 + 0.02 : n.obb.c.y > o.c.y - 0.12)) continue;
+      const A = this._ab ||= new Map(), box = (q) => { let a = A.get(q); if (!a) A.set(q, a = obbAabb(q.obb)); return a; }, a = box(m), c = box(n), w = Math.max(a.x1 - a.x0, a.z1 - a.z0) || 1, ov = a.x1 - a.x0 > a.z1 - a.z0 ? Math.min(a.x1, c.x1) - Math.max(a.x0, c.x0) : Math.min(a.z1, c.z1) - Math.max(a.z0, c.z0); lo += Math.max(0, ov) / w; }
+    return lo > 0.34;
+  }
   overloaded(held, depth, cause) {
     const out = new Set(); if (cause === 'audit') return out;
-    const ms = this.members, order = [...q2(held)].sort((a, b) => ms[b].obb.c.y - ms[a].obb.c.y), load = new Float32Array(ms.length); // (from the top down)
-    function* q2(h) { for (let i = 0; i < h.length; i++) if (h[i] === 1) yield i; }
+    const ms = this.members, N = ms.length, load = new Float32Array(N), cap = new Float64Array(N).fill(-1), sj = [], sw = [];
+    // (from the top down: the order kept from the last time, for as long as nothing has moved)
+    const above = (a, b) => ms[b].obb.c.y - ms[a].obb.c.y || a - b; let by = this._down, same = by?.length === N;
+    for (let i = 1; same && i < N; i++) same = above(by[i - 1], by[i]) <= 0;
+    if (!same) by = this._down = Array.from(ms, (_, i) => i).sort(above);
+    const order = by.filter((i) => held[i] === 1);
     for (const i of order) {
       const m = ms[i]; load[i] += m.mass + (m.extLoad || 0); // (and what lies on it from outside: a tree)
       // (shared by what holds it, each as much as it can bear: the stiff members take the load, not the trim;
       // what is on the ground takes it straight down; a chimney's weight goes down the chimney)
-      const sup = []; let W = 0;
+      let W = 0, k = 0;
       for (const j of m.links) {
         if (held[j] !== 1) continue;
         const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it) if ((m.kind === 'chimney') !== (n.kind === 'chimney') && n.kind !== 'lintel' && m.kind !== 'lintel') continue;
-        const w = n.anchor ? 1e9 : this.capacity(n); sup.push([j, w]); W += w;
+        const w = n.anchor ? 1e9 : cap[j] >= 0 ? cap[j] : (cap[j] = this.capacity(n)); sj[k] = j; sw[k++] = w; W += w;
       }
-      if (!sup.length) continue;
-      for (const [j, w] of sup) load[j] += load[i] * w / W;
+      for (let q = 0; q < k; q++) load[sj[q]] += load[i] * sw[q] / W;
     }
     // (only the uprights are judged so: a post, a stud, a leg; what lies along on many supports has its span rule)
     for (const i of order) { const m = ms[i]; if (m.anchor || m.mat === 'stone' || m.mat === 'brick' || !m.upright) continue; if (load[i] * 9.8 > this.columnCapacity(m)) out.add(i); }
@@ -380,7 +395,12 @@ export class Structure {
         const logs = L.some((m) => m.kind === 'log');
         if (logs) go = share(L, (m) => m.kind === 'log') < 0.5;
         else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
-      } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
+      } else if (id[0] === 'm') { // (a bay of a brick wall: with better than half of it out, what is left over your head comes down too, and the foot of it stays)
+        if (share(L, (m) => m.bed) >= 0.45) continue;
+        const foot = Math.min(...L.map((m) => m.y0)); for (const m of L) if (m.state === STANDING && !m.anchor && m.obb.c.y > foot + 1.9) { m._rack = true; this.fall(m, cause); fell.push(m); }
+        continue;
+      } else if (id[0] === 't') go = share(L, (m) => m.kind === 'post') < 0.7; // (a belfry on four posts: one gone and it stands; two, and the spire goes over with the bell in it)
+      else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
       if (!go) continue;
       for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
     }
@@ -392,7 +412,7 @@ export class Structure {
   // its eave runs more than six and a half metres over nothing. Returns what is wrong with them, if only asked (cause null).
   roofs(cause, fell) {
     const ms = this.members, up = (m) => m.state === STANDING, bad = [];
-    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
+    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.bed || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
     if (!this._roofs) { this._roofs = new Map(); for (const [id, L] of this.groups()) if (/^[rs]/.test(id) && L.some((m) => m.kind === 'rafter')) { const k = id.replace(/[+-]$/, ''); if (!this._roofs.has(k)) this._roofs.set(k, []); this._roofs.get(k).push(L); } }
     if (!this._roofs.size) return bad;
     const sig = this._bears.reduce((n, m) => n + up(m), 0);

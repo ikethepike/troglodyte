@@ -13,15 +13,16 @@ const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west'
 export const dirWord = (dx, dz) => DIRS[((Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) % 8) + 8) % 8];
 
 // how far each kind of place can be picked out by eye from high ground
-const SIGHT = { bridge: 700, falls: 900, ford: 700, cave: 150, shelter: 250, town: 4200, lookout: 3200, ghosttown: 2200, quarry: 1800, homestead: 1000, overlook: 900, still: 250, camp: 300, shack: 450, spring: 120, start: 600, mill: 800, beaver: 600 };
+const SIGHT = { bridge: 700, falls: 900, ford: 700, cave: 150, shelter: 250, town: 4200, lookout: 3200, ghosttown: 2200, quarry: 1800, homestead: 1000, overlook: 900, still: 250, camp: 300, shack: 450, spring: 120, start: 600, mill: 800, beaver: 600, factory: 2000, schoolhouse: 900 };
 const SIGHT_TEXT = {
-  town: (d, far) => `Chimney smoke and a water tower down a long valley to the ${d}, ${far} — the railroad.`,
+  town: (d, far) => `Chimney smoke and a water tower in a valley to the ${d}, ${far} — the railroad.`,
   lookout: (d, far) => `A fire tower on a knob to the ${d}, ${far}.`,
   ghosttown: (d, far) => `Rooftops in a valley bottom to the ${d}, ${far} — an old coal camp.`,
   quarry: (d, far) => `A pale scar of cut rock in a hillside to the ${d}, ${far}.`,
   homestead: (d, far) => `A clearing with a cabin roof to the ${d}, ${far}.`,
   bridge: (d, far) => `A thin line slung across the big river to the ${d}, ${far} — a footbridge.`,
   falls: (d, far) => `White water spilling over a ledge to the ${d}, ${far} — a waterfall.`,
+  factory: (d, far) => `A brick chimney standing up out of the trees to the ${d}, ${far}, and nothing coming out of it.`,
   mill: (d, far) => `A millpond flashing in a hollow to the ${d}, ${far}, and a roof beside the dam.`,
   beaver: (d, far) => `Grey dead trees standing in still water to the ${d}, ${far} — a beaver pond.`,
   ford: (d, far) => `Down on the big river to the ${d}, the water breaks white over a gravel bar — shallow enough to wade.`,

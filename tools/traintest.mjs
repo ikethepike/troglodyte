@@ -47,7 +47,8 @@ if (E.OUT) {
     return out;
   });
   console.log(JSON.stringify(r));
-  ok('a line, a stop on it', r.line[0] > 1500 && r.line[3], r.line.join(' '));
+  const dip = await page.evaluate(() => !!WG.W().sites.find((s) => s.kind === 'town').dip); // (a line that only dips in is a short one)
+  ok('a line, a stop on it', r.line[0] > (dip ? 1200 : 1500) && r.line[3], r.line.join(' '));
   ok('the rails clear of the ground all the way', r.over < 0, `${r.over} m`);
   ok('two a day, on time, one each way, and they do not stop', r.by.length >= 3 && r.by.length <= 5 && r.by.every(([h, d]) => Math.min(Math.abs(h - 10.4), Math.abs(h - 20.7)) < 0.5) && new Set(r.by.map((b) => b[1])).size === 2 && r.stops === 0, JSON.stringify(r.by));
   ok('on the rails', r.seen > 100 && !r.nan && r.off < 0.5, `${r.off} m off at worst`); ok('blown for the crossings', r.blown >= 4 && r.chuffs > 50, `${r.blown}, ${r.chuffs}`);

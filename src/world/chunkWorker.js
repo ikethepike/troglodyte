@@ -8,6 +8,7 @@ import { ALL_TYPES, CANOPY, TREES, ROCKS, TRUNK_R } from './floraDefs.js';
 import { waterAt as forageWater, riverRaw as forageReach, groundAt } from './worldgen.js';
 import { SETTLE, settle } from './settle.js';
 import { TOPPED, WOODEN, rockTop } from './rocktops.js';
+import { layWater } from './waterlay.js';
 let GEO = null; // (the models whose tops are ground: chunks.js sends them)
 
 const info = {};
@@ -1008,6 +1009,7 @@ function buildMap(res) {
 self.onmessage = (ev) => {
   const d = ev.data;
   if (d.type === 'init') { initWorld(d.world); return; }
+  if (d.type === 'water') { const tiles = layWater(d.from, d.to, d.lakes), hand = []; for (const t of tiles) for (const a of Object.values(t)) if (ArrayBuffer.isView(a)) hand.push(a.buffer); self.postMessage({ type: 'water', part: d.part, tiles }, hand); return; }
   if (d.type === 'geo') { GEO = d.geo; return; }
   if (d.type === 'foot') { setFootprints(d.list); if (d.ages) setSiteAges(d.ages); return; }
   if (d.type === 'slides') { setSlides(d.list); return; }

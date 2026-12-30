@@ -10,7 +10,7 @@ import { clamp, smoothstep } from '../util/noise.js';
 // the south slopes are brown, the north coves lie deep, and there is a line across the mountain.
 // Depth is in units of 40 cm: at 1 the ground is wholly covered.
 export const SNOW_M = 0.4;
-const N = 128, CELL = 2 * HALF / N, TOP = 1.6, STEP = 4;
+const N = GRID / 4, CELL = 2 * HALF / N, TOP = 1.6, STEP = 4;
 
 export class SnowField {
   constructor() {

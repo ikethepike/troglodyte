@@ -22,7 +22,7 @@ const r = await page.evaluate(() => {
   reset(); pass(6, 'summer', 7, 1); out.hot = [sum(small), sum(low), C.kills.length]; const mt = (f) => { const a = R.filter(f); return a.reduce((s, q) => s + q.T, 0) / a.length; }; out.temps = [mt(small), mt(low)];
   // one creek burned over
   reset(); const F = game.fire, RO = game.runoff; let ri = -1, bn = 0; W.rivers.forEach((r, i) => { if (r[0].area > 60) return; const n = R.filter((q) => q.ri === i && q.base > 1 && q.dn >= 0).length; if (n > bn && n < 25) { bn = n; ri = i; } });
-  const end = W.rivers[ri].slice(-14, -4).sort((a, b) => RO.area[b.dk] - RO.area[a.dk])[0], into = new Uint8Array(512 * 512); into[end.dk] = 1; for (let i = RO.n - 1; i >= 0; i--) { const k = RO.order[i], q = RO.recv[k]; if (q >= 0 && into[q]) into[k] = 1; }
+  const end = W.rivers[ri].slice(-14, -4).sort((a, b) => RO.area[b.dk] - RO.area[a.dk])[0], into = new Uint8Array(WG.GRID * WG.GRID); into[end.dk] = 1; for (let i = RO.n - 1; i >= 0; i--) { const k = RO.order[i], q = RO.recv[k]; if (q >= 0 && into[q]) into[k] = 1; }
   for (let k = 0; k < into.length; k++) if (into[k] && F.fuelType[k]) F.state[k] = 2; F.ver++; RO.work(); C.shade();
   const mine = (q) => q.ri === ri && q.base > 1; out.burnt = { n: bn, before: sum(mine) }; env.setSeason('spring');
   out.dbg = [RO.area[end.dk], end.area, R.filter(mine).map((q) => [+(q.m.ash || 0).toFixed(2), +(q.m.bg || 0).toFixed(2)])]; W.flood.bare = 1; for (let t = 0; t < 0.12; t += 0.005) C.step(0.005); out.burnt.after = sum(mine); out.burnt.others = sum((q) => q.ri !== ri && q.base > 1); out.burnt.kills = C.kills.filter((k) => R[k.id].ri === ri).length; out.burnt.by = C.kills[0]?.by;

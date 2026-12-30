@@ -48,8 +48,9 @@ export function obbOfGeometry(g) {
 }
 // axis-aligned bounds of an OBB
 export function obbAabb(o) {
-  const e = [0, 1, 2].map((ax) => o.h[0] * Math.abs(o.u[0].getComponent(ax)) + o.h[1] * Math.abs(o.u[1].getComponent(ax)) + o.h[2] * Math.abs(o.u[2].getComponent(ax)));
-  return { x0: o.c.x - e[0], x1: o.c.x + e[0], y0: o.c.y - e[1], y1: o.c.y + e[1], z0: o.c.z - e[2], z1: o.c.z + e[2] };
+  const [a, b, d] = o.u, [p, q, r] = o.h, c = o.c;
+  const x = p * Math.abs(a.x) + q * Math.abs(b.x) + r * Math.abs(d.x), y = p * Math.abs(a.y) + q * Math.abs(b.y) + r * Math.abs(d.y), z = p * Math.abs(a.z) + q * Math.abs(b.z) + r * Math.abs(d.z);
+  return { x0: c.x - x, x1: c.x + x, y0: c.y - y, y1: c.y + y, z0: c.z - z, z1: c.z + z };
 }
 export function obbCorners(o, out = []) {
   let k = 0;
@@ -61,17 +62,20 @@ export function obbCorners(o, out = []) {
 }
 // do two boxes touch (within eps)? The separating-axis test over the 15 axes
 const _t = new THREE.Vector3(), _ax = new THREE.Vector3();
+const R = new Float64Array(9), AR = new Float64Array(9), T3 = new Float64Array(3); // (scratch: this is asked some hundreds of thousands of times as a world is made)
 export function obbTouch(A, B, eps = 0.02) {
   _t.subVectors(B.c, A.c);
-  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], AR = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { R[i][j] = A.u[i].dot(B.u[j]); AR[i][j] = Math.abs(R[i][j]) + 1e-6; }
-  const t = [_t.dot(A.u[0]), _t.dot(A.u[1]), _t.dot(A.u[2])], a = A.h, b = B.h;
-  for (let i = 0; i < 3; i++) if (Math.abs(t[i]) > a[i] + b[0] * AR[i][0] + b[1] * AR[i][1] + b[2] * AR[i][2] + eps) return false;
-  for (let j = 0; j < 3; j++) if (Math.abs(t[0] * R[0][j] + t[1] * R[1][j] + t[2] * R[2][j]) > a[0] * AR[0][j] + a[1] * AR[1][j] + a[2] * AR[2][j] + b[j] + eps) return false;
+  const a = A.h, b = B.h;
+  for (let i = 0; i < 3; i++) {
+    const u = A.u[i]; for (let j = 0; j < 3; j++) { const r = u.dot(B.u[j]); R[i * 3 + j] = r; AR[i * 3 + j] = Math.abs(r) + 1e-6; }
+    T3[i] = _t.dot(u);
+    if (Math.abs(T3[i]) > a[i] + b[0] * AR[i * 3] + b[1] * AR[i * 3 + 1] + b[2] * AR[i * 3 + 2] + eps) return false;
+  }
+  for (let j = 0; j < 3; j++) if (Math.abs(T3[0] * R[j] + T3[1] * R[3 + j] + T3[2] * R[6 + j]) > a[0] * AR[j] + a[1] * AR[3 + j] + a[2] * AR[6 + j] + b[j] + eps) return false;
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     const i1 = (i + 1) % 3, i2 = (i + 2) % 3, j1 = (j + 1) % 3, j2 = (j + 2) % 3;
-    const ra = a[i1] * AR[i2][j] + a[i2] * AR[i1][j], rb = b[j1] * AR[i][j2] + b[j2] * AR[i][j1];
-    if (Math.abs(t[i2] * R[i1][j] - t[i1] * R[i2][j]) > ra + rb + eps) return false;
+    const ra = a[i1] * AR[i2 * 3 + j] + a[i2] * AR[i1 * 3 + j], rb = b[j1] * AR[i * 3 + j2] + b[j2] * AR[i * 3 + j1];
+    if (Math.abs(T3[i2] * R[i1 * 3 + j] - T3[i1] * R[i2 * 3 + j]) > ra + rb + eps) return false;
   }
   return true;
 }

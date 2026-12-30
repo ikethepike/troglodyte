@@ -331,7 +331,7 @@ export function hangDoor(b, f, op, o = {}) {
 // boards over the rafters, the roofing over the deck (shakes, laid in courses; tin; or tarpaper), a ridge
 // cap, fascia and rake boards. Blocking between the rafters closes the eaves over the walls.
 export function gableRoof(b, x0, x1, zc, half, yPlate, p, o = {}) {
-  const g0 = b.group, side = (sd) => { b.group = 'r' + zc.toFixed(1) + yPlate.toFixed(1) + (sd > 0 ? '+' : '-'); }; // (each side of the roof an assembly: it goes as one)
+  const g0 = b.group, side = (sd) => { b.group = 'r' + (o.gid || '') + zc.toFixed(1) + yPlate.toFixed(1) + (sd > 0 ? '+' : '-'); }; // (each side of the roof an assembly: it goes as one)
   const rnd = b.rnd, ov = o.ov ?? 0.4, gov = o.gov ?? 0.3, rd = 0.14, dk = 0.025, kind = o.roofing || 'shake';
   const yR = yPlate + half * p; // (the top of the rafters at the ridge, over the wall line at yPlate)
   const top = (z) => yR - Math.abs(z - zc) * p; // the top of the rafters at z

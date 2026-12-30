@@ -13,6 +13,7 @@
 
 // Priority-flood (Barnes, Lehman & Mulla 2014) from the outlets: the order the cells are reached in (every
 // cell after the one it drains to), and each cell's receiver. A pit drains to the cell the flood came in by.
+const DX = [-1, 0, 1, -1, 1, -1, 0, 1], DY = [-1, -1, -1, 0, 0, 1, 1, 1], DJ = DX.map((d, e) => DY[e] * 3 + d), DIAG = DX.map((d, e) => (d && DY[e] ? 0.7071 : 1)); // (the eight neighbours)
 export class Drainage {
   constructor(n) {
     const c = n * n;
@@ -23,6 +24,7 @@ export class Drainage {
   // eight directions so no slope drains along the compass
   route(h, outlet, jig, jo) {
     const { n, F, recv, len, order, done, hk, hv, pit } = this, c = n * n;
+    const off = Int32Array.from(DX, (d, e) => DY[e] * n + d);
     done.fill(0); recv.fill(-1);
     let hn = 0, on = 0, ph = 0, pt = 0;
     const push = (k, v) => { let i = hn++; while (i > 0) { const p = (i - 1) >> 1; if (hv[p] <= v) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
@@ -37,22 +39,18 @@ export class Drainage {
     while (hn || ph < pt) {
       const k = ph < pt ? pit[ph++] : pop();
       order[on++] = k;
-      const x = k % n, y = (k / n) | 0, fk = F[k];
+      const x = k % n, y = (k / n) | 0, fk = F[k], inner = x > 0 && y > 0 && x < n - 1 && y < n - 1;
       let best = recv[k], bs = 0;
-      const free = !outlet[k];
-      for (let dy = -1; dy <= 1; dy++) {
-        const ny = y + dy; if (ny < 0 || ny >= n) continue;
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
-          const nx = x + dx; if (nx < 0 || nx >= n) continue;
-          const q = ny * n + nx;
-          if (!done[q]) {
-            done[q] = 1; recv[q] = k;
-            if (h[q] <= fk) { F[q] = fk; pit[pt++] = q; } else { F[q] = h[q]; push(q, h[q]); }
-          } else if (free && F[q] < fk) {
-            const s = (fk - F[q]) * (dx && dy ? 0.7071 : 1) * (0.75 + 0.5 * jig[(jo + k * 7 + dy * 3 + dx) & 65535]);
-            if (s > bs) { bs = s; best = q; }
-          }
+      const free = !outlet[k], j0 = jo + k * 7;
+      for (let e = 0; e < 8; e++) {
+        if (!inner) { const nx = x + DX[e], ny = y + DY[e]; if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue; }
+        const q = k + off[e];
+        if (!done[q]) {
+          done[q] = 1; recv[q] = k; const hq = h[q];
+          if (hq <= fk) { F[q] = fk; pit[pt++] = q; } else { F[q] = hq; push(q, hq); }
+        } else if (free && F[q] < fk) {
+          const s = (fk - F[q]) * DIAG[e] * (0.75 + 0.5 * jig[(j0 + DJ[e]) & 65535]);
+          if (s > bs) { bs = s; best = q; }
         }
       }
       if (ph === pt) ph = pt = 0;
@@ -76,6 +74,8 @@ export function evolve(h, n, cell, { steps, up, erod, hold, creep, outlet, K, rn
   const D = new Drainage(n), jig = new Float32Array(65536), c = n * n, t = new Float32Array(c);
   for (let i = 0; i < 65536; i++) jig[i] = rnd();
   const er = new Float32Array(c), hd = new Float32Array(c);
+  // (what a cell drains is a whole number of cells, and mostly few: the power of each looked up, not worked out)
+  const a0 = cell * cell, PW = new Float64Array(a0 === Math.round(a0) ? 4096 : 0).map((_, q) => Math.pow(q * a0, M_EXP));
   for (let s = 0; s < steps; s++) {
     // (the beds outcropping change slowly as the ground comes down through them)
     if (s % 6 === 0) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { er[k] = K * erod(i, j, h[k], k); hd[k] = hold(i, j, h[k], k) * cell; }
@@ -84,7 +84,7 @@ export function evolve(h, n, cell, { steps, up, erod, hold, creep, outlet, K, rn
     const { order, recv, len, area } = D;
     for (let i = 0; i < on; i++) {
       const k = order[i]; if (outlet[k]) continue;
-      const r = recv[k], hr = h[r], f = er[k] * Math.pow(area[k], M_EXP) / (len[k] * cell);
+      const r = recv[k], hr = h[r], q = area[k] / a0, f = er[k] * (q < PW.length ? PW[q] : Math.pow(area[k], M_EXP)) / (len[k] * cell);
       const v = (h[k] + up[k] + f * hr) / (1 + f), top = hr + hd[k] * len[k];
       h[k] = v > top ? top : v;
     }

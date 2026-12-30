@@ -351,7 +351,7 @@ export class Folk {
     const bt = (g.work?.trees || []).filter((t) => !t.dead && t.honey > 1).sort((a, b) => hyp(a.x, a.z, c.x, c.z) - hyp(b.x, b.z, c.x, c.z))[0];
     if (bt && c.kind !== 'still') L.push(`"There is a bee tree ${dir(bt.x - c.x, bt.z - c.z)} of here, ${far(hyp(bt.x, bt.z, c.x, c.z))}, in the big timber. I never had the nerve for it."`);
     const t = g.extraction || site('town');
-    if (t) L.push(`"The railroad? ${dir(t.x - c.x, t.z - c.z)[0].toUpperCase() + dir(t.x - c.x, t.z - c.z).slice(1)}, ${far(hyp(t.x, t.z, c.x, c.z))}. Any water you follow down comes to it."`);
+    if (t) L.push(`"The railroad? ${dir(t.x - c.x, t.z - c.z)[0].toUpperCase() + dir(t.x - c.x, t.z - c.z).slice(1)}, ${far(hyp(t.x, t.z, c.x, c.z))}. ${t.dip || site('town')?.dip ? 'It is no use following the river for it: the line only dips in here and goes right out again.' : 'Any water you follow down comes to it.'}"`);
     if ((g.hatch?.hatchLevel?.() || 0) > 0.2) L.push('"They are coming up on the slow water this minute. A man with a line would eat tonight."');
     if (c.kill && c.kill[2] >= env.day - 2) L.push(`"I dressed one out ${dir(c.kill[0] - c.x, c.kill[1] - c.z)} of here. What I left will have company by now; go round."`);
     return L[c.ni++ % L.length];

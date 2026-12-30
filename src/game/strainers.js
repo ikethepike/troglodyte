@@ -5,7 +5,7 @@
 // the water hiss through it, well before you are on it. The drift lodged at a road bridge (jams.js) does the same.
 // In slack water one is only a tree in the way. Placed from the world alone, so nothing of them is saved.
 import * as THREE from 'three';
-import { W, waterAt, height, groundAt, roadDist, forestDensity } from '../world/worldgen.js';
+import { W, HALF, waterAt, height, groundAt, roadDist, forestDensity } from '../world/worldgen.js';
 import { prep, M, merge } from '../world/geometries.js';
 import { rootPlate } from '../world/roots.js';
 import { MATS } from '../render/materials.js';
@@ -24,7 +24,7 @@ export class Strainers {
     const keep = [...(W.fords || []), ...(W.crossings || []), ...(W.roadBridges || []), ...(W.dams || []), ...(W.falls || []), ...(W.bridge ? [W.bridge] : []), ...W.sites, ...(g.boat?.boats || [])];
     W.rivers.forEach((r, ri) => {
       for (let i = 6; i < r.length - 6; i++) {
-        const p = r[i]; if (p.w < 2.2 || p.pool || Math.abs(p.curv || 0) < 0.15 || Math.abs(p.x) > 1900 || Math.abs(p.z) > 1900) continue;
+        const p = r[i]; if (p.w < 2.2 || p.pool || Math.abs(p.curv || 0) < 0.15 || Math.abs(p.x) > HALF - 150 || Math.abs(p.z) > HALF - 150) continue;
         if (this.list.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < APART) || keep.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 45 + p.w)) continue;
         const q = this.lay(r, ri, i); if (q) this.list.push(q);
       }

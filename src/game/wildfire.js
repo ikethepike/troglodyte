@@ -50,7 +50,7 @@ function barrier(a, b) {
   for (let i = 1; i < 8; i++) { const x = ax + (bx - ax) * i / 8, z = az + (bz - az) * i / 8; if (roadDist(x, z) < 1.2 || wetAtRest(x, z)) return i / 8; }
   return 0;
 }
-const WEEDS = new Set(['homestead', 'shack', 'lookout', 'mill', 'schoolhouse', 'tobaccobarn', 'still', 'bridge']);
+const WEEDS = new Set(['homestead', 'shack', 'lookout', 'mill', 'schoolhouse', 'tobaccobarn', 'still', 'bridge', 'factory']);
 export class Wildfire {
   constructor(game) {
     this.game = game;
@@ -146,7 +146,7 @@ export class Wildfire {
         else if (tp > 4 && m < 0.45) t = 3;
         if (t >= 2 && t !== 5 && d > 0.5 && ((tp > 3 && m < 0.5) || (m > 0.55 && tp < -2)) && Math.sin(x * 0.03) * Math.cos(z * 0.027) > 0.3) t = 4; // thickets
       }
-      for (const P of W.pads) if (P.flat && Math.hypot(x - P.x, z - P.z) < P.r) { t = t && WEEDS.has(P.kind) ? 1 : 0; break; } // streets, trodden ground, stone; but the yard of a place left thirty years stands in dead weeds up to the sills
+      for (const P of W.pads) if (P.flat && Math.abs(x - P.x) < P.r && Math.hypot(x - P.x, z - P.z) < P.r) { t = t && WEEDS.has(P.kind) ? 1 : 0; break; } // streets, trodden ground, stone; but the yard of a place left thirty years stands in dead weeds up to the sills
       if (t && roadDist(x, z) < 2.8) t = 0; // an old road's bare bed stops a creeping fire (embers can still jump it)
       this.fuelType[k] = t;
     }

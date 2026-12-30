@@ -7,9 +7,9 @@
 // view of the near hills; through the field glasses the same trees are spent on a narrow one far out.
 import * as THREE from 'three';
 import { G, sunPatch, SNOW_GLSL } from './materials.js';
-import { HALF } from '../world/worldgen.js';
+import { GRID, HALF } from '../world/worldgen.js';
 
-const N = 512, CELL = 8, TREE = 11, MOST = 20000, DOTS = 3; // (a tree to so many metres, the most drawn, the fewest dots high)
+const N = GRID, CELL = 8, TREE = 11, MOST = 20000, DOTS = 3; // (a tree to so many metres, the most drawn, the fewest dots high)
 const hash = (i, j, s) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 export class FarWoods {

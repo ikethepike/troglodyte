@@ -8,18 +8,18 @@ await page.evaluate((T) => {
   game.newGame(); game.ui.hide(); game.godMode = true; const env = game.env, F = game.fire, P = game.player.pos;
   env.time = T; env.nextWeather = 1e9; env.setWeatherTarget('clear'); Object.assign(env.weather, env.target);
   // the nearest open run of fuel to where you woke: 200 m of it on every side, near enough
-  let at = null; const N = 512, k0 = WG.cellIndex(P.x, P.z), i0 = k0 % N, j0 = (k0 / N) | 0; F.fuel(k0);
+  let at = null; const N = WG.GRID, k0 = WG.cellIndex(P.x, P.z), i0 = k0 % N, j0 = (k0 / N) | 0; F.fuel(k0);
   for (let r = 0; r < 200 && !at; r += 4) for (let a = 0; a < 16 && !at; a++) {
     const i = Math.round(i0 + Math.cos(a / 16 * 6.283) * r), j = Math.round(j0 + Math.sin(a / 16 * 6.283) * r); if (i < 45 || j < 45 || i > N - 46 || j > N - 46 || !F.fuel(j * N + i)) continue;
     let n = 0, c = 0; for (let v = -25; v <= 25; v += 2) for (let u = -25; u <= 25; u += 2) { c++; if (F.fuel((j + v) * N + i + u)) n++; } if (n > c * 0.93) at = [i, j];
   }
-  const x = -2048 + (at[0] + 0.5) * 8, z = -2048 + (at[1] + 0.5) * 8; let wx = x - 0, wz = z - 0; const l = Math.hypot(wx, wz) || 1; wx /= -l; wz /= -l; // (blowing in toward the middle of the map)
+  const x = -WG.HALF + (at[0] + 0.5) * 8, z = -WG.HALF + (at[1] + 0.5) * 8; let wx = x - 0, wz = z - 0; const l = Math.hypot(wx, wz) || 1; wx /= -l; wz /= -l; // (blowing in toward the middle of the map)
   window.__f = { x, z, wx, wz, k: at[1] * N + at[0], t: 0 };
   window.__set = (rain, way = 1) => { __f.way = way; let s = 7; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647; F.reset(); __f.t = 0; env.dryness = 1; env.rainAccum = 0; env.snowCover = 0; env.region.rain = rain; env.rainField.patch = 0; env.rainField.fill(); Object.assign(env.weather, { fog: 0, cloud: 0.1 }); return F.ignite(x, z, true); };
   window.__burn = (to) => {
     for (; __f.t < to && F.burning.size; __f.t += 0.5) { env.air.update(0.5, wx * __f.way, wz * __f.way, 1.2, 0, 0, 0, F.burning); F.update(0.5); }
     const o = { t: __f.t, burning: F.burning.size, burnt: 0, down: 0, up: 0, side: 0, flame: 0, bare: 0 };
-    F.state.forEach((v, k) => { if (!v) return; const dx = -2048 + (k % N + 0.5) * 8 - x, dz = -2048 + (((k / N) | 0) + 0.5) * 8 - z, a = dx * wx + dz * wz; if (v === 2) o.burnt++; o.down = Math.max(o.down, a); o.up = Math.max(o.up, -a); o.side = Math.max(o.side, Math.abs(dx * wz - dz * wx)); if (!F.fuelType[k]) o.bare++; });
+    F.state.forEach((v, k) => { if (!v) return; const dx = -WG.HALF + (k % N + 0.5) * 8 - x, dz = -WG.HALF + (((k / N) | 0) + 0.5) * 8 - z, a = dx * wx + dz * wz; if (v === 2) o.burnt++; o.down = Math.max(o.down, a); o.up = Math.max(o.up, -a); o.side = Math.max(o.side, Math.abs(dx * wz - dz * wx)); if (!F.fuelType[k]) o.bare++; });
     for (const b of F.burning.values()) o.flame = Math.max(o.flame, b.flame); return o;
   };
 }, +(E.T || 0.55));

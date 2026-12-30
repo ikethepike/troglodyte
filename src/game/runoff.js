@@ -85,7 +85,7 @@ export class Runoff {
     for (const m of g.water) {
       const src = m.geometry.userData.src, at = m.geometry.attributes.aBurn; if (!src || !at) continue;
       const a = at.array; let ch = false;
-      for (let v = 0; v < a.length; v += 2) { const ri = src[v]; if (ri < 0) continue; const p = W.rivers[ri][src[v + 1]], b = p.bg || 0, s = p.ash || 0; if (a[v] !== b || a[v + 1] !== s) { a[v] = b; a[v + 1] = s; ch = true; } }
+      for (let v = 0; v < a.length; v += 2) { const ri = src[v]; if (ri < 0) continue; const p = W.rivers[ri][src[v + 1]], b = Math.round(clamp(p.bg || 0, 0, 1) * 255), s = Math.round(clamp(p.ash || 0, 0, 1) * 255); if (a[v] !== b || a[v + 1] !== s) { a[v] = b; a[v + 1] = s; ch = true; } }
       if (ch) at.needsUpdate = true;
     }
     if (g.falls) tellFalls(g.falls);

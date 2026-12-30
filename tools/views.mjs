@@ -22,9 +22,9 @@ const spots = await page.evaluate(() => {
   const want = { forest: 2, creek: 1, ridge: 1 };
   for (let n = 0; n < 4000 && Object.values(want).some((v) => v > 0); n++) {
     const x = S.x + (r() - 0.5) * 900, z = S.z + (r() - 0.5) * 900;
-    if (Math.abs(x) > 1900 || Math.abs(z) > 1900) continue;
+    if (Math.abs(x) > WG.HALF - 148 || Math.abs(z) > WG.HALF - 148) continue;
     const info = {}; game.sampleInfo?.(x, z, info);
-    const k = ((Math.floor((z + 2048) / 8)) * 512 + Math.floor((x + 2048) / 8));
+    const k = ((Math.floor((z + WG.HALF) / 8)) * WG.GRID + Math.floor((x + WG.HALF) / 8));
     const tpi = W().tpi[k], m = W().moist[k];
     const wd = waterAt(x, z);
     const near = waterAt(x + 9, z) || waterAt(x - 9, z) || waterAt(x, z + 9);

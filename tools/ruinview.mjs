@@ -10,7 +10,7 @@ await page.waitForFunction(() => window.game && window.game.state === 'title' &&
 if (logs.length) { console.log(logs.slice(0, 5).join('\n')); }
 await page.evaluate(() => { game.newGame(); game.ui.hide(); document.getElementById('hud').style.opacity = 0; game.godMode = true; game.env.time = 0.45; });
 const list = await page.evaluate(() => {
-  const W = WG.W(), K = ['reservoir', 'splashdam', 'cokeovens', 'schoolhouse', 'tobaccobarn', 'carbank', 'fallenbridge', 'cablecar', 'homestead', 'ghosttown', 'shack', 'mill'], L = W.sites.filter((s) => K.includes(s.kind)).map((s) => ({ n: s.kind, x: s.x, z: s.z, yaw: s.yaw }));
+  const W = WG.W(), K = ['reservoir', 'splashdam', 'cokeovens', 'schoolhouse', 'factory', 'tobaccobarn', 'carbank', 'fallenbridge', 'cablecar', 'homestead', 'ghosttown', 'shack', 'mill'], L = W.sites.filter((s) => K.includes(s.kind)).map((s) => ({ n: s.kind, x: s.x, z: s.z, yaw: s.yaw }));
   for (const M of W.mines || []) if (M.tipple) L.push({ n: 'tipple', x: M.tipple.x, z: M.tipple.z, yaw: 0 });
   for (const B of W.roadBridges || []) if (B.out) L.push({ n: 'out', x: B.x, z: B.z, yaw: Math.atan2(B.ux, B.uz) });
   for (const s of game.shelters) if (s.r === 1.3) L.push({ n: 'cellar', x: s.x, z: s.z, yaw: 0 });
@@ -20,7 +20,7 @@ console.log('seed', SEED, list.map((l) => `${l.n}@${Math.round(l.x)},${Math.roun
 const seen = {};
 for (const s of list) {
   if (ONLY && !ONLY.split(',').includes(s.n)) continue; if (seen[s.n]) continue; seen[s.n] = 1;
-  const big = { reservoir: 46, fallenbridge: 34, cablecar: 34, cokeovens: 22, out: 20, cellar: 9, carbank: 13, homestead: 17, shack: 12 }[s.n] || 19, D = +(process.env.DIST || big), up = +(process.env.UP || D * 0.42);
+  const big = { reservoir: 46, fallenbridge: 34, cablecar: 34, cokeovens: 22, factory: 30, out: 20, cellar: 9, carbank: 13, homestead: 17, shack: 12 }[s.n] || 19, D = +(process.env.DIST || big), up = +(process.env.UP || D * 0.42);
   for (const [i, a0] of (process.env.ANG || '0.5,2.4').split(',').entries()) {
     await page.evaluate(([s, D, up, a]) => {
       const x = s.x + Math.sin(s.yaw + a) * D, z = s.z + Math.cos(s.yaw + a) * D, W = WG.W(), h = s.n === 'reservoir' ? W.reservoir.level - 2 : WG.height(s.x, s.z) + 1.5, y = Math.max(WG.height(x, z) + 2, h + up);

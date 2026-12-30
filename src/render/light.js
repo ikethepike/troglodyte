@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { G } from './materials.js';
-import { W, HALF, forestDensity } from '../world/worldgen.js';
+import { W, GRID, HALF, forestDensity } from '../world/worldgen.js';
 import { sweepRows } from './sunsweep.js';
 
 // The sun on the land. Three things stand between a place and the light:
@@ -12,7 +12,7 @@ import { sweepRows } from './sunsweep.js';
 // The shaders read the map (materials.js sunPatch); the game reads it too (sunAt): what the sun reaches
 // is warmer, dries, thaws and melts first.
 
-const N = 512, CELL = 8;
+const N = GRID, CELL = 8;
 const _h = (x, y) => { x = ((x % 289) + 289) % 289; y = ((y % 289) + 289) % 289; let a = (x * 123.34) % 1, b = (y * 456.21) % 1; const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; return (a * b) % 1; };
 const _n = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let fx = x - i, fy = y - j; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); const a = _h(i, j), b = _h(i + 1, j), c = _h(i, j + 1), d = _h(i + 1, j + 1); return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy; };
 // the cloud field as the shaders have it (materials.js hCloud, hCover)

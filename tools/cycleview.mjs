@@ -19,7 +19,7 @@ const open = async (season) => {
       const P = near || game.player.pos; let best = null, bs = 1e9;
       for (let i = 0; i < 5000; i++) {
         const a = i * 2.39996, d = 20 + Math.sqrt(i) * 14, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
-        if (Math.abs(x) > 1800 || Math.abs(z) > 1800 || game.waterAt(x, z) || WG.nearestWaterDist(x, z) < 15) continue;
+        if (Math.abs(x) > WG.HALF - 248 || Math.abs(z) > WG.HALF - 248 || game.waterAt(x, z) || WG.nearestWaterDist(x, z) < 15) continue;
         let lo = 1e9, hi = -1e9; for (let k = 0; k < 12; k++) { const y = game.groundY(x + Math.cos(k) * 14, z + Math.sin(k) * 14); lo = Math.min(lo, y); hi = Math.max(hi, y); }
         let trees = 0; game.colliders.query(x, z, 16, (c) => { if (c.kind === 0) trees++; });
         const s = (hi - lo) * 2 + trees * 2 + Math.abs(WG.forestDensity(x, z) - 0.3) * 4;

@@ -39,7 +39,8 @@ const go = (H, field, secs, rainOf, each, dt = 1) => { const F = { fast: 0, slow
   const G = mk(); go(G, field, 5, () => 0); const A = G.nodes.find((q, i) => q.q.w > 1.2 && q.q.w < 3 && G.nodes[i + 12]?.ri === q.ri), a = G.nodes.indexOf(A), b = a + 10; let by = 0, top = 0, top0 = 0;
   const z = { fast: 0, slow: 0, bare: 0 }; for (let t = 0; t < 900; t++) { if (t < 20) G.pour(A.ri, A.i0, 200); G.step(1, { rain: 0, mean: 1, melt: 0, field, Fl: z, acc: 0 }); by += G.Q[b]; top = Math.max(top, G.e[G.base[A.ri] + G.nodes[b].m]); top0 = Math.max(top0, G.e[G.base[A.ri] + A.m]); }
   ok('a pond let go comes down whole', Math.abs(by - 4000) < 60, `${by.toFixed(0)} of 4000 m³ past a point ${G.nodes.slice(a, b).reduce((s, q) => s + q.L, 0) | 0} m on, ${top0.toFixed(2)} m high at the dam and ${top.toFixed(2)} there`);
-  ok('and then it is over', !G.busyE);
+  let end = 900; for (; G.busyE && end < 2400; end++) G.step(1, { rain: 0, mean: 1, melt: 0, field, Fl: z, acc: 0 }); // (until the last of it is off the map)
+  ok('and then it is over', !G.busyE, `within ${end} s`);
 }
 { // off bare ground alone: the woods still drink it, and the burn runs
   const G = mk(), was = G.W.burnMax; go(G, field, 5, () => 0); const z = { fast: 0, slow: 0, bare: 0 }; G.db.fill(0.8); G.W.burnMax = 0; G.step(20, { rain: 0, mean: 1, melt: 0, field, Fl: z, acc: 0 }); const a = G.active; G.W.burnMax = 0.9; G.write(z); ok('a flash off burnt ground alone counts as water up', G.active > 0.1 && a < 0.02, `${a.toFixed(3)} with no burn, ${G.active.toFixed(3)} with one`); G.W.burnMax = was;

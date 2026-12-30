@@ -12,7 +12,7 @@ const found = await page.evaluate((only) => {
   game.newGame(); game.ui.hide(); game.godMode = true; document.head.insertAdjacentHTML('beforeend', '<style>body > *:not(#c), body > *:not(#c) * { visibility: hidden !important }</style>'); game.env.time = 0.45; game.env.setWeatherTarget?.('clear'); Object.assign(game.env.weather, game.env.target);
   const best = {}, share = {}; let s = 5, n = 0; const R = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   for (let t = 0; t < 30000; t++) {
-    const x = (R() * 2 - 1) * 1900, z = (R() * 2 - 1) * 1900, h = WG.height(x, z), gx = (WG.height(x + 1.5, z) - h) / 1.5, gz = (WG.height(x, z + 1.5) - h) / 1.5, sl = Math.hypot(gx, gz);
+    const x = (R() * 2 - 1) * (WG.HALF - 148), z = (R() * 2 - 1) * (WG.HALF - 148), h = WG.height(x, z), gx = (WG.height(x + 1.5, z) - h) / 1.5, gz = (WG.height(x, z + 1.5) - h) / 1.5, sl = Math.hypot(gx, gz);
     if (sl < 1.2 || WG.nearestWaterDist(x, z) < 30 || WG.W().sites.some((q) => Math.hypot(q.x - x, q.z - z) < 70)) continue;
     const k = WG.rockName(x, z, h); share[k] = (share[k] || 0) + 1; n++;
     if (!best[k] || sl > best[k].sl) best[k] = { x, z, h, sl, ux: gx / sl, uz: gz / sl };

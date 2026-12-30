@@ -14,14 +14,14 @@ const open = async () => {
 };
 await open();
 await page.evaluate(() => {
-  const g = game, F = g.fire, N = 512, C = 8, H = N * C / 2;
+  const g = game, F = g.fire, N = WG.GRID, C = 8, H = N * C / 2;
   g.newGame(); g.ui.hide(); g.state = 'paused';
   window.dry = () => { const e = g.env; e.time = 0.55; e.nextWeather = 1e9; Object.assign(e.weather, { rain: 0, storm: 0, fog: 0, cloud: 0.1, wind: 0.7 }); e.dryness = 1; e.rainAccum = 0; e.snowCover = 0; };
   dry();
   window.pos = (k) => [-H + (k % N + 0.5) * C, -H + ((k / N | 0) + 0.5) * C];
   g.env.air.at = (x, z, o = {}) => Object.assign(o, { x: 0.9, z: 0, k: 1, fx: 0, fz: 0 }); // (one steady wind, 5 m/s, or no two runs would agree)
-  // old grass with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
-  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
+  // old grass, and not a scrap of it in the leaves, with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
+  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; if (n < 70) continue; for (let a = -4; a <= 4; a++) for (let c = -4; c <= 4; c++) if (F.fuel(k + a + c * N) === 1) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
   window.site = best.k; window.area = () => F.state.reduce((n, v) => n + (v === 1 || v === 2), 0);
   window.run = (secs, dt) => { for (let t = 0; t < secs - 1e-6; t += dt) F.update(dt); };
   window.real = Math.random; window.seeded = () => { let a = 7; Math.random = () => (a = (a * 16807) % 2147483647) / 2147483647; };
@@ -34,7 +34,7 @@ const cool = await page.evaluate(() => { const F = game.fire, warm = () => F.pro
 ok(cool[0] > 6 && cool[2] === 0, `ground it was warming cools when it is gone (${cool} cells warm at once, after 1 min, after 8)`);
 
 const big = await page.evaluate(() => {
-  const F = game.fire, N = 512; F.reset(); seeded(); dry(); let n = 0;
+  const F = game.fire, N = WG.GRID; F.reset(); seeded(); dry(); let n = 0;
   for (let r = 0; n < 5000; r++) for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) if (Math.max(Math.abs(a), Math.abs(c)) === r) { const i = site % N + a, j = (site / N | 0) + c; if (i > 0 && j > 0 && i < N && j < N && F.ignite(...pos(j * N + i))) n++; }
   const a = area(), cc = game.chunks.charCell; game.chunks.charCell = () => {}; const ms = [];
   for (let i = 0; i < 1800; i++) { F.renderT = 9; const t = performance.now(); F.update(1 / 60); ms.push(performance.now() - t); }

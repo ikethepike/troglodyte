@@ -13,7 +13,7 @@ const spots = await page.evaluate((N) => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
   const W = WG.W(), cand = [];
   for (const r of W.rivers) for (let i = 4; i < r.length - 4; i += 3) {
-    const p = r[i]; if (p.w < 6 || Math.abs(p.x) > 1800 || Math.abs(p.z) > 1800) continue;
+    const p = r[i]; if (p.w < 6 || Math.abs(p.x) > WG.HALF - 248 || Math.abs(p.z) > WG.HALF - 248) continue;
     const a = r[i - 2], b = r[i + 2], tl = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / tl, nz = (b.x - a.x) / tl;
     for (const sd of [-1, 1]) for (let o = p.w + 6; o < p.reach; o += 3) {
       const x = p.x + nx * o * sd, z = p.z + nz * o * sd, h = WG.height(x, z);

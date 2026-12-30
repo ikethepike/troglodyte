@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CHUNK, SEG, GRID, CELL, HALF, groundAt, cellIndex } from './worldgen.js';
 import { burnt, TIMBER, NEVER as NOBURN } from '../game/firetouch.js';
 import { CAP_CELL } from '../util/spatial.js';
+import { waterSections } from './waterlay.js';
 import { TOPPED, solidOf, fileTop } from './rocktops.js';
 import { MATS, G, DEPTH } from '../render/materials.js';
 import { hash2i } from '../util/noise.js';
@@ -69,6 +70,13 @@ export class ChunkManager {
   init(world) {
     for (const w of this.workers) w.postMessage({ type: 'init', world });
     this.ready = true;
+  }
+  // the rivers' and lakes' water, laid out by the workers between them while the buildings go up (waterlay.js): done(parts) with it all.
+  // In short parts dealt round, so that no worker is left with all of the big river
+  water(done) {
+    const n = waterSections(), P = this.workers.length * 6, parts = new Array(P); let left = P;
+    this.gotWater = (d) => { parts[d.part] = d.tiles; if (--left === 0) { this.gotWater = null; done(parts); } };
+    for (let k = 0; k < P; k++) this.workers[k % this.workers.length].postMessage({ type: 'water', part: k, from: Math.round((k / P) * n), to: Math.round(((k + 1) / P) * n), lakes: k === P - 1 });
   }
   // building footprints, once the buildings are laid out (before any chunk is asked for)
   footprints(list, ages) { for (const w of this.workers) w.postMessage({ type: 'foot', list, ages }); }
@@ -167,6 +175,7 @@ export class ChunkManager {
   dirty(c) { this.pool.touch(); }
 
   onMessage(d) {
+    if (d.type === 'water') { this.gotWater?.(d); return; }
     if (d.type === 'map') { const cbs = this.mapCallbacks; this.mapCallbacks = []; cbs.forEach((cb) => cb(d)); return; }
     if ((d.gen ?? 0) !== (this.gen || 0)) return; // (asked for before a reset)
     this.pending--;

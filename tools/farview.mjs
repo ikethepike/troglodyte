@@ -13,7 +13,7 @@ const at = await page.evaluate(async ([time, rain, fog, burn]) => {
   let best = null;
   for (const s of W.sites) if (s.kind === 'lookout' || s.kind === 'overlook') for (let i = 0; i < 24; i++) {
     const a = i / 24 * Math.PI * 2; let n = 0, top = -1e9; const ey = height(s.x, s.z) + 14;
-    for (let d = 40; d < 4000; d += 16) { const x = s.x - Math.sin(a) * d, z = s.z - Math.cos(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > 2040) break; const t = (height(x, z) + 14 - ey) / d; if (t > top) { top = t; if (d > 500) n++; } }
+    for (let d = 40; d < 4000; d += 16) { const x = s.x - Math.sin(a) * d, z = s.z - Math.cos(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > WG.HALF - 8) break; const t = (height(x, z) + 14 - ey) / d; if (t > top) { top = t; if (d > 500) n++; } }
     if (!best || n > best.n) best = { x: s.x, z: s.z, a, n, kind: s.kind };
   }
   P.spawn(best.x, best.z, best.a); P.pitch = -0.05; g.hideVM = true;
@@ -21,7 +21,7 @@ const at = await page.evaluate(async ([time, rain, fog, burn]) => {
   g.zoomTo = 1; g.hotbar.update = () => { g.camera.fov = 2 * Math.atan(Math.tan(37 * Math.PI / 180) / g.zoomTo) * 180 / Math.PI; g.camera.updateProjectionMatrix(); };
   g.adaptResolution = () => {}; g.post.scale = 1; g.post.resize?.(innerWidth, innerHeight, 1); // (drawn whole, however slow)
   // (written into the far range's own map of the land, a disc 200 m across)
-  if (burn) { const d = 700, cx = best.x - Math.sin(best.a) * d, cz = best.z - Math.cos(best.a) * d, L = g.far.land; for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) if (Math.hypot(i * 8 - 2044 - cx, j * 8 - 2044 - cz) < 100) L[(j * 512 + i) * 4 + 3] = 128; g.far.landTex.needsUpdate = true; g.far.woods.dirty = true; g.far.fireVer = g.fire?.ver; }
+  if (burn) { const d = 700, cx = best.x - Math.sin(best.a) * d, cz = best.z - Math.cos(best.a) * d, L = g.far.land; for (let j = 0; j < WG.GRID; j++) for (let i = 0; i < WG.GRID; i++) if (Math.hypot(i * 8 - 2044 - cx, j * 8 - 2044 - cz) < 100) L[(j * WG.GRID + i) * 4 + 3] = 128; g.far.landTex.needsUpdate = true; g.far.woods.dirty = true; g.far.fireVer = g.fire?.ver; }
   return best;
 }, [+(E.TIME || 0.4), +(E.RAIN || 0), +(E.FOG || 0), !!E.BURN]);
 console.log(`from a ${at.kind} at ${at.x | 0}, ${at.z | 0}`);

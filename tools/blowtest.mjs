@@ -13,7 +13,7 @@ const a = await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMo
 ok('a world begins with old blowdowns', a.n >= 2 && a.cells > 50, JSON.stringify(a));
 // ---- one laid down now, walked to
 const b = await page.evaluate(async () => {
-  const B = game.blowdown, F = game.fire, G = -2048, c = (x, z) => (((z - G) / 8) | 0) * 512 + (((x - G) / 8) | 0); let P = null;
+  const B = game.blowdown, F = game.fire, G = -WG.HALF, c = (x, z) => (((z - G) / 8) | 0) * WG.GRID + (((x - G) / 8) | 0); let P = null;
   // (in woods that burn, all along the edge the fire will come in by: a damp cove or a creek there stops it, whatever is down behind)
   for (let i = 0; i < 40; i++) { const n = B.patches.length; P = B.strike(B.now, 0.8, 1, 300); if (!P) continue; let good = 0; for (let v = -3; v <= 3; v++) for (const u of [0.5, 0.65, 0.8]) { const t = F.fuelType[c(P.x - P.fx * P.a * u - P.fz * v * 8, P.z - P.fz * P.a * u + P.fx * v * 8)]; if (t >= 2 && t !== 5) good++; } if (good >= 17) break; B.patches.length = n; B.rebuild(); P = null; }
   if (!P) return null;
@@ -45,7 +45,7 @@ const f = await page.evaluate(() => {
     // (the range's wind set down the patch, and bent by the country as it is in play: game/terrainwind.js)
     const blow = () => env.air.update(0.5, P.fx, P.fz, 1.6, 0, 0, 0, F.burning); blow();
     for (; T < 900 && F.burning.size; T += 0.5) { blow(); F.update(0.5); for (const q of F.burning.values()) { if (B.at(P, q.x, q.z) < 0.5) continue; if (q.flame > flame) flame = q.flame; if (q.crown) crown++; } }
-    let n = 0; for (let k = 0; k < F.state.length; k++) if (F.state[k] >= 1 && keep[k] > 0.3 && Math.abs(-2048 + (k % 512 + 0.5) * 8 - P.x) < P.a * 1.3 && Math.abs(-2048 + ((k >> 9) + 0.5) * 8 - P.z) < P.a * 1.3) n++;
+    let n = 0; for (let k = 0; k < F.state.length; k++) if (F.state[k] >= 1 && keep[k] > 0.3 && Math.abs(-WG.HALF + (k % WG.GRID + 0.5) * 8 - P.x) < P.a * 1.3 && Math.abs(-WG.HALF + (((k / WG.GRID) | 0) + 0.5) * 8 - P.z) < P.a * 1.3) n++;
     out[mode] = { flame: +flame.toFixed(1), crown, cells: n, spent: B.spent.size };
   }
   Math.random = rnd; F.reset(); B.spent.clear(); B.down.set(keep); return out;
@@ -55,7 +55,7 @@ ok('green, it holds a fire back', f.green.cells < f.bare.cells || f.green.flame 
 ok('cured, it burns far harder than the litter', f.cured.flame > f.bare.flame * 1.4 && f.cured.crown > f.bare.crown);
 ok('and is used up', f.cured.spent > 10);
 const r = await page.evaluate(() => {
-  const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < 64;) E.scars();
+  const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < WG.GRID / 8;) E.scars();
   let c = E.ci(P.x, P.z); for (const u of [-0.7, 0, 0.7]) for (const v of [-0.7, 0, 0.7]) { const q = E.ci(P.x + P.fx * P.a * u - P.fz * P.b * v, P.z + P.fz * P.a * u + P.fx * P.b * v); if (E.gap[q] > E.gap[c]) c = q; } // (the cell with the most of it in: its middle may lie in a corner of one)
   const k1 = E.capR(c); const g = E.gap[c]; E.gap[c] = 0; const k0 = E.capR(c);
   const j = JSON.parse(JSON.stringify(B.toJSON())), s0 = B.down.reduce((a, b) => a + b, 0); B.patches = []; B.down.fill(0); B.fromJSON(j);

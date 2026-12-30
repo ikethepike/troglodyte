@@ -32,7 +32,7 @@ await page.waitForTimeout(400);
 const sector = await page.evaluate(async () => {
   const before = window.__before; await new Promise((r) => setTimeout(r, 1500)); // (all that came in since you started up, facing north)
   const P = game.player.pos, now = game.nav.seen; let inCone = 0, out = 0;
-  for (let k = 0; k < now.length; k++) if (now[k] && !before[k]) { const i = k % 512, j = (k / 512) | 0, x = -2048 + (i + 0.5) * 8 - P.x, z = -2048 + (j + 0.5) * 8 - P.z; const a = Math.abs(Math.atan2(x, -z)); if (a < 0.75) inCone++; else out++; }
+  for (let k = 0; k < now.length; k++) if (now[k] && !before[k]) { const i = k % WG.GRID, j = (k / WG.GRID) | 0, x = -WG.HALF + (i + 0.5) * 8 - P.x, z = -WG.HALF + (j + 0.5) * 8 - P.z; const a = Math.abs(Math.atan2(x, -z)); if (a < 0.75) inCone++; else out++; }
   return { inCone, out };
 });
 ok(sector.inCone > 200 && sector.out < sector.inCone * 0.05, `held still facing north: ${sector.inCone} cells came in front of you, ${sector.out} elsewhere`);
@@ -47,7 +47,7 @@ await page.evaluate(() => { game.hotbar.select('glasses'); });
 await page.waitForTimeout(300);
 await page.evaluate(() => { game.hotbar.raised = true; game.player.yaw = Math.atan2(game.player.pos.x, game.player.pos.z); game.player.pitch = 0.0; }); // (toward the middle of the map: into the country)
 const g0 = await seen(); await page.waitForTimeout(3500); const g1 = await seen();
-const far = await page.evaluate((g0) => { const P = game.player.pos; let m = 0; const s = game.nav.seen; for (let k = 0; k < s.length; k++) if (s[k]) { const i = k % 512, j = (k / 512) | 0, d = Math.hypot(-2048 + (i + 0.5) * 8 - P.x, -2048 + (j + 0.5) * 8 - P.z); m = Math.max(m, d); } return m; });
+const far = await page.evaluate((g0) => { const P = game.player.pos; let m = 0; const s = game.nav.seen; for (let k = 0; k < s.length; k++) if (s[k]) { const i = k % WG.GRID, j = (k / WG.GRID) | 0, d = Math.hypot(-WG.HALF + (i + 0.5) * 8 - P.x, -WG.HALF + (j + 0.5) * 8 - P.z); m = Math.max(m, d); } return m; });
 ok(g1 - g0 > 100, `through the glasses held steady: ${(((g1 - g0) * 64) / 1e6).toFixed(2)} km² more, out to ${(far / 1000).toFixed(1)} km`);
 if (OUT) await page.screenshot({ path: `${OUT}/lookout_glasses.png` });
 await page.evaluate(() => { game.hotbar.raised = false; });

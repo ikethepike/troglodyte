@@ -15,9 +15,10 @@
 // The player is not rewritten for this: aboard, the boat's floor is the surface you stand on
 // (main.js surfaceInfo), your feet are still (player.js), and the boat carries your position.
 import * as THREE from 'three';
+import { slim, weld } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
-import { W, waterAt, height } from '../world/worldgen.js';
+import { HALF, W, waterAt, height } from '../world/worldgen.js';
 import { resolveCircle } from '../util/spatial.js';
 import { clamp, lerp } from '../util/noise.js';
 
@@ -26,6 +27,9 @@ const GREY = [0.29, 0.26, 0.22], DARK = [0.19, 0.165, 0.14], PALE = [0.35, 0.32,
 const LINE = 12, UP = 0.22; // (m) the length of her line; how deep the water has to be round her, pulled up, to lift her
 const deep = (x, z) => { const w = waterAt(x, z); return w ? w.level - height(x, z) : -1; };
 const ROCK = 1.35, SHOAL = 1.7, WORST = 0.34, SPLIT = 0.08; // (m/s) what she takes without harm, off a rock and off the bottom; the most one blow does (of 1); under this she is sound
+// the water that will float her, close by (well out if she can be got there, else whatever floats her)
+const putIn = (x0, z0) => { for (const need of [0.7, 0.3]) for (let r = 1; r <= 9; r += 0.75) for (let a = 0; a < 16; a++) {
+  const x = x0 + Math.cos(a / 16 * 6.283) * r, z = z0 + Math.sin(a / 16 * 6.283) * r, w = waterAt(x, z); if (w && w.level - height(x, z) > need) return { x, z, w }; } return null; };
 const finite = (v) => Number.isFinite(v);
 
 function hull() {
@@ -55,12 +59,15 @@ export class Boat {
   place() {
     const trunk = W.rivers.reduce((b, r) => (r.length > (b?.length || 0) ? r : b), null), out = [];
     if (!trunk || trunk.length < 20) return out;
+    // (put in here and let go, does the river take her off, or set her straight down on the next bar? forty metres of it, from where she floats)
+    const clear = (x0, z0) => { const q = putIn(x0, z0); if (!q) return false; let { x, z } = q;
+      for (let k = 0; k < 40; k++) { const w = waterAt(x, z), l = w && Math.hypot(w.fx, w.fz); if (!l || deep(x, z) < DRAFT + 0.12) return false; x += w.fx / l; z += w.fz / l; } return true; };
     for (const f of [0.34, 0.66]) {
       let best = null;
       const i0 = Math.floor(trunk.length * f), span = Math.floor(trunk.length * 0.12);
       for (let i = Math.max(4, i0 - span); i < Math.min(trunk.length - 6, i0 + span); i++) {
         const q = trunk[i], q2 = trunk[i + 1];
-        if (Math.abs(q.x) > 1850 || Math.abs(q.z) > 1850) continue;
+        if (Math.abs(q.x) > HALF - 200 || Math.abs(q.z) > HALF - 200) continue;
         let fall = false, white = 0; for (let k = -5; k <= 5; k++) if (trunk[i + k]?.fall) fall = true;
         for (let k = 4; k <= 40; k += 4) { const p = trunk[i + k], pw = p && waterAt(p.x, p.z); if (pw && (pw.speed ?? 0) > 1.2) white = 1; } // (not put in just above white water)
         const w = waterAt(q.x, q.z); if (fall || !w || w.lake || w.w < 3 || !(w.level - height(q.x, q.z) > 0.5)) continue;
@@ -70,7 +77,7 @@ export class Boat {
           if (h < w.level + 0.12) continue;
           const rise = height(x + nx * s * 2, z + nz * s * 2) - h; // (a bank you could drag a boat up)
           const score = (w.vel ?? 1) + white * 2 + Math.max(0, rise - 0.5) * 3 + Math.abs(i - i0) / span * 0.3;
-          if (rise < 1.4 && (!best || score < best.score)) best = { score, x, z, yaw: Math.atan2(-nx * s, -nz * s) + 0.5 }; // bow up the bank, askew
+          if (rise < 1.4 && (!best || score < best.score || !best.free)) { const free = clear(x, z); if (best && (free === best.free ? score >= best.score : !free)) break; best = { free, score, x, z, yaw: Math.atan2(-nx * s, -nz * s) + 0.5 }; } // bow up the bank, askew
           break;
         }
       }
@@ -97,7 +104,7 @@ export class Boat {
     if (!this.vm) { // the pole in both hands, as you see it from the boat
       const P = [prep(new THREE.CylinderGeometry(0.02, 0.026, 7.4, 7), POLE, M(0, -1.9, 0), 0.06)];
       P.push(...gripHand(0.024, { elbow: new THREE.Vector3(0.35, -0.6, 0.72) }), ...leftHand(0.024, { xf: M(0, 0.5, 0), elbow: new THREE.Vector3(-0.55, -0.82, 0.18) }));
-      this.vm = new THREE.Mesh(merge(P, false), heldMaterial()); this.vm.scale.setScalar(0.4); this.vm.visible = false; this.vm.frustumCulled = false; g.camera.add(this.vm);
+      this.vm = new THREE.Mesh(weld(slim(merge(P, false))), heldMaterial()); this.vm.scale.setScalar(0.4); this.vm.visible = false; this.vm.frustumCulled = false; g.camera.add(this.vm);
     }
     for (const b of this.boats) this.set(b);
   }
@@ -147,11 +154,7 @@ export class Boat {
       g.toast(`You work the pitch soft, press the ${patch === 'cloth' ? 'rag' : 'bark'} into the split with it and smear more over. Twenty minutes. ` + (b.hole ? 'It is a help, but there is more of her open yet.' : 'She will hold.')); this.set(b); return true;
     }
     if (!b.afloat) { // find water that will float her, close by
-      let best = null;
-      for (const need of [0.7, 0.3]) for (let r = 1; r <= 9 && !best; r += 0.75) for (let a = 0; a < 16; a++) { // (well out if she can be got there, else whatever floats her)
-        const x = b.x + Math.cos(a / 16 * 6.283) * r, z = b.z + Math.sin(a / 16 * 6.283) * r, w = waterAt(x, z);
-        if (w && w.level - height(x, z) > need) { best = { x, z, w }; break; }
-      }
+      const best = putIn(b.x, b.z);
       if (!best) { g.toast('No water near enough to float her. The river has dropped away from the boat.'); return true; }
       if (best.w.ice >= 1.5) { g.toast('The river is iced over. The boat stays where it lies until the thaw.'); return true; }
       b.x = best.x; b.z = best.z; b.yaw = Math.atan2(-(best.w.fx || 0), -(best.w.fz || -1)); // (bow downstream)
@@ -308,7 +311,7 @@ export class Boat {
     const tree = g.strainers.boat(b, nx, nz, cv, dt);
     if (tree?.roll) { b.pinT = 0; b.x = tree.x; b.z = tree.z; b.blowT = 0; if (this.blow(b, 0.2, 'The current lays her broadside on the fallen tree.')) return; return this.over(b, 'The current lays her broadside on the fallen tree and rolls her under it.'); }
     if (tree) { nx = tree.x; nz = tree.z; if (!can(nx, nz)) { nx = b.x; nz = b.z; } if (!b.treeT || g.time - b.treeT > 15) { b.treeT = g.time; g.audio?.thud?.(); g.toast('She fetches up in the branches of a fallen tree. Work her round the end of it, quick.'); } }
-    if (Math.abs(nx) < 2030 && Math.abs(nz) < 2030) { /* (the way she has on: a rock's shove aside is none of it) */ const k = Math.min(1, dt * 8), q = Math.hypot(nx - b.x, nz - b.z), i = Math.min(1 / Math.max(dt, 1e-3), b.speed / Math.max(q, 1e-6)); b.ax = lerp(b.ax || 0, (nx - b.x) * i, k); b.az = lerp(b.az || 0, (nz - b.z) * i, k); b.x = nx; b.z = nz; }
+    if (Math.abs(nx) < HALF - 18 && Math.abs(nz) < HALF - 18) { /* (the way she has on: a rock's shove aside is none of it) */ const k = Math.min(1, dt * 8), q = Math.hypot(nx - b.x, nz - b.z), i = Math.min(1 / Math.max(dt, 1e-3), b.speed / Math.max(q, 1e-6)); b.ax = lerp(b.ax || 0, (nx - b.x) * i, k); b.az = lerp(b.az || 0, (nz - b.z) * i, k); b.x = nx; b.z = nz; }
     // white water: thrown about, and shipping it; a fall, or a boat full of river, puts you in
     const rough = iced || !w ? 0 : clamp(((w.speed ?? 0) - 1.25) / 1.2, 0, 1) * clamp(cv / 1.2, 0, 1);
     if (rough > 0) {
@@ -376,7 +379,7 @@ export class Boat {
     if (early && c && (depth < 0.9 || v < 0.3)) { const l = Math.hypot(c.x - b.x, c.z - b.z); if (l > 2) { nx += (c.x - b.x) / l * 0.5 * dt; nz += (c.z - b.z) / l * 0.5 * dt; } }
     if (early && thin(nx, nz)) { const o = this.off(b); nx = b.x + o.x * 0.35 * dt; nz = b.z + o.z * 0.35 * dt; if (thin(nx, nz)) { nx = b.x; nz = b.z; } }
     const t = this.game.strainers.empty(b, nx, nz, dt); if (t) { nx = t.x; nz = t.z; } // (a fallen tree combs her out along it till she is round the end)
-    if (thin(nx, nz) || Math.abs(nx) > 2020 || Math.abs(nz) > 2020) { if (!early) return stop(); nx = b.x; nz = b.z; }
+    if (thin(nx, nz) || Math.abs(nx) > HALF - 28 || Math.abs(nz) > HALF - 28) { if (!early) return stop(); nx = b.x; nz = b.z; }
     b.x = nx; b.z = nz; b.yaw += dt * 0.25; this.set(b);
   }
 

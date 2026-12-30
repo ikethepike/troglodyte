@@ -65,10 +65,10 @@ const install = () => page.evaluate(() => {
   B.give = (o) => { for (const [k, n] of Object.entries(o)) if (g.inv.count(k) < n) g.inv.add(k, n - g.inv.count(k)); };
   // places
   const s0 = WG.site('start'); B.home = { x: s0.x, z: s0.z };
-  B.water = (still) => { for (let r = 30; r < 1500; r += 25) for (let a = 0; a < 6.28; a += 0.25) { const x = B.home.x + Math.cos(a) * r, z = B.home.z + Math.sin(a) * r, w = WG.waterAt(x, z); if (w && Math.abs(x) < 1950 && Math.abs(z) < 1950 && (still ? (w.speed || 0) < 0.2 : (w.speed || 0) > 0.3)) return { x, z }; } return null; };
+  B.water = (still) => { for (let r = 30; r < 1500; r += 25) for (let a = 0; a < 6.28; a += 0.25) { const x = B.home.x + Math.cos(a) * r, z = B.home.z + Math.sin(a) * r, w = WG.waterAt(x, z); if (w && Math.abs(x) < WG.HALF - 98 && Math.abs(z) < WG.HALF - 98 && (still ? (w.speed || 0) < 0.2 : (w.speed || 0) > 0.3)) return { x, z }; } return null; };
   B.maple = () => { let m = null; g.colliders.query(P.pos.x, P.pos.z, 60, (c) => { if (m || c.kind !== 2 || !c.t || !/maple/.test(c.t) || !c.mat) return; if (Math.hypot(c.mat[c.mo], c.mat[c.mo + 2]) >= 0.8) m = c; }); return m; };
   B.snap = () => { let b = 0, gr = 0; for (const v of g.fire.state) { if (v === 2) b++; else if (v === 3) gr++; } return { day: env.day, year: +env.year.toFixed(3), yearN: env.yearN || 0, inv: [...g.inv.m.entries()].sort().join(), notes: g.notes?.size || 0, snares: g.snares.length, fires: g.fires.filter((f) => !f.folk && f !== g.titleFire).length, burnt: b, green: gr, taps: g.work.taps.length, piles: g.work.piles.length, racks: g.forage.racks.length, eco: (g.eco.groups || []).length, folk: JSON.stringify(g.folk.toJSON()).length }; };
-  B.size = () => { let io = 0; g.interactables.query(0, 0, 2100, () => io++); let co = 0; g.colliders.query(0, 0, 2100, () => co++); return { scene: g.scene.children.length, io, co, tasks: g.tasks.length, fires: g.fires.length, smokes: g.smokes.length, inv: [...g.inv.m.values()].some((v) => !(v >= 0)) ? 'NEGATIVE' : 'ok' }; };
+  B.size = () => { let io = 0; g.interactables.query(0, 0, WG.HALF + 52, () => io++); let co = 0; g.colliders.query(0, 0, WG.HALF + 52, () => co++); return { scene: g.scene.children.length, io, co, tasks: g.tasks.length, fires: g.fires.length, smokes: g.smokes.length, inv: [...g.inv.m.values()].some((v) => !(v >= 0)) ? 'NEGATIVE' : 'ok' }; };
   B.drain = () => { const o = { toasts: B.toasts, bad: B.bad, n: B.n, rescues: B.rescues }; B.toasts = []; B.bad = []; B.n = {}; B.rescues = 0; return o; };
   return true;
 });
@@ -115,7 +115,7 @@ for (let day = 0; day < DAYS; day++) {
         : place === 'cove' ? pick(W_.sang) : place === 'stump' ? pick(W_.stumps) : place === 'camp' ? pick(g.folk.camps.filter((c) => g.folk.up(c))) || pick(g.folk.camps) : place === 'camp2' ? pick(g.folk.camps)
         : place === 'ridge' ? (WG.site('lookout') || WG.site('tower') || { x: B.home.x + 300, z: B.home.z - 200 }) : place === 'snares' ? pick(g.snares) : place === 'maple' ? { x: B.home.x - 120 + (n % 5) * 60, z: B.home.z + 80 } : { x: B.home.x + ((n * 97) % 600) - 300, z: B.home.z + ((n * 61) % 600) - 300 };
       if (!p) return false;
-      B.go(Math.max(-1950, Math.min(1950, p.x + 1.5)), Math.max(-1950, Math.min(1950, p.z + 1.2))); return true;
+      B.go(Math.max(98 - WG.HALF, Math.min(WG.HALF - 98, p.x + 1.5)), Math.max(98 - WG.HALF, Math.min(WG.HALF - 98, p.z + 1.2))); return true;
     }), [place, stopN]);
     if (!ok) continue;
     await page.waitForTimeout(1300); // (the ground and what stands on it arrive from the workers)

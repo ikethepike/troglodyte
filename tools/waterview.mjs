@@ -11,13 +11,13 @@ await page.waitForFunction(() => window.game && window.game.state === 'title' &&
 const spots = await page.evaluate(() => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.45; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target);
   const W = WG.W(), out = {};
-  const ok = (p) => Math.abs(p.x) < 1800 && Math.abs(p.z) < 1800 && !p.fall && !p.pool;
+  const ok = (p) => Math.abs(p.x) < WG.HALF - 248 && Math.abs(p.z) < WG.HALF - 248 && !p.fall && !p.pool;
   let best = null;
   for (const [ri, r] of W.rivers.entries()) for (let i = 3; i < r.length - 3; i++) { const p = r[i]; if (!ok(p) || p.w < 2 || p.w > 6 || p.steep > 0.12 || r[i + 1].fall || r[i - 1].fall) continue; if (!best || p.steep > best.p.steep) best = { ri, i, p }; }
   out.rapids = best;
   const trunk = W.rivers.reduce((b, r) => (Math.max(...r.map((p) => p.w)) > (b ? Math.max(...b.map((p) => p.w)) : 0) ? r : b), null);
   const ti = W.rivers.indexOf(trunk); out.river = { ri: ti, i: (trunk.length * 0.45) | 0 };
-  let conf = null; for (const [ri, r] of W.rivers.entries()) { if (r === trunk) continue; const e = r[r.length - 1]; if (r.length > 40 && Math.max(...r.map((p) => p.w)) > 3 && Math.abs(e.x) < 1800 && Math.abs(e.z) < 1800) { conf = { ri, i: r.length - 1 }; break; } }
+  let conf = null; for (const [ri, r] of W.rivers.entries()) { if (r === trunk) continue; const e = r[r.length - 1]; if (r.length > 40 && Math.max(...r.map((p) => p.w)) > 3 && Math.abs(e.x) < WG.HALF - 248 && Math.abs(e.z) < WG.HALF - 248) { conf = { ri, i: r.length - 1 }; break; } }
   out.confluence = conf;
   return out;
 });

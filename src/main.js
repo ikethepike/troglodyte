@@ -39,7 +39,7 @@ import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
 import { updateUnders } from './world/caverns.js';
-import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
+import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, GRID, HALF, site } from './world/worldgen.js';
 import { resolveCircle, SpatialHash, rockTopAt, solidTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
@@ -80,8 +80,8 @@ window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
 window.__DATA = { ITEMS, RECIPES }; // (tools/yeartest.mjs: what there is to carry and to make)
 
-const SAVE_KEY = 'backcountry-save-v5';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
-const SUSPEND_KEY = 'backcountry-suspend-v5'; // where you quit to the title: Continue picks it up once, then it is gone
+const SAVE_KEY = 'backcountry-save-v6';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
+const SUSPEND_KEY = 'backcountry-suspend-v6'; // where you quit to the title: Continue picks it up once, then it is gone
 const NOTES_KEY = 'holler-notes-v1';          // field notes: what the country has taught you, kept from one life to the next
 const SET_KEY = 'backcountry-settings-v2';
 const SESSION_KEY = 'backcountry-next';
@@ -126,6 +126,7 @@ const _v = new THREE.Vector3();
 
 class Game {
   constructor() {
+    this.begin();
     const canvas = document.getElementById('c');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -236,12 +237,13 @@ class Game {
     this.bindEvents();
     this.last = performance.now();
     this.frameEma = 16; this.scaleT = 0; this.fade = 0;
-    this.boot();
     requestAnimationFrame((t) => this.frame(t));
   }
 
   // ===================================================================== boot & world creation
-  boot() {
+  // The world is begun before anything else, and made on its own thread while the rest is set up here (what it says is heard
+  // once the constructor is done)
+  begin() {
     const next = session.take();
     this.pendingAction = next?.action || null;
     const qs = new URLSearchParams(location.search);
@@ -260,11 +262,14 @@ class Game {
   }
 
   onWorld(world, recv) {
+    // (the workers' copy goes off first, as it was made: what initWorld does to a world is not to be done to it twice)
+    this.chunks.init(world);
     initWorld(world); G.uStrike.value.set(Math.cos(WG.GEO.strike), Math.sin(WG.GEO.strike));
     this.seed = world.seed;
-    this.chunks.init(world);
     this.nav.init();
-    { const t0 = performance.now(); this.water = buildWater(this.scene); this.waterMs = performance.now() - t0; }
+    // (the water is laid out by the chunk workers meanwhile; the title waits for it, below)
+    let wet = false, built = false; this.water = []; const open = () => { if (wet && built) this.state = 'title'; };
+    this.chunks.water((parts) => { this.water = buildWater(this.scene, parts); for (const m of this.water) m.receiveShadow = true; if (this.runoff.max > 0) this.runoff.show(); wet = true; open(); });
     this.falls = buildWaterfalls(this);
     this.wakes = new RockWakes(this); // the water breaking round the rocks in it (world/rockwakes.js)
     buildLandmarks(this);
@@ -293,7 +298,6 @@ class Game {
     this.boat.init(); this.cable.init(); this.overgrowth.init(); this.strainers.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
-    for (const m of this.water) m.receiveShadow = true;
     this.ui.buildMap();
     // a random time of the year, a random morning
     const rnd = mulberry32(world.seed + 31);
@@ -313,7 +317,7 @@ class Game {
     this.fires.push(this.titleFire);
     this.env.setWeatherTarget(rnd() < 0.6 ? 'clear' : 'overcast');
     Object.assign(this.env.weather, this.env.target);
-    this.state = 'title';
+    built = true; open();
     this.hideVM = true;
     this.player.torchLit = false;
     this.titleOrbit = 0;
@@ -649,7 +653,7 @@ class Game {
     this.env.begin(mulberry32(this.seed + 47)); // (some way into the weather, not at the start of a fair spell)
     this.startPlaying();
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
-    this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
+    this.later(5, () => this.toast('There is a railroad. It may keep to the big river, or it may only dip into these mountains and out again, over one edge of them. Get up high and look out (Q), and listen for the whistle: mid-morning, and after supper.'));
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
     { const dens = this.caves.filter((c) => c.under); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
@@ -741,7 +745,7 @@ class Game {
     if (this.won) return '<b>made it out</b>The railroad. You can rest now.';
     if (!this.knowsWayOut()) {
       const st = this.startSite || site('start'), t = site('town');
-      return `<b>the way out</b>The railroad, along the big river<br><i>get up high and look out (Q) · creeks run down to the river</i>`;
+      return `<b>the way out</b>The railroad, somewhere across these mountains<br><i>get up high and look out (Q) · listen for the train, mid-morning and after supper</i>`;
     }
     return `<b>the way out</b>Railroad at Tolliver's Gap<br><i>${(this.distToExtraction() / 1000).toFixed(1)} km ${this.bearingWord()}</i>`;
   }
@@ -1894,7 +1898,7 @@ class Game {
       this._still = [];
       for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
       for (const P of this.beavers.dams) if (P.S && P.up > 0.3) this._still.push([P.x - P.dx * 12, P.z - P.dz * 12]);
-      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % 512) + 0.5) * 8; sz += -HALF + (((c / 512) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
+      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % GRID) + 0.5) * 8; sz += -HALF + (((c / GRID) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
       for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
     }
     let best = 999; for (const [px, pz] of this._still) best = Math.min(best, Math.hypot(px - x, pz - z));
@@ -1928,7 +1932,7 @@ class Game {
     this.heatOnYou = heat;
     // wind chill: exposure falls under canopy and in shelter; the wind itself is stronger on the
     // ridges and summits and dies away in the sheltered hollows and coves
-    const k0 = Math.min(511, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
+    const k0 = Math.min(GRID - 1, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * GRID + Math.min(GRID - 1, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
     const terrainWind = env.airK ?? 0.55 + 0.9 * smoothstep(-6, 12, W.tpi[k0]) + 0.3 * smoothstep(0.6, 0.95, (W.H[k0] - W.lo) / (W.hi - W.lo));
     this.terrainWind = terrainWind;
     const wind = (0.25 + env.weather.wind * 1.9) * terrainWind;

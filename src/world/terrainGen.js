@@ -76,7 +76,7 @@ function growRange(seed, geo, progress) {
   const land = character(seed, geo);
   // where the land rises fastest: a few massifs, and long swells along the strike of the folds
   const massifs = [];
-  for (let i = 0; i < 5; i++) massifs.push({ x: (rnd() - 0.5) * WORLD * 0.95, z: (rnd() - 0.5) * WORLD * 0.95, r: 450 + rnd() * 650, h: 0.5 + rnd() * 0.7 });
+  for (let i = 0; i < 8; i++) massifs.push({ x: (rnd() - 0.5) * WORLD * 0.95, z: (rnd() - 0.5) * WORLD * 0.95, r: 450 + rnd() * 650, h: 0.5 + rnd() * 0.7 });
   const ca = Math.cos(geo.strike), sa = Math.sin(geo.strike);
   const rise = (x, z) => {
     let m = 0; for (const M of massifs) { const d = ((x - M.x) ** 2 + (z - M.z) ** 2) / (M.r * M.r); m += M.h * Math.exp(-d); }
@@ -131,14 +131,14 @@ function growRange(seed, geo, progress) {
     return h;
   };
   // the old upland it all starts from: low, rolling, drained nowhere yet
-  let S = setup(128, 32), h = new Float32Array(128 * 128);
-  for (let j = 0, k = 0; j < 128; j++) for (let i = 0; i < 128; i++, k++) { const x = -HALF + (i + 0.5) * 32, z = -HALF + (j + 0.5) * 32; h[k] = 60 + 60 * S.up[k] + 34 * fbm(nC, x + 200 * nW(x / 900, z / 900), z + 200 * nW(x / 900 + 31, z / 900), 5, 1 / 900) + rnd() * 3; }
+  let S = setup(GRID / 4, 32), h = new Float32Array(GRID * GRID / 16);
+  for (let j = 0, k = 0; j < GRID / 4; j++) for (let i = 0; i < GRID / 4; i++, k++) { const x = -HALF + (i + 0.5) * 32, z = -HALF + (j + 0.5) * 32; h[k] = 60 + 60 * S.up[k] + 34 * fbm(nC, x + 200 * nW(x / 900, z / 900), z + 200 * nW(x / 900 + 31, z / 900), 5, 1 / 900) + rnd() * 3; }
   run(h, S, 150, 3, 6, 0, 0.1);
-  h = finer(h, 128); S = setup(256, 16); run(h, S, 46, 2.4, 5, 0.1, 0.25);
-  h = finer(h, 256); S = setup(512, 8); run(h, S, 16, 1.6, 2.8, 0.25, 0.5);
+  h = finer(h, GRID / 4); S = setup(GRID / 2, 16); run(h, S, 46, 2.4, 5, 0.1, 0.25);
+  h = finer(h, GRID / 2); S = setup(GRID, 8); run(h, S, 16, 1.6, 2.8, 0.25, 0.5);
   widenValleys(h, S, land);
   // the last of it at 4 m, on what the streams have just been given to work with
-  h = finer(h, 512); S = setup(1024, 4); run(h, S, 5, 1.0, 0.9, 0.5, 0.7);
+  h = finer(h, GRID); S = setup(GRID * 2, 4); run(h, S, 5, 1.0, 0.9, 0.5, 0.7);
   const H = new Float32Array(GRID * GRID), D = new Float32Array(4 * GRID * GRID), M = GRID * 2;
   for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) { const k = 2 * j * M + 2 * i; H[j * GRID + i] = (h[k] + h[k + 1] + h[k + M] + h[k + M + 1]) / 4; }
   const B = finer(H, GRID); for (let k = 0; k < D.length; k++) D[k] = clamp(h[k] - B[k], -6, 6);
@@ -182,19 +182,33 @@ function weatherStrata(H, geo) {
 class Heap {
   constructor(n) { this.k = new Int32Array(n); this.v = new Float32Array(n); this.n = 0; }
   push(key, val) {
-    let i = this.n++; this.k[i] = key; this.v[i] = val;
-    while (i > 0) { const p = (i - 1) >> 1; if (this.v[p] <= this.v[i]) break; this.swap(i, p); i = p; }
+    let { k, v } = this, i = this.n++; val = Math.fround(val);
+    if (i >= k.length) { this.k = new Int32Array(i * 2); this.k.set(k); this.v = new Float32Array(i * 2); this.v.set(v); ({ k, v } = this); }
+    while (i > 0) { const p = (i - 1) >> 1; if (v[p] <= val) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
   }
   pop() {
-    const key = this.k[0]; this.n--;
-    if (this.n > 0) {
-      this.k[0] = this.k[this.n]; this.v[0] = this.v[this.n];
-      let i = 0;
-      for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < this.n && this.v[l] < this.v[m]) m = l; if (r < this.n && this.v[r] < this.v[m]) m = r; if (m === i) break; this.swap(i, m); i = m; }
+    const { k, v } = this, key = k[0], n = --this.n; this.top = v[0]; // (what it was put in at)
+    if (n > 0) {
+      const kk = k[n], vv = v[n]; let i = 0;
+      for (;;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && v[c + 1] < v[c]) c++; if (!(v[c] < vv)) break; k[i] = k[c]; v[i] = v[c]; i = c; }
+      k[i] = kk; v[i] = vv;
     }
     return key;
   }
-  swap(a, b) { const tk = this.k[a]; this.k[a] = this.k[b]; this.k[b] = tk; const tv = this.v[a]; this.v[a] = this.v[b]; this.v[b] = tv; }
+}
+
+// The points of some lines (every step'th) by the square they lie in; asks whether any is within d of a place (along each axis, or in a round)
+function pointGrid(lines, step = 1) {
+  const C = 32, M = new Map(), key = (i, j) => (i + 4096) * 8192 + j + 4096;
+  for (const L of lines) for (let i = 0; i < L.length; i += step) { const p = L[i], k = key(Math.floor(p.x / C), Math.floor(p.z / C)); let a = M.get(k); if (!a) M.set(k, (a = [])); a.push(p.x, p.z); }
+  return (x, z, d, round = false) => {
+    for (let i = Math.floor((x - d) / C); i <= Math.floor((x + d) / C); i++) for (let j = Math.floor((z - d) / C); j <= Math.floor((z + d) / C); j++) {
+      const a = M.get(key(i, j)); if (!a) continue;
+      for (let q = 0; q < a.length; q += 2) if (Math.abs(a[q] - x) < d && Math.abs(a[q + 1] - z) < d && (!round || Math.hypot(a[q] - x, a[q + 1] - z) < d)) return true;
+    }
+    return false;
+  };
 }
 
 const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -532,7 +546,7 @@ export function generateWorld(seed, progress) {
   // east. Its line is eased (a Gaussian about 14 m wide along it) so it turns in bends, not corners. Biggest first
   // (the order they were traced in), each one's mouth moved with the point of the stream it runs into.
   {
-    const moved = new Map(), key = (x, z) => Math.round((x + HALF) * 4) * 20011 + Math.round((z + HALF) * 4);
+    const moved = new Map(), key = (x, z) => Math.round((x + HALF) * 4) * 40009 + Math.round((z + HALF) * 4);
     for (const r of rivers) {
       const n = r.length, was = r.map((p) => key(p.x, p.z)), e = moved.get(was[n - 1]); if (e) { r[n - 1].x = e[0]; r[n - 1].z = e[1]; }
       if (Math.pow(r[n >> 1].acc * CELL * CELL / 1e6, 0.4) < 3) for (let it = 0; it < 6; it++) {
@@ -939,7 +953,7 @@ function chamfer(D) {
 // --------------------------------------------------------- where people would have built
 // ------------------------------------------------------- natural features that follow from the land
 // the ground levelled round what is built (m, half across; worldgen's pads, which have the same), with a bank 16 m wide round that
-const YARD = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, mill: 7, homestead: 13, still: 13 };
+const YARD = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, mill: 7, homestead: 13, still: 13, factory: 21 };
 function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, seed, geo, lakeId, fine, lakes) {
   const N = GRID, rnd = mulberry32(seed + 909);
   const start = sites.find((s) => s.kind === 'start');
@@ -953,7 +967,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   // the trunk river: the polyline carrying the big inflow
   const trunk = rivers.reduce((b, r) => (Math.max(...r.map((p) => p.area)) > (b ? Math.max(...b.map((p) => p.area)) : 0) ? r : b), null);
 
-  // The railroad: laid up the big river's valley from map edge to map edge on the flag stop's side,
+  // The railroad. In some worlds it only dips in over one edge and out again (town.dip, pickSites): the same
+  // engineer's prices, but with no river to follow. In the rest it is laid up the big river's valley from map edge to map edge on the flag stop's side,
   // a few rods back from the water, on easy curves and a gentle grade, and above the highest flood:
   // cut into the valley side, built out on fills, carried over the creeks on trestles. It runs
   // through the flag stop. (Terrain shaping: worldgen sample(); ties, rails, trestles: landmarks.)
@@ -979,7 +994,13 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     while (qh < qt) { const k = Q[qh++], x = k % N, y = (k / N) | 0; for (let d = 0; d < 4; d++) { const nx = x + NB[d][0], ny = y + NB[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue; const n = ny * N + nx; if (Number.isNaN(want[n])) { want[n] = want[k]; Q[qt++] = n; } } }
     // (and it has to meet the flag stop at its own ground: near the town the line wants to be at the town's
     // height, falling away from it at the ruling grade)
-    { const tH = H[cellOf2(town.x, town.z)]; for (let k = 0; k < NN; k++) { const d = Math.hypot(-HALF + ((k % N) + 0.5) * CELL - town.x, -HALF + (((k / N) | 0) + 0.5) * CELL - town.z); want[k] = Math.max(want[k], tH - 0.018 * d); } }
+    // (a line that only dips in has no river to keep to: from there it wants the ground itself, as far as the grade lets it
+    // follow, and near the river, still, to be over its floods)
+    const dip = !!town.dip, nearT = new Uint8Array(NN);
+    if (dip) {
+      for (const p of T) { const ci = Math.round((p.x + HALF) / CELL), cj = Math.round((p.z + HALF) / CELL); for (let j = Math.max(0, cj - 24); j <= Math.min(N - 1, cj + 24); j++) for (let i = Math.max(0, ci - 24); i <= Math.min(N - 1, ci + 24); i++) nearT[j * N + i] = 1; }
+      const tH = H[cellOf2(town.x, town.z)]; for (let k = 0; k < NN; k++) { const d = Math.hypot(-HALF + ((k % N) + 0.5) * CELL - town.x, -HALF + (((k / N) | 0) + 0.5) * CELL - town.z), w = clamp(H[k], tH - 0.018 * d, tH + 0.018 * d); want[k] = nearT[k] ? Math.max(w, want[k]) : w; }
+    } else { const tH = H[cellOf2(town.x, town.z)]; for (let k = 0; k < NN; k++) { const d = Math.hypot(-HALF + ((k % N) + 0.5) * CELL - town.x, -HALF + (((k / N) | 0) + 0.5) * CELL - town.z); want[k] = Math.max(want[k], tH - 0.018 * d); } }
     const price = new Float32Array(NN);
     for (let k = 0; k < NN; k++) {
       const dz = H[k] - want[k];
@@ -991,23 +1012,35 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       const big = r === trunk, R = (big ? q.w + 10 : q.w + 2) / CELL, ci = (q.x + HALF) / CELL - 0.5, cj = (q.z + HALF) / CELL - 0.5;
       for (let j = Math.floor(cj - R); j <= Math.ceil(cj + R); j++) for (let i = Math.floor(ci - R); i <= Math.ceil(ci + R); i++) { if (i < 0 || j < 0 || i >= N || j >= N || Math.hypot(i - ci, j - cj) > R) continue; const k = j * N + i; price[k] = Math.max(price[k], big ? 220 : 4); }
     }
-    const dist = new Float64Array(NN).fill(Infinity), prev = new Int32Array(NN).fill(-1), done = new Uint8Array(NN), heap = new Heap(NN * 8), k0 = cellOf2(town.x, town.z);
-    dist[k0] = 0; heap.push(k0, 0);
-    while (heap.n) {
-      const k = heap.pop(); if (done[k]) continue; done[k] = 1; const dv = dist[k];
-      const x = k % N, y = (k / N) | 0;
-      for (let d = 0; d < 8; d++) {
-        const nx = x + NB[d][0], ny = y + NB[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const n = ny * N + nx, nd = dv + (price[k] + price[n]) * 0.5 * (d < 4 ? 1 : 1.4142);
-        if (!done[n] && nd < dist[n] - 1e-9) { dist[n] = nd; prev[n] = k; heap.push(n, nd); }
+    const k0 = cellOf2(town.x, town.z), cx = (k) => -HALF + ((k % N) + 0.5) * CELL, cz = (k) => -HALF + (((k / N) | 0) + 0.5) * CELL;
+    const routes = () => {
+      const dist = new Float64Array(NN).fill(Infinity), prev = new Int32Array(NN).fill(-1), done = new Uint8Array(NN), heap = new Heap(NN * 8);
+      dist[k0] = 0; heap.push(k0, 0);
+      while (heap.n) {
+        const k = heap.pop(); if (done[k]) continue; done[k] = 1; const dv = dist[k];
+        const x = k % N, y = (k / N) | 0;
+        for (let d = 0; d < 8; d++) {
+          const nx = x + NB[d][0], ny = y + NB[d][1]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+          const n = ny * N + nx, nd = dv + (price[k] + price[n]) * 0.5 * (d < 4 ? 1 : 1.4142);
+          if (!done[n] && nd < dist[n] - 1e-9) { dist[n] = nd; prev[n] = k; heap.push(n, nd); }
+        }
       }
+      return { dist, prev };
+    };
+    const edgeCells = []; for (let i = 0; i < N; i++) edgeCells.push(i, (N - 1) * N + i, i * N, i * N + N - 1);
+    let F = routes();
+    // (to an end of the river; or, for a line that dips in, wherever along the edge it can get out cheapest)
+    const pick = (end, away, apart = 1500) => { let best = -1, bs = Infinity; for (const k of edgeCells) { if (away >= 0 && Math.hypot(cx(k) - cx(away), cz(k) - cz(away)) < apart) continue; const sc = F.dist[k] + (end ? 2 * Math.hypot(cx(k) - end.x, cz(k) - end.z) / CELL : 0); if (sc < bs) { bs = sc; best = k; } } return best; };
+    const back = (e) => { const P = []; for (let k = e; k >= 0; k = F.prev[k]) P.push({ x: cx(k), z: cz(k) }); return P; }; // edge -> town
+    const eA = pick(dip ? null : T[0], -1), pa = back(eA);
+    if (dip) { // (the way out is not the way in: it leaves the flag stop by the other end of the platform and keeps clear of the first arm)
+      const h = pa[Math.max(0, pa.length - 36)], hl = Math.hypot(h.x - town.x, h.z - town.z) || 1, hx = (h.x - town.x) / hl, hz = (h.z - town.z) / hl;
+      const tI = k0 % N, tJ = (k0 / N) | 0;
+      for (let j = -44; j <= 44; j++) for (let i = -44; i <= 44; i++) { const r = Math.hypot(i, j), x = tI + i, y = tJ + j; if (r < 4 || r > 44 || x < 0 || y < 0 || x >= N || y >= N) continue; if ((i * hx + j * hz) / r > -0.35) price[y * N + x] += 60; }
+      for (const p of pa) { const ci = Math.round((p.x + HALF) / CELL - 0.5), cj = Math.round((p.z + HALF) / CELL - 0.5); if (Math.hypot(ci - tI, cj - tJ) < 34) continue; for (let j = -30; j <= 30; j++) for (let i = -30; i <= 30; i++) { const x = ci + i, y = cj + j; if (x < 0 || y < 0 || x >= N || y >= N || Math.hypot(i, j) > 30) continue; price[y * N + x] = Math.max(price[y * N + x], 60); } }
+      F = routes();
     }
-    const edgeCells = []; for (let i = 0; i < N; i++) for (const k of [i, (N - 1) * N + i, i * N, i * N + N - 1]) if (Number.isFinite(dist[k])) edgeCells.push(k);
-    const cx = (k) => -HALF + ((k % N) + 0.5) * CELL, cz = (k) => -HALF + (((k / N) | 0) + 0.5) * CELL;
-    const pick = (end, away) => { let best = -1, bs = Infinity; for (const k of edgeCells) { if (away >= 0 && Math.hypot(cx(k) - cx(away), cz(k) - cz(away)) < 1500) continue; const sc = dist[k] + 2 * Math.hypot(cx(k) - end.x, cz(k) - end.z) / CELL; if (sc < bs) { bs = sc; best = k; } } return best; };
-    const eA = pick(T[0], -1), eB = pick(T[T.length - 1], eA);
-    const back = (e) => { const P = []; for (let k = e; k >= 0; k = prev[k]) P.push({ x: cx(k), z: cz(k) }); return P; }; // edge -> town
-    const pa = back(eA), pb = back(eB).reverse();
+    const eB = dip ? pick(null, eA, 700) : pick(T[T.length - 1], eA), pb = back(eB).reverse();
     let L = smooth(smooth([...pa, ...pb.slice(1)], 7), 7); // (railway curves: about ±60 m)
     // resampled every 8 m
     { const out = [L[0]]; let acc = 0; for (let i = 1; i < L.length; i++) { const d = Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z); acc += d; if (acc >= 8) { out.push(L[i]); acc = 0; } } L = out; }
@@ -1034,7 +1067,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
             const k = (need - d) / Math.max(d, 0.1) * 0.5; p.x += (p.x - q.x) * k; p.z += (p.z - q.z) * k;
           }
         }
-        for (let j = Math.max(0, i - 60); j < Math.min(T.length, i + 60); j++) {
+        for (let j = dip ? 0 : Math.max(0, i - 60); j < (dip ? T.length : Math.min(T.length, i + 60)); j++) {
           const q = T[j], d = Math.hypot(p.x - q.x, p.z - q.z), need = q.w + 14;
           if (d < need && Math.hypot(p.x - town.x, p.z - town.z) > 60) { const k = (need - d) / Math.max(d, 0.1); p.x += (p.x - q.x) * k; p.z += (p.z - q.z) * k; }
         }
@@ -1078,7 +1111,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     for (const r of rivers) if (r !== trunk) for (const q of r) { const k = ck(q.x, q.z); let a = cpts.get(k); if (!a) cpts.set(k, (a = [])); a.push(q); }
     const creekFloor = (p) => { let f = -1e9; for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const q of cpts.get((Math.floor(p.x / 16) + dx) * 100003 + Math.floor(p.z / 16) + dz) || []) if (Math.hypot(q.x - p.x, q.z - p.z) < q.w + 6) f = Math.max(f, q.lvl + 1.6 + (q.resp ?? 0.4) * 1.8); return f; };
     // (a creek crossing the hill far over a planned tunnel is no bridge to clear)
-    const flood = L.map((p) => { const q = near(p), deep = H[cellOf2(p.x, p.z)] - want[cellOf2(p.x, p.z)] > 18; return Math.max(q.lvl + (q.resp ?? 0.9) * 3 * 1.2 + 1.2, deep ? -1e9 : creekFloor(p)); });
+    const flood = L.map((p) => { const q = near(p), deep = H[cellOf2(p.x, p.z)] - want[cellOf2(p.x, p.z)] > 18; return Math.max(dip && Math.hypot(q.x - p.x, q.z - p.z) > 190 ? -1e9 : q.lvl + (q.resp ?? 0.9) * 3 * 1.2 + 1.2, deep ? -1e9 : creekFloor(p)); });
     const lo = g2.slice(), hi = g2.slice();
     for (let i = 1; i < n; i++) { lo[i] = Math.min(lo[i], lo[i - 1] + G * ds[i]); hi[i] = Math.max(hi[i], hi[i - 1] - G * ds[i]); }
     for (let i = n - 2; i >= 0; i--) { lo[i] = Math.min(lo[i], lo[i + 1] + G * ds[i + 1]); hi[i] = Math.max(hi[i], hi[i + 1] - G * ds[i + 1]); }
@@ -1087,7 +1120,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     // a side valley on a trestle; one ridge doesn't lift the line into the air for miles round)
     // (the bed the route was priced for: a few metres over the river's flood, following the ground within
     // a few metres either way; the grade passes below then hold it to the ruling grade)
-    const bed = L.map((p, i) => { const wv = want[cellOf2(p.x, p.z)]; return Math.max(wv + Math.max(-4, Math.min(4, g2[i] - wv)), flood[i]); });
+    // (one that dips in has the ground to follow, not a river's fall: between all cut and all fill, nearer the cut: never much built up)
+    const bed = L.map((p, i) => { if (dip) return Math.max(Math.min(lo[i] * 0.66 + hi[i] * 0.34, lo[i] + 10), flood[i]); const wv = want[cellOf2(p.x, p.z)]; return Math.max(wv + Math.max(-4, Math.min(4, g2[i] - wv)), flood[i]); });
     for (let i = 1; i < n; i++) bed[i] = Math.max(bed[i], bed[i - 1] - G * ds[i]);
     for (let i = n - 2; i >= 0; i--) bed[i] = Math.max(bed[i], bed[i + 1] - G * ds[i + 1]);
     let si = 0, sd = 1e9; L.forEach((p, i) => { const d = Math.hypot(p.x - town.x, p.z - town.z); if (d < sd) { sd = d; si = i; } });
@@ -1172,7 +1206,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   cands.sort((a, b) => b.score - a.score);
   const falls = [];
   for (const c of cands) {
-    if (falls.length >= 6) break;
+    if (falls.length >= 9) break;
     const r = rivers[c.ri], m = c.i + Math.floor((c.j - c.i) / 2), p = r[m];
     if (!awayFromStart(p, 700) || !clearOf(p, 90) || !clearOf(p, 380, falls)) continue;
     const top = r[c.i].lvl, bottom = r[c.j].lvl;
@@ -1256,7 +1290,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     // by every engine, and the same seed made a different world in another browser)
     const hc = headCells.slice().map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
     for (const k of hc) {
-      if (caves.length >= 2) break;
+      if (caves.length >= 3) break;
       if (byReservoir(reservoir, lakeId, k)) continue; // (passed over here and not before: the shuffle, and so the caves, stay as they would be with no dam)
       const x = k % N, y = (k / N) | 0; if (x < 10 || y < 10 || x > N - 11 || y > N - 11) continue;
       const [gx, gz] = gradAt(k), gl = Math.hypot(gx, gz); if (gl < 0.12) continue;
@@ -1277,7 +1311,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       caves.push({ x: mx, z: mz, ux, uz, floor, len: 26, spring: true });
     }
   }
-  for (let n = 0; n < 160000 && (shelters.length < 5 || caves.length < 2); n++) {
+  for (let n = 0; n < 160000 && (shelters.length < 8 || caves.length < 3); n++) {
     const x = 8 + Math.floor(rnd() * (N - 16)), y = 8 + Math.floor(rnd() * (N - 16)), k = y * N + x;
     const S = slopeAt(k);
     if (S < 0.75 || acc[k] > 30 || byReservoir(reservoir, lakeId, k)) continue;
@@ -1291,19 +1325,19 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const mx = p.x - ux * 3, mz = p.z - uz * 3;
     const rockHere = geo.layerAt(mx, mz, floor + 1), rockAbove = geo.layerAt(mx, mz, floor + 6);
     // caves are dissolved out of limestone where it outcrops on a valley wall
-    if (caves.length < 2 && rockHere === ROCK.LIMESTONE && rockAbove === ROCK.LIMESTONE && hAt(8) > floor + 8 && hAt(16) > floor + 12 && hAt(28) > floor + 14 && clearOf(p, 600, caves)) {
+    if (caves.length < 3 && rockHere === ROCK.LIMESTONE && rockAbove === ROCK.LIMESTONE && hAt(8) > floor + 8 && hAt(16) > floor + 12 && hAt(28) > floor + 14 && clearOf(p, 600, caves)) {
       caves.push({ x: p.x - ux * 3, z: p.z - uz * 3, ux, uz, floor, len: 26 });
       continue;
     }
     // rock shelters: soft shale weathered back from under a sandstone cap
     const capAbove = geo.layerAt(p.x, p.z, floor + 4.5) === ROCK.SANDSTONE && rockHere === ROCK.SHALE;
-    if (shelters.length < 5 && capAbove && hAt(6) > floor + 5 && clearOf(p, 400, shelters) && clearOf(p, 300, caves)) shelters.push({ x: p.x - ux * 2.5, z: p.z - uz * 2.5, ux, uz, floor: H[k] - 0.5 });
+    if (shelters.length < 8 && capAbove && hAt(6) > floor + 5 && clearOf(p, 400, shelters) && clearOf(p, 300, caves)) shelters.push({ x: p.x - ux * 2.5, z: p.z - uz * 2.5, ux, uz, floor: H[k] - 0.5 });
   }
 
   // springs at the channel heads: where the groundwater first comes to the surface
   const springs = [];
   for (const k of headCells.map((q) => [rnd(), q]).sort((a, b) => a[0] - b[0]).map((a) => a[1])) {
-    if (springs.length >= 9) break;
+    if (springs.length >= 14) break;
     if (byReservoir(reservoir, lakeId, k)) continue;
     const p = pos(k);
     if (slopeAt(k) > 0.45 || !clearOf(p, 60) || !clearOf(p, 400, springs)) continue;
@@ -1401,7 +1435,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     // (the mill stands on the bank just below its dam: not where another creek comes in, through its floor)
     const joined = (r, p) => rivers.some((o) => o !== r && o.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < p.w + q.w + 15));
     for (const t of towns) {
-      if (dams.filter((d) => d.kind === 'mill').length >= 3) break;
+      if (dams.filter((d) => d.kind === 'mill').length >= 4) break;
       let best = null;
       rivers.forEach((r) => {
         if (r === trunk) return;
@@ -1419,7 +1453,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     rivers.forEach((r) => {
       if (r === trunk) return;
       for (let i = 20; i < r.length - 8; i += 6) {
-        if (dams.filter((d) => d.kind === 'beaver').length >= 5) return;
+        if (dams.filter((d) => d.kind === 'beaver').length >= 8) return;
         const p = r[i];
         if (p.w < 0.7 || p.w > 4 || p.pool || p.fall) continue;
         const k = cellOf(p); if (open[k] < 120) continue;
@@ -1514,7 +1548,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     for (const f of fords) { const k = Math.floor((f.z + HALF) / CELL) * N + Math.floor((f.x + HALF) / CELL); cross[k] = 1; }
     const cellOf = (p) => clamp(Math.floor((p.z + HALF) / CELL), 2, N - 3) * N + clamp(Math.floor((p.x + HALF) / CELL), 2, N - 3);
     const pts = [...springs.map(cellOf), ...crossings.map(cellOf), ...fords.map(cellOf)];
-    for (let n = 0; n < 4000 && pts.length < 90; n++) { const k = Math.floor(rnd() * N * N); if (open[k] > 120) pts.push(k); }
+    for (let n = 0; n < 6300 && pts.length < 140; n++) { const k = Math.floor(rnd() * N * N); if (open[k] > 120) pts.push(k); }
     for (let n = 0; n < 120; n++) rnd(); // (draws an older net made: what is laid out after this keeps its place)
     // the gaps: low on their ridge, high across it (two rises and two falls round a ring 48 m out)
     const gaps = [];
@@ -1529,7 +1563,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     }
     gaps.sort((a, b) => b.v - a.v);
     const kept = [];
-    for (const q of gaps) { if (kept.length >= 60) break; if (!kept.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < 32)) kept.push(q); }
+    for (const q of gaps) { if (kept.length >= 94) break; if (!kept.some((p) => Math.hypot(p.x - q.x, p.y - q.y) < 32)) kept.push(q); }
     for (const q of kept) pts.push(q.k);
     const G4 = new Float32Array(N * N); // (the ground as it is walked, the 4 m hollows and spurs in it)
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const q = (y * 2) * N * 2 + x * 2; G4[y * N + x] = H[y * N + x] + (fine[q] + fine[q + 1] + fine[q + N * 2] + fine[q + N * 2 + 1]) / 4; }
@@ -1598,7 +1632,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const hAt = (x, z) => bil(H, N, x, z) + bil(fine, N * 2, x, z);
     let total = 0;
     for (const L of links) {
-      if (total > 48000) break;
+      if (total > 0.00286 * (2 * HALF) ** 2) break; // (m of trail to the square metre: 75 km of it in all)
       const path = astar(L.a.k, L.b.k, 6 * L.d / CELL);
       if (!path) continue; // (nothing goes that way: too steep, or the river between)
       // only what is new of it is a new trail: where it runs in one already trodden, it is that one
@@ -1709,7 +1743,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       }
     }
     const lakeIdAt = (q) => lakeId[q] >= 0 || (q % N > 0 && lakeId[q - 1] >= 0) || lakeId[q + 1] >= 0 || lakeId[q - N] >= 0 || lakeId[q + N] >= 0;
-    const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N);
+    const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N), done = new Int32Array(N * N);
     let run = 0;
     // the ground as a road finds it: levelled where people have levelled it (worldgen pads, same radii and banks)
     const UNDER = 4.8, BY = 4.4; // (m, from a road under the track up to the rails: a loaded hay wagon; and how near the middle of the track a road is on it)
@@ -1720,16 +1754,29 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (let j = Math.max(0, cj - m); j <= Math.min(N - 1, cj + m); j++) for (let i = Math.max(0, ci - m); i <= Math.min(N - 1, ci + m); i++) { const k = j * N + i; if (!deep[k]) G0[k] = lerp(q.h, G0[k], smoothstep(q.r, R, Math.hypot(-HALF + (i + 0.5) * CELL - q.x, -HALF + (j + 0.5) * CELL - q.z))); }
     }
     let turnCost = 0;
+    const heap = new Heap(N * N * 2);
+    // Water no road crosses: deep, and neither forded nor to be bridged. And the ground cut up by it: where there is no way round
+    // from one piece to another there is no use looking for one all over the country.
+    const barred = (q) => deep[q] === 2 || (deep[q] && !ford[q] && !(bridgeable[q] && !noBridge[q] && !lakeIdAt(q)));
+    const piece = new Int32Array(N * N); {
+      const st = []; let n = 0;
+      for (let y0 = 2; y0 < N - 2; y0++) for (let x0 = 2; x0 < N - 2; x0++) {
+        const k0 = y0 * N + x0; if (piece[k0] || barred(k0)) continue; piece[k0] = ++n; st.push(k0);
+        while (st.length) { const k = st.pop(), x = k % N, y = (k / N) | 0; for (const [dx, dy] of NB) { const nx = x + dx, ny = y + dy, q = ny * N + nx; if (nx < 2 || ny < 2 || nx > N - 3 || ny > N - 3 || piece[q] || barred(q)) continue; piece[q] = n; st.push(q); } }
+      }
+    }
+    const pieces = (k) => (piece[k] ? [piece[k]] : NB.map(([x, y]) => piece[k + y * N + x]).filter(Boolean)); // (an end in the water itself, a bridge's: whatever it is beside)
     const roadAstar = (s0, t0) => {
-      run++;
+      if (!pieces(s0).some((a) => pieces(t0).includes(a))) return null;
+      run++; heap.n = 0;
       const tx = t0 % N, ty = (t0 / N) | 0;
-      const heap = new Heap(N * N * 2);
       g[s0] = 0; stamp[s0] = run; from[s0] = -1; heap.push(s0, 0);
-      let it = 0;
-      while (heap.n && it++ < 400000) {
+      let it = 0; // (a cell is gone back to for every better way found to it, which for a long road can be without end: past a share of the country, once more each and no oftener)
+      while (heap.n) {
         const k = heap.pop();
         if (k === t0) break;
-        const x = k % N, y = (k / N) | 0;
+        const x = k % N, y = (k / N) | 0; if (heap.top > Math.fround(g[k] + Math.hypot(x - tx, y - ty) * 2.6) + 0.01) continue; // (a better way to it has been found and followed since)
+        if (++it > N * N * 0.4) { if (done[k] === run) continue; done[k] = run; }
         for (let d = 0; d < 8; d++) {
           const nx = x + NB[d][0], ny = y + NB[d][1];
           if (nx < 2 || ny < 2 || nx > N - 3 || ny > N - 3) continue;
@@ -1737,8 +1784,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
           // (a road already there is taken in preference to a new one beside it, and its grade has been made)
           const on = laid[k] >> d & 1, grade = on ? 0 : Math.abs(G0[q] - G0[k]) / (CELL * dl);
           let c = dl * ((on ? 0.7 : 1) + (grade / 0.09) ** 2 + (grade > 0.16 ? 60 : 0));
-          if (deep[q] === 2) c += 5000;
-          else if (deep[q]) c += ford[q] ? 4 : bridgeable[q] && !noBridge[q] && !lakeIdAt(q) ? 45 : 5000; // (a bridge: dear, but no detour of kilometres)
+          if (barred(q)) { if (q !== t0) continue; }
+          else if (deep[q]) c += ford[q] ? 4 : 45; // (a bridge: dear, but no detour of kilometres)
           else if (chan[q]) c += 6;
           if (railCell[q]) c += 30;
           // (doubling back on itself within a cell or two, if that is to be dear: see gentlest)
@@ -1785,7 +1832,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     for (let i = 1; i < hubs.length; i++) {
       let best = null, bd = 1e9;
       for (let j = 0; j < i; j++) { const d = Math.hypot(hubs[i].x - hubs[j].x, hubs[i].z - hubs[j].z); if (d < bd) { bd = d; best = hubs[j]; } }
-      if (best && bd < 3200) links.push([hubs[i], best]);
+      if (best) links.push([hubs[i], best]); // (however far: a town has a road to it)
     }
     const linked = [...hubs];
     for (const f of farms) {
@@ -1822,7 +1869,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (const i of c) { const a = rail[i], b = rail[i + 1], vx = b.x - a.x, vz = b.z - a.z, t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1), 0, 1), d = Math.hypot(x - a.x - vx * t, z - a.z - vz * t); if (!best || d < best.d) best = { d, h: a.h + (b.h - a.h) * t, x: a.x + vx * t, z: a.z + vz * t }; }
       return best;
     };
-    for (let [a, b] of links.slice(0, 16)) {
+    for (let [a, b] of links) {
       a = endOf(a); b = endOf(b);
       let path = gentlest(cellOf(a), cellOf(b));
       if (!path) {
@@ -1968,7 +2015,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   // karst: where limestone underlies gentle ground, the rock dissolves from below and the surface
   // sags into sinkholes (dolines) — round hollows that swallow their water underground
   const sinks = [];
-  const offRoad = (x, z, r) => roads.every((L) => { for (let i = 0; i < L.length; i += 3) if (Math.hypot(L[i].x - x, L[i].z - z) < r + 9) return false; return true; });
+  let roadPts = null, roadN = -1; // (laid out again when a road has been added)
+  const offRoad = (x, z, r) => { if (roadN !== roads.length) { roadPts = pointGrid(roads, 3); roadN = roads.length; } return !roadPts(x, z, r + 9, true); };
   // over each cave, on the bench above, the swallets where the water goes in
   for (const C of caves) for (let i = 0, got = 0; i < 12 && got < 3; i++) {
     // the flattest spots along the line of the passage, up on the bench above it
@@ -1978,7 +2026,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const r = 4 + rnd() * 5;
     sinks.push({ x: sx, z: sz, r, d: r * (0.3 + rnd() * 0.15), cave: true });
   }
-  for (let n = 0; n < 60000 && sinks.length < 14; n++) {
+  for (let n = 0; n < 95000 && sinks.length < 22; n++) {
     const x = 10 + Math.floor(rnd() * (N - 20)), y = 10 + Math.floor(rnd() * (N - 20)), k = y * N + x;
     if (chan[k] || slopeAt(k) > 0.16) continue;
     const p = pos(k);
@@ -2012,11 +2060,11 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const wet = (x, z, r) => { const k = cellOf2(x, z), cx = k % N, cy = (k / N) | 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const q = (cy + dy) * N + cx + dx; if (q >= 0 && q < N * N && (chan[q] || lakeId[q] >= 0)) return true; } return false; };
     const railNear = (x, z, d) => rail && rail.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d);
     // (nor across a game trail: the animals' way would run off a scarp)
-    const trailNear = (x, z, d) => trails.some((t) => t.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d));
+    const trailNear = pointGrid(trails);
     const keep = [...caves, ...shelters, ...falls, ...dams, ...fords];
     const all = [];
     const tan = (d) => Math.tan(d * Math.PI / 180);
-    for (let n = 0; n < 120000 && all.length < 48; n++) {
+    for (let n = 0; n < 190000 && all.length < 75; n++) {
       const cx = 20 + Math.floor(rS() * (N - 40)), cy = 20 + Math.floor(rS() * (N - 40)), k = cy * N + cx;
       const s = slopeAt(k);
       if (s < tan(29) || s > tan(42) || chan[k] || lakeId[k] >= 0 || tpi[k] > 2 || acc[k] < 2) continue;
@@ -2055,7 +2103,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const slides = [], slideSites = [];
     for (const S of all) {
       delete S.score;
-      if (slides.length < 14 && rS() < 0.55) {
+      if (slides.length < 22 && rS() < 0.55) {
         const r = rS();
         S.age = r < 0.22 ? 1 + rS() * 4 : r < 0.7 ? 8 + rS() * 37 : 60 + rS() * 140;
         slides.push(S);
@@ -2125,13 +2173,13 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
         }
       return null;
     };
-    const BUILT = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still', 'cokeovens', 'schoolhouse', 'tobaccobarn']);
+    const BUILT = new Set(['homestead', 'shack', 'ghosttown', 'camp', 'still', 'cokeovens', 'schoolhouse', 'tobaccobarn', 'factory']);
     const avoid = [...caves, ...shelters, ...falls, ...dams, ...fords, ...crossings, ...roadBridges, ...(bridge ? [bridge] : []), ...sites.filter((q) => q.kind === 'quarry' || q.kind === 'mill' || q.kind === 'beaver' || q.kind === 'lookout' || q.kind === 'overlook' || q.kind === 'reservoir' || q.kind === 'splashdam' || q.kind === 'carbank')];
     const town = sites.find((q) => q.kind === 'town');
     const tan = (d) => Math.tan(d * Math.PI / 180);
     const mids = taken.map((S) => ({ x: S.x + S.ux * (S.Ls + S.Ld) * 0.5, z: S.z + S.uz * (S.Ls + S.Ld) * 0.5 }));
     const out = [];
-    for (let n = 0; n < 160000 && out.length < 22; n++) {
+    for (let n = 0; n < 160000 && out.length < 34; n++) {
       const cx = 20 + Math.floor(rS() * (N - 40)), cy = 20 + Math.floor(rS() * (N - 40)), k = cy * N + cx;
       const s = slopeAt(k);
       if (s < tan(29) || s > tan(42) || chan[k] || lakeId[k] >= 0 || tpi[k] > 2 || acc[k] < 2) continue;
@@ -2343,7 +2391,7 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
   let fit = () => true;
   const scan = (score, n, minD, kind, extra = {}) => {
     const cands = [];
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 14000; i++) {
       const x = 12 + Math.floor(rnd() * (N - 24)), y = 12 + Math.floor(rnd() * (N - 24));
       const k = y * N + x;
       if (lakeId[k] >= 0 || acc[k] >= 70 || !clearGround(x, y, CLEAR[kind] ?? 1)) continue;
@@ -2378,7 +2426,18 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
   const along = (y) => (upEnd ? N - y : y) / N;
   const towardTown = (x, y) => along(y); // (the town: how far toward its end of the river)
   const fromTown = (x, y) => ((1 - along(y)) + (westSide ? N - x : x) / N) / 2;
-  scan((x, y, k) => {
+  // (or, in about half of all worlds, not on the river at all: the line only dips into this country, in over
+  // one edge by whatever hollow lets it and out again a mile or two on, and the flag stop is at the bottom of the dip, on
+  // some creek flat half a kilometre or so in from the edge. Then the river is no help, and you listen for the whistle)
+  if (mulberry32(seed + 5150)() < 0.55) {
+    const lean = mulberry32(seed + 5151)();
+    scan((x, y) => {
+      const ne = towardTown(x, y), e = Math.min(x, y, N - 1 - x, N - 1 - y); if (ne < 0.58 || e < 45 || e > 120 || slopeAt(x, y) > 0.12 || onTrunk(x, y, 30) || !nearWater(x, y, 6, 80)) return 0;
+      let up = 0, m = 0; for (let a = 0; a < 16; a++) { const c = Math.cos(a / 8 * Math.PI), q = Math.sin(a / 8 * Math.PI); for (const d of [12, 24, 36]) { up += Math.abs(H[Math.round(y + q * d) * N + Math.round(x + c * d)] - H[y * N + x]); m++; } } // (open ground round it: a line has to get in and out)
+      return 1 + ne * 0.6 - slopeAt(x, y) * 2 - up / m / 60 + 0.25 * Math.abs(x / N - lean);
+    }, 1, 0, 'town', { dip: true });
+  }
+  if (!sites.some((s) => s.kind === 'town')) scan((x, y, k) => {
     const ne = towardTown(x, y);
     if (ne < 0.7 || slopeAt(x, y) > 0.14 || !onTrunk(x, y, 7)) return 0; // on the big river
     return ne - slopeAt(x, y);
@@ -2430,7 +2489,7 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
       for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
       if (flat / 9 > 0.1 || !nearWater(x, y, 8, 600)) return 0;
       return 0.12 - flat / 9 + rnd() * 0.05;
-    }, 3, 900, 'ghosttown');
+    }, 4, 900, 'ghosttown');
     if (sites.filter((s) => s.kind === 'ghosttown').length < 2) scan((x, y) => {
       let flat = 0;
       for (let d = -3; d <= 3; d += 3) for (let e = -3; e <= 3; e += 3) flat += slopeAt(Math.min(N - 2, Math.max(1, x + d)), Math.min(N - 2, Math.max(1, y + e)));
@@ -2441,23 +2500,23 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
       const s = slopeAt(x, y);
       if (s > 0.14 || !nearWater(x, y, 5, 120)) return 0;
       return (0.2 - s) + rnd() * 0.15;
-    }, 9, 380, 'homestead');
+    }, 14, 380, 'homestead');
     // fire lookouts on high knobs
     let hiH = 0; for (let k = 0; k < N * N; k++) hiH = Math.max(hiH, H[k]);
-    scan((x, y, k) => (tpi[k] > 3 && H[k] > hiH * 0.55 ? H[k] / hiH + tpi[k] / 40 : 0), 3, 900, 'lookout');
+    scan((x, y, k) => (tpi[k] > 3 && H[k] > hiH * 0.55 ? H[k] / hiH + tpi[k] / 40 : 0), 4, 900, 'lookout');
     if (!sites.some((s) => s.kind === 'lookout')) scan((x, y, k) => (tpi[k] > 1 ? H[k] / hiH : 0), 2, 900, 'lookout');
     // a moonshiner's still deep in a hollow
-    scan((x, y, k) => (tpi[k] < -4 && slopeAt(x, y) < 0.25 && nearWater(x, y, 3, 80) ? -tpi[k] / 20 + rnd() * 0.2 : 0), 2, 700, 'still');
+    scan((x, y, k) => (tpi[k] < -4 && slopeAt(x, y) < 0.25 && nearWater(x, y, 3, 80) ? -tpi[k] / 20 + rnd() * 0.2 : 0), 3, 700, 'still');
     // hunting camps / lean-tos scattered along the way
-    scan((x, y, k) => (slopeAt(x, y) < 0.2 ? rnd() : 0), 7, 420, 'camp');
+    scan((x, y, k) => (slopeAt(x, y) < 0.2 ? rnd() : 0), 11, 420, 'camp');
     // old stone quarries cut into hillsides above the valleys, long since flooded
     scan((x, y, k) => {
       const s = slopeAt(x, y);
       if (s < 0.18 || s > 0.75 || tpi[k] > 6 || !nearWater(x, y, 16, 120)) return 0;
       return 0.5 - Math.abs(s - 0.4) + rnd() * 0.2;
-    }, 2, 380, 'quarry');
+    }, 3, 380, 'quarry');
     // tumbledown shacks: trappers, squatters, sang diggers — anywhere a person could stand
-    scan((x, y, k) => (slopeAt(x, y) < 0.22 ? 0.3 + rnd() + (nearWater(x, y, 6, 70) ? 0.4 : 0) : 0), 11, 300, 'shack');
+    scan((x, y, k) => (slopeAt(x, y) < 0.22 ? 0.3 + rnd() + (nearWater(x, y, 6, 70) ? 0.4 : 0) : 0), 17, 300, 'shack');
     // rock overlooks: open ledges on the high ground where you can see the country: standing ground at the rim of
     // a drop (the ground three cells out falls ten metres and more), so the crowns below are under your eye
     const dropAt = (x, y) => { let m = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) { const xx = x + dx * 3, yy = y + dy * 3; if (xx > 0 && yy > 0 && xx < N && yy < N) m = Math.max(m, H[y * N + x] - H[yy * N + xx]); } return m; };
@@ -2466,7 +2525,7 @@ function pickSites(H, F, acc, lakeId, tpi, seed, chan, bigRiver) {
       if (!(tpi[k] > 3 && s < 0.45 && H[k] > hiH * 0.4)) return 0;
       const drop = dropAt(x, y);
       return drop > 10 ? tpi[k] / 20 + H[k] / hiH + Math.min(1, drop / 30) + rnd() * 0.3 : 0;
-    }, 7, 450, 'overlook');
+    }, 11, 450, 'overlook');
   };
   return { sites, settle };
 }

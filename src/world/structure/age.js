@@ -20,7 +20,7 @@ const RATE = {
   roofing: { shake: 0.0165, tin: 0.009, paper: 0.05 }, ridgecap: { shake: 0.022, tin: 0.012 },
   deck: 0.006, rafter: 0.004, ridge: 0.004, blocking: 0.006, fascia: 0.02, gable: 0.009, siding: 0.01, batten: 0.014, trim: 0.012, casing: 0.012,
   sheathing: 0.003, ceiling: 0.004, joist: 0.006, floor: 0.008, sill: 0.012, stud: 0.004, plate: 0.004, log: 0.004, daub: 0.02,
-  post: 0.01, beam: 0.006, ledger: 0.006, sash: 0.012, shutter: 0.02, slat: 0.012, lath: 0.03, facade: 0.012, tower: 0.004, louver: 0.02, spire: 0.02,
+  post: 0.01, beam: 0.006, truss: 0.0024, ledger: 0.006, sash: 0.012, shutter: 0.02, slat: 0.012, lath: 0.03, facade: 0.012, tower: 0.004, louver: 0.02, spire: 0.02,
   chimney: 0.0015, pier: 0.0004, foundation: 0.0004, hearth: 0, lintel: 0.0008, stair: 0.006, ladder: 0.01,
 };
 const WETX = 4; // (what the rain gets to, rots this many times faster)
@@ -29,23 +29,25 @@ export function ageStructure(game, S, A) {
   if (!A || A.decay <= 0.02 && !A.burned) return;
   S.prepare();
   const rnd = mulberry32((A.seed ?? 1) >>> 0), d = A.decay, ms = S.members;
-  const years = Math.round(4 + d * 58);
+  const years = Math.round(4 + d * 58) + (A.more || 0);
   S.quiet = true; S.quietFell = []; S.ageRnd = rnd;
   // the roof over the plan, on a half-metre grid: the lowest underside of standing roofing or deck over each
   // cell (rebuilt every few years as it goes); a member is dry if there is roof over its middle
-  const roofs = ms.filter((m) => m.kind === 'roofing' || m.kind === 'ridgecap' || m.kind === 'deck');
+  const roofs = ms.filter((m) => m.kind === 'roofing' || m.kind === 'ridgecap' || m.kind === 'deck' || m.kind === 'spire');
   let grid = new Map();
   const cellK = (x, z) => Math.floor(x / 0.5) * 4099 + Math.floor(z / 0.5);
+  // (the cells each piece of roof lies over: worked out the once)
+  const over = roofs.map((r) => {
+    const A = obbAabb(r.obb), L = [];
+    for (let i = Math.floor(A.x0 / 0.5); i <= Math.floor(A.x1 / 0.5); i++) for (let j = Math.floor(A.z0 / 0.5); j <= Math.floor(A.z1 / 0.5); j++) {
+      if (!obbContainsXZ(r.obb, (i + 0.5) * 0.5, (j + 0.5) * 0.5, 0.1)) continue;
+      L.push(i * 4099 + j);
+    }
+    return { r, y: A.y0, L };
+  });
   const rebuild = () => {
     grid = new Map();
-    for (const r of roofs) {
-      if (r.state !== STANDING) continue;
-      const A = obbAabb(r.obb);
-      for (let i = Math.floor(A.x0 / 0.5); i <= Math.floor(A.x1 / 0.5); i++) for (let j = Math.floor(A.z0 / 0.5); j <= Math.floor(A.z1 / 0.5); j++) {
-        if (!obbContainsXZ(r.obb, (i + 0.5) * 0.5, (j + 0.5) * 0.5, 0.1)) continue;
-        const k = i * 4099 + j, v = grid.get(k); if (v === undefined || A.y0 < v) grid.set(k, A.y0);
-      }
-    }
+    for (const { r, y, L } of over) if (r.state === STANDING) for (const k of L) { const v = grid.get(k); if (v === undefined || y < v) grid.set(k, y); }
   };
   const tops = ms.map((m) => obbAabb(m.obb).y1);
   const cover = (m) => { const v = grid.get(cellK(m.obb.c.x, m.obb.c.z)); return v !== undefined && v > tops[m.i] - 0.05; };
@@ -56,8 +58,15 @@ export function ageStructure(game, S, A) {
   let dry = ms.map(() => true), fell = 0;
   const base = ms.map((m) => { let r = RATE[m.kind]; if (r && typeof r === 'object') r = r[m.mat] ?? 0.02; if (r === undefined) r = m.mat === 'stone' || m.mat === 'brick' || m.mat === 'iron' ? 0.001 : m.mat === 'glass' ? 0 : m.mat === 'cloth' || m.mat === 'paper' ? 0.03 : 0.006; return r * shake[m.i]; });
   if (A.burned) burn(S, rnd);
+  // Brick: nothing much happens to it while there is a roof over it and more brick on top. With the roof off, the rain gets
+  // down into the head of the wall and freezes there, and it goes a course at a time from the top, quickest where a
+  // creeper has a root in; so a wall is taken down from its broken places outward
+  const beds = ms.filter((m) => m.bed && !m.anchor), ups = new Map(beds.map((m) => [m, m.links.filter((j) => ms[j].bed && ms[j].obb.c.y > m.obb.c.y + 0.2)])), luck = new Map(beds.map((m) => [m, 0.35 + 1.3 * (0.5 + 0.5 * Math.sin(m.obb.c.x * 0.7 + (A.seed % 97)) * Math.sin(m.obb.c.z * 0.9 + (A.seed % 53)))]));
   const tY = performance.now();
   for (let y = 0; y < years && !A.burned; y++) {
+    // what gave way all at once, some winter (S.breach, from its builder: a truss under the snow, and the wall it thrust out)
+    for (const B of S.breach || []) if (y === Math.min(years - 1, Math.round(B.at * years))) { for (const m of ms) { const c = m.obb.c; if (m.state === STANDING && !m.anchor && m.layer !== 'content' && c.x > B.x0 && c.x < B.x1 && c.z > B.z0 && c.z < B.z1 && c.y > B.y + Math.sin(c.x * 2.3 + c.z * 1.7) * (B.rag ?? 0.5) && (!B.only || B.only(m))) { S.fall(m, 'rot'); fell++; } } S.settle('rot'); }
+    for (const m of beds) if (m.state === STANDING) { const open = !ups.get(m).some((j) => ms[j].state === STANDING); if (open) m.cond -= (dry[m.i] ? 0.003 : 0.028) * luck.get(m) * (0.5 + rnd()); }
     if (y % 3 === 0) { rebuild(); dry = ms.map((m) => m.layer === 'outer' || m.kind === 'roofing' ? false : cover(m)); }
     for (const m of ms) {
       if (m.state !== STANDING) continue;

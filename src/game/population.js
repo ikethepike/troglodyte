@@ -22,11 +22,12 @@
 // ecology.js adds the game to this (carcasses to butcher, your scent, your camp); tools/popsim.mjs runs it
 // for decades.
 import { clamp, mulberry32, hash2i } from '../util/noise.js';
+import { GRID } from '../world/worldconst.js';
 
-export const EN = 64;
+export const EN = GRID / 8;
 export const SEASON_NAMES = ['spring', 'summer', 'autumn', 'winter'];
-const SEED_N = { deer: 40, turkey: 12, bear: 4, coyote: 2 };     // groups at the start
-const CAP_N = { deer: 80, turkey: 22, bear: 7, coyote: 3 };      // the most groups of each the country holds
+const SEED_N = { deer: 62, turkey: 19, bear: 6, coyote: 3 };     // groups at the start (2.4 deer groups to the km²)
+const CAP_N = { deer: 125, turkey: 34, bear: 11, coyote: 5 };    // the most groups of each the country holds
 const SPEED = { deer: 0.9, turkey: 0.5, bear: 0.8, coyote: 2.6 };// m/s, unseen, when it has somewhere to be
 const RANGE = { deer: 520, turkey: 420, bear: 1400, coyote: 1100 }; // how far from home it will stray
 const MEAT = { deer: 6, turkey: 2, rabbit: 1, squirrel: 1 };
@@ -239,9 +240,9 @@ export class Web {
     if (summer) return;
     // a lone coyote howls up a mate over the winter, one of its own country's or a wanderer's
     for (const G of this.groups) if (G.k === 'coyote' && G.n === 1 && this.R() < 0.7) { G.n = 2; this.count('born', 'coyote (a mate came in)'); }
-    if (live('deer') < 12) this.found('deer', edge(), 3, 0.5, 0, 500);
-    if (live('turkey') < 3) this.found('turkey', edge(), 5, 0.5, 0, 500);
-    if (live('bear') < 2 && this.R() < 0.5) this.found('bear', edge(), 1, 0.5, 0, 800);
+    if (live('deer') < 18) this.found('deer', edge(), 3, 0.5, 0, 500);
+    if (live('turkey') < 5) this.found('turkey', edge(), 5, 0.5, 0, 500);
+    if (live('bear') < 3 && this.R() < 0.5) this.found('bear', edge(), 1, 0.5, 0, 800);
   }
 
   // ---- the days: the maps grow and are eaten, each group eats, fattens or thins, and some die

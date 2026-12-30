@@ -25,12 +25,13 @@ for (const SEED of SEEDS) {
       return w;
     };
     for (const m of game.water) {
-      const g = m.geometry, pos = g.attributes.position.array, bank = g.attributes.aBank.array, src = g.userData.src, n = g.attributes.position.count;
-      for (let base = 0; base + RR * 2 <= n; base += RR * 2) {
-        const ri = src[base * 2], ia = src[base * 2 + 1], ib = src[(base + RR) * 2 + 1];
+      const g = m.geometry, pos = g.attributes.position.array, bank = g.attributes.aBank.array, src = g.userData.src, I = g.index.array, SEG = (RR - 1) * 6;
+      for (let t = 0; t + SEG <= I.length; t += SEG) { // (a stretch between two sections: its first triangle has a corner of each, waterlay.js)
+        const base = I[t], next = I[t + 2];
+        const ri = src[base * 2], ia = src[base * 2 + 1], ib = src[next * 2 + 1];
         if (ri < 0) break; // (lakes and quarries follow the river ribbons in a tile)
         if (!(ri >= 0) || g.attributes.aAcross.array[(base + SIDE) * 2 + 1] > 900) break;
-        const ca = (base + SIDE) * 3, cb = (base + RR + SIDE) * 3, lift = 0;
+        const ca = (base + SIDE) * 3, cb = (next + SIDE) * 3, lift = 0;
         const ax = pos[ca], az = pos[ca + 2], ay = pos[ca + 1], bx = pos[cb], bz = pos[cb + 2], by = pos[cb + 1];
         const L = Math.hypot(bx - ax, bz - az), cw = g.attributes.aAcross.array[(base + SIDE) * 2 + 1];
         // centre line: dry ground standing over the water
