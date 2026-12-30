@@ -27,6 +27,9 @@ const GREY = [0.29, 0.26, 0.22], DARK = [0.19, 0.165, 0.14], PALE = [0.35, 0.32,
 const LINE = 12, UP = 0.22; // (m) the length of her line; how deep the water has to be round her, pulled up, to lift her
 const deep = (x, z) => { const w = waterAt(x, z); return w ? w.level - height(x, z) : -1; };
 const ROCK = 1.35, SHOAL = 1.7, WORST = 0.34, SPLIT = 0.08; // (m/s) what she takes without harm, off a rock and off the bottom; the most one blow does (of 1); under this she is sound
+// the water that will float her, close by (well out if she can be got there, else whatever floats her)
+const putIn = (x0, z0) => { for (const need of [0.7, 0.3]) for (let r = 1; r <= 9; r += 0.75) for (let a = 0; a < 16; a++) {
+  const x = x0 + Math.cos(a / 16 * 6.283) * r, z = z0 + Math.sin(a / 16 * 6.283) * r, w = waterAt(x, z); if (w && w.level - height(x, z) > need) return { x, z, w }; } return null; };
 const finite = (v) => Number.isFinite(v);
 
 function hull() {
@@ -56,6 +59,9 @@ export class Boat {
   place() {
     const trunk = W.rivers.reduce((b, r) => (r.length > (b?.length || 0) ? r : b), null), out = [];
     if (!trunk || trunk.length < 20) return out;
+    // (put in here and let go, does the river take her off, or set her straight down on the next bar? forty metres of it, from where she floats)
+    const clear = (x0, z0) => { const q = putIn(x0, z0); if (!q) return false; let { x, z } = q;
+      for (let k = 0; k < 40; k++) { const w = waterAt(x, z), l = w && Math.hypot(w.fx, w.fz); if (!l || deep(x, z) < DRAFT + 0.12) return false; x += w.fx / l; z += w.fz / l; } return true; };
     for (const f of [0.34, 0.66]) {
       let best = null;
       const i0 = Math.floor(trunk.length * f), span = Math.floor(trunk.length * 0.12);
@@ -71,7 +77,7 @@ export class Boat {
           if (h < w.level + 0.12) continue;
           const rise = height(x + nx * s * 2, z + nz * s * 2) - h; // (a bank you could drag a boat up)
           const score = (w.vel ?? 1) + white * 2 + Math.max(0, rise - 0.5) * 3 + Math.abs(i - i0) / span * 0.3;
-          if (rise < 1.4 && (!best || score < best.score)) best = { score, x, z, yaw: Math.atan2(-nx * s, -nz * s) + 0.5 }; // bow up the bank, askew
+          if (rise < 1.4 && (!best || score < best.score || !best.free)) { const free = clear(x, z); if (best && (free === best.free ? score >= best.score : !free)) break; best = { free, score, x, z, yaw: Math.atan2(-nx * s, -nz * s) + 0.5 }; } // bow up the bank, askew
           break;
         }
       }
@@ -148,11 +154,7 @@ export class Boat {
       g.toast(`You work the pitch soft, press the ${patch === 'cloth' ? 'rag' : 'bark'} into the split with it and smear more over. Twenty minutes. ` + (b.hole ? 'It is a help, but there is more of her open yet.' : 'She will hold.')); this.set(b); return true;
     }
     if (!b.afloat) { // find water that will float her, close by
-      let best = null;
-      for (const need of [0.7, 0.3]) for (let r = 1; r <= 9 && !best; r += 0.75) for (let a = 0; a < 16; a++) { // (well out if she can be got there, else whatever floats her)
-        const x = b.x + Math.cos(a / 16 * 6.283) * r, z = b.z + Math.sin(a / 16 * 6.283) * r, w = waterAt(x, z);
-        if (w && w.level - height(x, z) > need) { best = { x, z, w }; break; }
-      }
+      const best = putIn(b.x, b.z);
       if (!best) { g.toast('No water near enough to float her. The river has dropped away from the boat.'); return true; }
       if (best.w.ice >= 1.5) { g.toast('The river is iced over. The boat stays where it lies until the thaw.'); return true; }
       b.x = best.x; b.z = best.z; b.yaw = Math.atan2(-(best.w.fx || 0), -(best.w.fz || -1)); // (bow downstream)

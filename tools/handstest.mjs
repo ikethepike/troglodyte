@@ -208,9 +208,9 @@ await page.waitForTimeout(2500); await shot('hands_rack'); await cam(null);
 const Hk = await page.evaluate(async () => {
   const W = WG.W(), P = game.player, F = game.forage;
   const away = game.canCraft({ needs: {}, water: true });
-  // a riffle: shallow, running, clean
+  // a riffle: shallow, running, clean, with trout in it
   let at = null;
-  for (const riv of W.rivers) { for (let i = 10; i < riv.length - 5 && !at; i += 3) { const n = riv[i], w = WG.waterAt(n.x, n.z); if (!w || w.lake) continue; const d = w.level - WG.height(n.x, n.z), r = WG.riverAt(n.x, n.z); if (d > 0.15 && d < 0.6 && !r.pool && r.w < 6 && WG.stainAt(n.x, n.z) < 0.1) at = { x: n.x, z: n.z, d }; } if (at) break; }
+  for (const riv of W.rivers) { for (let i = 10; i < riv.length - 5 && !at; i += 3) { const n = riv[i], w = WG.waterAt(n.x, n.z); if (!w || w.lake) continue; const d = w.level - WG.height(n.x, n.z), r = WG.riverAt(n.x, n.z); if (d > 0.15 && d < 0.6 && !r.pool && r.w < 6 && WG.stainAt(n.x, n.z) < 0.1 && game.creek.thick(n.x, n.z) > 0.6) at = { x: n.x, z: n.z, d }; } if (at) break; }
   if (!at) return { err: 'no riffle' };
   // stand on the bank beside it
   let bank = null; for (let a = 0; a < 6.28; a += 0.3) for (let d = 0.8; d < 6; d += 0.3) { const x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d; if (!WG.waterAt(x, z)) { if (d < 8 && (!bank || d < bank.d)) bank = { x, z, d }; break; } }
