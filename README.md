@@ -26,8 +26,9 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 | Tab (or I) | satchel: what you carry and wear |
 | B | make & mend: the bench |
 | J | journal: the almanac, the walk so far, places found, field notes |
-| M | map (with the map open, 1–7 show debug data layers, 0 turns them off) |
-| Esc | pause; again to resume (it also shuts the satchel, bench, journal or map) |
+| M | map: the country goes on while you read it (see [the map](#the-map-srcgamemapjs)) |
+| N | keep the map folded in your hand as you go; − and + look closer |
+| Esc | pause; again to resume (it also shuts the satchel, bench or journal, and puts the map away) |
 | Z / X | eat / drink |
 | C | crouch (quiet, low; eat snow from here) |
 | F3 / F4 | performance overlay / debug inspector |
@@ -45,7 +46,7 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 
 ### The satchel, the bench and the journal
 
-Three pages of one book (`src/game/book.js`), each on its own key, with the map as the fourth tab. The world stands still while any of them is open.
+Three pages of one book (`src/game/book.js`), each on its own key, with a tab for the map. The world stands still while any of the three is open; [the map](#the-map-srcgamemapjs) is no page of it, and nothing waits for that.
 - **Satchel:** everything you carry as drawings, sorted into pockets, with how you are and what you are wearing beside it. Pick a thing to read about it, see what it goes into, and eat, wear, set or take it in hand (Enter, a double click or a right click does it straight off).
 - **Make & Mend:** every recipe by kind, what you can make now first. The card shows what it takes against what you have, whether you are by a fire or a creek, what it makes, and for what you lack, where to look or how to make it. Things built in the world shut the book as you build them.
 - **Journal:** today's almanac and the signs you know how to read, the walk so far by day, the places you have found, and the field notes in chapters.
@@ -53,6 +54,20 @@ Three pages of one book (`src/game/book.js`), each on its own key, with the map 
 Arrows pick, Enter does it, Q and E turn the page. The frame is a fixed size and long lists scroll inside their own columns. The drawings are pen strokes in `src/game/icons.js`; pockets, recipe results and note headings are in `src/game/bookdata.js`. `tools/menutest.mjs` checks that nothing spills at five window sizes, that nothing lacks a place or a drawing, that every recipe yields what the bench says, and that Esc pauses and resumes.
 
 **Esc and the mouse.** A browser will not hand the mouse back on an Esc press, nor for about a second after one. So the walk resumes at once, the view follows the loose pointer, and the next key or click takes the mouse again.
+
+### The map (`src/game/map.js`)
+
+A sheet of paper you hold up in the country, not a screen over it: time, weather and bears go on while you read it.
+- **Spread (M):** the pointer is on the paper. Drag to move it, wheel to look closer at what is under the pointer (from the whole 5 km sheet down to about 30 cm to a pixel), H to come back to yourself, 0 for the whole sheet. WASD still walks: the sheet comes down into your lap so that you see over it. Drag the country behind it to turn your head. If you are hurt, or start to swim, slide or climb, it is out of your hands at once.
+- **In hand (N):** folded small in the corner, following you, while you play as ever. It drops away while you run or raise the glasses. Climb and look out with it in your hand and the country is inked in as you look.
+- **The ground** (`src/render/mapground.js`) is drawn from the height grid in a small shader of its own: contours every 50 and 25 m on the whole sheet, 10 m nearer and 2 m close to, with shading, woods, still water and burnt country. It is drawn only when something on it changes. Country you have not seen is bare paper.
+- **The signs** (`src/game/mapsigns.js`): one drawing for each kind of place, in the colour of what it is to you (a roof, water, a way over, a height, rock). The list beside the map is their key, nearest first; a click on it goes there. The same signs stand on the compass. When the sheet is crowded the greater places keep their signs and names, and the lesser are dots until you look closer.
+- **Pencil:** click for a mark, pick its sign and write a note; right-click rubs it out.
+- **A course:** a click on any place or mark says how far, which way, and how the ground rises and falls between, as far as you have seen it. *Set a course* rules a line to it and puts a flag on the compass.
+- **By night** it is as dark as you are, and lit by your torch, lantern or fire.
+- With the debug inspector on (F4), 1–7 show data layers on it and 0 turns them off.
+
+`tools/maptest.mjs` checks it.
 
 ### What's in your hands
 
@@ -141,7 +156,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
 - **The river between.** You wake across the big river from the flag stop, so every walk out has the river at the end of it: a ford at ordinary water (not in a flood), the swinging bridge if you find it, one of the old johnboats, or the railroad's own span. Which of them will do depends on the water you have been watching all along. (A world whose river leaves by a side of the map, with no way over it, sets you down on the near bank instead.) `tools/cruxtest.mjs` checks it on eight worlds, and `game.audit()` that the railroad is still reachable on foot.
 - **Nobody tells you which way.** The flag stop is on the big river, toward one end of it or the other, or in about half of worlds off up a side hollow where a line only dips in (see [the railroad](#the-railroad-terraingenjs-features-worldgenjs-sample-landmarksjs-buildrailroad)); you wake in the far corner on one side or the other (`terrainGen.js`, from the seed). The HUD says only that the railroad may keep to the river or may not, and to listen for the whistle. Following the water down is no longer sure to bring you to it; a stranger will tell you which sort of line it is.
 - **Your map starts blank.** It holds only the ground you have seen. Walking reveals your surroundings: plenty in the open, little under the trees.
-- **The map does not know where you are.** It knows where you were last sure (a place you have found, a look-out, where you woke) and how you have walked since, by dead reckoning, which drifts: a small bias in your heading and a stride never quite what you think. Your mark on the map sits inside a circle that grows about twelve metres for every hundred walked, and closes again at the next place you know. **The pencil:** click the map to mark where you reckon you are (or anything else); right-click rubs a mark out. Marks are kept in the save.
+- **The map does not know where you are.** It knows where you were last sure (a place you have found, a look-out, where you woke) and how you have walked since, by dead reckoning, which drifts: a small bias in your heading and a stride never quite what you think. Your mark on the map sits inside a circle that grows about twelve metres for every hundred walked, and closes again at the next place you know. Your trail on the map ends at that same mark, and distances and bearings on it are from there, not from where you really are; so is a course on the compass.
 - **The depot is seen by its smoke or its lamp** (`main.js` townShows, as `beacons.js` draws them): its stove's smoke by day, tallest at the cooking hours and lost when a strong wind lays it flat, its lamp by night; neither through rain, fog or thick haze. When you climb to look out is part of finding it. `tools/navtest.mjs` checks all of this across seeds.
 - **Get up high and look out (Q).** You are really up there (`main.js` lookOut, `navigation.js` gaze):
   - **A tree:** at the trunk of a big white pine, hemlock or red spruce the prompt says so ("Climb the hemlock and look out", and a field note the first time). Q climbs it, hand over hand: your eye goes up the trunk to where the crown thins, over the cove forest's 25 m if the tree is a big one, and sways with the gusts up there. It costs energy and wind, and a wet limb can snap on the way down.
