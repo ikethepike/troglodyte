@@ -427,7 +427,7 @@ function buildLookout(game, L) {
   for (const g of [...rails, ...rungs.map((r) => r.g)]) g.userData.kind = 'ladder';
   for (const g of [...frame, ...b.parts.slice(room)]) g.userData.layer = 'outer'; // (out in the weather: the roof keeps the cab dry, not what it stands on)
   b.finish(); b.S.restGrid(); // (so what the roof covers is known the first time it is drawn)
-  b.indoor(0, 0, 1.9, 1.9, F); game.indoors.at(-1).open = true; // (a room, up there: open over its walls, so the smoke goes out and you see the rain fall past)
+  b.indoor(0, 0, 2.0, 2.0, F); game.indoors.at(-1).open = true; // (a room, up there: open over its walls, so the smoke goes out and you see the rain fall past)
   const f = b.floor(0, 0, 2.0, 2.0, F); f.high = true;
   const o = b.worldPos(0, 0, 0), stands = (g) => { const m = g.userData.member; return () => m.standing; };
   const railUp = rails.map(stands), deckUp = stands(cab[7]), R = rungs.map((r) => ({ y: r.y, up: stands(r.g) }));

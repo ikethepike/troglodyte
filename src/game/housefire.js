@@ -285,7 +285,8 @@ export class HouseFire {
     // smoke: a column off each burning building, by how much of it is alight; at the vents of each smoky room
     const want = [];
     for (const [S, B] of this.burning) { if (!B.n) continue; const c = B.at, n = B.set.size + B.down.size, mw = Math.min(25, n * 0.09); want.push([c.x, c.y, c.z, { q: 0.02 + mw, r0: Math.min(S.radius * 0.55, 0.35 + Math.sqrt(n) * 0.3), dens: 0.6 + 0.6 / (0.4 + Math.sqrt(n) * 0.12), tint: 0.62, glow: 0.8 }]); }
-    for (const st of this.rooms.values()) if (st.level > 0.15 || st.column) { const c = st.column || { x: st.R.f.x, y: st.y1, z: st.R.f.z }; want.push([c.x, st.y1 + 0.6, c.z, { q: 0.05, r0: 0.4 + st.level * 0.6, dens: 0.3 + st.level * 0.5, tint: 0.3, glow: 0 }]); st.column = null; }
+    for (const st of this.rooms.values()) if (st.level > 0.15 && !st.R.f.open || st.column) { // (an open-sided room has no vent: the fire's own smoke goes out at the sides)
+      const c = st.column || { x: st.R.f.x, y: st.y1, z: st.R.f.z }; want.push([c.x, st.y1 + 0.6, c.z, { q: 0.05, r0: 0.4 + st.level * 0.6, dens: 0.3 + st.level * 0.5, tint: 0.3, glow: 0 }]); st.column = null; }
     while (this.smokes.length < want.length) this.smokes.push(new Smoke(g, new THREE.Vector3(), 1));
     this.smokes.forEach((s, i) => { const w = want[i]; if (!w) { s.rate = 0; return; } s.points.position.set(w[0], w[1], w[2]); Object.assign(s.plume, w[3]); s.u.uScale.value = 1 + w[3].r0; s.rate = 1; });
   }
