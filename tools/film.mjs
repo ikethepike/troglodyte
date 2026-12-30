@@ -257,7 +257,7 @@ for (const [group, season, gseed] of groups) {
   const ctx = await browser.newContext({ viewport: { width: W, height: H + PAD }, recordVideo: { dir: `${OUT}/raw`, size: { width: W, height: H + PAD } } });
   const page = await ctx.newPage(), t0 = Date.now();
   page.on('pageerror', (e) => console.log('PAGEERROR', group, e.message));
-  await page.goto(`http://localhost:5199/?seed=${gseed || SEED}&season=${season}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${gseed || SEED}&season=${season}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   await page.evaluate(HELPERS);
   await page.evaluate(([W, H, PAD]) => { game.camera.aspect = W / H; game.camera.setViewOffset(W, H, 0, 0, W, H + PAD); const c = document.getElementById('filmcap'); if (c) c.style.setProperty('bottom', 46 + PAD + 'px', 'important'); }, [W, H, PAD]);

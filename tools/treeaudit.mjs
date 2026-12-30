@@ -11,7 +11,7 @@ const E = process.env, SEED = E.SEED || 9009, SPOTS = +(E.SPOTS || 6);
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; });
 // the models: foot depth (lowest point), trunk radius at the foot, height and crown radius

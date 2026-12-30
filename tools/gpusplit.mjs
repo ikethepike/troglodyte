@@ -2,7 +2,7 @@
 import { launch } from './_launch.mjs';
 const browser = await launch(['--disable-gpu-vsync', '--disable-frame-rate-limit']);
 const page = await browser.newPage({ viewport: { width: +(process.env.W || 1512), height: +(process.env.H || 900) }, deviceScaleFactor: +(process.env.DPR || 2) });
-await page.goto(`http://localhost:5199/?seed=${process.env.SEED || 4242}&season=${process.env.SEASON || 'summer'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}&season=${process.env.SEASON || 'summer'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed && window.game.chunks.loadedFraction() > 0.9, null, { timeout: 90000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42; game.player.yaw = 0.8; game.adaptResolution = () => {}; game.post.setScale(1); });
 await page.waitForTimeout(3000);

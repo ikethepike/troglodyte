@@ -6,7 +6,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 4).join('\n')));
 page.on('console', (m) => { if (m.type() === 'error') logs.push('console: ' + m.text()); });
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${SEASON}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${SEASON}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 90000 });
 await page.evaluate((t) => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = +t; }, process.env.TIME || 0.42);
 const kinds = (process.env.SITES || 'quarry,shack,overlook,spring').split(',');

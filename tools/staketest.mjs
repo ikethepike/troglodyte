@@ -9,7 +9,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 const ready = () => page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 12, null, { timeout: 120000 });
 const playing = () => page.waitForFunction(() => window.game?.state === 'playing', null, { timeout: 120000 });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-await page.goto(`http://localhost:5199/?seed=${seed}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${seed}`);
 await page.evaluate(() => { localStorage.removeItem('holler-notes-v1'); localStorage.removeItem('backcountry-save-v6'); localStorage.removeItem('backcountry-suspend-v6'); });
 await page.reload(); await ready();
 await page.evaluate(() => window.game.newGame()); await page.waitForTimeout(800);

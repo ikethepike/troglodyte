@@ -7,7 +7,7 @@ const SEEDS = (process.env.SEEDS || '9009,1234,777,4242').split(',');
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
 for (const SEED of SEEDS) {
-  await page.goto(`http://localhost:5199/?seed=${SEED}`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   const r = await page.evaluate(() => {
     const W = WG.W(), out = [];

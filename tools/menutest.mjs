@@ -61,7 +61,7 @@ ok('E and Q turn the page, and one page goes straight to another', e1 === 'make'
 
 // ---- nothing spills
 await page.evaluate(async () => {
-  const { NOTES } = await import('/src/game/data.js'), { W } = await import('/src/world/worldgen.js'), g = game;
+  const { NOTES } = await import('/src/game/data.js'), W = WG.W(), g = game;
   for (const k of Object.keys(__DATA.ITEMS)) g.inv.add(k, k === 'sticks' ? 140 : 12);
   for (const k of ['coat', 'cap', 'boots']) g.worn.add(k);
   for (const n of Object.keys(NOTES)) { g.notes.add(n); g.ui.book.fresh.add(n); }

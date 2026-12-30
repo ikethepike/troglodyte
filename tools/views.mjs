@@ -8,7 +8,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error') logs.push('console: ' + m.text()); });
 page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + '\n' + (e.stack || '').split('\n').slice(0, 4).join('\n')));
-await page.goto(`${process.env.URL || 'http://localhost:5199/'}?seed=${SEED}&season=${SEASON}`);
+await page.goto(`${process.env.URL || `http://localhost:${process.env.PORT || 5199}/`}?seed=${SEED}&season=${SEASON}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.loadedFraction() > 0.9 && window.game.chunks.chunks.size > 12, null, { timeout: 90000 });
 await page.evaluate((t) => { game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = t; game.events && (game.events.paused = true); }, TIME);
 await page.waitForTimeout(1000);

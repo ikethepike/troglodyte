@@ -17,14 +17,15 @@ ok(!!T, 'a tree near where you wake');
 const r1 = await page.evaluate(async (T) => {
   const g = game, P = g.player; const dx = T.x - P.pos.x, dz = T.z - P.pos.z, d = Math.hypot(dx, dz);
   P.spawn(T.x - dx / d * 12, T.z - dz / d * 12, 0); P.yaw = Math.atan2(dx, dz); // (facing away from it)
-  const y0 = P.yaw; g.notes.delete('climb'); g.learn('climb', { x: T.x, y: P.pos.y + 6, z: T.z });
+  g.glance = null; const t0 = g.time; while (g.time < t0 + 0.3) await new Promise((r) => setTimeout(r, 30)); g.glance = null; // (till the eye has come along: what lies between is judged from there)
+  P.yaw = Math.atan2(dx, dz); const y0 = P.yaw; g.notes.delete('climb'); g.learn('climb', { x: T.x, y: P.pos.y + 6, z: T.z });
   const want = Math.atan2(-(T.x - P.pos.x), -(T.z - P.pos.z));
-  await new Promise((r) => setTimeout(r, 1100)); const mid = P.yaw;
+  for (let i = 0; i < 400 && g.glance && g.glance.t < 0.7; i++) await new Promise((r) => setTimeout(r, 30)); const mid = P.yaw; // (by the game's clock)
   return { y0, mid, want, glance: !!g.glance };
 }, T);
 ok(r1.glance && Math.abs(ang(r1.mid - r1.want)) < 0.15, `turned to the tree (${Math.abs(ang(r1.mid - r1.want)).toFixed(2)} rad off it)`);
 if (OUT) await page.screenshot({ path: `${OUT}/glance_tree.png` });
-await page.waitForTimeout(2200);
+await page.waitForFunction(() => !game.glance, null, { timeout: 30000 }).catch(() => {});
 ok(await page.evaluate((y0) => !game.glance && Math.abs(Math.atan2(Math.sin(game.player.yaw - y0), Math.cos(game.player.yaw - y0))) < 0.05, r1.y0), 'and gave the view back');
 ok(await page.evaluate(() => [...document.querySelectorAll('#toasts > *')].some((t) => /Field notes: The big white pines/.test(t.textContent))), 'the note was written while you looked');
 // the mouse takes it back

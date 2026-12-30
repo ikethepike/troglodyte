@@ -6,7 +6,7 @@ const E = process.env, OUT = E.OUT, SEED = E.SEED || 9009;
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'autumn'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'autumn'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 await page.evaluate(([kind, t, temp, torch]) => {
   const g = game; g.newGame(); g.ui.hide(); g.godMode = true; g.env.time = +t;

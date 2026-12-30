@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { prep, merge, M, jitter, boxOf, SOLID_UV } from './geometries.js';
 import { mergeGeometries as mergeG } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals, roadBedDist } from './worldgen.js';
+import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, spillway, tunnelPortals, roadBedDist } from './worldgen.js';
 import { G, MATS } from '../render/materials.js';
 import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
@@ -243,10 +243,12 @@ export class Build {
     this.game.floors.push(f);
     return f;
   }
-  indoor(lx, lz, hx, hz) {
+  // (up: its floor's height, for a room up in the air with nothing but weather under it)
+  indoor(lx, lz, hx, hz, up) {
     const [wx, wz] = this.w(lx, lz);
     const box = boxCollider(wx, wz, hx, hz, -this.yaw);
     box.doors = this.doors || (this.doors = []);
+    if (up != null) box.floorY = this.y + up;
     this.game.indoors.push(box);
   }
   // a hinged door: lx,lz is the hinge on the doorway line, the leaf extends along +x (local)
@@ -304,7 +306,7 @@ export class Build {
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
     const exact = !tilt && this.parts.some((g) => g.userData.meta); // (the old builders' weathering and a lean move the parts: their boxes are fitted)
     for (const g of this.parts) {
-      const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
+      const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, layer: g.userData.layer, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
       if (g.userData.sound) g.userData.member = M;
       for (const c of g.userData.cols || []) { c.S = S; c.of = M.i; }
     }
@@ -406,15 +408,17 @@ function buildLookout(game, L) {
   }); });
   // the cab: two bearers over the legs, the floor laid across them, the posts and the walls breast high, the roof
   for (const x of [-1.3, 1.3]) box(0.2, 0.2, 4.0, x, T - 0.1, 0, WOOD_D);
+  const frame = b.parts.slice();
   for (let i = 0; i < 8; i++) box(4.0, 0.1, 0.49, 0, T + 0.05, -1.75 + i * 0.5, i % 2 ? WOOD : WOOD.map((v) => v * 0.9));
   const cab = b.parts.slice(-8);
   for (const [x, z] of C4) box(0.15, 2.45, 0.15, x * 1.9, F + 1.2, z * 1.9, WOOD_D);
   box(3.7, 0.9, 0.08, 0, F + 0.45, -1.94, WOOD_L); box(0.08, 0.9, 3.7, -1.94, F + 0.45, 0, WOOD_L); box(0.08, 0.9, 3.7, 1.94, F + 0.45, 0, WOOD_L);
   box(1.25, 0.9, 0.08, -1.23, F + 0.45, 1.94, WOOD_L); box(1.25, 0.9, 0.08, 1.23, F + 0.45, 1.94, WOOD_L);
-  b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0));
+  b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0)); b.parts.at(-1).userData.kind = 'roofing';
   // the fire-finder on its stand, and the ranger's footlocker
   const stand = box(0.8, 0.9, 0.8, 0, F + 0.45, 0, WOOD); b.cyl(0.25, 0.3, 0.3, 0, F + 1.05, 0, [0.7, 0.62, 0.45]);
   const locker = box(0.8, 0.42, 0.42, 1.4, F + 0.21, -1.62, WOOD_D); b.box(0.84, 0.06, 0.46, 1.4, F + 0.44, -1.62, WOOD);
+  const room = b.parts.length;
   // the ladder: up the outside of the front face, on stand-offs from the girts, its rails run on past the floor to hold by
   // as you step off
   const LZ = 2.14, HW = 0.35, SP = 0.3, RAIL = F + 1.05, [gx, gz] = b.w(0, LZ), g0 = groundAt(gx, gz) - b.y, rungs = [];
@@ -422,7 +426,9 @@ function buildLookout(game, L) {
   for (const x of [-HW, HW]) { for (const y of lv.slice(0, 4)) box(0.07, 0.07, LZ - at(y), x, y, (LZ + at(y)) / 2, WOOD_D); box(0.07, 0.07, 0.3, x, T - 0.04, LZ - 0.12, WOOD_D); }
   for (let y = F; y > g0 + 0.2; y -= SP) rungs.unshift({ y: b.y + y, g: box(2 * HW, 0.05, 0.05, 0, y, LZ, WOOD_L) });
   for (const g of [...rails, ...rungs.map((r) => r.g)]) g.userData.kind = 'ladder';
-  b.finish();
+  for (const g of [...frame, ...b.parts.slice(room)]) g.userData.layer = 'outer'; // (out in the weather: the roof keeps the cab dry, not what it stands on)
+  b.finish(); b.S.restGrid(); // (so what the roof covers is known the first time it is drawn)
+  b.indoor(0, 0, 2.0, 2.0, F); game.indoors.at(-1).open = true; // (a room, up there: open over its walls, so the smoke goes out and you see the rain fall past)
   const f = b.floor(0, 0, 2.0, 2.0, F); f.high = true;
   const o = b.worldPos(0, 0, 0), stands = (g) => { const m = g.userData.member; return () => m.standing; };
   const railUp = rails.map(stands), deckUp = stands(cab[7]), R = rungs.map((r) => ({ y: r.y, up: stands(r.g) }));
@@ -1051,25 +1057,56 @@ function damCrest(game, D, span, y, h = 0.45) {
   const ax = -D.dz, az = D.dx;
   for (let v = -span; v <= span; v += 0.8) addFloor(game, D.x + ax * v, D.z + az * v, y, h);
 }
-// An old gristmill: a timber-crib dam with a plank face and stone abutments, the water going over
-// the middle; a two-storey frame mill on the bank below with an overshot wheel fed by a flume.
+// An old gristmill: a timber-crib dam with a plank face and stone abutments, the water going through a
+// notch in the middle of its crest and down a plank apron between two walls (worldgen spillway()); a two-storey frame mill on the bank below with an overshot wheel fed by a flume.
 function buildMill(game, L) {
   const D = L.dam, rnd = mulberry32(Math.floor(D.x * 5 + D.z * 3) >>> 0);
   const ax = -D.dz, az = D.dx, drop = D.top - D.bottom, span = D.pw + 4;
   const yaw = Math.atan2(D.dx, D.dz);
   const b = new Build(game, D.x, D.bottom, D.z, yaw);
-  // local: +x across (toward -n), +z downstream. The dam body: a sloping plank apron on cribs
-  for (let v = -span; v <= span; v += 1.2) {
-    const [wx, wz] = b.w(v, 0), g = height(wx, wz);
-    const base = Math.min(g, D.bottom) - D.bottom - 0.3, top = drop + 0.15;
-    if (top - base < 0.2) continue;
-    b.box(1.25, top - base, 1.1, v, (top + base) / 2, -0.4, WOOD_D, 0, 0, 0, 0.18);              // crib
-    b.box(1.25, 0.08, 2.4, v, top * 0.55, 0.9, [0.36, 0.3, 0.22], 0.75, 0, 0, 0.2);                 // apron planks
+  // local: +x across (toward -n), +z downstream. The dam body: a crib of timber, planked on the downstream side and
+  // decked over, from the spillway to either bank
+  const Q = spillway(W.falls.find((f) => f.dam === 'mill' && f.x === D.x && f.z === D.z) || { x: D.x, z: D.z, x2: D.x + D.dx * 2, z2: D.z + D.dz * 2, w: D.w, top: D.top, bottom: D.bottom });
+  if (b.age) b.age = { ...b.age, decay: b.age.decay * 0.5, sag: false, lean: false }; // (it still holds the pond: weathered, nothing gone from it)
+  const crest = drop + 0.35, low = (v) => { let m = 0; for (const a of [-0.9, 0.2]) { const [x, z] = b.w(v, a); m = Math.min(m, groundAt(x, z) - D.bottom); } return m - 0.4; }, tone = (c) => { const k = 0.8 + rnd() * 0.35; return c.map((q) => q * k); };
+  const BOARD = [0.36, 0.3, 0.22], n = Math.max(1, Math.ceil((span - Q.sw) / 2.4)), l = (span - Q.sw) / n;
+  for (const sd of [-1, 1]) {
+    for (let k = 0; k < n; k++) {
+      const v = sd * (Q.sw + (k + 0.5) * l), base = Math.min(low(v - l / 2), low(v), low(v + l / 2)), top = crest - 0.1;
+      b.box(l + 0.02, top - base, 1.02, v, (top + base) / 2, -0.42, WOOD_D, 0, 0, 0, 0.1);
+      const m = Math.ceil((top - base) / 0.42), h = (top - base) / m;
+      for (let j = 0; j < m; j++) b.box(l + 0.01, h - 0.02, 0.07, v, base + (j + 0.5) * h, 0.115 + rnd() * 0.02, tone(BOARD), 0, 0, 0, 0.12);   // the planking
+      b.box(0.2, top - base, 0.16, v + sd * l * 0.5, (top + base) / 2, 0.2, WOOD_D, 0, 0, 0, 0.1);                                      // a post at every joint
+      for (const u of [-0.76, -0.38, 0]) b.box(l - 0.02, 0.1, 0.36, v, crest - 0.05, u - 0.02, tone(WOOD), 0, 0, 0, 0.1);                    // the walk along the top
+    }
+    const mid = sd * (Q.sw + span) / 2, half = (span - Q.sw) / 2;
+    b.collideBox(mid, -0.35, half, 0.6, 0, D.bottom - 2, D.top + 0.35);
+    b.floor(mid, -0.35, half + 0.45, 0.6, crest).cross = true;
+    // the abutment, where it runs into the bank
+    for (let i = 0; i < 6; i++) b.box(1.3, 0.55, 1.6, sd * (span + 0.4), drop - 2.4 + i * 0.55, -0.4, tone(STONE), 0, (rnd() - 0.5) * 0.2);
+    b.collideBox(sd * (span + 0.4), -0.4, 0.65, 0.8, 0, D.bottom - 2, D.top + 0.62);
+    // the wall of the spillway: laid stone, stepping down beside the apron
+    const N = Math.max(3, Math.round((Q.foot + 0.3) / 0.75)), w = (Q.foot + 0.3 - 0.08) / N;
+    for (let k = 0; k < N; k++) {
+      const z = 0.08 + (k + 0.5) * w, top = Math.max(0.4, Q.at(z) + 0.5), m = Math.ceil((top + 0.8) / 0.42), h = (top + 0.8) / m;
+      for (let j = 0; j < m; j++) b.box(0.5 + rnd() * 0.06, h + 0.01, w + 0.02, sd * (Q.sw + 0.27), -0.8 + (j + 0.5) * h, z, tone(STONE), 0, (rnd() - 0.5) * 0.05, 0, 0.12);
+      b.collideBox(sd * (Q.sw + 0.27), z, 0.27, w / 2, 0, D.bottom - 2, D.bottom + top);
+    }
   }
-  b.box(span * 2 + 1, 0.22, 0.5, 0, drop + 0.25, -0.45, WOOD, 0, 0, 0, 0.1);                       // the crest timber
-  for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) b.box(1.3, 0.55, 1.6, sd * (span + 0.4), drop - 2.4 + i * 0.55, -0.4, STONE.map((c) => c * (0.85 + rnd() * 0.3)), 0, (rnd() - 0.5) * 0.2);
+  // the spillway: its sill, and the apron the water runs down
+  {
+    const base = Math.min(low(0), low(Q.sw), low(-Q.sw)), run = Q.foot - Q.z0, fall = Q.y0 - Q.y1, L2 = Math.hypot(run, fall), tilt = Math.atan2(fall, run), m = Math.max(4, Math.round(Q.sw * 2 / 0.34)), pw = Q.sw * 2 / m;
+    b.box(Q.sw * 2, Q.y0 - base, 1.06, 0, (Q.y0 + base) / 2, -0.4, WOOD_D, 0, 0, 0, 0.1);
+    for (let k = 0; k < m; k++) b.box(pw - 0.015, 0.08, L2 + 0.06, -Q.sw + (k + 0.5) * pw, (Q.y0 + Q.y1) / 2 - 0.04 * Math.cos(tilt), (Q.z0 + Q.foot) / 2 - 0.04 * Math.sin(tilt), tone(BOARD), tilt, 0, 0, 0.12);
+    b.collideBox(0, -0.4, Q.sw, 0.5, 0, D.bottom - 2, D.top - 1.9); // (deep in the pond; nearer the top the water takes you onto the sill)
+    b.floor(0, -0.4, Q.sw, 0.56, Q.y0).up = 1.6;
+    const A = b.floor(0, (Q.z0 + Q.foot) / 2, Q.sw + 0.05, run / 2, (Q.y0 + Q.y1) / 2); A.slope = -fall / run;
+    // a footway over it, for the dry way across
+    for (const z of [-0.56, -0.26]) b.box(Q.sw * 2 + 0.7, 0.07, 0.27, 0, crest + 0.035, z, tone(WOOD), 0, 0, 0, 0.1);
+    if (Q.sw > 1.2) b.box(0.13, crest - Q.y0 + 0.02, 0.13, 0, (crest + Q.y0) / 2, -0.41, WOOD_D);
+    b.floor(0, -0.41, Q.sw + 0.35, 0.3, crest + 0.07).cross = true;
+  }
   b.finish();
-  damCrest(game, D, span, D.top + 0.35);
   // the mill: on the bank below the dam, its wheel between it and the creek (terrainGen placed both, and
   // cut the tailrace from the wheel pit back to the creek as a stream of its own)
   const mx = D.mx, mz = D.mz, my = L.h;
@@ -1096,12 +1133,25 @@ function buildMill(game, L) {
       const f = Math.min(1, (t + 0.5) / Lf), [x, y, z] = at(f), l = Math.min(1.05, Lf - t + 0.05);
       B(0.9, 0.08, l, x, y - 0.18, z, WOOD, pitch);
       for (const sd2 of [-1, 1]) B(0.06, 0.38, l, x + Math.cos(fy) * 0.42 * sd2, y, z - Math.sin(fy) * 0.42 * sd2, WOOD_D, pitch);
-      B(0.76, 0.05, l, x, y - 0.06, z, [0.72, 0.76, 0.78], pitch); // the water in it
-      if (Math.floor(t) % 3 === 0) { const g = groundAt(x, z); if (y - g > 0.4) for (const sd2 of [-1, 1]) B(0.14, y - g, 0.14, x + Math.cos(fy) * 0.38 * sd2, (y + g) / 2 - 0.1, z - Math.sin(fy) * 0.38 * sd2, WOOD_D); }
+      game.colliders.insert(boxCollider(x, z, 0.46, l / 2, -fy, y - 0.24, y + 0.2)); // (you walk under it where it stands high enough, never through it)
+      if (Math.floor(t) % 3 === 0) { const g = groundAt(x, z); if (y - g > 0.4) for (const sd2 of [-1, 1]) B(0.14, y - g, 0.14, x + Math.cos(fy) * 0.38 * sd2, (y + g) / 2 - 0.1, z - Math.sin(fy) * 0.38 * sd2, WOOD_D), game.colliders.insert({ x: x + Math.cos(fy) * 0.38 * sd2, z: z - Math.sin(fy) * 0.38 * sd2, r: 0.09, kind: 0, y0: g - 1, y1: y }); }
     }
-    // the spill off the end onto the wheel
-    B(0.7, 0.9, 0.08, e0.x + Math.sin(fy) * 0.35, e0.y - 0.5, e0.z + Math.cos(fy) * 0.35, [0.82, 0.85, 0.86]);
     fl.finish();
+    // the water running in it, and its spill off the end onto the wheel: the same water the falls are made of (waterfalls.js),
+    // so it runs, and stops in a hard freeze, as they do
+    const mat = game.falls?.list.find((q) => q.veil)?.veil.material, pos = [], uv = [], idx = [], ux = Math.sin(fy), uz = Math.cos(fy);
+    const row = (x, y, z, hw, v) => { for (let j = 0; j <= 4; j++) { const a = (j / 2 - 1) * hw; pos.push(x + uz * a, y, z - ux * a); uv.push(j / 4, v); } };
+    const strip = (from, n) => { for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) { const a = (from + i) * 5 + j; idx.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); } };
+    for (let i = 0; i <= 8; i++) { const [x, y, z] = at(i / 8); row(x, y - 0.05, z, 0.42, 1 + (1 - i / 8) * Lf * 0.35); }
+    const out = 0.75, fall = Math.max(0.3, e0.y - (axleY + R * 0.72)); // (over the top of the wheel and into the buckets going down)
+    for (let i = 0; i <= 6; i++) { const t = i / 6; row(e0.x + ux * out * t, e0.y - 0.05 - fall * t * t, e0.z + uz * out * t, 0.42 - 0.06 * t, 1 - t); }
+    strip(0, 8); strip(9, 6);
+    if (mat) {
+      const g = new THREE.BufferGeometry(), n = pos.length / 3; g.setIndex(idx);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      for (const [k, c] of [['aKt', 3], ['aKb', 3], ['aOff', 3], ['aDev', 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(new Float32Array(n * c), c)); // (its own height, whatever the creek does)
+      const m = new THREE.Mesh(g, mat); m.name = 'flume water'; game.scene.add(m);
+    }
   }
   const toCreek = 1;
   // the wheel turns: it's its own mesh
@@ -1148,6 +1198,7 @@ function buildBeaver(game, L) {
   const lx = -D.dx * lu + ax * lv, lz = -D.dz * lu + az * lv, ly = drop - 0.6;
   const dome = new THREE.SphereGeometry(2.2, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2); jitter(dome, 0.3, 3);
   b.geom(dome, MUD, M(lx, ly, lz, 0, 0, 0, 1, 0.8, 1), 0.12);
+  game.colliders.insert({ x: D.x + lx, z: D.z + lz, r: 1.75, kind: 0, lodge: true, y0: D.bottom - 2, y1: D.bottom + ly + 1.1 });
   for (let k = 0; k < 40; k++) {
     const a = rnd() * 6.283, e = rnd() * 1.2;
     b.cyl(0.03, 0.04, 1.2 + rnd(), lx + Math.cos(a) * Math.cos(e) * 2.0, ly + Math.sin(e) * 1.6, lz + Math.sin(a) * Math.cos(e) * 2.0, rnd() < 0.25 ? PEEL : STICK, rnd() * 3, rnd() * 3, rnd() * 3, 4);
@@ -1169,6 +1220,10 @@ function buildBeaver(game, L) {
     b.geom(cone, PEEL, M(x, g + 0.2, z), 0.1);
   }
   b.finish();
+  // (solid as it is drawn: a bank, thick in the body and narrow at the top)
+  const ry = Math.atan2(az, ax);
+  game.colliders.insert(boxCollider(D.x - D.dx * 0.3, D.z - D.dz * 0.3, span, 0.7, ry, D.bottom - 2, D.top + 0.2));
+  game.colliders.insert(boxCollider(D.x - D.dx * 0.3, D.z - D.dz * 0.3, span, 1.1, ry, D.bottom - 2, D.bottom + drop * 0.72));
   damCrest(game, D, span - 0.5, D.top + 0.25, 0.4);
   L.note = 'Beavers. The dam is fresh mud and peeled sticks; the pond has drowned a whole stand of trees.';
 }

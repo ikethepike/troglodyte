@@ -8,7 +8,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 if (E.HIDE) await page.addInitScript((h) => { window.__HIDE = h; }, E.HIDE);
-await page.goto(`http://localhost:5199/?seed=${SEED}&season=${E.SEASON || 'autumn'}`);
+await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=${E.SEASON || 'autumn'}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 const spots = await page.evaluate(([KIND, N]) => {
   game.newGame(); game.ui.hide(); game.godMode = true; game.env.time = 0.42; game.env.setWeatherTarget?.('clear'); Object.assign(game.env.weather, game.env.target);

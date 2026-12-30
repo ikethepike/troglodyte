@@ -8,13 +8,16 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${process.env.SEED || 4242}`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.chunks.chunks.size > 12, null, { timeout: 120000 });
 await page.evaluate(() => { game.newGame(); game.ui.hide(); }); await page.waitForTimeout(4000);
-const R = await page.evaluate(() => {
+const R = await page.evaluate(async () => {
+  const { slickHow } = await import('/src/world/slick.js');
   const g = game, P = g.player, env = g.env, inp = g.input; env.holdYear = true; env.nextWeather = 1e9; g.eventT = 1e9;
-  // a wooded slope of about 1 in 2, the nearest to the start
+  // a wooded slope of about 1 in 2, the nearest to the start: as steep all the way down the run (26 m of it), under
+  // leaves thick enough to matter, and slick more than not (the wet lies in patches: world/slick.js)
+  const steady = (x, z, ux, uz) => { let slick = 0, n = 0; for (let d = 12; d > -14; d -= 2) { const px = x + ux * d, pz = z + uz * d, u = (WG.height(px, pz) - WG.height(px - ux * 4, pz - uz * 4)) / 4; if (u < 0.46 || u > 0.72 || WG.forestDensity(px, pz) < 0.7 || WG.waterAt(px, pz)) return false; slick += slickHow(px, pz); n++; } return slick / n > 0.75; };
   let S = null; const s0 = WG.site('start');
-  for (let r = 40; r < 900 && !S; r += 20) for (let a = 0; a < 6.28 && !S; a += 0.2) {
+  for (let r = 40; r < 3000 && !S; r += 20) for (let a = 0; a < 6.28 && !S; a += 0.2) {
     const x = s0.x + Math.cos(a) * r, z = s0.z + Math.sin(a) * r, h = WG.height(x, z), gx = (WG.height(x + 4, z) - WG.height(x - 4, z)) / 8, gz = (WG.height(x, z + 4) - WG.height(x, z - 4)) / 8, sl = Math.hypot(gx, gz);
-    if (sl > 0.42 && sl < 0.6 && WG.forestDensity(x, z) > 0.5 && !WG.waterAt(x, z)) S = { x, z, gx: gx / sl, gz: gz / sl, sl };
+    if (Math.max(Math.abs(x), Math.abs(z)) < g.bound - 60 && sl > 0.48 && sl < 0.58 && steady(x, z, gx / sl, gz / sl) && !WG.waterAt(x, z)) S = { x, z, gx: gx / sl, gz: gz / sl, sl };
   }
   if (!S) return { err: 'no slope' };
   const run = (name, setup, keys, heed = false) => {

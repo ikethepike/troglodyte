@@ -7,7 +7,7 @@ const E = process.env, OUT = E.OUT || '.', TAG = E.TAG || 'far';
 const { browser, page, logs } = await open(`seed=${E.SEED || 4242}&season=${E.SEASON || 'autumn'}`, { frames: true, w: +(E.W || 720), h: +(E.H || 450) });
 await page.addStyleTag({ content: '#hud, #clickToPlay, #panel, .screen { display: none !important; }' });
 const at = await page.evaluate(async ([time, rain, fog, burn]) => {
-  const { W, height } = await import('/src/world/worldgen.js'), g = game, P = g.player;
+  const W = WG.W(), { height } = WG, g = game, P = g.player;
   g.newGame(); g.ui.hide(); g.locked = true; g.settings.glance = false; g.env.time = time; g.env.holdYear = true; g.env.nextWeather = 1e9; g.eventT = 1e9; Object.assign(g.env.weather, { fog, rain, storm: 0, wind: 0.2 });
   // the high place and the way with the most far ground in plain sight
   let best = null;

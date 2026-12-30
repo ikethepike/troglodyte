@@ -550,7 +550,7 @@ export class Structure {
     // rooms: what is over them (the roof, a ceiling, a loft floor), sampled on a grid
     for (const f of g.indoors) {
       if (Math.hypot(f.x - c.x, f.z - c.z) > r + f.br) continue;
-      const lo = this.toLocal(_v.set(f.x, 0, f.z)), floorY = this.baseY(lo.x, lo.z);
+      const lo = this.toLocal(_v.set(f.x, 0, f.z)), floorY = f.floorY != null ? f.floorY - this.y : this.baseY(lo.x, lo.z);
       const cells = [];
       inRect(f, (x, z) => {
         const p = loc(x, 0, z), over = []; p.y = floorY + 1.9; // (structure space: the plan point, at head height over the floor)

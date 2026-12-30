@@ -19,7 +19,7 @@ const look = async (at) => {
   await cdp.send('HeapProfiler.collectGarbage'); const h = await cdp.send('Runtime.getHeapUsage'), g = await page.evaluate(() => __gpu()), t = (h.usedSize + h.backingStorageSize + g) / 1e6;
   if (t > LIMIT) bad++; console.log(t > LIMIT ? ' FAIL ' : '  ok  ', at.padEnd(12), `${t.toFixed(0)} MB: objects ${(h.usedSize / 1e6).toFixed(0)}, arrays ${(h.backingStorageSize / 1e6).toFixed(0)}, graphics card ${(g / 1e6).toFixed(0)}`);
 };
-await page.goto(`${E.URL || 'http://localhost:5199/'}?seed=${E.SEED || 9009}&season=summer`);
+await page.goto(`${E.URL || `http://localhost:${process.env.PORT || 5199}/`}?seed=${E.SEED || 9009}&season=summer`);
 await page.waitForFunction(() => window.game?.warmed, null, { timeout: 120000 }); await look('title');
 await page.tap('#btnFly'); await page.waitForTimeout(3000); await look('flying');
 for (let i = 0; i < 3; i++) { await page.evaluate((i) => { const L = WG.W().sites, s = L[Math.floor((i + 0.5) * L.length / 3)]; game.fly.p.set(s.x, WG.groundAt(s.x, s.z) + 60, s.z); }, i); await page.waitForTimeout(4000); }

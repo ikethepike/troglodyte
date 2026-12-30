@@ -22,6 +22,7 @@ let pads = [], overlookPads = [], fieldPads = [];
 let townPad = null;
 let quarries = [];
 let plunges = [];
+let spills = []; // the ground under the mill dams' spillways: { x, z, dx, dz, bottom, sw, foot, span }
 let mills = []; // wheel pits and tailraces: { wx, wz, dx, dz, R, bottom, race: [{x,z,lvl}], cx, cz, ext }
 let HT = null;
 let caveCuts = [];
@@ -129,6 +130,7 @@ export function initWorld(data) {
     return { lx: f.x, lz: f.z, w: f.w, land, dx, dz, x: f.x + dx * (land + R * 0.35), z: f.z + dz * (land + R * 0.35), R, Ra: R + 2.5 + drop * 0.45, D: Math.min(2.6, 0.9 + drop * 0.17), lvl: f.bottom, drop };
   });
   W.plunges = plunges;
+  spills = (W.falls || []).filter((f) => f.dam === 'mill').map((f) => { const S = spillway(f), l = Math.hypot(f.x2 - f.x, f.z2 - f.z) || 1; return { x: f.x, z: f.z, dx: (f.x2 - f.x) / l, dz: (f.z2 - f.z) / l, bottom: f.bottom, sw: S.sw, foot: S.foot, span: ((W.dams || []).find((d) => d.x === f.x && d.z === f.z)?.pw || 20) + 6 }; });
   mills = (W.dams || []).filter((d) => d.wheel && d.race).map((d) => {
     const R = Math.max(0.9, Math.min(2.3, (d.top - d.bottom - 0.6) / 2)), xs = [d.wheel.x, ...d.race.map((p) => p.x)], zs = [d.wheel.z, ...d.race.map((p) => p.z)];
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
@@ -201,7 +203,7 @@ export function initWorld(data) {
   // How each reach answers a flood: stage rise = fast·kf + slow·ks − drought·kd. Headwaters answer
   // the flash, big rivers the slow wave. Near its mouth a stream's water stands at the stage of what
   // it runs into (backwater): a lake's, or the bigger river's. Shared by the drawn water and waterAt().
-  for (const r of W.rivers) for (const p of r) { const re = p.resp ?? 0.5; p.kf = (1 - re) * 1.8; p.ks = re * 3; p.kd = (1 - re) * 0.14; }
+  for (const r of W.rivers) for (const p of r) { const re = p.resp ?? 0.5; p.kf = (1 - re) * 1.8; p.ks = re * 3; p.kd = (1 - re) * 0.14; p.hf = p.hs = 0; }
   // Water can't stand higher than the ground at the edge of its reach: past that it would
   // spread, and both the drawn sheet and waterAt() stop at the reach, so a higher stage would be a
   // ribbon or shelf of water standing in the air. In a narrow hollow the extra flow goes into speed,
@@ -233,7 +235,12 @@ export function initWorld(data) {
     for (let i = r.length - 2; i >= 0; i--) held[i] = Math.min(held[i], held[i + 1] + 0.0014 * (al[i + 1] - al[i]));
     for (let i = 0; i < r.length; i++) {
       const p = r[i], R = p.kf * 1.4 + p.ks * 1.2, m = held[i];
-      if (R > m) { const s = m / R; p.kf *= s; p.ks *= s; }
+      if (R > m) {
+        // (what is held back is not lost: near you it goes out over the land, hf and hs of it to the flash and the swell: game/freshet.js.
+        // Less of it on a rill, and where a steep bed takes it off in speed)
+        const s = m / R, o = (1 - s) * (0.45 + 0.5 * smoothstep(0.6, 7, p.w)) * (1 - 0.5 * smoothstep(0.05, 0.2, p.steep || 0)) * (p.pool ? 0 : 1);
+        p.hf = p.kf * o; p.hs = p.ks * o; p.kf *= s; p.ks *= s;
+      }
     }
   }
   W.mouths = []; // (where each stream runs into another, and how far up the backwater reaches: game/runoff.js)
@@ -241,14 +248,14 @@ export function initWorld(data) {
     const e = r[r.length - 1];
     let rk = null, rl = 0, to = null;
     const lid = lakeAt(e.x, e.z);
-    if (lid >= 0) { rk = [0, 0.8, 0]; rl = W.lakes[lid].level; }
+    if (lid >= 0) { rk = [0, 0.8, 0, 0, 0]; rl = W.lakes[lid].level; }
     else {
       let best = 1e9;
       for (const sg of segHash.get(Math.floor(e.x / SH) * 100003 + Math.floor(e.z / SH)) || []) {
         if (sg.ri === ri) continue;
         const vx = sg.bx - sg.ax, vz = sg.bz - sg.az, L2 = vx * vx + vz * vz || 1, t = clamp(((e.x - sg.ax) * vx + (e.z - sg.az) * vz) / L2, 0, 1);
         const d = Math.hypot(e.x - sg.ax - vx * t, e.z - sg.az - vz * t) - lerp(sg.wa, sg.wb, t);
-        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd]; rl = lerp(sg.la, sg.lb, t); to = [sg.ri, sg.i]; }
+        if (d < Math.max(4, best)) { if (d >= best) continue; best = d; const q = W.rivers[sg.ri][sg.i]; rk = [q.kf, q.ks, q.kd, q.hf, q.hs]; rl = lerp(sg.la, sg.lb, t); to = [sg.ri, sg.i]; }
       }
     }
     if (!rk) return;
@@ -256,7 +263,7 @@ export function initWorld(data) {
     for (let i = r.length - 1; i >= 0; i--) {
       const p = r[i], bw = 1 - smoothstep(0.2, 1.5, p.lvl - rl);
       if (bw <= 0) break;
-      p.kf = lerp(p.kf, rk[0], bw); p.ks = lerp(p.ks, rk[1], bw); p.kd = lerp(p.kd, rk[2], bw);
+      p.kf = lerp(p.kf, rk[0], bw); p.ks = lerp(p.ks, rk[1], bw); p.kd = lerp(p.kd, rk[2], bw); p.hf = lerp(p.hf, rk[3], bw); p.hs = lerp(p.hs, rk[4], bw);
       back.push([i, bw]);
     }
     if (to && back.length) W.mouths.push({ ri, to, bw: back });
@@ -338,15 +345,12 @@ function coalMines() {
   mines = []; drainHash = new Map(); W.mines = mines;
   if (!GEO.coal) return;
   const H = (x, z) => sample(x, z, null), hashf = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
-  const poor = []; // (what was the best a camp had, and is no good: a drift that drowns a few steps in)
-  const open = (c, camp) => {
-    // (the bench is cut to the seam, not to wherever the hillside happened to be)
-    const sf = GEO.seamAt(c.x, c.z, c.y); if (c.y > sf + 0.5 || c.y < sf - 0.3) c.y = sf + 0.3;
-    mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
-  };
-  for (const C of W.sites.filter((q) => q.kind === 'ghosttown')) {
+  const camps = W.sites.filter((q) => q.kind === 'ghosttown');
+  // (each camp's mines where one can be driven, near it or, failing that, farther up the hollow; a hole that comes to nothing only
+  // if there would be no mine in the country at all)
+  const dig = (C, far, sure) => {
     const cand = [];
-    for (let r = 70; r <= 420; r += 7) {
+    for (let r = far ? 427 : 70; r <= (far ? 700 : 420); r += 7) {
       const n = Math.floor((r * 6.283) / 7);
       for (let k = 0; k < n; k++) {
         const a = (k / n) * 6.283 + r * 0.13, x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r;
@@ -373,16 +377,33 @@ function coalMines() {
     }
     // (the seam where it shows; failing that, the nearest good hillside: the seam may lie under cover there)
     cand.sort((a, b) => (a.score + a.bad + (a.dc > 0.8 ? 3 : 0)) - (b.score + b.bad + (b.dc > 0.8 ? 3 : 0)));
+    const bench = (c) => { const sf = GEO.seamAt(c.x, c.z, c.y); return c.y > sf + 0.5 || c.y < sf - 0.3 ? sf + 0.3 : c.y; };
+    // Is there a mine to be had in there? From the end of the way in, some heading along the seam with rock enough over it for two
+    // crosscuts' length (the same rules it is laid out by: underground.js layMine)
+    const drives = (c) => {
+      const y = bench(c), s0 = GEO.seamAt(c.x, c.z, y + 0.5) - 0.25 + GEO.fold(c.x, c.z), ix = c.x - c.ux * 13, iz = c.z - c.uz * 13, clear = (x, z, d) => {
+        let f = s0 - GEO.fold(x, z); if (f < y - 1.4) { if (d > 11) return false; f = y - 1.4; } // (drowned; but the way in is held up off the dip)
+        for (const [a, b] of [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6]]) if (H(x + a, z + b) < f + 3.5) return false;
+        return true;
+      };
+      if (!clear(ix, iz, 0)) return false;
+      for (let k = 0; k <= 18; k++) { const a = (k & 1 ? -1 : 1) * ((k + 1) >> 1) * 0.15, ca = Math.cos(a), sa = Math.sin(a), dx = -c.ux * ca + c.uz * sa, dz = -c.uz * ca - c.ux * sa; let d = 3; while (d <= 27 && clear(ix + dx * d, iz + dz * d, d)) d += 3; if (d > 27) return true; }
+      return false;
+    };
     let n = 0;
     for (const c of cand) {
-      if (n >= 2) break;
-      if (c.bad) { if (!n) poor.push([c, C.id]); break; }
+      if (n >= 2 || (n && c.bad)) break; // (a poor place for one only where the camp has no better)
       if (mines.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < 90)) continue;
-      open(c, C.id);
+      if (sure && !drives(c)) continue;
+      // (the bench is cut to the seam, not to wherever the hillside happened to be)
+      c.y = bench(c);
+      mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp: C.id, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
       n++;
     }
-  }
-  if (!mines.length && poor.length) open(...poor[0]); // (a poor place for one only where the whole country has no better)
+    return cand.length ? n : -1; // (-1: no hillside for one near that camp, and it never had one)
+  };
+  for (const C of camps) { if (dig(C, false, true) === 0) dig(C, true, true); }
+  for (const C of camps) if (mines.length) break; else dig(C, false, false);
   // the drainage: from the portal along the bench, then down the fall of the ground to a creek
   for (const M of mines) {
     // (in a ditch along one side of the bench, then off its end)
@@ -884,6 +905,12 @@ export function sample(x, z, out) {
     if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep, d = Math.sqrt(d2), own = roadD < 7 && d > P.r ? (1 - smoothstep(2.3, 7, roadD)) * smoothstep(P.r, P.r + 3, d) : 0; // (a road coming up the bank to it keeps its own grade)
       const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k * (1 - own)); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
   }
+  // under a mill dam's spillway the bed is dug out, from wall to wall, down to where the creek takes the water up: no
+  // bank stands up through the planks it runs down
+  for (let i = 0; i < spills.length; i++) {
+    const S = spills[i], ox = x - S.x, oz = z - S.z, al = ox * S.dx + oz * S.dz, ac = Math.abs(-ox * S.dz + oz * S.dx); if (al < -4 || al > 9 || ac > S.sw + 4) continue;
+    h = Math.min(h, S.bottom - 0.35 + (Math.max(0, ac - S.sw - 1.1) + Math.max(0, al - S.foot - 1.2) + Math.max(0, -1.2 - al)) * 1.4);
+  }
   // a mill's wheel pit and its tailrace, cut into the bank: the wheel's foot turns in the water, and the race
   // carries it back to the creek (its own water is the stream terrainGen added; the ground is cut here,
   // after the mill's levelled yard, so the yard doesn't fill them in)
@@ -1321,6 +1348,13 @@ export function wetAtRest(x, z) {
   const lvl = r.lvl, reach = r.reach, dc = r.d + r.w;
   return dc < reach && height(x, z) < lvl - 0.1;
 }
+// The spillway of a mill's dam, all that is built, dug and drawn to it (landmarks.js, waterfalls.js, sample() above):
+// a notch in the crest `sw` either side, its sill `sill` under the pond, and a plank apron from there down into the
+// creek, where its own water begins (`foot` m on). at(a): how high the planks are over the tailwater, a m on from the crest.
+export function spillway(f) {
+  const hw = Math.max(0.35, f.w * 0.95), drop = f.top - f.bottom, sill = 0.14, z0 = 0.15, foot = Math.max(1.9, Math.hypot(f.x2 - f.x, f.z2 - f.z) + 0.35), y0 = drop - sill, y1 = -0.25;
+  return { hw, sw: hw + 0.12, drop, sill, z0, foot, y0, y1, at: (a) => (a <= z0 ? y0 : y0 + (y1 - y0) * Math.min(1, (a - z0) / (foot - z0))) };
+}
 export function nearestWaterDist(x, z) {
   if (lakeAt(x, z) >= 0 || quarryPond(x, z)) return 0;
   return riverQuery(x, z).d;
@@ -1329,6 +1363,8 @@ export function nearestWaterDist(x, z) {
 export function clearing(x, z) {
   for (const P of pads) { const dx = x - P.x, dz = z - P.z, rr = P.r + 3; if (dx * dx + dz * dz < rr * rr) return 2; }
   for (const M of mines) { const dx = x - M.x, dz = z - M.z, u = dx * M.ux + dz * M.uz, v = Math.abs(-dx * M.uz + dz * M.ux); if (u > -3 && u < 7 && v < 4) return 2; if (u > -3 && u < M.L + 12 && v < 4 + Math.max(0, u - 6) * 0.32 + 4) return 1; }
+  // (along a mill's dam: no rock stands through it, and no limb reaches over the walk on it)
+  for (const S of spills) { const dx = x - S.x, dz = z - S.z; if (Math.abs(dx * S.dx + dz * S.dz) < 6.5 && Math.abs(-dx * S.dz + dz * S.dx) < S.span) return 2; }
   if (footHash) {
     const a = footHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
     if (a) for (const f of a) { const dx = x - f[0], dz = z - f[1], lx = dx * f[4] + dz * f[5], lz = -dx * f[5] + dz * f[4]; if (Math.abs(lx) < f[2] && Math.abs(lz) < f[3]) return 2; }

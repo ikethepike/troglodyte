@@ -7,7 +7,7 @@ const browser = await launch();
 for (const SEED of SEEDS) {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   page.on('pageerror', (e) => console.log('PAGEERROR: ' + e.message));
-  await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);
+  await page.goto(`http://localhost:${process.env.PORT || 5199}/?seed=${SEED}&season=summer`);
   await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
   const R = await page.evaluate(() => {
     game.newGame();
