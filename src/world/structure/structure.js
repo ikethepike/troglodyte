@@ -299,6 +299,7 @@ export class Structure {
           const i = q[qi], a = ms[i], ay = a.obb.c.y;
           for (const j of a.links) {
             const b = ms[j]; if (held[j] === 1 || b.state !== STANDING || b.cond <= 0.04) continue; // (met first as hanging, it may yet stand on something)
+            if (a.kind === 'ladder' && b.kind !== 'ladder') continue; // (nor does a ladder hold up what it leans on)
             if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
             if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
             else if (!held[j] && (b.layer === 'content' || b.mass < 45 && !b.carries)) held[j] = 2; // (hangs from it: held, but holds nothing; what hangs on a wall, papers, pegs, a shelf)
@@ -313,6 +314,7 @@ export class Structure {
           if (m.state !== STANDING) continue;
           let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
           if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+          if (!down && m.kind === 'ladder' && m.upright && m.long > 6 && !m.links.some((j) => ms[j].state === STANDING && ms[j].kind !== 'ladder')) down = true; // (a tall ladder, and nothing left to steady it)
           if (down) { this.fall(m, cause); fell.push(m); any = true; }
         }
         if (!any) break;
@@ -485,6 +487,7 @@ export class Structure {
     const seen = new Set();
     g.colliders.query(c.x, c.z, r, (col) => {
       if (seen.has(col) || col.kind === 2) return; seen.add(col);
+      if (col.S) { if (col.S === this) this.cols.push({ col, ms: [col.of], v0: ms[col.of].vol, on: true, own: true }); return; } // (made with one timber, and gone with it: landmarks.js solid)
       const y0 = Math.max(col.y0 ?? -1e9, -1e8), y1 = Math.min(col.y1 ?? 1e9, 1e8);
       const hit = new Set();
       const test = (x, z) => {
@@ -565,6 +568,7 @@ export class Structure {
       if (!L.on) continue;
       const v = L.ms.reduce((s, i) => s + (standing(i) ? ms[i].vol : 0), 0) / (L.v0 || 1);
       if (v < 0.35) { this.uncol(L); L.on = false; }
+      else if (L.own) continue;
       else if (L.wall ??= L.col.box && !g.doors?.some((D) => D.collider === L.col) && Math.min(L.col.hx, L.col.hz) < 0.35 && Math.max(L.col.hx, L.col.hz) > 0.4) this.holes(L);
       else if (v < 0.75) { // (half down: what's left is rubble and a broken wall you can step over in places)
         let top = -1e9; for (const i of L.ms) if (standing(i)) top = Math.max(top, this.toWorld(_v.copy(ms[i].obb.c), _v).y + 0.3);
