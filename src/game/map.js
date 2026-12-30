@@ -151,14 +151,14 @@ export class MapSheet {
     const g = this.game, P = g.player, inp = g.input, e = this.reckoned(), ui = this.ui;
     this.watchCourse();
     if (!this.out) return;
-    if (this.spread && (P.stats.health < this.hp - 2 || P.swimming || P.slide || P.dead || g.climbswim?.climb || g.climbswim?.ladder)) { g.closeMenus(); return; } // (struck, or both hands wanted: it is down before you know)
+    if (this.spread && (P.stats.health < this.hp - 2 || P.slide || P.dead || g.climbswim?.busy)) { g.closeMenus(); return; } // (struck, or both hands wanted: it is down before you know)
     this.hp = P.stats.health;
     // walking, it comes down into your lap; folded in hand, it drops away while you run or have both hands full
     const typing = document.activeElement?.closest?.('#mapCard'), going = !typing && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((k) => inp.key(k));
     this.goT = going ? 0.5 : Math.max(0, (this.goT || 0) - dt); const low = this.spread && this.goT > 0 && !this.drag;
     if (low !== this.el.classList.contains('low')) { this.el.classList.toggle('low', low); }
     this.dip += ((low ? 1 : 0) - this.dip) * Math.min(1, dt * 7);
-    const away = this.folded && !this.spread && (!!ui.mode || P.swimming || P.dead || g.climbswim?.climb || g.hotbar?.raise > 0.4 || (inp.key('ShiftLeft') && hyp(P.vel.x, P.vel.z) > 3 && !g.fly));
+    const away = this.folded && !this.spread && (!!ui.mode || P.dead || g.climbswim?.busy || g.hotbar?.raise > 0.4 || (inp.key('ShiftLeft') && hyp(P.vel.x, P.vel.z) > 3 && !g.fly));
     if (away !== this.el.classList.contains('away')) this.el.classList.toggle('away', away);
     if (away) return;
     // keys: closer and further off

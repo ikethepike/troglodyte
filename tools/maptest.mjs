@@ -56,6 +56,9 @@ const f = await page.evaluate(() => { const g = game, M = g.ui.map, n = g.nav, P
 ok('N keeps it folded in your hand while you play', f.folded && f.mode === null); ok('what you see is inked in as you watch', f.a > 0 && f.a < 255 && f.b === 255, `${f.a} → ${f.b}`); await shot('folded');
 await page.keyboard.press('KeyM'); await wait(200); const s1 = await page.evaluate(() => game.ui.map.spread); await page.keyboard.press('Escape'); await wait(200); const s2 = await page.evaluate(() => game.ui.map.spread || !game.ui.map.folded); await page.keyboard.press('KeyN'); await wait(200);
 ok('M spreads it from there, Esc folds it again, N puts it away', s1 && !s2 && await page.evaluate(() => !game.ui.map.out && document.getElementById('mapScreen').classList.contains('hidden')));
+// ---- up a tree: open at the top, down while your hands are on the limbs
+const tree = await page.evaluate(() => { const g = game, C = g.climbswim, M = g.ui.map, was = [C.climb, g.look], out = []; C.climb = {}; for (const phase of ['top', 'down']) { g.look = { phase }; M.open(); M.update(0.01); out.push(M.spread); } [C.climb, g.look] = was; g.closeMenus(); return out; });
+ok('at the top of a tree you can read it, and climbing puts it away', tree[0] && !tree[1], tree.join(', '));
 // ---- it does not give away where you are
 const tr = await page.evaluate(() => { const g = game, P = g.player.pos; g.trail = []; for (let i = 0; i <= 20; i++) g.trail.push([Math.round(P.x) - 300 + i * 15, Math.round(P.z), 0]); g.reck = { ex: P.x + 60, ez: P.z - 40, lx: P.x, lz: P.z, since: 150, bias: 0, scale: 1 }; const T = g.ui.map.trail(), a = g.trail[0], b = T[T.length - 1]; return [T[1][0] - P.x, T[1][1] - P.z, Math.hypot(a[0] - b[0], a[1] - b[1])]; });
 ok('your trail ends where you reckon you are, and is true as far back as you were sure', Math.abs(tr[0] - 60) < 2 && Math.abs(tr[1] + 40) < 2 && tr[2] < 0.01, tr.map((v) => v.toFixed(1)).join(', '));

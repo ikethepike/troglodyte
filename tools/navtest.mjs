@@ -54,6 +54,7 @@ for (const seed of seeds) {
   ok(r.r1 > r.r0 + 50 && r.off > 5, `after 500 m by reckoning: the circle ${r.r0.toFixed(0)} → ${r.r1.toFixed(0)} m, the reckoning ${r.off.toFixed(0)} m out`);
   ok(r.r2 < 20, `back where you woke: sure again (${r.r2.toFixed(0)} m)`);
   await page.evaluate(() => { game.unlock?.(); game.ui.openMap(); });
+  await page.evaluate(() => Promise.all(document.querySelector('#mapScreen').getAnimations({ subtree: true }).map((q) => q.finished))); // (once it has unfolded)
   const box = await page.locator('#map').boundingBox();
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.4);
   ok(await page.evaluate(() => (game.marks || []).length === 1), 'a click on the map leaves a pencil mark');
