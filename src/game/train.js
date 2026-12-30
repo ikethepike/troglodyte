@@ -113,7 +113,7 @@ void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; float 
   // l: long, s: short. It comes back off the far wall of the valley a second or two after.
   blow(r, how) {
     const g = this.game; this.last = how; if (g.sleeping) return; const q = this.at(r.s, this.q1 ||= {}); q.y = q.h; const P = g.player.pos, d = Math.hypot(q.x - P.x, q.z - P.z);
-    if (d < 3200 && !g.inCave) { g.audio.steamWhistle(q, P, how); if (d < 2600) g.learn('whistle'); }
+    if (d < 6500 && !g.inCave) { g.audio.steamWhistle(q, P, how); g.learn('whistle'); } // (a steam whistle carries the length of the country, faint at the end of it: it is what you are told to listen for)
   }
   // drawn up: somewhere to climb on, on both sides of the coach
   stand(on) {

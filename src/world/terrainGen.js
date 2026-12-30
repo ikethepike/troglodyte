@@ -182,12 +182,13 @@ function weatherStrata(H, geo) {
 class Heap {
   constructor(n) { this.k = new Int32Array(n); this.v = new Float32Array(n); this.n = 0; }
   push(key, val) {
-    const { k, v } = this; let i = this.n++; val = Math.fround(val);
+    let { k, v } = this, i = this.n++; val = Math.fround(val);
+    if (i >= k.length) { this.k = new Int32Array(i * 2); this.k.set(k); this.v = new Float32Array(i * 2); this.v.set(v); ({ k, v } = this); }
     while (i > 0) { const p = (i - 1) >> 1; if (v[p] <= val) break; k[i] = k[p]; v[i] = v[p]; i = p; }
     k[i] = key; v[i] = val;
   }
   pop() {
-    const { k, v } = this, key = k[0], n = --this.n;
+    const { k, v } = this, key = k[0], n = --this.n; this.top = v[0]; // (what it was put in at)
     if (n > 0) {
       const kk = k[n], vv = v[n]; let i = 0;
       for (;;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && v[c + 1] < v[c]) c++; if (!(v[c] < vv)) break; k[i] = k[c]; v[i] = v[c]; i = c; }
@@ -1631,7 +1632,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const hAt = (x, z) => bil(H, N, x, z) + bil(fine, N * 2, x, z);
     let total = 0;
     for (const L of links) {
-      if (total > 48000) break;
+      if (total > 0.00286 * (2 * HALF) ** 2) break; // (m of trail to the square metre: 75 km of it in all)
       const path = astar(L.a.k, L.b.k, 6 * L.d / CELL);
       if (!path) continue; // (nothing goes that way: too steep, or the river between)
       // only what is new of it is a new trail: where it runs in one already trodden, it is that one
@@ -1742,7 +1743,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       }
     }
     const lakeIdAt = (q) => lakeId[q] >= 0 || (q % N > 0 && lakeId[q - 1] >= 0) || lakeId[q + 1] >= 0 || lakeId[q - N] >= 0 || lakeId[q + N] >= 0;
-    const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N);
+    const g = new Float32Array(N * N), from = new Int32Array(N * N), stamp = new Int32Array(N * N), done = new Int32Array(N * N);
     let run = 0;
     // the ground as a road finds it: levelled where people have levelled it (worldgen pads, same radii and banks)
     const UNDER = 4.8, BY = 4.4; // (m, from a road under the track up to the rails: a loaded hay wagon; and how near the middle of the track a road is on it)
@@ -1754,15 +1755,28 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     }
     let turnCost = 0;
     const heap = new Heap(N * N * 2);
+    // Water no road crosses: deep, and neither forded nor to be bridged. And the ground cut up by it: where there is no way round
+    // from one piece to another there is no use looking for one all over the country.
+    const barred = (q) => deep[q] === 2 || (deep[q] && !ford[q] && !(bridgeable[q] && !noBridge[q] && !lakeIdAt(q)));
+    const piece = new Int32Array(N * N); {
+      const st = []; let n = 0;
+      for (let y0 = 2; y0 < N - 2; y0++) for (let x0 = 2; x0 < N - 2; x0++) {
+        const k0 = y0 * N + x0; if (piece[k0] || barred(k0)) continue; piece[k0] = ++n; st.push(k0);
+        while (st.length) { const k = st.pop(), x = k % N, y = (k / N) | 0; for (const [dx, dy] of NB) { const nx = x + dx, ny = y + dy, q = ny * N + nx; if (nx < 2 || ny < 2 || nx > N - 3 || ny > N - 3 || piece[q] || barred(q)) continue; piece[q] = n; st.push(q); } }
+      }
+    }
+    const pieces = (k) => (piece[k] ? [piece[k]] : NB.map(([x, y]) => piece[k + y * N + x]).filter(Boolean)); // (an end in the water itself, a bridge's: whatever it is beside)
     const roadAstar = (s0, t0) => {
+      if (!pieces(s0).some((a) => pieces(t0).includes(a))) return null;
       run++; heap.n = 0;
       const tx = t0 % N, ty = (t0 / N) | 0;
       g[s0] = 0; stamp[s0] = run; from[s0] = -1; heap.push(s0, 0);
-      let it = 0;
-      while (heap.n && it++ < 400000) {
+      let it = 0; // (a cell is gone back to for every better way found to it, which for a long road can be without end: past a share of the country, once more each and no oftener)
+      while (heap.n) {
         const k = heap.pop();
         if (k === t0) break;
-        const x = k % N, y = (k / N) | 0;
+        const x = k % N, y = (k / N) | 0; if (heap.top > Math.fround(g[k] + Math.hypot(x - tx, y - ty) * 2.6) + 0.01) continue; // (a better way to it has been found and followed since)
+        if (++it > N * N * 0.4) { if (done[k] === run) continue; done[k] = run; }
         for (let d = 0; d < 8; d++) {
           const nx = x + NB[d][0], ny = y + NB[d][1];
           if (nx < 2 || ny < 2 || nx > N - 3 || ny > N - 3) continue;
@@ -1770,8 +1784,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
           // (a road already there is taken in preference to a new one beside it, and its grade has been made)
           const on = laid[k] >> d & 1, grade = on ? 0 : Math.abs(G0[q] - G0[k]) / (CELL * dl);
           let c = dl * ((on ? 0.7 : 1) + (grade / 0.09) ** 2 + (grade > 0.16 ? 60 : 0));
-          if (deep[q] === 2) c += 5000;
-          else if (deep[q]) c += ford[q] ? 4 : bridgeable[q] && !noBridge[q] && !lakeIdAt(q) ? 45 : 5000; // (a bridge: dear, but no detour of kilometres)
+          if (barred(q)) { if (q !== t0) continue; }
+          else if (deep[q]) c += ford[q] ? 4 : 45; // (a bridge: dear, but no detour of kilometres)
           else if (chan[q]) c += 6;
           if (railCell[q]) c += 30;
           // (doubling back on itself within a cell or two, if that is to be dear: see gentlest)
@@ -1818,7 +1832,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     for (let i = 1; i < hubs.length; i++) {
       let best = null, bd = 1e9;
       for (let j = 0; j < i; j++) { const d = Math.hypot(hubs[i].x - hubs[j].x, hubs[i].z - hubs[j].z); if (d < bd) { bd = d; best = hubs[j]; } }
-      if (best && bd < 3200) links.push([hubs[i], best]);
+      if (best) links.push([hubs[i], best]); // (however far: a town has a road to it)
     }
     const linked = [...hubs];
     for (const f of farms) {
@@ -1855,7 +1869,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (const i of c) { const a = rail[i], b = rail[i + 1], vx = b.x - a.x, vz = b.z - a.z, t = clamp(((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1), 0, 1), d = Math.hypot(x - a.x - vx * t, z - a.z - vz * t); if (!best || d < best.d) best = { d, h: a.h + (b.h - a.h) * t, x: a.x + vx * t, z: a.z + vz * t }; }
       return best;
     };
-    for (let [a, b] of links.slice(0, 16)) {
+    for (let [a, b] of links) {
       a = endOf(a); b = endOf(b);
       let path = gentlest(cellOf(a), cellOf(b));
       if (!path) {

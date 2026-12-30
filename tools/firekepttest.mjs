@@ -20,8 +20,8 @@ await page.evaluate(() => {
   dry();
   window.pos = (k) => [-H + (k % N + 0.5) * C, -H + ((k / N | 0) + 0.5) * C];
   g.env.air.at = (x, z, o = {}) => Object.assign(o, { x: 0.9, z: 0, k: 1, fx: 0, fz: 0 }); // (one steady wind, 5 m/s, or no two runs would agree)
-  // old grass with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
-  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
+  // old grass, and not a scrap of it in the leaves, with fuel all round it, the driest there is (a fire in the leaves goes the same way, at a metre a minute)
+  let best = null; for (let j = 150; j < N - 150; j += 7) for (let i = 150; i < N - 150; i += 7) { const k = j * N + i, t = F.fuel(k); if (t !== 1) continue; let n = 0; for (let a = -12; a <= 12; a += 3) for (let c = -12; c <= 12; c += 3) if (F.fuel(k + a + c * N)) n++; if (n < 70) continue; for (let a = -4; a <= 4; a++) for (let c = -4; c <= 4; c++) if (F.fuel(k + a + c * N) === 1) n++; const s = n - F.moisture(k) * 50; if (!best || s > best.s) best = { s, k }; }
   window.site = best.k; window.area = () => F.state.reduce((n, v) => n + (v === 1 || v === 2), 0);
   window.run = (secs, dt) => { for (let t = 0; t < secs - 1e-6; t += dt) F.update(dt); };
   window.real = Math.random; window.seeded = () => { let a = 7; Math.random = () => (a = (a * 16807) % 2147483647) / 2147483647; };
