@@ -29,13 +29,16 @@ export class Under {
     const lay = (k) => { this.rnd = mulberry32((seed + k * 7919) >>> 0); this.segs = []; this.main = []; this.ends = []; if (kind === 'mine') this.layMine(at); else this.layCave(at); return this.len; };
     let b = 0, bl = lay(0), k = 0; if (kind !== 'mine') { while (bl < 38 && k < 8) { const l = lay(++k); if (l > bl) { bl = l; b = k; } } if (b !== k) lay(b); }
     this.grid(); this.reach();
+    // (nor is one kept whose own way in is shut before its end: laid out again, the first that goes through)
+    if (kind !== 'mine' && !this.through) { const was = b; for (let t = 9; t < 21 && !this.through; t++) { if (lay(t) < 38) continue; this.grid(); this.reach(); } if (!this.through) { lay(was); this.grid(); this.reach(); } }
     this.update();
   }
   // which of the ends can be got to from the mouth (some are past a fall): nothing worth finding is put in the others
   reach() {
     const g = this.g, seen = new Uint8Array(g.wd.length), cell = (p) => Math.round((p.z - g.z0) / CS) * g.nx + Math.round((p.x - g.x0) / CS), q = [cell(this.at(2))]; seen[q[0]] = 1;
-    for (let h = 0; h < q.length; h++) for (const d of [1, -1, g.nx, -g.nx]) { const b = q[h] + d; if (!seen[b] && g.wd[b] > 0.5 && g.C[b] - g.F[b] > 1.25 && !(g.lv[b] > g.C[b] - 0.45)) { seen[b] = 1; q.push(b); } }
+    for (let h = 0; h < q.length; h++) for (const d of [1, -1, g.nx, -g.nx]) { const b = q[h] + d; if (!seen[b] && Math.abs(g.F[b] - g.F[q[h]]) < 0.45 && g.wd[b] > 0.5 && g.C[b] - g.F[b] > 1.25 && !(g.lv[b] > g.C[b] - 0.45)) { seen[b] = 1; q.push(b); } }
     for (const e of this.ends) e.shut = !seen[cell(e)];
+    this.through = !this.stream || !!seen[cell(this.at(this.len - 1))];
   }
   P(u, v = 0) { return [this.x + this.ux * u + this.vx * v, this.z + this.uz * u + this.vz * v]; }
   // rock enough over a passage of this size here, and nothing else dug near it

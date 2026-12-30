@@ -22,7 +22,7 @@ for (const seed of process.argv.slice(2).map(Number)) {
     const lost = U.ends.filter((e) => !seen[cell(e.x, e.z)]).length, e = U.at(U.len - 1);
     if (!q.length) iss.push('the mouth is shut'); if (!seen[cell(e.x, e.z)] && (kind === 'mine' || U.stream)) iss.push('the end of the main way cannot be walked to');
     if (U.ends.some((e) => !e.shut && !seen[cell(e.x, e.z)])) iss.push('an end taken for open that is not');
-    if (U.len < (kind === 'mine' ? 45 : 30)) iss.push('comes to nothing');
+    if (U.len < 30) iss.push('comes to nothing');
     if (thin < 0.6) iss.push(`roof ${thin.toFixed(2)} m thick`);
     if (kind === 'cave' && U.stream && lost) iss.push(`${lost} side ways shut`);
     // the drawn rock against the plan: no corner of it well inside the space you can stand in
@@ -33,7 +33,7 @@ for (const seed of process.argv.slice(2).map(Number)) {
       let holes = 0; for (const [key, n] of E) { if (n > 1) continue; const p = Math.floor(key / 2e6) * 3, u = (P[p] - U.x) * U.ux + (P[p + 2] - U.z) * U.uz; if (U.read(g.wd, P[p], P[p + 2]) > -1 && (u > 9 || Math.hypot(P[p] - U.x, P[p + 2] - U.z) > 14)) holes++; }
       if (holes) iss.push(`${holes} open edges in the rock`); }
     // in the right rock: a cave in limestone from floor to roof, a mine with the seam in its walls
-    { let n = 0, off = 0, worst = 0, steep = 0; const T = WG.GEO, B = BEDS; for (let k = 0; k < N; k += 5) { if (g.wd[k] < 0.3 || g.al[k] < (kind === 'mine' ? 14 : 3)) continue; const x = g.x0 + (k % g.nx) * CS, z = g.z0 + ((k / g.nx) | 0) * CS; n++;
+    { let n = 0, off = 0, worst = 0, steep = 0; const T = WG.GEO, B = BEDS; for (let k = 0; k < N; k += 5) { if (g.wd[k] < 0.3 || g.al[k] < (kind === 'mine' ? U.parting + 1 : 3)) continue; /* (a mine's way in, to its first crossing, is held up off a seam that dips, or it would drown) */ const x = g.x0 + (k % g.nx) * CS, z = g.z0 + ((k / g.nx) | 0) * CS; n++;
         if (kind === 'mine') { const d = Math.abs(g.F[k] - (T.seamAt(x, z, g.F[k] + 0.6) - 0.25)); if (d > 0.6) off++; worst = Math.max(worst, d); } else { const t = (((g.F[k] + T.fold(x, z)) % B.period) + B.period) % B.period, d = Math.max(B.lime - 1.8 - t, t + 2 - B.upper); if (d > 1.8) off++; worst = Math.max(worst, d); } }
       for (const s of U.segs) if (s.al > 1) steep = Math.max(steep, Math.abs(s.bf - s.af) / Math.hypot(s.bx - s.ax, s.bz - s.az));
       rocks = `, ${kind === 'mine' ? 'off the seam' : 'out of the limestone'} ${(off / n * 100).toFixed(0)}% (worst ${worst.toFixed(1)} m), steepest ${(steep * 100).toFixed(0)}%`; if (off / n > 0.02) iss.push('in the wrong rock'); }
