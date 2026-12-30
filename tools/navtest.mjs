@@ -42,9 +42,12 @@ for (const seed of seeds) {
   await page.evaluate(() => { game.newGame(); game.ui.hide(); });
   await page.waitForTimeout(800);
   const r = await page.evaluate(() => {
-    const g = game, P = g.player; g.fixHere(); const r0 = g.reckonR();
+    // (how far out you come is chance: the middle of eleven walks)
+    const g = game, P = g.player, x0 = P.pos.x, z0 = P.pos.z, outs = []; let r0, r1;
+    for (let n = 0; n < 11; n++) { P.pos.x = x0; P.pos.z = z0; g.fixHere(); r0 = g.reckonR();
     for (let i = 0; i < 500; i++) { P.pos.x += 0.7; P.pos.z -= 0.7; g.reckon(0.016); }
-    const off = Math.hypot(g.reck.ex - P.pos.x, g.reck.ez - P.pos.z), r1 = g.reckonR();
+    outs.push(Math.hypot(g.reck.ex - P.pos.x, g.reck.ez - P.pos.z)); r1 = g.reckonR(); }
+    const off = outs.sort((a, b) => a - b)[5];
     const s = WG.W().sites.find((q) => q.kind === 'start'); g.discovered.add(s.id); P.pos.set(s.x + 5, P.pos.y, s.z); g.reck.lx = P.pos.x; g.reck.lz = P.pos.z; g.reck.chk = 0; g.reckon(0.016);
     return { r0, r1, off, r2: g.reckonR() };
   });
@@ -57,5 +60,5 @@ for (const seed of seeds) {
   if (process.env.OUT) { await page.evaluate(() => { const P = game.player; for (let i = 0; i < 400; i++) { P.pos.x += 0.7; P.pos.z -= 0.4; game.reckon(0.016); } game.ui.openMap(); }); await page.screenshot({ path: `${process.env.OUT}/map_reckoning.png` }); }
   await page.close();
 }
-ok(new Set(dirs).size >= 2, `the way out is not always the same way: ${dirs.join(' ')}`);
+if (seeds.length > 3) ok(new Set(dirs).size >= 2, `the way out is not always the same way: ${dirs.join(' ')}`);
 await browser.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

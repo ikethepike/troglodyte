@@ -165,7 +165,8 @@ export class Under {
     { let bs = -1e9, best = 0; for (let k = -9; k <= 9; k++) {
       const a = k * 0.15; ca = Math.cos(a); sa = Math.sin(a); let n = 0, p = node(0, 0), pay = 0;
       for (let i = 1; i < 8; i++) { const q = node(i, 0); if (!ok(p, q)) break; n++; const g = (q.f - p.f) / DU; pay -= Math.abs(g - 0.02) * 9; p = q; }
-      const sc = n + pay - Math.abs(k) * 0.05; if (sc > bs) { bs = sc; best = a; }
+      const sc = (n ? 0 : -99) + n + pay - Math.abs(k) * 0.05; // (steep going is better than no mine)
+      if (sc > bs) { bs = sc; best = a; }
     } ca = Math.cos(best); sa = Math.sin(best); }
     // the heading
     const N = []; let last = { ...node(0, 0), u: 0 };

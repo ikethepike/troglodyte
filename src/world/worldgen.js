@@ -344,9 +344,12 @@ function coalMines() {
   mines = []; drainHash = new Map(); W.mines = mines;
   if (!GEO.coal) return;
   const H = (x, z) => sample(x, z, null), hashf = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
-  for (const C of W.sites.filter((q) => q.kind === 'ghosttown')) {
+  const camps = W.sites.filter((q) => q.kind === 'ghosttown');
+  // (each camp's mines where one can be driven, near it or, failing that, farther up the hollow; a hole that comes to nothing only
+  // if there would be no mine in the country at all)
+  const dig = (C, far, sure) => {
     const cand = [];
-    for (let r = 70; r <= 420; r += 7) {
+    for (let r = far ? 427 : 70; r <= (far ? 700 : 420); r += 7) {
       const n = Math.floor((r * 6.283) / 7);
       for (let k = 0; k < n; k++) {
         const a = (k / n) * 6.283 + r * 0.13, x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r;
@@ -373,16 +376,33 @@ function coalMines() {
     }
     // (the seam where it shows; failing that, the nearest good hillside: the seam may lie under cover there)
     cand.sort((a, b) => (a.score + a.bad + (a.dc > 0.8 ? 3 : 0)) - (b.score + b.bad + (b.dc > 0.8 ? 3 : 0)));
+    const bench = (c) => { const sf = GEO.seamAt(c.x, c.z, c.y); return c.y > sf + 0.5 || c.y < sf - 0.3 ? sf + 0.3 : c.y; };
+    // Is there a mine to be had in there? From the end of the way in, some heading along the seam with rock enough over it for two
+    // crosscuts' length (the same rules it is laid out by: underground.js layMine)
+    const drives = (c) => {
+      const y = bench(c), s0 = GEO.seamAt(c.x, c.z, y + 0.5) - 0.25 + GEO.fold(c.x, c.z), ix = c.x - c.ux * 13, iz = c.z - c.uz * 13, clear = (x, z, d) => {
+        let f = s0 - GEO.fold(x, z); if (f < y - 1.4) { if (d > 11) return false; f = y - 1.4; } // (drowned; but the way in is held up off the dip)
+        for (const [a, b] of [[0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6]]) if (H(x + a, z + b) < f + 3.5) return false;
+        return true;
+      };
+      if (!clear(ix, iz, 0)) return false;
+      for (let k = 0; k <= 18; k++) { const a = (k & 1 ? -1 : 1) * ((k + 1) >> 1) * 0.15, ca = Math.cos(a), sa = Math.sin(a), dx = -c.ux * ca + c.uz * sa, dz = -c.uz * ca - c.ux * sa; let d = 3; while (d <= 27 && clear(ix + dx * d, iz + dz * d, d)) d += 3; if (d > 27) return true; }
+      return false;
+    };
     let n = 0;
     for (const c of cand) {
       if (n >= 2 || (n && c.bad)) break; // (a poor place for one only where the camp has no better)
       if (mines.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < 90)) continue;
+      if (sure && !drives(c)) continue;
       // (the bench is cut to the seam, not to wherever the hillside happened to be)
-      const sf = GEO.seamAt(c.x, c.z, c.y); if (c.y > sf + 0.5 || c.y < sf - 0.3) c.y = sf + 0.3;
+      c.y = bench(c);
       mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp: C.id, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
       n++;
     }
-  }
+    return cand.length ? n : -1; // (-1: no hillside for one near that camp, and it never had one)
+  };
+  for (const C of camps) { if (dig(C, false, true) === 0) dig(C, true, true); }
+  for (const C of camps) if (mines.length) break; else dig(C, false, false);
   // the drainage: from the portal along the bench, then down the fall of the ground to a creek
   for (const M of mines) {
     // (in a ditch along one side of the bench, then off its end)

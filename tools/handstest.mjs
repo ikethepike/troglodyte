@@ -23,14 +23,14 @@ const A = await page.evaluate(() => {
   // somewhere open and level: the start clearing
   game.inv.add('stone', 6); game.hotbar.select('hands', true);
   P.pitch = 0.3; P.vel.set(0, 0, 0); P.thrustT = 0;
-  const crowns = F.targets; F.targets = []; // (a fruit tree's crown takes the way off a stone: this one is thrown clear)
+  // (a fruit tree's crown takes the way off a stone: this one is thrown clear)
   let calls = 0; const old = game.fauna.stoneHit; game.fauna.stoneHit = (p, v) => { calls++; return null; };
   const n0 = game.inv.count('stone');
-  game.hotbar.use();
+  game.hotbar.use(); if (F.targets) F.targets.length = 0; // (gathered at the throw)
   const s = F.shots.find((q) => q.on); if (!s) return { err: 'no shot' };
   const p0 = s.m.position.clone(), v0 = s.v.clone(); let t = 0, top = -1e9, first = null;
   while (s.on && t < 12) { F.tickShots(1 / 60); t += 1 / 60; if (!first) top = Math.max(top, s.m.position.y); if (!first && (s.bounces || !s.on)) first = { x: s.m.position.x, z: s.m.position.z, t }; }
-  game.fauna.stoneHit = old; F.targets = crowns;
+  game.fauna.stoneHit = old;
   const d = F.drops.filter((q) => q.on && q.item === 'stone').pop();
   const range = first ? Math.hypot(first.x - p0.x, first.z - p0.z) : -1;
   // the same throw in a vacuum, stepped finely against the same ground
@@ -159,7 +159,7 @@ await page.evaluate(([x, z]) => game.player.spawn(x, z, 0), C.shore || [0, 0]);
 await page.waitForTimeout(2500);
 const F1 = await bite('summer', sunset, 'clear', 'game.env.weather.wind = 0.05; game.env.target.wind = 0.05; game.player.torchLit = false;');
 check('summer dusk by a pond: mosquitoes', F1.bite > 0.3 && F1.who === 'mosquitoes', F1);
-const F2 = await bite('summer', sunset, 'clear', 'game.env.weather.wind = 0.9; game.env.target.wind = 0.9;');
+const F2 = await bite('summer', sunset, 'clear', 'const k = game.terrainWind || 1; game.env.weather.wind = 0.75 / k; game.env.target.wind = 0.75 / k;');
 check('a wind takes them off', F2.bite < 0.05, F2);
 const F3 = await bite('summer', sunset, 'rain', 'game.env.weather.wind = 0.05; game.env.target.wind = 0.05;');
 check('rain puts them down', F3.bite < 0.05, F3);
@@ -172,7 +172,7 @@ const F5 = await page.evaluate(async () => {
   const H = game.hatch; H.t1 = 0; H.update(0.01); const b0 = H.bite;
   const e0 = st.energy = 60; game.sleeping = true; for (let i = 0; i < 50; i++) { H.t1 = 9; H.update(4); } game.sleeping = false; const lost = e0 - st.energy;
   // smoke
-  const f = { x: P.pos.x + 2, z: P.pos.z, burn: 100, r: 3 }; game.fires.push(f); const smoke = H.biteLevel(); game.fires.pop();
+  const f = { x: P.pos.x + 2, y: P.pos.y, z: P.pos.z, burn: 100, r: 3 }; game.fires.push(f); const smoke = H.biteLevel(); game.fires.pop();
   return { b0, lost, smoke, flag: (H.t1 = 0, H.update(0.01), H.bite > 0.25) };
 });
 check('they cost a night its rest', F5.lost > 5, F5);
@@ -287,4 +287,4 @@ check('after a reload the rack stands where it was, with what hung on it', after
 await page.waitForTimeout(4000);
 console.log(logs.slice(0, 15).join('\n') || 'no errors');
 console.log(fails ? `${fails} FAILED` : 'all passed');
-await browser.close();
+await browser.close(); process.exit(fails ? 1 : 0);

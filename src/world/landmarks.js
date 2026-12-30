@@ -1117,13 +1117,25 @@ function buildMill(game, L) {
       const f = Math.min(1, (t + 0.5) / Lf), [x, y, z] = at(f), l = Math.min(1.05, Lf - t + 0.05);
       B(0.9, 0.08, l, x, y - 0.18, z, WOOD, pitch);
       for (const sd2 of [-1, 1]) B(0.06, 0.38, l, x + Math.cos(fy) * 0.42 * sd2, y, z - Math.sin(fy) * 0.42 * sd2, WOOD_D, pitch);
-      B(0.76, 0.05, l, x, y - 0.06, z, [0.72, 0.76, 0.78], pitch); // the water in it
       game.colliders.insert(boxCollider(x, z, 0.46, l / 2, -fy, y - 0.24, y + 0.2)); // (you walk under it where it stands high enough, never through it)
       if (Math.floor(t) % 3 === 0) { const g = groundAt(x, z); if (y - g > 0.4) for (const sd2 of [-1, 1]) B(0.14, y - g, 0.14, x + Math.cos(fy) * 0.38 * sd2, (y + g) / 2 - 0.1, z - Math.sin(fy) * 0.38 * sd2, WOOD_D), game.colliders.insert({ x: x + Math.cos(fy) * 0.38 * sd2, z: z - Math.sin(fy) * 0.38 * sd2, r: 0.09, kind: 0, y0: g - 1, y1: y }); }
     }
-    // the spill off the end onto the wheel
-    B(0.7, 0.9, 0.08, e0.x + Math.sin(fy) * 0.35, e0.y - 0.5, e0.z + Math.cos(fy) * 0.35, [0.82, 0.85, 0.86]);
     fl.finish();
+    // the water running in it, and its spill off the end onto the wheel: the same water the falls are made of (waterfalls.js),
+    // so it runs, and stops in a hard freeze, as they do
+    const mat = game.falls?.list.find((q) => q.veil)?.veil.material, pos = [], uv = [], idx = [], ux = Math.sin(fy), uz = Math.cos(fy);
+    const row = (x, y, z, hw, v) => { for (let j = 0; j <= 4; j++) { const a = (j / 2 - 1) * hw; pos.push(x + uz * a, y, z - ux * a); uv.push(j / 4, v); } };
+    const strip = (from, n) => { for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) { const a = (from + i) * 5 + j; idx.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); } };
+    for (let i = 0; i <= 8; i++) { const [x, y, z] = at(i / 8); row(x, y - 0.05, z, 0.42, 1 + (1 - i / 8) * Lf * 0.35); }
+    const out = 0.75, fall = Math.max(0.3, e0.y - (axleY + R * 0.72)); // (over the top of the wheel and into the buckets going down)
+    for (let i = 0; i <= 6; i++) { const t = i / 6; row(e0.x + ux * out * t, e0.y - 0.05 - fall * t * t, e0.z + uz * out * t, 0.42 - 0.06 * t, 1 - t); }
+    strip(0, 8); strip(9, 6);
+    if (mat) {
+      const g = new THREE.BufferGeometry(), n = pos.length / 3; g.setIndex(idx);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      for (const [k, c] of [['aKt', 3], ['aKb', 3], ['aOff', 3], ['aDev', 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(new Float32Array(n * c), c)); // (its own height, whatever the creek does)
+      const m = new THREE.Mesh(g, mat); m.name = 'flume water'; game.scene.add(m);
+    }
   }
   const toCreek = 1;
   // the wheel turns: it's its own mesh

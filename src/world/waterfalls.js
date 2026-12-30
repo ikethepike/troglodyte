@@ -40,7 +40,7 @@ void main(){
   float edge = smoothstep(0.0, 0.2, ex) * smoothstep(1.0, 0.8, ex);
   // the foot dissolves into the churn
   float foot = smoothstep(-0.02, 0.035, y + (vn(vec2(x * 9.0, uTime * 3.0)) - 0.5) * 0.05);
-  float thin = mix(0.32, 0.6, y) - uFlow * 0.15;
+  float thin = mix(0.32, 0.6, min(y, 1.0)) - uFlow * 0.15;
   // (the body of it is water from side to side, however little is coming over: only its edges and its foot fray)
   float core = smoothstep(0.02, 0.3, edge) * smoothstep(0.1, 0.5, foot);
   if (body * edge * foot < thin && core < 0.55 + (s2 - 0.5) * 0.5) discard;
