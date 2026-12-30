@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CHUNK, SEG, GRID, CELL, HALF, groundAt } from './worldgen.js';
+import { CHUNK, SEG, GRID, CELL, HALF, groundAt, cellIndex } from './worldgen.js';
+import { burnt, TIMBER, NEVER as NOBURN } from '../game/firetouch.js';
 import { CAP_CELL } from '../util/spatial.js';
 import { TOPPED, solidOf, fileTop } from './rocktops.js';
 import { MATS, G, DEPTH } from '../render/materials.js';
@@ -450,22 +451,38 @@ export class ChunkManager {
       if (q && q.state === 'ready' && !done.has(q)) { done.add(q); this.scorch(q, k); }
     }
   }
-  // green: the scar a summer on. The timber stands dead and grey, but the floor has come back brighter than it was
+  // What the fire left of all that stood on a cell: how burnt each is goes by how hard the cell burned (game/firetouch.js), so it is the same
+  // whether you watched it go or came back to it. green: the scar a summer on. The timber it killed stands dead and grey, but the
+  // floor has come back brighter than it was
   charInChunk(c, k, live, green = false) {
-    const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL;
+    const x0 = -HALF + (k % GRID) * CELL, z0 = -HALF + ((k / GRID) | 0) * CELL, sev = this.game.fire.sev[k] || 96, busy = live && this.game.burns?.items.length;
     const inCell = (x, z) => x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL;
     for (const t in c.data.inst) {
-      const it = c.data.inst[t], m = it.m;
-      const ground = !(TREES.includes(t) || ROCKS.includes(t));
+      if (ROCKS.includes(t) && !TIMBER.has(t)) continue;
+      const it = c.data.inst[t], m = it.m, tree = TREES.includes(t), under = UNDER.includes(t), wood = TIMBER.has(t);
       for (let i = 0; i < m.length / 16; i++) {
         const o = i * 16;
-        if (!inCell(m[o + 12], m[o + 14])) continue;
-        if (green) { if (TREES.includes(t)) { const g = (it.c[i * 3] + it.c[i * 3 + 1] + it.c[i * 3 + 2]) * 0.14; it.c[i * 3] = g * 1.05; it.c[i * 3 + 1] = g; it.c[i * 3 + 2] = g * 0.95; } }
-        else if (ground && t !== 'log' && t !== 'stump') m.fill(0, o, o + 16);
-        else if (!ROCKS.includes(t)) { it.c[i * 3] *= 0.16; it.c[i * 3 + 1] *= 0.14; it.c[i * 3 + 2] *= 0.13; }
+        if (m[o + 15] === 0 || !inCell(m[o + 12], m[o + 14])) continue;
+        const v = burnt(t, sev, m[o + 7]);
+        if (green) { if (tree && v > 0.5) { m[o + 15] = 2; const g = (it.c[i * 3] + it.c[i * 3 + 1] + it.c[i * 3 + 2]) * 0.4; it.c[i * 3] = g * 1.05; it.c[i * 3 + 1] = g; it.c[i * 3 + 2] = g * 0.95; } else if (tree) m[o + 15] = 1 + v * 0.6; continue; }
+        if (tree || under) { if (m[o + 15] === 1 || !busy) m[o + 15] = 1 + v; } // (one still flaming goes on to its end)
+        else if (wood) { if (m[o + 15] === 1) { m[o + 15] = 2; it.c[i * 3] *= 0.16; it.c[i * 3 + 1] *= 0.14; it.c[i * 3 + 2] *= 0.13; } }
+        else if (!NOBURN.has(t)) m.fill(0, o, o + 16);
       }
     }
     if (live) this.dirty(c);
+  }
+  // the ground black up to where the front has got, and no further (wildfire.js burntAt): called while it is burning, the chunk in question
+  blacken(c, F) {
+    const tc = c.terrain?.geometry.attributes.color, tp = c.terrain?.geometry.attributes.position; if (!tc) return;
+    if (!c.charred) c.charred = new Float32Array(tp.count); let n = 0;
+    for (let v = 0; v < tp.count; v++) {
+      if (c.charred[v] > 0.7) continue; const x = tp.getX(v), z = tp.getZ(v), s = F.state[cellIndex(x, z)]; if (s === 2) continue;
+      if (!F.burntAt(x, z)) continue;
+      const f = 0.86 + 0.12 * Math.sin(x * 1.7 + z * 0.9), k = (1 - f * 0.78) / (1 - c.charred[v] * 0.78);
+      tc.setXYZ(v, tc.getX(v) * k, tc.getY(v) * k * 0.97, tc.getZ(v) * k * 0.94); c.charred[v] = f; n++;
+    }
+    if (n) tc.needsUpdate = true;
   }
   // the scorch: darkest at the cell's heart, fading out past its edges in a ragged line (burnt cells
   // overlap, so a burn reads as one irregular scar, not a quilt of squares)
@@ -488,7 +505,7 @@ export class ChunkManager {
       }
       if (f <= c.charred[v]) continue;
       // darken only by the new part, relative to what was already darkened
-      const was = 1 - c.charred[v] * 0.72, now = 1 - f * 0.72, k = now / was;
+      const was = 1 - c.charred[v] * 0.78, now = 1 - f * 0.78, k = now / was;
       tc.setXYZ(v, tc.getX(v) * k, tc.getY(v) * k * 0.97, tc.getZ(v) * k * 0.94);
       c.charred[v] = f;
     }

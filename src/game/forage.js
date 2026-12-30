@@ -14,7 +14,9 @@ import { ITEMS } from './data.js';
 import { W, waterAt, height, riverAt, cellIndex, stainAt } from '../world/worldgen.js';
 import { DAY_SECONDS } from '../render/environment.js';
 import { MASK_LAYER } from '../render/post.js';
+import { segObb } from '../world/structure/obb.js';
 
+const _p0 = new THREE.Vector3();
 // a steady 0..1 from a pickup's id (the same plant gives the same answer every time you look at it)
 const hid = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return ((h >>> 0) % 10007) / 10007; };
 
@@ -238,22 +240,25 @@ export class Forage {
   buildRack() {
     const g = this.game, P = g.player.pos;
     let f = null, bd = 1e9;
-    for (const q of g.fires) { const d = Math.hypot(q.x - P.x, q.z - P.z); if (q.burn > 0 && d < bd) { bd = d; f = q; } }
+    for (const q of g.fires) { const d = Math.hypot(q.x - P.x, q.z - P.z); if (q.burn > 0 && d < bd && Math.abs(q.y - P.y) < 4) { bd = d; f = q; } }
     const slot = this.rackPool.find((s) => !s.used);
     if (!f || !slot) { g.inv.add('sticks', 6); g.inv.add('cordage', 1); g.toast(slot ? 'It wants a fire to stand by.' : 'You have racks enough standing. Take one down first (crouch, E).'); return; }
     // downwind of nothing in particular: on the far side of the fire from you, close enough to take the smoke
     const dx = f.x - P.x, dz = f.z - P.z, l = Math.hypot(dx, dz) || 1;
-    this.placeRack(slot, f.x + dx / l * 1.5, f.z + dz / l * 1.5, Math.atan2(dx, dz), []);
+    const yaw = Math.atan2(dx, dz), at = g.setDown(1.5, 0.35, f, yaw + Math.PI); // (on a floor: where there is room for it by the fire)
+    this.placeRack(slot, at.x, at.z, yaw, [], at.floor ? at.y : undefined);
     g.toast('A drying rack over the smoke. Hang meat or fish on it (E) and keep the fire in.');
   }
-  placeRack(slot, x, z, yaw, items) {
-    const g = this.game, y = height(x, z);
+  // (up: the height of the floor it stands on, if it is on one)
+  placeRack(slot, x, z, yaw, items, up) {
+    const g = this.game, y = up ?? height(x, z);
     slot.used = true; slot.grp.visible = true; slot.grp.position.set(x, y, z); slot.grp.rotation.y = yaw;
-    const r = { x, y, z, yaw, items, slot, o: null };
+    const r = { x, y, z, yaw, items, slot, up, o: null };
     const self = this;
     r.o = { x, y: y + 1.0, z, r: 1.3, kind: 'rack', rack: r, get label() { return self.rackLabel(r); } };
     g.interactables.insert(r.o);
     this.racks.push(r);
+    if (up != null) g.perch(r, () => !this.racks.includes(r), (y2) => { slot.grp.position.y = r.up = y2; r.o.y = y2 + 1.0; });
     this.drawRack(r);
     return r;
   }
@@ -387,7 +392,8 @@ export class Forage {
     d.m.scale.setScalar(stone ? 0.9 : item === 'pawpaw' ? 1.5 : item === 'acorns' ? 0.6 : 1);
     d.m.position.set(x, y + (stone ? 0.05 : 0.04), z); d.m.rotation.y = (x * 7 + z * 3) % 6.28; d.m.visible = true;
     d.o.x = x; d.o.y = y; d.o.z = z;
-    this.game.interactables.insert(d.o);
+    const g = this.game, born = d.born; g.interactables.insert(d.o);
+    if (g.surfaceInfo(x, z, y + 0.1).onFloor) g.perch(d.o, () => !d.on || d.born !== born, (y2) => { d.m.position.y += y2 - d.o.y; });
     return d;
   }
   takeDrop(d) {
@@ -465,6 +471,23 @@ export class Forage {
     if (how === 'sunk') return;
     this.drop('stone', 1, x, y, z);
   }
+  // something built in the way of it (world/structure): it knocks off a wall, and comes to rest on a floor
+  hitBuilt(s, a, p, v) {
+    let bt = 2, B = null, M = null;
+    this.game.structures.near(p.x, p.z, 1, (S) => {
+      if (!S.prepared) return; const la = S.toLocal(a), lb = S.toLocal(p);
+      for (const m of S.members) if (m.state === 0) { const t = segObb(m.obb, la, lb, 0.03); if (t > 0 && t < bt) { bt = t; B = S; M = m; } } // (t = 0: it began inside it)
+    });
+    if (!M) return false;
+    p.lerpVectors(a, p, bt);
+    const q = B.toLocal(p).sub(M.obb.c), n = this._n; let far = -1;
+    for (let k = 0; k < 3; k++) { const e = q.dot(M.obb.u[k]), r = Math.abs(e) / (M.obb.h[k] + 0.03); if (r > far) { far = r; n.copy(M.obb.u[k]).multiplyScalar(Math.sign(e) || 1); } }
+    n.transformDirection(B.M); const into = -v.dot(n), sp = v.length();
+    if (into > 1.2) this.snd((au) => { const o = this.at(p.x, p.z, Math.min(1, 0.3 + sp * 0.04), 0.15); au.burst(0.06, 420, 1.4, 0.6, 'bandpass', o, null, 0, 0.002); au.burst(0.09, 170, 0.8, 0.4, 'lowpass', o, au.brown, 0, 0.003); });
+    if (n.y > 0.95 && (into < 2.5 || s.bounces > 2)) { this.land(s, p.x, p.y - 0.03, p.z); return true; }
+    s.bounces++; v.addScaledVector(n, 1.3 * Math.max(0, into)).multiplyScalar(n.y > 0.5 ? 0.7 : 0.55); p.addScaledVector(n, 0.02);
+    return true;
+  }
   tickShots(dt) {
     const g = this.game;
     for (const s of this.shots) {
@@ -477,7 +500,8 @@ export class Forage {
         // gravity, and a little air
         const sp = v.length(), drag = 0.004 * sp;
         v.x -= v.x * drag * h; v.z -= v.z * drag * h; v.y -= (G_ACC + v.y * drag) * h;
-        p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+        _p0.copy(p); p.x += v.x * h; p.y += v.y * h; p.z += v.z * h;
+        if (this.hitBuilt(s, _p0, p, v)) continue;
         // anything alive in the way is the animals' own affair
         const hit = g.fauna.stoneHit?.(p, v);
         if (hit) {
@@ -562,16 +586,16 @@ export class Forage {
   toJSON() {
     return {
       gone: [...this.gone], taint: this.taint, frosted: this.frosted, greased: this.greased,
-      racks: this.racks.map((r) => ({ x: r.x, z: r.z, yaw: r.yaw, items: r.items })),
+      racks: this.racks.map((r) => ({ x: r.x, z: r.z, yaw: r.yaw, items: r.items, up: r.up })),
       traps: this.traps.map((t) => ({ x: t.x, z: t.z, setAt: t.setAt, fish: t.fish, acc: t.acc })),
-      drops: this.drops.filter((d) => d.on).map((d) => [d.item, d.n, d.o.x, d.o.z]),
+      drops: this.drops.filter((d) => d.on).map((d) => [d.item, d.n, d.o.x, d.o.z, +d.o.y.toFixed(2)]),
     };
   }
   fromJSON(d) {
     if (!d) return;
     this.gone = new Set(d.gone || []); Object.assign(this.taint, d.taint || {}); this.frosted = !!d.frosted; this.greased = d.greased || 0;
-    for (const r of d.racks || []) { const slot = this.rackPool.find((s) => !s.used); if (slot) this.placeRack(slot, r.x, r.z, r.yaw, r.items || []); }
+    for (const r of d.racks || []) { const slot = this.rackPool.find((s) => !s.used); if (slot) this.placeRack(slot, r.x, r.z, r.yaw, r.items || [], r.up); }
     for (const t of d.traps || []) { const slot = this.trapPool.find((s) => !s.used); if (slot) this.placeTrap(slot, t.x, t.z, t.setAt, t.fish || 0, t.acc || 0); }
-    for (const [item, n, x, z] of d.drops || []) if (ITEMS[item]) this.drop(item, n, x, height(x, z), z);
+    for (const [item, n, x, z, y] of d.drops || []) if (ITEMS[item]) this.drop(item, n, x, y ?? height(x, z), z);
   }
 }

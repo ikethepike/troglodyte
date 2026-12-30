@@ -240,19 +240,21 @@ export class Work {
   // a pile: six sticks stacked off the ground. Under a lean-to, a roof or a rock house it stays dry, and
   // dries; in the open it takes the weather like any other wood
   stack() {
-    const g = this.game, P = g.player, x = P.pos.x - Math.sin(P.yaw) * 1.3, z = P.pos.z - Math.cos(P.yaw) * 1.3;
-    const near = this.piles.find((p) => hyp(p.x, p.z, P.pos.x, P.pos.z) < 3);
+    const g = this.game, P = g.player, at = g.setDown(1.3, 0.4), { x, z } = at;
+    const near = this.piles.find((p) => hyp(p.x, p.z, P.pos.x, P.pos.z) < 3 && Math.abs(p.y - at.y) < 2);
     if (near) { near.wet = (near.wet * near.n + this.wet * 6) / (near.n + 6); near.n += 6; g.toast(`Six more on the pile (${near.n}).`); return; }
     if (this.piles.length >= MAXPILE) { g.inv.add('sticks', 6); g.toast('You have woodpiles enough to keep track of.'); return; }
-    this.placePile(x, z, 6, this.wet);
+    this.placePile(x, z, 6, this.wet, at.floor ? at.y : undefined);
     g.toast(this.covered(x, z) ? 'Stacked under cover. It will keep dry here, and dry out.' : 'Stacked, but in the open: it will take whatever weather comes. Under a lean-to it would keep.');
     g.learn('wetwood');
   }
-  placePile(x, z, n, wet) {
-    const g = this.game, y = height(x, z), m = this.pilePool.find((q) => !q.visible); if (!m) return;
+  // (up: the height of the floor it is on, if it is on one)
+  placePile(x, z, n, wet, up) {
+    const g = this.game, y = up ?? height(x, z), m = this.pilePool.find((q) => !q.visible); if (!m) return;
     m.position.set(x, y, z); m.rotation.y = (x * 7.3 + z) % 6.28; m.visible = true;
     const p = { x, z, y, n, wet, mesh: m }; p.io = { x, y: y + 0.25, z, r: 1.2, kind: 'woodpile', pile: p };
     g.interactables.insert(p.io); this.piles.push(p);
+    if (up != null) { p.up = up; g.perch(p, () => !this.piles.includes(p), (y2) => { m.position.y = p.up = y2; p.io.y = y2 + 0.25; }); }
   }
   takePile(p) {
     const g = this.game, n = Math.min(3, p.n), have = g.inv.count('sticks');
@@ -440,7 +442,7 @@ export class Work {
     const g = this.game, now = g.absTime(), days = el / DAY_SECONDS, K = g.eco?.pack;
     for (const s of g.snares) {
       if (s.sign == null) {
-        s.sign = this.sign(s.x, s.z);
+        s.sign = s.y != null ? 0 : this.sign(s.x, s.z); // (no rabbit runs over a floor)
         if (!g.sleeping) g.later(3, () => g.toast(s.sign > 0.85 ? 'Good sign here: a run through the brush, droppings, a nipped twig.' : s.sign > 0.5 ? 'Some sign. It may do.' : 'No sign here to speak of. A snare catches where the rabbits already go: brushy edges, near water.'));
         g.learn('snaresign');
       }
@@ -530,7 +532,7 @@ export class Work {
     const f = (v) => +v.toFixed(2);
     return {
       trees: this.trees.map((t) => [f(t.honey), t.robbed, t.dead ? 1 : 0]), stumps: this.stumps.filter((s) => s.cut).map((s) => s.id), lines: this.lines,
-      taps: this.taps.map((T) => [f(T.x), f(T.z), f(T.nx), f(T.nz), f(T.sap), f(T.off)]), piles: this.piles.map((p) => [f(p.x), f(p.z), p.n, f(p.wet)]),
+      taps: this.taps.map((T) => [f(T.x), f(T.z), f(T.nx), f(T.nz), f(T.sap), f(T.off)]), piles: this.piles.map((p) => [f(p.x), f(p.z), p.n, f(p.wet), ...(p.up != null ? [f(p.up)] : [])]),
       damp: f(this.damp), wet: f(this.wet), charge: f(this.charge), sang: this.sang.filter((S) => S.dead || S.dug != null).map((S) => [S.id, S.dead ? -1 : S.dug]),
     };
   }
@@ -545,7 +547,7 @@ export class Work {
     for (const T of [...this.taps]) { this.game.interactables.remove(T.io); T.mesh.visible = false; } this.taps = [];
     for (const p of [...this.piles]) { this.game.interactables.remove(p.io); p.mesh.visible = false; } this.piles = [];
     for (const a of d.taps || []) this.placeTap(a[0], a[1], a[2], a[3], a[4], a[5]);
-    for (const a of d.piles || []) this.placePile(a[0], a[1], a[2], a[3]);
+    for (const a of d.piles || []) this.placePile(a[0], a[1], a[2], a[3], a[4]);
     for (const S of this.sang) { S.dead = false; S.dug = null; }
     for (const [id, v] of d.sang || []) { const S = this.sang[id]; if (S) { if (v < 0) S.dead = true; else S.dug = v; } }
     this.sangTick(true);

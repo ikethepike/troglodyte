@@ -37,7 +37,7 @@ export class Firefight {
       const up = y - sy; // (hot, it goes up the slope: below a fire the air is clear)
       sum += q * (still + (plume - still) * blow) * (up < 1 ? Math.exp((up - 1) / 14) : up > 40 ? Math.exp((40 - up) / 40) : 1);
     };
-    for (const b of g.fire.burning.values()) from(b.x, b.z, b.y, 0.45 * Math.min(2, b.load));
+    for (const b of g.fire.burning.values()) from(b.x, b.z, b.y, 0.45 * Math.min(2, b.load) * (b.idle > 8 ? 0.4 : 1));
     for (const [S, B] of g.houseFire.burning) from(S.center.x, S.center.z, S.center.y - 2, Math.min(2, (B.set.size + B.down.size) * 0.05));
     return 1 - Math.exp(-sum);
   }
@@ -91,9 +91,11 @@ export class Firefight {
     }
     if (g.env.indoor || g.inUnder || g.inCave) return null;
     const spot = g.tools.spots.find((q) => Math.hypot(q.x - ex, q.z - ez) < 1.8); if (spot) return { spot };
-    for (let s = 0; s <= end; s += 0.8) { const k = cellIndex(o.x + f.x * s, o.z + f.z * s), b = F.burning.get(k); if (b) return { k, b }; }
-    const k = cellIndex(ex, ez), b = F.burning.get(k); return b ? { k, b } : null;
+    for (let s = 0; s <= end; s += 0.8) { const k = cellIndex(o.x + f.x * s, o.z + f.z * s), b = F.burning.get(k); if (b && this.at(k, b, ex, ez)) return { k, b }; }
+    const k = cellIndex(ex, ez), b = F.burning.get(k); return b && this.at(k, b, ex, ez) ? { k, b } : null;
   }
+  // is any of that cell's fire within a stroke of the point? (its flames are along its edges once it has got going)
+  at(k, b, x, z) { if (!b.pr || Math.hypot(b.x - x, b.z - z) < 3.6) return true; return this.game.fire.line.some((L) => { const dx = L.x1 - L.x0, dz = L.z1 - L.z0, t = clamp(((x - L.x0) * dx + (z - L.z0) * dz) / (dx * dx + dz * dz + 1e-3), 0, 1); return Math.hypot(L.x0 + dx * t - x, L.z0 + dz * t - z) < 2; }); }
   // the prompt, with nothing in your hands
   hint() {
     const g = this.game, t = this.target; if (!t) return '';
@@ -117,7 +119,7 @@ export class Firefight {
     if (t.spot) { t.spot.beat = (t.spot.beat || 0) + (bough ? 1 : 0.5); if (t.spot.beat >= 1) { t.spot.out = true; g.audio?.hiss?.(); g.toast('You put it out before it could run.'); } return true; }
     const b = t.b;
     if (b.flame > (bough ? BEAT.bough : BEAT.boot)) { g.learn?.('beatfire'); g.toast('It throws you back. Work where it burns low, along its sides and its tail, or get ahead of it and rake a break.'); return true; }
-    b.out = (b.out || 0) + (bough ? 1 : 0.5) / (2 + 2.5 * b.load * Math.max(0.6, b.flame));
+    b.out = (b.out || 0) + (bough ? 1 : 0.5) / (2 + 2.5 * b.load * Math.max(0.6, b.flame)) / (1 + 2.5 * (b.pr ? b.pr.reduce((n, v) => n + v, 0) / 8 : 0)); // (the further it has spread the longer the edge of it to beat out)
     if (b.out >= 1) { g.fire.quell(t.k); this.done(); }
     return true;
   }

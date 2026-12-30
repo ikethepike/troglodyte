@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VolSmoke } from './volsmoke.js';
+const UP = new THREE.Vector3(0, 1, 0);
 import { G } from './materials.js';
 
 // The look: scratchboard / woodcut ink. Burnt-orange light, plum-umber shadow, cross-hatching laid on
@@ -486,6 +487,9 @@ void main(){
     c = mix(c, vec3(lv * 0.96, lv * 0.97, lv * 1.04) * 1.12 + 0.025, aer * 0.5);
   }
 
+  // smoke is grey, whatever the paper is
+  if (smA > 0.01) { float sv = dot(c, LW); c = mix(c, vec3(sv * 1.0, sv * 0.985, sv * 0.99), smA * 0.7); }
+
   if (uWashK.z > 0.5) {
     c *= mix(vec3(1.0), vec3(1.16, 1.02, 0.78), clamp(wash.x * 0.8 + wash.y * 0.35, 0.0, 1.0));
   }
@@ -504,6 +508,15 @@ void main(){
     float fireLit = smoothstep(3.3, 6.0, col.r / max(col.b, 1e-5)) * smoothstep(0.002, 0.02, dot(col, LW));
     float v2 = dot(c, LW);
     c = mix(c, (v2 * 1.45 + 0.006) * vec3(0.66, 0.86, 1.32), uMoonK * (1.0 - fireLit) * (1.0 - smoothstep(0.5, 0.75, t))); // (a spark of its own - a firefly, a far lamp - keeps its colour)
+  }
+
+  // Fire is its own light, not a thing the light falls on: the pen draws no line round it, and it is laid on in flat colour by how
+  // hot it is, deep red to orange to a pale yellow, at the same strength by day and by night (flames.js writes the heat into the
+  // scene's alpha, over the 1 of anything solid)
+  float fire = clamp(texture2D(tColor, uv).a - 1.0, 0.0, 1.0) * (1.0 - smA * 0.85);
+  if (fire > 0.01) {
+    vec3 fc3 = mix(vec3(0.5, 0.07, 0.015), vec3(0.93, 0.3, 0.035), smoothstep(0.06, 0.4, fire)); fc3 = mix(fc3, vec3(1.0, 0.64, 0.16), smoothstep(0.38, 0.72, fire)); fc3 = mix(fc3, vec3(1.0, 0.9, 0.55), smoothstep(0.7, 1.0, fire));
+    c = mix(c, fc3, smoothstep(0.03, 0.2, fire));
   }
 
   // scratchboard specks in the void, and paper grain
@@ -697,6 +710,7 @@ export class InkPost {
     r.render(scene, camera);
     this.stats = { calls: r.info.render.calls, tris: r.info.render.triangles };
     if (T && this.timeSmoke && !this.query && this.smoke.active) { this.query = gl.createQuery(); gl.beginQuery(T.TIME_ELAPSED_EXT, this.query); began = true; }
+    this.smoke.eye = camera; this.smoke.setPlumes(U.uCamWorld.value.elements, G.uWind.value, this.plumeLight || { amb: 0.5, sun: 0.5, dir: UP });
     this.smoke.render(r, this.cam, U.uTime.value);
     if (began && this.timeSmoke) { gl.endQuery(T.TIME_ELAPSED_EXT); began = false; }
     U.tSmoke.value = this.smoke.texture;

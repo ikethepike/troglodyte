@@ -56,7 +56,7 @@ function weatherParts(parts, A, keep) {
     // (a post, a leg, a stud: upright and slender. It holds the rest up; it stays)
     const upright = sz.y >= maxD - 1e-3 && [sz.x, sz.z].every((v) => v < 0.45);
     // gone: a board, a plank, a shingle course, a rail (never anything holding the rest up)
-    if (thin && !upright && (wood || paint) && rnd() < Math.pow(d, 1.6) * 0.38) {
+    if (thin && !upright && !g.userData.sound && (wood || paint) && rnd() < Math.pow(d, 1.6) * 0.38) {
       // (a board of a wall: where it's gone you see into the dark behind, the courses above still nailed up)
       const wall = sz.y > 0.18 && (sz.x < 0.13 || sz.z < 0.13);
       if (wall) { const cc = g.attributes.color; for (let k = 0; k < cc.count; k++) cc.setXYZ(k, cc.getX(k) * 0.22, cc.getY(k) * 0.2, cc.getZ(k) * 0.18); out.push(g); return; }
@@ -209,11 +209,31 @@ export class Build {
     this.game.colliders.insert(c);
     return c;
   }
-  collideCircle(lx, lz, r) {
+  collideCircle(lx, lz, r, y0, y1) {
     const [wx, wz] = this.w(lx, lz);
     const c = { x: wx, z: wz, r, kind: 0 };
+    if (y0 !== undefined) { c.y0 = y0; c.y1 = y1; }
     this.game.colliders.insert(c);
     return c;
+  }
+  // The last part made is solid just where it is drawn, and for as long as it stands: its colliders are its own (S.derive),
+  // and the years never take it. `cols`: given, else its own box (a part standing square)
+  solid(cols = null) {
+    const g = this.parts[this.parts.length - 1];
+    if (!cols) { g.computeBoundingBox(); const B = g.boundingBox; cols = [this.collideBox((B.min.x + B.max.x) / 2, (B.min.z + B.max.z) / 2, (B.max.x - B.min.x) / 2, (B.max.z - B.min.z) / 2, 0, this.y + B.min.y, this.y + B.max.y)]; }
+    g.userData.sound = true; g.userData.cols = cols; return g;
+  }
+  // a timber w square from a to e (local), leaning as it may: solid all along, in short lengths each at its own height
+  timber(a, e, w, col) {
+    const A = new THREE.Vector3(...a), d = new THREE.Vector3(...e).sub(A), L = d.length(), g = new THREE.BoxGeometry(w, w, L), run = Math.hypot(d.x, d.z);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize())); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2);
+    this.geom(g, col, null, 0.12);
+    const n = Math.max(1, Math.ceil(Math.abs(d.y) / 0.6)), up = run < Math.abs(d.y) * 0.2, cols = [];
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, x = A.x + d.x * t, z = A.z + d.z * t, y = this.y + A.y + d.y * t, h = Math.abs(d.y) / n / 2 + (up ? 0 : w / 2);
+      cols.push(up ? this.collideCircle(x, z, w / 2, y - h, y + h) : this.collideBox(x, z, run / n / 2, w / 2, Math.atan2(-d.z, d.x), y - h, y + h));
+    }
+    return this.solid(cols);
   }
   floor(lx, lz, hx, hz, y) {
     const [wx, wz] = this.w(lx, lz);
@@ -282,7 +302,11 @@ export class Build {
     }
     const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
     const exact = !tilt && this.parts.some((g) => g.userData.meta); // (the old builders' weathering and a lean move the parts: their boxes are fitted)
-    for (const g of this.parts) { const m = g.userData.meta; S.add(g, { ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined }); }
+    for (const g of this.parts) {
+      const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
+      if (g.userData.sound) g.userData.member = M;
+      for (const c of g.userData.cols || []) { c.S = S; c.of = M.i; }
+    }
     // (built with the kit: its years are lived through after everything is built, world/structure/age.js)
     if (this.parts.some((g) => g.userData.meta)) { S.age = this.age; S.burned = this.burned; }
     S.years = this.age?.decay ?? null; if (this.green != null) S.green = this.green; // (what has grown over it: world/overgrowth.js)
@@ -360,48 +384,58 @@ function logCabin(b, opt = {}) {
 
 // --------------------------------------------------------------- granny
 
+// A fire tower. All of it is there to walk into, stand on, throw a stone at and bring down: each timber carries its own
+// collider and loses it when it falls (Build.solid), and what you do up there (the ladder, the footlocker, the map) goes with
+// the timbers that hold it.
 function buildLookout(game, L) {
   const b = new Build(game, L.x, L.h, L.z, L.yaw);
-  const T = 14;
-  const legs = [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]];
+  const T = 14, F = T + 0.1; // (the top of the legs' frame, and of the boards on it)
+  const box = (w, h, d, x, y, z, col) => { b.box(w, h, d, x, y, z, col); return b.solid(); };
   // four legs drawing in toward the cab, girts round them, and a brace across every bay of every face, leaning the
   // other way in each bay up
-  const at = (y) => lerp(1.72, 1.3, y / T), up = (x, z, y) => [Math.sign(x) * at(y), y, Math.sign(z) * at(y)];
-  const strut = (a, e, w, col) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...e).sub(A), g = new THREE.BoxGeometry(w, w, d.length()); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.clone().normalize())); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2); b.geom(g, col, null, 0.12); };
-  for (const [x, z] of legs) {
-    const [wx, wz] = b.w(Math.sign(x) * at(0), Math.sign(z) * at(0));
-    strut(up(x, z, Math.min(0, groundAt(wx, wz) - b.y) - 0.3), up(x, z, T - 0.05), 0.25, WOOD_D);
-    b.collideCircle(Math.sign(x) * at(0.8), Math.sign(z) * at(0.8), 0.25);
+  const at = (y) => lerp(1.72, 1.3, y / T), up = (x, z, y) => [x * at(y), y, z * at(y)], C4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (const [x, z] of C4) {
+    const [wx, wz] = b.w(x * at(0), z * at(0));
+    b.timber(up(x, z, Math.min(0, groundAt(wx, wz) - b.y) - 0.3), up(x, z, T - 0.18), 0.25, WOOD_D);
   }
   const lv = [1.2, 4.4, 7.6, 10.8, T - 0.25];
-  for (const [p, q] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) lv.forEach((y, k) => {
-    if (k < 4) strut(up(...p, y), up(...q, y), 0.15, WOOD);
-    if (k) { const [a, e] = k % 2 ? [p, q] : [q, p]; strut(up(...a, lv[k - 1] + 0.1), up(...e, y - 0.1), 0.11, WOOD_L); }
-  });
-  // ladder
-  for (let i = 0; i < 30; i++) b.box(0.7, 0.06, 0.06, 0, 0.4 + i * 0.46, 1.85, WOOD_L);
-  b.box(0.08, T, 0.08, -0.35, T / 2, 1.85, WOOD).box(0.08, T, 0.08, 0.35, T / 2, 1.85, WOOD);
-  // cab
-  b.box(4.0, 0.2, 4.0, 0, T, 0, WOOD);
-  for (const [x, z] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) b.box(0.15, 2.5, 0.15, x, T + 1.25, z, WOOD_D);
-  b.box(4.0, 0.9, 0.08, 0, T + 0.55, -1.95, WOOD_L).box(0.08, 0.9, 4.0, -1.95, T + 0.55, 0, WOOD_L).box(0.08, 0.9, 4.0, 1.95, T + 0.55, 0, WOOD_L);
-  b.box(1.4, 0.9, 0.08, -1.3, T + 0.55, 1.95, WOOD_L).box(1.4, 0.9, 0.08, 1.3, T + 0.55, 1.95, WOOD_L);
+  C4.forEach((p, i) => { const q = C4[(i + 1) % 4]; lv.forEach((y, k) => {
+    if (k < 4) b.timber(up(...p, y), up(...q, y), 0.15, WOOD);
+    if (k) { const [a, e] = k % 2 ? [p, q] : [q, p]; b.timber(up(...a, lv[k - 1] + 0.1), up(...e, y - 0.1), 0.11, WOOD_L); }
+  }); });
+  // the cab: two bearers over the legs, the floor laid across them, the posts and the walls breast high, the roof
+  for (const x of [-1.3, 1.3]) box(0.2, 0.2, 4.0, x, T - 0.1, 0, WOOD_D);
+  for (let i = 0; i < 8; i++) box(4.0, 0.1, 0.49, 0, T + 0.05, -1.75 + i * 0.5, i % 2 ? WOOD : WOOD.map((v) => v * 0.9));
+  const cab = b.parts.slice(-8);
+  for (const [x, z] of C4) box(0.15, 2.45, 0.15, x * 1.9, F + 1.2, z * 1.9, WOOD_D);
+  box(3.7, 0.9, 0.08, 0, F + 0.45, -1.94, WOOD_L); box(0.08, 0.9, 3.7, -1.94, F + 0.45, 0, WOOD_L); box(0.08, 0.9, 3.7, 1.94, F + 0.45, 0, WOOD_L);
+  box(1.25, 0.9, 0.08, -1.23, F + 0.45, 1.94, WOOD_L); box(1.25, 0.9, 0.08, 1.23, F + 0.45, 1.94, WOOD_L);
   b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0));
-  // fire-finder table + lamp
-  b.box(0.8, 0.9, 0.8, 0, T + 0.55, 0, WOOD).cyl(0.25, 0.3, 0.3, 0, T + 1.15, 0, [0.7, 0.62, 0.45]);
+  // the fire-finder on its stand, and the ranger's footlocker
+  const stand = box(0.8, 0.9, 0.8, 0, F + 0.45, 0, WOOD); b.cyl(0.25, 0.3, 0.3, 0, F + 1.05, 0, [0.7, 0.62, 0.45]);
+  const locker = box(0.8, 0.42, 0.42, 1.4, F + 0.21, -1.62, WOOD_D); b.box(0.84, 0.06, 0.46, 1.4, F + 0.44, -1.62, WOOD);
+  // the ladder: up the outside of the front face, on stand-offs from the girts, its rails run on past the floor to hold by
+  // as you step off
+  const LZ = 2.14, HW = 0.35, SP = 0.3, RAIL = F + 1.05, [gx, gz] = b.w(0, LZ), g0 = groundAt(gx, gz) - b.y, rungs = [];
+  const rails = [-HW, HW].map((x) => box(0.08, RAIL - g0 + 0.3, 0.08, x, (RAIL + g0 - 0.3) / 2, LZ, WOOD));
+  for (const x of [-HW, HW]) { for (const y of lv.slice(0, 4)) box(0.07, 0.07, LZ - at(y), x, y, (LZ + at(y)) / 2, WOOD_D); box(0.07, 0.07, 0.3, x, T - 0.04, LZ - 0.12, WOOD_D); }
+  for (let y = F; y > g0 + 0.2; y -= SP) rungs.unshift({ y: b.y + y, g: box(2 * HW, 0.05, 0.05, 0, y, LZ, WOOD_L) });
+  for (const g of [...rails, ...rungs.map((r) => r.g)]) g.userData.kind = 'ladder';
   b.finish();
-  b.interact(0, 1.2, 2.3, 'climb', { up: true, label: 'Climb the ladder', top: b.worldPos(0, T + 0.12, 0.8), bottom: b.worldPos(0, 0, 3.0) });
-  b.interact(0, T + 1.2, 1.4, 'climb', { up: false, label: 'Climb down', top: b.worldPos(0, T + 0.12, 0.8), bottom: b.worldPos(0, 0, 3.0) });
-  b.interact(0, T + 1.3, 0.1, 'survey', { label: 'Study the fire-finder map', r: 1.4 });
-  b.interact(1.5, T + 0.6, -1.5, 'loot', { id: L.id + '-box', loot: L.loot, label: 'Open the ranger\'s footlocker' });
-  // cab floor + rails
-  const f = b.floor(0, 0, 2.0, 2.0, T + 0.1);
-  f.high = true;
-  b.collideBox(0, -1.95, 2, 0.1, 0, b.y + T - 0.5, b.y + T + 2);
-  b.collideBox(-1.95, 0, 0.1, 2, 0, b.y + T - 0.5, b.y + T + 2);
-  b.collideBox(1.95, 0, 0.1, 2, 0, b.y + T - 0.5, b.y + T + 2);
-  b.collideBox(-1.3, 1.95, 0.7, 0.1, 0, b.y + T - 0.5, b.y + T + 2);
-  b.collideBox(1.3, 1.95, 0.7, 0.1, 0, b.y + T - 0.5, b.y + T + 2);
+  const f = b.floor(0, 0, 2.0, 2.0, F); f.high = true;
+  const o = b.worldPos(0, 0, 0), stands = (g) => { const m = g.userData.member; return () => m.standing; };
+  const railUp = rails.map(stands), deckUp = stands(cab[7]), R = rungs.map((r) => ({ y: r.y, up: stands(r.g) }));
+  // (what game/climbswim.js climbs: out, the way you hang off it; side, to your right as you face it)
+  const ladder = {
+    x: gx, z: gz, out: b.worldPos(0, 0, 1).sub(o), side: b.worldPos(1, 0, 0).sub(o), hw: HW, sp: SP, rungs: R, y0: b.y + g0, y1: b.y + F, rail: b.y + RAIL,
+    top: b.worldPos(0, F, 1.2), foot: b.worldPos(0, g0, LZ + 0.85),
+    // whole enough to climb: both rails, the board you step onto, and no more than a rung or two out
+    sound: () => railUp.every((q) => q()) && deckUp() && R.filter((q) => !q.up()).length < 3,
+  };
+  b.interact(0, g0 + 1.3, LZ, 'climb', { ladder, up: true, label: 'Climb the ladder', on: () => ladder.sound() && game.climbswim.atLadder(ladder, true) });
+  b.interact(0, F + 0.7, LZ - 0.1, 'climb', { ladder, up: false, label: 'Climb down', on: () => ladder.sound() && game.climbswim.atLadder(ladder, false) });
+  b.interact(0, F + 1.2, 0, 'survey', { label: 'Study the fire-finder map', r: 1.4, on: stands(stand) });
+  b.interact(1.4, F + 0.5, -1.6, 'loot', { id: L.id + '-box', loot: L.loot, label: 'Open the ranger\'s footlocker', on: stands(locker) });
 }
 
 
