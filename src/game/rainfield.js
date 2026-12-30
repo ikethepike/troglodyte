@@ -25,15 +25,19 @@ export class RainField {
     }
     this.cells = this.cells.filter((c) => c.t < c.life);
     if (patchy > 0.2 && storm > 0.1 && (this.next -= dt) <= 0 && this.cells.length < 5 * MORE) {
-      this.next = (25 + R() * 45) / MORE;
-      const v = 2 + R() * 2.5, life = 160 + R() * 140, r = 340 + R() * 280, H = this.half;
-      // (as many come over where you are, some time in their life, on a map of any size: the rest are weather you watch)
-      let x = (R() * 2 - 1) * H * 0.95, z = (R() * 2 - 1) * H * 0.95;
-      for (let q = 0; q < 3 && this.lift; q++) { const a = (R() * 2 - 1) * H * 0.95, b = (R() * 2 - 1) * H * 0.95; if (this.liftAt(a, b) > this.liftAt(x, z)) { x = a; z = b; } } // (they go up where the ground sends the air up)
-      if (R() < 0.55 / MORE) { const back = v * life * (0.3 + R() * 0.3), side = (R() - 0.5) * r * 1.4; x = px - wx * back - wz * side; z = pz - wz * back + wx * side; }
-      this.cells.push({ x, z, vx: wx * v + (R() - 0.5), vz: wz * v + (R() - 0.5), r, k0: 0.8 + R() * 0.5, k: 0, t: 0, life });
+      this.next = 25 + R() * 45;
+      for (let more = MORE; more > 0 && R() < more; more--) this.rise(R, wx, wz, px, pz, more === MORE ? 0.55 : 0);
     }
     if ((this.t -= dt) <= 0) { this.t = 1; this.fill(); }
+  }
+  // one more of them goes up; near: how likely it is to come over you
+  rise(R, wx, wz, px, pz, near) {
+    const v = 2 + R() * 2.5, life = 160 + R() * 140, r = 340 + R() * 280, H = this.half;
+    // (better than half of the first come over where you are, some time in their life: the rest are weather you watch)
+    let x = (R() * 2 - 1) * H * 0.95, z = (R() * 2 - 1) * H * 0.95;
+    for (let q = 0; q < 3 && this.lift; q++) { const a = (R() * 2 - 1) * H * 0.95, b = (R() * 2 - 1) * H * 0.95; if (this.liftAt(a, b) > this.liftAt(x, z)) { x = a; z = b; } } // (they go up where the ground sends the air up)
+    if (R() < near) { const back = v * life * (0.3 + R() * 0.3), side = (R() - 0.5) * r * 1.4; x = px - wx * back - wz * side; z = pz - wz * back + wx * side; }
+    this.cells.push({ x, z, vx: wx * v + (R() - 0.5), vz: wz * v + (R() - 0.5), r, k0: 0.8 + R() * 0.5, k: 0, t: 0, life });
   }
   // what the cells make of a place: 0..PEAK
   cover(x, z) { let s = 0; for (const c of this.cells) { const dx = x - c.x, dz = z - c.z; s += c.k * Math.exp(-(dx * dx + dz * dz) / (c.r * c.r)); } return Math.min(PEAK, s); }

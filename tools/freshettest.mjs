@@ -80,7 +80,7 @@ if (on('after')) {
 if (on('storm')) {
   // (nothing forced: the weather's own fronts, a day's rain and then the squall line, over six creeks, and the watch kept on them as you play)
   const a = await page.evaluate(() => {
-    const g = game, P = g.player, c = []; g.godMode = true; for (const r of WW.rivers) for (let i = 70; i < r.length - 40; i += 9) { const p = r[i]; if (p.w > 1.2 && p.w < 4 && !p.pool && Math.max(Math.abs(p.x), Math.abs(p.z)) < 1400) c.push(p); }
+    const g = game, P = g.player, c = []; g.godMode = true; for (const r of WW.rivers) for (let i = 70; i < r.length - 40; i += 9) { const p = r[i]; if (p.w > 1.2 && p.w < 4 && p.area < 110 && /* (a creek that answers a squall: a river takes longer than one lasts) */ !p.pool && Math.max(Math.abs(p.x), Math.abs(p.z)) < 1400) c.push(p); }
     const go = (p, dur, secs, strength) => { P.pos.set(p.x, p.lvl + 1, p.z); flood(0, 0); g.freshet.fronts = []; g.freshet.sent.clear(); g.env.rainAccum = 0.3; g.dir = null; g.env.nextWeather = 0; g.env.syn = { phase: 'warmfront', t: 0, dur, strength }; let sent = 0, over = 0; for (let t = 0; t < secs; t += 0.5) { g.time += 0.5; g.env.update(0.5, P); g.runoff.update(0.5); g.direct(0.5); if (t % 5 === 0) over = Math.max(over, g.freshet.over(p)); if (!sent && g.freshet.sent.size) sent = t; } return { sent, over }; };
     const L = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5].map((n) => c[Math.floor(n / 6 * c.length)]); return { rain: L.slice(0, 3).map((p) => go(p, 900, 500, 0.4)), storm: L.map((p) => go(p, 500, 900, 0.9)) };
   });
