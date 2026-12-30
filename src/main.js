@@ -678,7 +678,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower();
+    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower(); this.ui.map.drop();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }

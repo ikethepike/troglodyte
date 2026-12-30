@@ -59,10 +59,17 @@ ok('M spreads it from there, Esc folds it again, N puts it away', s1 && !s2 && a
 // ---- up a tree: open at the top, down while your hands are on the limbs
 const tree = await page.evaluate(() => { const g = game, C = g.climbswim, M = g.ui.map, was = [C.climb, g.look], out = []; C.climb = {}; for (const phase of ['top', 'down']) { g.look = { phase }; M.open(); M.update(0.01); out.push(M.spread); } [C.climb, g.look] = was; g.closeMenus(); return out; });
 ok('at the top of a tree you can read it, and climbing puts it away', tree[0] && !tree[1], tree.join(', '));
+// ---- things that would leave it in a bad way
+await page.evaluate(() => game.ui.openMap()); await settle(); await wait(500);
+{ const b = await page.locator('#map').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.evaluate(() => game.closeMenus()); await page.mouse.up(); ok('put away mid-drag, no finger is left on it', await page.evaluate(() => game.ui.map.fingers.size === 0 && !game.ui.map.drag)); }
+ok('zoomed by the wheel and then by key, it comes to rest', await page.evaluate(() => { const M = game.ui.map; M.open(); M.follow = false; M.zoomBy(0.7, 100, 100); M.update(0.02); M.zoomBy(0.9); for (let i = 0; i < 200; i++) M.update(0.05); M.dirty = false; M.update(0.001); return !M.anchor && Math.hypot(M.to.x - M.cam.x, M.to.z - M.cam.z) < M.cam.mpp; }));
+ok('a click while you walk does not shift the sheet from under it', await page.evaluate(() => { const M = game.ui.map, I = game.input; I.down.add('KeyW'); M.update(0.05); M.drag = { x: 1, y: 1, x0: 1, y0: 1 }; M.update(0.05); const low = M.el.classList.contains('low'); M.drag = null; I.down.delete('KeyW'); game.closeMenus(); return low; }));
 // ---- it does not give away where you are
 const tr = await page.evaluate(() => { const g = game, P = g.player.pos; g.trail = []; for (let i = 0; i <= 20; i++) g.trail.push([Math.round(P.x) - 300 + i * 15, Math.round(P.z), 0]); g.reck = { ex: P.x + 60, ez: P.z - 40, lx: P.x, lz: P.z, since: 150, bias: 0, scale: 1 }; const T = g.ui.map.trail(), a = g.trail[0], b = T[T.length - 1]; return [T[1][0] - P.x, T[1][1] - P.z, Math.hypot(a[0] - b[0], a[1] - b[1])]; });
 ok('your trail ends where you reckon you are, and is true as far back as you were sure', Math.abs(tr[0] - 60) < 2 && Math.abs(tr[1] + 40) < 2 && tr[2] < 0.01, tr.map((v) => v.toFixed(1)).join(', '));
 if (OUT) { await page.evaluate(() => { game.nav.seen.fill(1); WG.W().sites.forEach((s) => game.discovered.add(s.id)); game.ui.openMap(); game.ui.map.showAll(); }); await settle(); await wait(400); await shot('whole'); }
 const ms = await page.evaluate(() => { const M = game.ui.map; M.open(); const t = performance.now(); for (let i = 0; i < 10; i++) M.takeIn(0.01); const a = performance.now(); for (let i = 0; i < 3; i++) M.build(); return [(a - t) / 10, (performance.now() - a) / 3]; });
 ok('looking for what is new costs a frame little', ms[0] < 12, `${ms[0].toFixed(1)} ms, and its lines cut again in ${ms[1].toFixed(1)} ms`);
+ok('it is gone when you die, folded or spread', await page.evaluate(() => { const M = game.ui.map; M.shut(); M.fold(true); M.open(); game.onDeath('cold'); return !M.out && document.getElementById('mapScreen').classList.contains('hidden') && !document.body.classList.contains('mapping'); }));
 console.log(logs.slice(0, 8).join('\n') || 'no errors'); await browser.close(); console.log(bad || logs.length ? `${bad} failed` : 'all passed'); process.exit(bad || logs.length ? 1 : 0);

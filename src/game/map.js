@@ -31,7 +31,7 @@ export class MapSheet {
     this.cam = { x: 0, z: 0, mpp: 2.4 }; this.to = { x: 0, z: 0, mpp: 2.4 }; this.foldMpp = 1.6;
     this.follow = true; this.dip = 0; this.w = this.h = 0; this.dpr = 1;
     this.pick = null; this.over = null; this.placed = [];
-    this.scan = 0; this.dirty = true;
+    this.fingers = new Map(); this.scan = 0; this.dirty = true;
     const el = this.el = document.getElementById('mapScreen');
     el.innerHTML = `<div class="sheet"><header><h2>The Backcountry</h2><p id="mapWhere"></p><button data-map="fold" title="Fold it small and keep it in your hand">Keep in hand <kbd>N</kbd></button><button data-map="shut">Put away <kbd>M</kbd></button></header>
       <div class="field"><canvas id="mapGround"></canvas><canvas id="map"></canvas><div class="dusk"></div>
@@ -59,10 +59,13 @@ export class MapSheet {
   // put away whatever is over it: called by whatever else takes the screen as well
   shut() {
     if (!this.spread) return;
-    this.spread = false; this.drag = null; this.turning = false; this.closeCard(); this.over = null; if (this.ui.mode === 'map') this.ui.mode = null;
+    this.spread = false; this.drag = null; this.fingers.clear(); this.cv.classList.remove('held'); this.turning = false; // (put away under your finger: it will not be told of the finger lifting)
+    this.closeCard(); this.over = null; if (this.ui.mode === 'map') this.ui.mode = null;
     document.body.classList.remove('mapping'); this.el.classList.remove('low');
     if (this.folded) { this.el.classList.add('folded'); this.wake(); } else this.el.classList.add('hidden');
   }
+  // out of your hands for good, spread or folded (you have died: nothing goes on to put it away)
+  drop() { this.folded = false; this.shut(); this.el.classList.remove('folded', 'away'); this.el.classList.add('hidden'); }
   fold(on = !this.folded) {
     this.folded = on;
     if (on) { if (this.spread) this.game.closeMenus(); this.el.classList.remove('hidden'); this.el.classList.add('folded'); this.wake(); }
@@ -72,7 +75,7 @@ export class MapSheet {
     this.ground ||= new MapGround(this.gcv); this.ground.onRestore = () => this.wake();
     this.ground.land(); this.takeIn(0, true); this.build();
     this.layout();
-    const e = this.reckoned(); Object.assign(this.to, { x: e.x, z: e.z, mpp: this.spread ? this.zoom || 2.4 : this.foldMpp }); Object.assign(this.cam, this.to);
+    const e = this.reckoned(); Object.assign(this.to, { x: e.x, z: e.z, mpp: clamp(this.spread ? this.zoom || 2.4 : this.foldMpp, 0.3, this.whole()) }); Object.assign(this.cam, this.to);
   }
   layout() {
     this.w = this.field.clientWidth; this.h = this.field.clientHeight; this.dpr = Math.min(2, devicePixelRatio || 1);
@@ -155,7 +158,7 @@ export class MapSheet {
     this.hp = P.stats.health;
     // walking, it comes down into your lap; folded in hand, it drops away while you run or have both hands full
     const typing = document.activeElement?.closest?.('#mapCard'), going = !typing && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((k) => inp.key(k));
-    this.goT = going ? 0.5 : Math.max(0, (this.goT || 0) - dt); const low = this.spread && this.goT > 0 && !this.drag;
+    this.goT = going ? 0.5 : Math.max(0, (this.goT || 0) - dt); const low = this.spread && (this.drag ? this.el.classList.contains('low') : this.goT > 0); // (it does not shift under a finger)
     if (low !== this.el.classList.contains('low')) { this.el.classList.toggle('low', low); }
     this.dip += ((low ? 1 : 0) - this.dip) * Math.min(1, dt * 7);
     const away = this.folded && !this.spread && (!!ui.mode || P.dead || g.climbswim?.busy || g.hotbar?.raise > 0.4 || (inp.key('ShiftLeft') && hyp(P.vel.x, P.vel.z) > 3 && !g.fly));
@@ -183,8 +186,9 @@ export class MapSheet {
   // it is lit by whatever lights you: by the day, or by the torch or lantern in your hand
   light() {
     const g = this.game, day = g.inCave ? 0 : clamp(g.env.dayFactor * 1.15, 0, 1), lamp = clamp(g.player.lightLevel || 0, 0, 1) * (1 - day), fire = g.nearFire?.(5) ? 0.8 * (1 - day) : 0, lit = Math.max(lamp, fire);
-    const dark = (1 - day) * (0.66 - lit * 0.36), warm = lit * (0.92 + 0.08 * Math.sin(g.time * 9) * Math.sin(g.time * 5.3)), k = dark.toFixed(2) + warm.toFixed(2);
-    if (k === this.lightKey) return; this.lightKey = k;
+    const dark = (1 - day) * (0.66 - lit * 0.36), warm = lit * (0.92 + 0.08 * Math.sin(g.time * 9) * Math.sin(g.time * 5.3)), k = dark.toFixed(2) + warm.toFixed(2), now = performance.now();
+    if (k === this.lightKey || now - (this.lightT || 0) < 90) return; this.lightT = now; // (the whole sheet is painted again for it: no oftener than a flame needs)
+    this.lightKey = k;
     this.el.style.setProperty('--dark', dark.toFixed(2)); this.el.style.setProperty('--warm', warm.toFixed(2));
   }
   words() {
@@ -289,7 +293,7 @@ export class MapSheet {
   zoomBy(k, px = null, py = null) {
     const t = this.to, was = t.mpp; t.mpp = clamp(was * k, 0.3, this.whole());
     if (this.spread) this.zoom = t.mpp; else this.foldMpp = t.mpp;
-    if (px !== null && !this.follow) { const p = this.from(px, py); this.anchor = { x: p.x, z: p.z, px, py }; t.x = p.x - (px - this.w / 2) * t.mpp; t.z = p.z - (py - this.h / 2) * t.mpp; }
+    if (px === null || this.follow) this.anchor = null; else { const p = this.from(px, py); this.anchor = { x: p.x, z: p.z, px, py }; t.x = p.x - (px - this.w / 2) * t.mpp; t.z = p.z - (py - this.h / 2) * t.mpp; }
     this.dirty = true;
   }
   goTo(x, z, mpp) { this.follow = false; this.anchor = null; Object.assign(this.to, { x, z }); if (mpp) this.to.mpp = this.zoom = clamp(mpp, 0.3, this.whole()); }
@@ -297,7 +301,7 @@ export class MapSheet {
   showAll() { this.goTo(0, 0, 1e9); }
   hitAt(x, y) { let best = null, bd = 1e9; for (const p of this.placed) { const d = hyp(p.x - x, p.y - y); if (d < p.r + 3 && d < bd) { bd = d; best = p; } } return best; }
   bind() {
-    const cv = this.cv, spot = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * this.w / r.width, (e.clientY - r.top) * this.h / r.height]; }, fingers = new Map();
+    const cv = this.cv, spot = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * this.w / r.width, (e.clientY - r.top) * this.h / r.height]; }, fingers = this.fingers;
     cv.addEventListener('pointerdown', (e) => {
       if (!this.spread || e.button) return; const [x, y] = spot(e); fingers.set(e.pointerId, [x, y]); try { cv.setPointerCapture(e.pointerId); } catch (_) { /* (gone already) */ }
       document.activeElement?.blur?.(); this.drag = { x, y, x0: x, y0: y, far: fingers.size > 1 };
@@ -311,7 +315,8 @@ export class MapSheet {
       if (!D.far) { D.far = true; this.follow = false; this.anchor = null; Object.assign(this.to, { x: this.cam.x, z: this.cam.z }); cv.classList.add('held'); }
       const lim = HALF; this.to.x = clamp(this.to.x - (x - D.x) * this.cam.mpp, -lim, lim); this.to.z = clamp(this.to.z - (y - D.y) * this.cam.mpp, -lim, lim); D.x = x; D.y = y;
     });
-    const up = (e) => { const had = fingers.delete(e.pointerId), D = this.drag; if (!had || fingers.size) return; this.drag = null; cv.classList.remove('held'); if (e.type === 'pointerup' && D && !D.far && this.spread) this.tap(...spot(e)); };
+    const up = (e) => { const had = fingers.delete(e.pointerId), D = this.drag; if (!had) return; if (fingers.size) { const [x, y] = [...fingers.values()][0]; this.drag = { x, y, x0: x, y0: y, far: true }; return; } // (one finger of two lifted: go on from the other)
+      this.drag = null; cv.classList.remove('held'); if (e.type === 'pointerup' && D && !D.far && this.spread) this.tap(...spot(e)); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('pointerleave', () => this.hover(-99, -99));
     cv.addEventListener('contextmenu', (e) => { const p = this.hitAt(...spot(e)); if (p?.what === 'mark') this.rub(p.q); else { const L = (this.game.marks || []).map((q) => { const [x, y] = this.at(q.x, q.z), s = spot(e); return [hyp(x - s[0], y - s[1]), q]; }).sort((a, b) => a[0] - b[0])[0]; if (L && L[0] < 24) this.rub(L[1]); } });
@@ -373,7 +378,8 @@ export class MapSheet {
   }
   // the places you know, by kind, nearest first: the list, and the key to the signs
   fillList(now) {
-    const e = this.reckoned(), key = `${this.game.discovered.size},${Math.round(e.x / 50)},${Math.round(e.z / 50)}`; if (!now && key === this.listKey) return; this.listKey = key;
+    const e = this.reckoned(), key = `${this.game.discovered.size},${Math.round(e.x / 50)},${Math.round(e.z / 50)}`; if (!now && (key === this.listKey || this.list.matches(':active'))) return; // (not from under a press)
+    this.listKey = key;
     const all = this.sites().map((s) => ({ s, d: hyp(s.x - e.x, s.z - e.z) })).sort((a, b) => a.d - b.d), at = this.list.scrollTop;
     this.list.innerHTML = KINDW.map((ks, i) => { const L = all.filter(({ s }) => ks.includes(signOf(s))); return L.length ? `<h4>${KINDN[i]}</h4>` + L.map(({ s, d }) => `<button data-site="${s.id}" style="--ink:${INK[SIGNS[signOf(s)][0]]}">${signSVG(SIGNS[signOf(s)][3], 'var(--leaf)')}<span>${placeName(s)}</span><small>${d < 60 ? 'here' : `${howFar(d)} ${dirWord(s.x - e.x, s.z - e.z).replace(/(\w)\w*-?(\w?)\w*/, (m, a, b) => (m.includes('-') ? a + b : a).toUpperCase())}`}</small></button>`).join('') : ''; }).join('')
       + (all.length < 3 ? '<p>Every place you come to, or make out from high ground, goes down here.</p>' : '')
