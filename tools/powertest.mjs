@@ -49,7 +49,7 @@ if (OUT) {
   ok('near it you are warned; touching it all but kills you', /hair/.test(k.warn || '') && k.after < 15 && k.cause === 'power', JSON.stringify(k));
   const e = await page.evaluate(() => { const G = game.poles; game.save(true); return { id: __p.id, until: G.faults[0].until, J: G.powerJSON() }; });
   await page.reload(); await page.waitForFunction(() => window.game && game.state === 'title', null, { timeout: 110000 });
-  const l = await page.evaluate((id) => { window.__hold = true; game.loadGame(); const G = game.poles; const r = { down: !!G.list[id].down, live: G.live, f: G.faults.length }; G.earths = () => false; game.env.day += 1; G.update(0.1); r.later = G.live; 
+  const l = await page.evaluate((id) => { window.__hold = true; game.loadGame(); const G = game.poles; const r = { down: !!G.list[id].down, live: G.live, f: G.faults.length }; G.earths = () => false; for (const F of G.faults) F.dry = true; /* (damp there, it would have tripped by itself) */ game.env.day += 1; G.update(0.1); r.later = G.live; 
     // (as a save made while one was still falling has it: down, and no fault)
     G.live = true; G.faults = []; G.powerFrom({ live: 1, f: [] }); r.mid = G.faults.length; const F = G.faults[0], P = game.player; P.stats.health = 100; P.spawn(F.at[0][0], F.at[0][2], 0); P.pos.y -= 20; G.shockT = 0; G.shock(0.1); r.cave = P.stats.health; G.faults = [];
     const R = WG.W().reservoir, up = G.list.filter((q) => q.hv && !q.down).length; G.flood(R.x, R.z, R.dx, R.dz, R.bottom + 5); r.flood = up - G.list.filter((q) => q.hv && !q.down).length; G.faults = [];

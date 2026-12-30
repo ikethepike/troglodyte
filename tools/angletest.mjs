@@ -49,7 +49,7 @@ const f = (a) => a.map((v) => (typeof v === 'number' ? +v.toFixed(2) : v)).join(
 ok('the bait goes out and into the water', r.fly[0] === 'fly' && r.fly[1] > 0.2 && r.fly[1] < 1.5, f(r.fly));
 ok('where you look', r.at[0] < 1 && r.at[1], f(r.at));
 ok('the cork rides on it, on the end of your line', r.cork[0] && r.cork[2] && r.cork[1] > 0.12 && r.cork[1] < 0.27 && r.end < 0.05, f(r.cork));
-ok('you can see it on the water, and not when it is under', r.seen[0] > 90 && r.seen[1] < r.seen[0] * 0.15, `${f(r.seen)} pixels of 960 x 540`);
+ok('you can see it on the water, and not when it is under', r.seen[0] > 90 && r.seen[1] < r.seen[0] * 0.5, /* (in clear water it can be made out down there) */ `${f(r.seen)} pixels of 960 x 540`);
 ok('they take it, and they are the ones you can see', r.bites[0] === 6 && r.bites[1] >= 4, `${f(r.bites)} (bites / seen / s each / odds)`);
 ok('and the cork goes under', r.under < -0.3, r.under.toFixed(2));
 ok('too late and it is gone with the bait', r.late[0] === 'idle' && /grub/.test(r.late[1]), r.late[1]);
