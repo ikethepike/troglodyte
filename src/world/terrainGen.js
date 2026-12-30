@@ -182,19 +182,32 @@ function weatherStrata(H, geo) {
 class Heap {
   constructor(n) { this.k = new Int32Array(n); this.v = new Float32Array(n); this.n = 0; }
   push(key, val) {
-    let i = this.n++; this.k[i] = key; this.v[i] = val;
-    while (i > 0) { const p = (i - 1) >> 1; if (this.v[p] <= this.v[i]) break; this.swap(i, p); i = p; }
+    const { k, v } = this; let i = this.n++; val = Math.fround(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (v[p] <= val) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
   }
   pop() {
-    const key = this.k[0]; this.n--;
-    if (this.n > 0) {
-      this.k[0] = this.k[this.n]; this.v[0] = this.v[this.n];
-      let i = 0;
-      for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < this.n && this.v[l] < this.v[m]) m = l; if (r < this.n && this.v[r] < this.v[m]) m = r; if (m === i) break; this.swap(i, m); i = m; }
+    const { k, v } = this, key = k[0], n = --this.n;
+    if (n > 0) {
+      const kk = k[n], vv = v[n]; let i = 0;
+      for (;;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && v[c + 1] < v[c]) c++; if (!(v[c] < vv)) break; k[i] = k[c]; v[i] = v[c]; i = c; }
+      k[i] = kk; v[i] = vv;
     }
     return key;
   }
-  swap(a, b) { const tk = this.k[a]; this.k[a] = this.k[b]; this.k[b] = tk; const tv = this.v[a]; this.v[a] = this.v[b]; this.v[b] = tv; }
+}
+
+// The points of some lines (every step'th) by the square they lie in; asks whether any is within d of a place (along each axis, or in a round)
+function pointGrid(lines, step = 1) {
+  const C = 32, M = new Map(), key = (i, j) => (i + 4096) * 8192 + j + 4096;
+  for (const L of lines) for (let i = 0; i < L.length; i += step) { const p = L[i], k = key(Math.floor(p.x / C), Math.floor(p.z / C)); let a = M.get(k); if (!a) M.set(k, (a = [])); a.push(p.x, p.z); }
+  return (x, z, d, round = false) => {
+    for (let i = Math.floor((x - d) / C); i <= Math.floor((x + d) / C); i++) for (let j = Math.floor((z - d) / C); j <= Math.floor((z + d) / C); j++) {
+      const a = M.get(key(i, j)); if (!a) continue;
+      for (let q = 0; q < a.length; q += 2) if (Math.abs(a[q] - x) < d && Math.abs(a[q + 1] - z) < d && (!round || Math.hypot(a[q] - x, a[q + 1] - z) < d)) return true;
+    }
+    return false;
+  };
 }
 
 const NB = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -1740,10 +1753,10 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
       for (let j = Math.max(0, cj - m); j <= Math.min(N - 1, cj + m); j++) for (let i = Math.max(0, ci - m); i <= Math.min(N - 1, ci + m); i++) { const k = j * N + i; if (!deep[k]) G0[k] = lerp(q.h, G0[k], smoothstep(q.r, R, Math.hypot(-HALF + (i + 0.5) * CELL - q.x, -HALF + (j + 0.5) * CELL - q.z))); }
     }
     let turnCost = 0;
+    const heap = new Heap(N * N * 2);
     const roadAstar = (s0, t0) => {
-      run++;
+      run++; heap.n = 0;
       const tx = t0 % N, ty = (t0 / N) | 0;
-      const heap = new Heap(N * N * 2);
       g[s0] = 0; stamp[s0] = run; from[s0] = -1; heap.push(s0, 0);
       let it = 0;
       while (heap.n && it++ < 400000) {
@@ -1988,7 +2001,8 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
   // karst: where limestone underlies gentle ground, the rock dissolves from below and the surface
   // sags into sinkholes (dolines) — round hollows that swallow their water underground
   const sinks = [];
-  const offRoad = (x, z, r) => roads.every((L) => { for (let i = 0; i < L.length; i += 3) if (Math.hypot(L[i].x - x, L[i].z - z) < r + 9) return false; return true; });
+  let roadPts = null, roadN = -1; // (laid out again when a road has been added)
+  const offRoad = (x, z, r) => { if (roadN !== roads.length) { roadPts = pointGrid(roads, 3); roadN = roads.length; } return !roadPts(x, z, r + 9, true); };
   // over each cave, on the bench above, the swallets where the water goes in
   for (const C of caves) for (let i = 0, got = 0; i < 12 && got < 3; i++) {
     // the flattest spots along the line of the passage, up on the bench above it
@@ -2032,7 +2046,7 @@ function features(H, acc, chan, flat, headCells, rivers, sites, settle, tpi, see
     const wet = (x, z, r) => { const k = cellOf2(x, z), cx = k % N, cy = (k / N) | 0; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const q = (cy + dy) * N + cx + dx; if (q >= 0 && q < N * N && (chan[q] || lakeId[q] >= 0)) return true; } return false; };
     const railNear = (x, z, d) => rail && rail.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d);
     // (nor across a game trail: the animals' way would run off a scarp)
-    const trailNear = (x, z, d) => trails.some((t) => t.some((p) => Math.abs(p.x - x) < d && Math.abs(p.z - z) < d));
+    const trailNear = pointGrid(trails);
     const keep = [...caves, ...shelters, ...falls, ...dams, ...fords];
     const all = [];
     const tan = (d) => Math.tan(d * Math.PI / 180);

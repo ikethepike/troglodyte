@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { merge, M } from '../world/geometries.js';
 import { climbHolds } from '../world/flora.js';
 import { gripHand, leftHand, openHand, openLeft, heldMaterial } from '../render/hands.js';
+import { slim, weld } from '../util/packed.js';
 import { MATS, G } from '../render/materials.js';
 import { MASK_LAYER } from '../render/post.js';
 import { clamp, lerp, smoothstep, mulberry32 } from '../util/noise.js';
@@ -67,7 +68,7 @@ export class ClimbSwim {
     this.stow = 0;   // 0: what you hold is in your hands .. 1: it is put away
     this.climb = null; this.ladder = null;
     this.phase = 0; this.go = 0; this.lift = 0; this.nod = 0; this.inK = 0;
-    const mesh = (parts) => { const m = new THREE.Mesh(merge(parts, false), heldMaterial()); m.visible = false; m.layers.enable(MASK_LAYER); m.frustumCulled = false; game.scene.add(m); return m; };
+    const mesh = (parts) => { const m = new THREE.Mesh(weld(slim(merge(parts, false))), heldMaterial()); m.visible = false; m.layers.enable(MASK_LAYER); m.frustumCulled = false; game.scene.add(m); return m; };
     // on a limb that stands out to your side: thumb inward, the forearm hanging from it
     // (and the fist turned over it so that the wrist lies in line with the arm)
     const barR = M(0, 0, 0, 1.05, 0, Math.PI / 2), barL = M(0, 0, 0, 1.05, 0, -Math.PI / 2), eR = V(0.16, -0.86, 0.48), eL = V(-0.16, -0.86, 0.48);

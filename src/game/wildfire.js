@@ -165,7 +165,7 @@ export class Wildfire {
         else if (tp > 4 && m < 0.45) t = 3;
         if (t >= 2 && t !== 5 && d > 0.5 && ((tp > 3 && m < 0.5) || (m > 0.55 && tp < -2)) && Math.sin(x * 0.03) * Math.cos(z * 0.027) > 0.3) t = 4; // thickets
       }
-      for (const P of W.pads) if (P.flat && Math.hypot(x - P.x, z - P.z) < P.r) { t = 0; break; } // yards, streets
+      for (const P of W.pads) if (P.flat && Math.abs(x - P.x) < P.r && Math.hypot(x - P.x, z - P.z) < P.r) { t = 0; break; } // yards, streets
       if (t && roadDist(x, z) < 2.8) t = 0; // an old road's bare bed stops a creeping fire (embers can still jump it)
       this.fuelType[k] = t;
     }

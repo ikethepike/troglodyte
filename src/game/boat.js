@@ -15,7 +15,7 @@
 // The player is not rewritten for this: aboard, the boat's floor is the surface you stand on
 // (main.js surfaceInfo), your feet are still (player.js), and the boat carries your position.
 import * as THREE from 'three';
-import { slim } from '../util/packed.js';
+import { slim, weld } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { W, waterAt, height } from '../world/worldgen.js';
@@ -98,7 +98,7 @@ export class Boat {
     if (!this.vm) { // the pole in both hands, as you see it from the boat
       const P = [prep(new THREE.CylinderGeometry(0.02, 0.026, 7.4, 7), POLE, M(0, -1.9, 0), 0.06)];
       P.push(...gripHand(0.024, { elbow: new THREE.Vector3(0.35, -0.6, 0.72) }), ...leftHand(0.024, { xf: M(0, 0.5, 0), elbow: new THREE.Vector3(-0.55, -0.82, 0.18) }));
-      this.vm = new THREE.Mesh(slim(merge(P, false)), heldMaterial()); this.vm.scale.setScalar(0.4); this.vm.visible = false; this.vm.frustumCulled = false; g.camera.add(this.vm);
+      this.vm = new THREE.Mesh(weld(slim(merge(P, false))), heldMaterial()); this.vm.scale.setScalar(0.4); this.vm.visible = false; this.vm.frustumCulled = false; g.camera.add(this.vm);
     }
     for (const b of this.boats) this.set(b);
   }

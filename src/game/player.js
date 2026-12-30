@@ -8,6 +8,7 @@ import { trailDist } from '../world/worldgen.js';
 import { underFall } from '../world/waterfalls.js';
 import { slickHow, SLICK_TRAIL } from '../world/slick.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
+import { slim, weld } from '../util/packed.js';
 const _out = { px: 0, pz: 0 }; // (rockBlocked's way out)
 
 const FLAME_V = /* glsl */`
@@ -77,7 +78,7 @@ export class Player {
     P.push(prep(new THREE.CylinderGeometry(0.034, 0.042, 0.62, 7), STICK, M(-0.01, 0.12, 0, 0, 0, 0)));
     P.push(prep(new THREE.CylinderGeometry(0.075, 0.05, 0.2, 8), WRAP, M(-0.01, 0.48, 0, 0, 0, 0), 0.3));
     P.push(prep(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 8), [0.12, 0.09, 0.07], M(-0.01, 0.58, 0)));
-    this.armMesh = new THREE.Mesh(merge(P, false), heldMaterial());
+    this.armMesh = new THREE.Mesh(weld(slim(merge(P, false))), heldMaterial());
     vm.add(this.armMesh);
     // flame quads (crossed)
     this.flameU = { uTime: { value: 0 }, uPower: { value: 1 }, uTint: { value: new THREE.Color(1, 0.6, 0.2) } };
@@ -122,7 +123,7 @@ export class Player {
     this.lantern.scale.setScalar(0.5);
     cam.add(this.lantern);
     // the hand that carries it by the bail (it doesn't swing with the lantern), a right and a left
-    const lh = (parts) => { const m = new THREE.Mesh(merge(parts, false), heldMaterial()); m.visible = false; cam.add(m); return m; };
+    const lh = (parts) => { const m = new THREE.Mesh(weld(slim(merge(parts, false))), heldMaterial()); m.visible = false; cam.add(m); return m; };
     const bail = M(0, 0, 0, 0.4, 0, Math.PI / 2);
     this.lanHandR = lh(gripHand(0.012, { xf: bail, elbow: new THREE.Vector3(0.35, -0.5, 0.8) })); this.lanHandL = lh(leftHand(0.012, { xf: bail, elbow: new THREE.Vector3(-0.35, -0.5, 0.8) }));
     // the hand and whatever it holds go on the mask layer (outlined firmly, hatched lightly: post.js),

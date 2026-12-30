@@ -123,6 +123,7 @@ const _v = new THREE.Vector3();
 
 class Game {
   constructor() {
+    this.begin();
     const canvas = document.getElementById('c');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -230,12 +231,13 @@ class Game {
     this.bindEvents();
     this.last = performance.now();
     this.frameEma = 16; this.scaleT = 0; this.fade = 0;
-    this.boot();
     requestAnimationFrame((t) => this.frame(t));
   }
 
   // ===================================================================== boot & world creation
-  boot() {
+  // The world is begun before anything else, and made on its own thread while the rest is set up here (what it says is heard
+  // once the constructor is done)
+  begin() {
     const next = session.take();
     this.pendingAction = next?.action || null;
     const qs = new URLSearchParams(location.search);
@@ -254,11 +256,14 @@ class Game {
   }
 
   onWorld(world, recv) {
+    // (the workers' copy goes off first, as it was made: what initWorld does to a world is not to be done to it twice)
+    this.chunks.init(world);
     initWorld(world); G.uStrike.value.set(Math.cos(WG.GEO.strike), Math.sin(WG.GEO.strike));
     this.seed = world.seed;
-    this.chunks.init(world);
     this.nav.init();
-    { const t0 = performance.now(); this.water = buildWater(this.scene); this.waterMs = performance.now() - t0; }
+    // (the water is laid out by the chunk workers meanwhile; the title waits for it, below)
+    let wet = false, built = false; this.water = []; const open = () => { if (wet && built) this.state = 'title'; };
+    this.chunks.water((parts) => { this.water = buildWater(this.scene, parts); for (const m of this.water) m.receiveShadow = true; if (this.runoff.max > 0) this.runoff.show(); wet = true; open(); });
     this.falls = buildWaterfalls(this);
     this.wakes = new RockWakes(this); // the water breaking round the rocks in it (world/rockwakes.js)
     buildLandmarks(this);
@@ -287,7 +292,6 @@ class Game {
     this.boat.init(); this.cable.init(); this.overgrowth.init(); this.strainers.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
-    for (const m of this.water) m.receiveShadow = true;
     this.ui.buildMap();
     // a random time of the year, a random morning
     const rnd = mulberry32(world.seed + 31);
@@ -307,7 +311,7 @@ class Game {
     this.fires.push(this.titleFire);
     this.env.setWeatherTarget(rnd() < 0.6 ? 'clear' : 'overcast');
     Object.assign(this.env.weather, this.env.target);
-    this.state = 'title';
+    built = true; open();
     this.hideVM = true;
     this.player.torchLit = false;
     this.titleOrbit = 0;

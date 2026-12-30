@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { prep, merge, M, jitter, SOLID_UV } from './geometries.js';
+import { prep, merge, M, jitter, boxOf, SOLID_UV } from './geometries.js';
 import { mergeGeometries as mergeG } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals, roadBedDist } from './worldgen.js';
 import { G, MATS } from '../render/materials.js';
@@ -157,7 +157,7 @@ export class Build {
   w(lx, lz) { return [this.x + lx * this.c + lz * this.s, this.z - lx * this.s + lz * this.c]; }
   push(g) { this.parts.push(g); if (this.meta || this.group) g.userData.meta = { ...(this.meta || {}), group: this.group || this.meta?.group }; return this; }
   box(w, h, d, x, y, z, col, rx = 0, ry = 0, rz = 0, vary = 0.12) {
-    const m = M(x, y, z, rx, ry, rz), g = prep(new THREE.BoxGeometry(w, h, d), col, m, vary);
+    const m = M(x, y, z, rx, ry, rz), g = prep(boxOf(w, h, d), col, m, vary);
     g.userData.obb = obbFromMatrix(w, h, d, m); // (its box exactly, not fitted)
     return this.push(g);
   }

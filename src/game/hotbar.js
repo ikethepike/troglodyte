@@ -10,7 +10,7 @@
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
 //              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
 import * as THREE from 'three';
-import { slim } from '../util/packed.js';
+import { slim, weld } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
 import { gripHand, leftHand, heldMaterial } from '../render/hands.js';
 import { lerp, clamp, smoothstep } from '../util/noise.js';
@@ -102,7 +102,7 @@ export class Hotbar {
     // (the whole axe turned in the fist so the bit looks across and ahead of you: the blade is what you see)
     const turn = M(0, 0, 0, 0, 2.62, 0), axe = [prep(haft, HICK, null, 0.05), face(0, 6, [0.2, 0.2, 0.215]), face(6, 8, [0.72, 0.72, 0.7]), prep(new THREE.BoxGeometry(0.034, 0.012, 0.007), [0.75, 0.6, 0.38], M(hx(0.47) - hx(-0.14), 0.472, 0))];
     for (const q of axe) { q.applyMatrix4(turn); H.push(q); }
-    this.hatchet = new THREE.Mesh(merge(H, false), mat());
+    this.hatchet = new THREE.Mesh(weld(slim(merge(H, false))), mat());
     this.hatchet.scale.setScalar(0.4);
     this.hatchet.visible = false;
     cam.add(this.hatchet);
@@ -117,23 +117,23 @@ export class Hotbar {
     B.push(prep(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 6), BRASS, M(0, 0.01, 0, Math.PI / 2, 0, 0)));
     // a hand round each barrel, fingers over the top and the thumb beneath
     B.push(...gripHand(0.036, { xf: M(0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(0.45, -0.8, 0.4) }), ...leftHand(0.036, { xf: M(-0.042, 0, 0.01, Math.PI / 2, 0, 0, 0.55, 0.55, 0.55), elbow: new THREE.Vector3(-0.45, -0.8, 0.4) }));
-    this.glasses = new THREE.Mesh(slim(merge(B, false)), mat());
+    this.glasses = new THREE.Mesh(weld(slim(merge(B, false))), mat());
     this.glasses.visible = false;
     cam.add(this.glasses);
     // a cut willow pole with a hand line
     const R = [prep(new THREE.CylinderGeometry(0.014, 0.026, 1.9, 5, 10), WOOD, M(0, 0.85, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) })];
-    this.pole = new THREE.Mesh(merge(R, false), mat());
+    this.pole = new THREE.Mesh(weld(slim(merge(R, false))), mat());
     this.pole.scale.setScalar(0.4); this.pole.visible = false; cam.add(this.pole);
     this.angle = new Angling(this.game, this.pole);
     // a carried stone, in your bare hand, ready to throw
-    this.stoneHand = new THREE.Mesh(merge(gripHand(0.046), false), mat()); this.stoneHand.scale.setScalar(0.36); this.stoneHand.visible = false; cam.add(this.stoneHand);
+    this.stoneHand = new THREE.Mesh(weld(slim(merge(gripHand(0.046), false))), mat()); this.stoneHand.scale.setScalar(0.36); this.stoneHand.visible = false; cam.add(this.stoneHand);
     this.stone = new THREE.Mesh(merge([prep(new THREE.IcosahedronGeometry(0.062, 1), [0.4, 0.38, 0.35], M(0, 0.005, 0, 0.3, 0.2, 0, 1, 1.25, 0.95), 0.12)]), mat()); this.stoneHand.add(this.stone);
     // an evergreen bough, to beat a fire out with; a bark bucket, full
     const GREEN = [0.13, 0.24, 0.12], Q = [prep(new THREE.CylinderGeometry(0.012, 0.024, 1.3, 5), WOOD, M(0, 0.5, 0)), ...gripHand(0.024, { xf: M(0, -0.05, 0) })];
     for (let i = 0; i < 14; i++) { const u = i / 13, s = i % 2 ? 1 : -1, l = 0.34 - u * 0.2; Q.push(prep(new THREE.ConeGeometry(0.055, l, 4), GREEN, M(s * l * 0.42, 0.42 + u * 0.72, 0, 0, 0, -s * 0.95, 1, 1, 0.35), 0.12)); }
-    this.bough = new THREE.Mesh(merge(Q, false), mat()); this.bough.scale.setScalar(0.4); this.bough.visible = false; cam.add(this.bough);
+    this.bough = new THREE.Mesh(weld(slim(merge(Q, false))), mat()); this.bough.scale.setScalar(0.4); this.bough.visible = false; cam.add(this.bough);
     const BARK = [0.4, 0.27, 0.16], U = [prep(new THREE.CylinderGeometry(0.17, 0.12, 0.3, 10, 1, true), BARK, M(0, -0.2, 0), 0.08), prep(new THREE.CylinderGeometry(0.155, 0.155, 0.01, 10), [0.2, 0.3, 0.34], M(0, -0.09, 0)), prep(new THREE.TorusGeometry(0.16, 0.009, 4, 10, Math.PI), BARK, M(0, -0.06, 0)), ...gripHand(0.02, { xf: M(0, 0.1, 0) })];
-    this.pail = new THREE.Mesh(merge(U, false), mat()); this.pail.scale.setScalar(0.5); this.pail.visible = false; cam.add(this.pail);
+    this.pail = new THREE.Mesh(weld(slim(merge(U, false))), mat()); this.pail.scale.setScalar(0.5); this.pail.visible = false; cam.add(this.pail);
     // the view through the glasses: two overlapping circles
     const ov = this.overlay = document.createElement('canvas');
     Object.assign(ov.style, { position: 'fixed', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', opacity: 0, zIndex: 4 });

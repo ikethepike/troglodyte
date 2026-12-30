@@ -343,20 +343,23 @@ export class Structure {
   }
   overloaded(held, depth, cause) {
     const out = new Set(); if (cause === 'audit') return out;
-    const ms = this.members, order = [...q2(held)].sort((a, b) => ms[b].obb.c.y - ms[a].obb.c.y), load = new Float32Array(ms.length); // (from the top down)
-    function* q2(h) { for (let i = 0; i < h.length; i++) if (h[i] === 1) yield i; }
+    const ms = this.members, N = ms.length, load = new Float32Array(N), cap = new Float64Array(N).fill(-1), sj = [], sw = [];
+    // (from the top down: the order kept from the last time, for as long as nothing has moved)
+    const above = (a, b) => ms[b].obb.c.y - ms[a].obb.c.y || a - b; let by = this._down, same = by?.length === N;
+    for (let i = 1; same && i < N; i++) same = above(by[i - 1], by[i]) <= 0;
+    if (!same) by = this._down = Array.from(ms, (_, i) => i).sort(above);
+    const order = by.filter((i) => held[i] === 1);
     for (const i of order) {
       const m = ms[i]; load[i] += m.mass + (m.extLoad || 0); // (and what lies on it from outside: a tree)
       // (shared by what holds it, each as much as it can bear: the stiff members take the load, not the trim;
       // what is on the ground takes it straight down; a chimney's weight goes down the chimney)
-      const sup = []; let W = 0;
+      let W = 0, k = 0;
       for (const j of m.links) {
         if (held[j] !== 1) continue;
         const n = ms[j]; if (!(n.anchor || n.obb.c.y < m.obb.c.y - 0.05)) continue; // (what is under it) if ((m.kind === 'chimney') !== (n.kind === 'chimney') && n.kind !== 'lintel' && m.kind !== 'lintel') continue;
-        const w = n.anchor ? 1e9 : this.capacity(n); sup.push([j, w]); W += w;
+        const w = n.anchor ? 1e9 : cap[j] >= 0 ? cap[j] : (cap[j] = this.capacity(n)); sj[k] = j; sw[k++] = w; W += w;
       }
-      if (!sup.length) continue;
-      for (const [j, w] of sup) load[j] += load[i] * w / W;
+      for (let q = 0; q < k; q++) load[sj[q]] += load[i] * sw[q] / W;
     }
     // (only the uprights are judged so: a post, a stud, a leg; what lies along on many supports has its span rule)
     for (const i of order) { const m = ms[i]; if (m.anchor || m.mat === 'stone' || m.mat === 'brick' || !m.upright) continue; if (load[i] * 9.8 > this.columnCapacity(m)) out.add(i); }

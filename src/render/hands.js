@@ -31,7 +31,8 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 const seg = (a, b, ra, rb) => { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z; return [a.x, a.y, a.z, dx, dy, dz, 1 / Math.max(dx * dx + dy * dy + dz * dz, 1e-9), ra, rb]; };
 const dseg = (s, x, y, z) => {
   const px = x - s[0], py = y - s[1], pz = z - s[2], t = Math.min(1, Math.max(0, (px * s[3] + py * s[4] + pz * s[5]) * s[6]));
-  return Math.hypot(px - s[3] * t, py - s[4] * t, pz - s[5] * t) - (s[7] + (s[8] - s[7]) * t);
+  const ex = px - s[3] * t, ey = py - s[4] * t, ez = pz - s[5] * t;
+  return Math.sqrt(ex * ex + ey * ey + ez * ez) - (s[7] + (s[8] - s[7]) * t); // (not Math.hypot, several times slower: this is asked some millions of times)
 };
 
 // The right hand closed round a handle of radius R along +y through the origin, the forearm leaving along
@@ -89,7 +90,8 @@ function flesh({ fingers, knuckles, joints, nails, wrist, thumb: [t0, t1, t2, t3
   const palm = (x, y, z) => {
     const px = x - pc.x, py = y - pc.y, pz = z - pc.z, lx = px * ax.x + py * ax.y + pz * ax.z, ly = (px * ay.x + py * ay.y + pz * ay.z) / (0.82 + 0.18 * sstep(-hx, hx, lx)), lz = px * az.x + py * az.y + pz * az.z;
     const qx = Math.abs(lx) - hx, qy = Math.abs(ly) - hy, qz = Math.abs(lz) - hz;
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - rr;
+    const ox = Math.max(qx, 0), oy = Math.max(qy, 0), oz = Math.max(qz, 0);
+    return Math.sqrt(ox * ox + oy * oy + oz * oz) + Math.min(Math.max(qx, qy, qz), 0) - rr;
   };
   const thumb = [seg(t0, t1, 0.036, 0.029), seg(t1, t2, 0.028, 0.025), seg(t2, t3, 0.025, 0.021)];
   const ball = seg(wrist.clone().lerp(t1, 0.3).add(V(-0.012, 0.004, 0)), wrist.clone().lerp(t1, 0.62).add(V(-0.01, 0.004, 0)), 0.04, 0.036); // the ball of the thumb
@@ -192,7 +194,8 @@ function handGeometry(R, dl) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const r = { g, wrist: S.wrist };
-  cache.set(key, r); return r;
+  cache.set(key, r); if (cache.size > 2) cache.delete(cache.keys().next().value); // (a right hand and its left are asked for together; a megabyte each, not to be kept)
+  return r;
 }
 // a mirrored geometry's triangles face the wrong way: turn each one over
 function turn(g) {

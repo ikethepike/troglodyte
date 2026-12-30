@@ -184,8 +184,8 @@ export function placeRuins(C) {
   const want = (k, p) => { const r = mulberry32(seed + 8800 + k * 131), u = r(); return u < p ? r : null; };
   const clear = (x, z, d, list = sites) => list.every((s) => Math.hypot(s.x - x, s.z - z) > d);
   const offRoad = (x, z, d) => roads.every((L) => L.every((p) => Math.abs(p.x - x) > d || Math.abs(p.z - z) > d || Math.hypot(p.x - x, p.z - z) > d));
-  const roadD = (x, z) => { let b = 1e9; for (const L of roads) for (const p of L) b = Math.min(b, Math.hypot(p.x - x, p.z - z)); return b; };
-  const creekD = (x, z) => { let b = 1e9; for (const r of rivers) for (let i = 0; i < r.length; i++) { const p = r[i], d = Math.hypot(p.x - x, p.z - z) - p.w; if (d < b) b = d; } return b; };
+  const roadD = (x, z) => { let b = 1e9; for (const L of roads) for (const p of L) if (Math.abs(p.x - x) < b && Math.abs(p.z - z) < b) b = Math.min(b, Math.hypot(p.x - x, p.z - z)); return b; };
+  const creekD = (x, z) => { let b = 1e9; for (const r of rivers) for (let i = 0; i < r.length; i++) { const p = r[i], m = b + p.w; if (Math.abs(p.x - x) >= m || Math.abs(p.z - z) >= m) continue; const d = Math.hypot(p.x - x, p.z - z) - p.w; if (d < b) b = d; } return b; };
   const inMap = (p, m = 200) => Math.abs(p.x) < HALF - m && Math.abs(p.z) < HALF - m;
   const far = (x, z, d = 260) => !start || Math.hypot(start.x - x, start.z - z) > d;
   const dry = (x, z) => !byReservoir(res, lakeId, cellOf(x, z), 4) && lakeId[cellOf(x, z)] < 0;

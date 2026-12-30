@@ -173,6 +173,7 @@ export function initWorld(data) {
       W.segs.push(s);
     }
   });
+  layRuns();
   // a stream that comes in across the map edge (or out of a lake) starts square at its first point:
   // its first segment doesn't round back behind it (there's no water drawn there)
   for (const sg of W.segs) if (sg.i === 0 && W.rivers[sg.ri][0].w > 2) {
@@ -534,22 +535,53 @@ function fillReach(o, s, t, d, x, z) {
   o.amd = lerp(s.ama || 0, s.amb || 0, t);
 }
 const QD = new Float64Array(4096), QT = new Float64Array(4096); // scratch: each candidate's distance and t
+// A cell has hundreds of candidates, and nearly all are out of the running. They come in runs, stretches of one stream
+// up to RUN segments long, each with a circle round it (RB4: middle, radius, widest half-channel): a run whose circle is farther off
+// than the best so far is passed over whole, and the answer is the same as if every one had been measured.
+const RUN = 8, GL = new Float64Array(4096), GC = new Float64Array(4096), GE = new Uint8Array(4096); // (each run's nearest possible water, nearest possible middle line, and whether it has been measured)
+let RB4 = new Float64Array(0), runOf = new Map(); // (a run's number, by stream and stretch)
+function layRuns() { RB4 = new Float64Array(Math.ceil(W.segs.length / RUN + W.rivers.length + 1) * 4); runOf = new Map(); }
+function runsOf(a) {
+  const n = Math.min(a.length, 4096), st = [], id = [];
+  for (let j = 0; j < n; j++) {
+    const s = a[j], k = s.ri * 100000 + ((s.i / RUN) | 0); if (j && a[j - 1].ri === s.ri && ((a[j - 1].i / RUN) | 0) === ((s.i / RUN) | 0)) continue;
+    let r = runOf.get(k);
+    if (r === undefined) {
+      runOf.set(k, (r = runOf.size));
+      const L = W.rivers[s.ri], i0 = ((s.i / RUN) | 0) * RUN, i1 = Math.min(L.length - 1, i0 + RUN); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, w = 0, R = 0;
+      for (let i = i0; i <= i1; i++) { const p = L[i]; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); w = Math.max(w, p.w); }
+      const x = (x0 + x1) / 2, z = (z0 + z1) / 2; for (let i = i0; i <= i1; i++) R = Math.max(R, Math.hypot(L[i].x - x, L[i].z - z));
+      RB4[r * 4] = x; RB4[r * 4 + 1] = z; RB4[r * 4 + 2] = R + 1e-6; RB4[r * 4 + 3] = w;
+    }
+    st.push(j); id.push(r);
+  }
+  st.push(n);
+  return (a.runs = { n: id.length, st: Uint16Array.from(st), id: Uint16Array.from(id) });
+}
+// one run measured (past a lip below it, or behind a square start: none)
+function measure(a, j0, j1, x, z) {
+  for (let j = j0; j < j1; j++) {
+    const s = a[j];
+    if (s.cut && (x - s.cut[0]) * s.cut[2] + (z - s.cut[1]) * s.cut[3] > 0 || s.cut0 && (x - s.cut0[0]) * s.cut0[2] + (z - s.cut0[1]) * s.cut0[3] > 0) { QD[j] = 1e9; continue; }
+    const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1;
+    const t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / L2, 0, 1);
+    QD[j] = Math.hypot(x - (s.ax + vx * t), z - (s.az + vz * t)) - lerp(s.wa, s.wb, t); QT[j] = t;
+  }
+}
 function riverQuery(x, z, second = false) {
   rq.d = 1e9; rq2.d = 1e9;
   if (!segHash) return rq;
   const a = segHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
   if (!a) return rq;
-  // one pass: every candidate's distance (past a lip below it, or behind a square start: none)
+  const { n, st, id } = a.runs || runsOf(a);
+  let g0 = 0, lo = 1e18;
+  for (let g = 0; g < n; g++) { const r = id[g] * 4, dx = x - RB4[r], dz = z - RB4[r + 1], c = Math.sqrt(dx * dx + dz * dz) - RB4[r + 2]; GC[g] = c; GE[g] = 0; if ((GL[g] = c - RB4[r + 3]) < lo) { lo = GL[g]; g0 = g; } }
+  // (the likeliest run first; of two as near, the first in the list)
   let best = 1e9, bi = -1;
-  const n = Math.min(a.length, 4096);
-  for (let j = 0; j < n; j++) {
-    const s = a[j];
-    if (s.cut && (x - s.cut[0]) * s.cut[2] + (z - s.cut[1]) * s.cut[3] > 0 || s.cut0 && (x - s.cut0[0]) * s.cut0[2] + (z - s.cut0[1]) * s.cut0[3] > 0) { QD[j] = 1e9; continue; }
-    const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1;
-    const t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / L2, 0, 1);
-    const d = Math.hypot(x - (s.ax + vx * t), z - (s.az + vz * t)) - lerp(s.wa, s.wb, t);
-    QD[j] = d; QT[j] = t;
-    if (d < best) { best = d; bi = j; }
+  for (let q = -1; q < n; q++) {
+    const g = q < 0 ? g0 : q; if (GE[g] || GL[g] > best) continue;
+    measure(a, st[g], st[g + 1], x, z); GE[g] = 1;
+    for (let j = st[g]; j < st[g + 1]; j++) { const d = QD[j]; if (d < best || d === best && j < bi) { best = d; bi = j; } }
   }
   if (bi < 0) return rq;
   const bs = a[bi];
@@ -561,18 +593,26 @@ function riverQuery(x, z, second = false) {
     // segment has a closed form and the level runs smooth past every vertex: no ribs down a steep creek's
     // banks, no jump on the inside of a bend). And the nearest other stream, for the blend
     let b2 = 1e9, i2 = -1, D2 = 1e18;
-    for (let j = 0; j < n; j++) {
-      const d = QD[j]; if (d > 1e8) continue;
-      const s = a[j];
-      if (s.ri !== bs.ri) { if (d < b2) { b2 = d; i2 = j; } continue; }
-      const px = x - s.ax - (s.bx - s.ax) * QT[j], pz = z - s.az - (s.bz - s.az) * QT[j]; D2 = Math.min(D2, px * px + pz * pz);
+    for (let g = 0; g < n; g++) {
+      const own = a[st[g]].ri === bs.ri;
+      if (own ? GL[g] > best + 8 && GC[g] > 0 && GC[g] * GC[g] > D2 : GL[g] > b2) continue;
+      if (!GE[g]) { measure(a, st[g], st[g + 1], x, z); GE[g] = 1; }
+      for (let j = st[g]; j < st[g + 1]; j++) {
+        const d = QD[j]; if (d > 1e8) continue;
+        const s = a[j];
+        if (!own) { if (d < b2) { b2 = d; i2 = j; } continue; }
+        const px = x - s.ax - (s.bx - s.ax) * QT[j], pz = z - s.az - (s.bz - s.az) * QT[j]; D2 = Math.min(D2, px * px + pz * pz);
+      }
     }
     const c = 0.5 / (1 + Math.sqrt(D2) * 0.25);
-    for (let j = 0; j < n; j++) {
-      const s = a[j]; if (QD[j] > best + 8 || s.ri !== bs.ri) continue;
-      const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1;
-      const t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / L2 + (s.lb - s.la) / (2 * c * L2), 0, 1), px = x - s.ax - vx * t, pz = z - s.az - vz * t;
-      rq.lvlS = Math.max(rq.lvlS, lerp(s.la, s.lb, t) - c * (px * px + pz * pz - D2));
+    for (let g = 0; g < n; g++) {
+      if (GL[g] > best + 8 || a[st[g]].ri !== bs.ri) continue;
+      for (let j = st[g]; j < st[g + 1]; j++) {
+        const s = a[j]; if (QD[j] > best + 8) continue;
+        const vx = s.bx - s.ax, vz = s.bz - s.az, L2 = vx * vx + vz * vz || 1;
+        const t = clamp(((x - s.ax) * vx + (z - s.az) * vz) / L2 + (s.lb - s.la) / (2 * c * L2), 0, 1), px = x - s.ax - vx * t, pz = z - s.az - vz * t;
+        rq.lvlS = Math.max(rq.lvlS, lerp(s.la, s.lb, t) - c * (px * px + pz * pz - D2));
+      }
     }
     if (i2 >= 0) { fillReach(rq2, a[i2], QT[i2], b2, x, z); rq2.lvlS = rq2.lvl; }
   }
@@ -1351,6 +1391,7 @@ export function forestDensity(x, z) {
 export function fieldAt(x, z) {
   let f = 0, age = 0.6, P0 = null, dd0 = 0;
   for (const P of fieldPads) {
+    if (Math.abs(x - P.x) > 140 || Math.abs(z - P.z) > 140) continue; // (no field reaches farther)
     const dd = Math.hypot(x - P.x, z - P.z);
     let v;
     if (P.kind === 'shack' || P.kind === 'schoolhouse') v = (1 - smoothstep(10, 30, dd)) * 0.6;

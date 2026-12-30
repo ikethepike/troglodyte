@@ -36,16 +36,18 @@ export function ageStructure(game, S, A) {
   const roofs = ms.filter((m) => m.kind === 'roofing' || m.kind === 'ridgecap' || m.kind === 'deck' || m.kind === 'spire');
   let grid = new Map();
   const cellK = (x, z) => Math.floor(x / 0.5) * 4099 + Math.floor(z / 0.5);
+  // (the cells each piece of roof lies over: worked out the once)
+  const over = roofs.map((r) => {
+    const A = obbAabb(r.obb), L = [];
+    for (let i = Math.floor(A.x0 / 0.5); i <= Math.floor(A.x1 / 0.5); i++) for (let j = Math.floor(A.z0 / 0.5); j <= Math.floor(A.z1 / 0.5); j++) {
+      if (!obbContainsXZ(r.obb, (i + 0.5) * 0.5, (j + 0.5) * 0.5, 0.1)) continue;
+      L.push(i * 4099 + j);
+    }
+    return { r, y: A.y0, L };
+  });
   const rebuild = () => {
     grid = new Map();
-    for (const r of roofs) {
-      if (r.state !== STANDING) continue;
-      const A = obbAabb(r.obb);
-      for (let i = Math.floor(A.x0 / 0.5); i <= Math.floor(A.x1 / 0.5); i++) for (let j = Math.floor(A.z0 / 0.5); j <= Math.floor(A.z1 / 0.5); j++) {
-        if (!obbContainsXZ(r.obb, (i + 0.5) * 0.5, (j + 0.5) * 0.5, 0.1)) continue;
-        const k = i * 4099 + j, v = grid.get(k); if (v === undefined || A.y0 < v) grid.set(k, A.y0);
-      }
-    }
+    for (const { r, y, L } of over) if (r.state === STANDING) for (const k of L) { const v = grid.get(k); if (v === undefined || y < v) grid.set(k, y); }
   };
   const tops = ms.map((m) => obbAabb(m.obb).y1);
   const cover = (m) => { const v = grid.get(cellK(m.obb.c.x, m.obb.c.z)); return v !== undefined && v > tops[m.i] - 0.05; };

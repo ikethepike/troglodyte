@@ -37,3 +37,16 @@ export function slim(g) {
   if (C?.array instanceof Float32Array && C.itemSize === 3) { const a = new Uint16Array(n * 3); for (let i = 0; i < a.length; i++) a[i] = Math.round(Math.min(1, Math.max(0, C.array[i])) * 65535); g.setAttribute('color', new THREE.BufferAttribute(a, 3, true)); }
   return g;
 }
+// Corners alike in everything kept once, and drawn through an index: a smooth thing cut into loose triangles (a sculpted hand:
+// render/hands.js) has each some six times over. Nothing looks different for it
+export function weld(g) {
+  if (g.index) return g;
+  const A = Object.values(g.attributes), n = g.attributes.position.count, w = A.map((a) => new Uint8Array(a.array.buffer, a.array.byteOffset, a.array.byteLength)), b = w.map((a) => a.length / n), like = (p, q) => { for (let k = 0; k < w.length; k++) { const W = w[k], B = b[k]; for (let i = 0; i < B; i++) if (W[p * B + i] !== W[q * B + i]) return false; } return true; };
+  let size = 1; while (size < n * 2) size *= 2; const slot = new Int32Array(size).fill(-1), idx = new Uint32Array(n), first = [];
+  for (let v = 0; v < n; v++) {
+    let h = 0; for (let k = 0; k < w.length; k++) for (let i = v * b[k], e = i + b[k]; i < e; i++) h = Math.imul(h ^ w[k][i], 16777619);
+    for (h = (h ^ (h >>> 15)) & (size - 1); ; h = (h + 1) & (size - 1)) { const s = slot[h]; if (s < 0) { slot[h] = first.length; idx[v] = first.length; first.push(v); break; } if (like(first[s], v)) { idx[v] = s; break; } }
+  }
+  for (const a of A) { const s = a.itemSize, o = new a.array.constructor(first.length * s); for (let i = 0; i < first.length; i++) for (let k = 0; k < s; k++) o[i * s + k] = a.array[first[i] * s + k]; a.array = o; a.count = first.length; }
+  g.setIndex(new THREE.BufferAttribute(first.length > 65535 ? idx : Uint16Array.from(idx), 1)); return g;
+}

@@ -58,14 +58,15 @@ export class Debris {
     const away = new THREE.Vector3(pos.x - o.center.x, 0, pos.z - o.center.z); if (away.lengthSq() > 1e-4) away.normalize();
     pos.addScaledVector(away, o.outward * rnd()).add(new THREE.Vector3((rnd() - 0.5) * 0.4, 0, (rnd() - 0.5) * 0.4));
     const p = { S: o.S, m: o.m, g: o.g, mat: o.mat, pos, q, u: o.u, h: o.h, mass: o.mass, burn: 0 };
-    p.mesh = new THREE.Mesh(o.g, o.mat); p.mesh.position.copy(pos); p.mesh.quaternion.copy(q);
     const box = { c: pos, u: o.u.map((u) => u.clone().applyQuaternion(q)), h: o.h }; obbCorners(box, _c);
     let lo = 1e9, top = -1e9; for (const cc of _c) lo = Math.min(lo, cc.y);
     for (const cc of _c) top = Math.max(top, this.support(cc.x, cc.z, o.pos.y, o.m, true)); // (onto a floor under where it was)
-    p.pos.y += top - lo; p.mesh.position.copy(p.pos);
+    p.pos.y += top - lo;
     // (not through a wall or a bed: turned another way, or nearer the middle of the room; else it went to rot)
-    if (this.clips(p) && (o.tries = (o.tries || 0) + 1) < 7) { o.outward *= 0.4; o.pos = o.pos.clone().lerp(o.center, 0.25).setY(o.pos.y); return this.layPiece(o, rnd); }
-    if (this.clips(p)) { if (o.m) o.m.state = 2; return; }
+    const bad = this.clips(p);
+    if (bad && (o.tries = (o.tries || 0) + 1) < 7) { o.outward *= 0.4; o.pos = o.pos.clone().lerp(o.center, 0.25).setY(o.pos.y); return this.layPiece(o, rnd); }
+    if (bad) { if (o.m) o.m.state = 2; return; }
+    p.mesh = new THREE.Mesh(o.g, o.mat); p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(q);
     this.rest(p);
   }
   // back where it lay when the game was saved

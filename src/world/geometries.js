@@ -11,6 +11,14 @@ export function M(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, s
   return new THREE.Matrix4().compose(_p, _q, _s);
 }
 
+// A box w × h × d about its middle, for prep: six faces of two flat triangles each, corner for corner as THREE.BoxGeometry with its index
+// taken out (a world has some hundred thousand of them)
+const BOX = (() => { const g = new THREE.BoxGeometry(2, 2, 2).toNonIndexed(); return { p: g.attributes.position.array, n: g.attributes.normal.array }; })();
+export function boxOf(w, h, d) {
+  const P = new Float32Array(108), S = BOX.p; for (let i = 0; i < 108; i += 3) { P[i] = S[i] * w / 2; P[i + 1] = S[i + 1] * h / 2; P[i + 2] = S[i + 2] * d / 2; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(BOX.n), 3)); return g;
+}
+
 let rseed = 1;
 export const SOLID_UV = [0.9375, 0.015625]; // centre of the atlas' opaque white block
 export function prep(g, color, m, vary = 0.1, keepUV = false) {
