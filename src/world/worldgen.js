@@ -337,6 +337,12 @@ function coalMines() {
   mines = []; drainHash = new Map(); W.mines = mines;
   if (!GEO.coal) return;
   const H = (x, z) => sample(x, z, null), hashf = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const poor = []; // (what was the best a camp had, and is no good: a drift that drowns a few steps in)
+  const open = (c, camp) => {
+    // (the bench is cut to the seam, not to wherever the hillside happened to be)
+    const sf = GEO.seamAt(c.x, c.z, c.y); if (c.y > sf + 0.5 || c.y < sf - 0.3) c.y = sf + 0.3;
+    mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
+  };
   for (const C of W.sites.filter((q) => q.kind === 'ghosttown')) {
     const cand = [];
     for (let r = 70; r <= 420; r += 7) {
@@ -368,14 +374,14 @@ function coalMines() {
     cand.sort((a, b) => (a.score + a.bad + (a.dc > 0.8 ? 3 : 0)) - (b.score + b.bad + (b.dc > 0.8 ? 3 : 0)));
     let n = 0;
     for (const c of cand) {
-      if (n >= 2 || (n && c.bad)) break; // (a poor place for one only where the camp has no better)
+      if (n >= 2) break;
+      if (c.bad) { if (!n) poor.push([c, C.id]); break; }
       if (mines.some((m) => Math.hypot(m.x - c.x, m.z - c.z) < 90)) continue;
-      // (the bench is cut to the seam, not to wherever the hillside happened to be)
-      const sf = GEO.seamAt(c.x, c.z, c.y); if (c.y > sf + 0.5 || c.y < sf - 0.3) c.y = sf + 0.3;
-      mines.push({ x: c.x, z: c.z, y: c.y, ux: c.ux, uz: c.uz, camp: C.id, id: 'mine' + mines.length, L: 14 + hashf(c.z, c.x) * 8 });
+      open(c, C.id);
       n++;
     }
   }
+  if (!mines.length && poor.length) open(...poor[0]); // (a poor place for one only where the whole country has no better)
   // the drainage: from the portal along the bench, then down the fall of the ground to a creek
   for (const M of mines) {
     // (in a ditch along one side of the bench, then off its end)
