@@ -143,9 +143,9 @@ if (maple) report(await page.evaluate((m) => {
   const th = P.stats.thirst = 40; g.useItem('sap'); R.push(['sap is drink', P.stats.thirst > th && inv.count('sap') === 3]); inv.add('sap');
   g.fires.forEach((f) => (f.burn = 0)); inv.remove('sticks', 99); inv.add('sticks', 4);
   g.craft('syrup'); R.push(['no fire, no syrup', inv.count('syrup') === 0 && inv.count('sap') === 4]);
-  const tf = g.titleFire, ox = tf.x, oz = tf.z; tf.burn = 500; tf.x = P.pos.x + 1; tf.z = P.pos.z;
+  const tf = g.titleFire, ox = tf.x, oy = tf.y, oz = tf.z; tf.burn = 500; tf.x = P.pos.x + 1; tf.y = P.pos.y; tf.z = P.pos.z;
   g.craft('syrup'); R.push(['four of sap and four of wood at a fire: one of syrup', inv.count('syrup') === 1 && inv.count('sap') === 0, `nearFire ${!!g.nearFire(4)}`]);
-  tf.x = ox; tf.z = oz; tf.burn = 0;
+  tf.x = ox; tf.y = oy; tf.z = oz; tf.burn = 0;
   const h0 = P.stats.hunger = 40; g.useItem('syrup'); R.push(['syrup is food', P.stats.hunger > h0]);
   tp.sap = 2.5; w.charge = 0.4;
   return R;
@@ -259,7 +259,7 @@ report(await page.evaluate(() => {
   w.interact(po.io); run(2, 1.1); R.push(['wood from the other wets the armful', w.wet > 0.35, w.wet.toFixed(2)]);
   w.interact(po.io); R.push(['a pile taken down to nothing is gone', !w.piles.includes(po)]);
   wx(0, 0.3, 0); run(2400, 30); R.push(['two fair days dry the ground', w.damp < 0.1, w.damp.toFixed(2)]);
-  tf.burn = 400; const ox = tf.x, oz = tf.z; tf.x = P.pos.x + 1; tf.z = P.pos.z; w.wet = 0.9; run(300, 1.1); tf.x = ox; tf.z = oz; tf.burn = 0;
+  tf.burn = 400; const ox = tf.x, oy = tf.y, oz = tf.z; tf.x = P.pos.x + 1; tf.y = P.pos.y; tf.z = P.pos.z; w.wet = 0.9; run(300, 1.1); tf.x = ox; tf.y = oy; tf.z = oz; tf.burn = 0;
   R.push(['wet sticks dry by a fire', w.wet < 0.1, w.wet.toFixed(2)]);
   w.covered = cov0;
   inv.add('sticks', 6); P.yaw = 0; g.craft('woodpile'); R.push(['stacking a pile takes six sticks and stands one up', w.piles.length === 2 && w.piles[1].n === 6, `${w.piles.length} piles`]);

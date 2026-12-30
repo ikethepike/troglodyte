@@ -190,14 +190,14 @@ export class Player {
     if (input.key('KeyS') || input.key('ArrowDown')) fz += 1;
     if (input.key('KeyA') || input.key('ArrowLeft')) fx -= 1;
     if (input.key('KeyD') || input.key('ArrowRight')) fx += 1;
-    if (g.riding || g.look) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
+    if (g.riding || g.look || g.climbswim.ladder) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
     const len = Math.hypot(fx, fz) || 1;
     fx /= len; fz /= len;
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
     const gap = this.gapHere(fx, fz), V = this.vault;
     const low = !!V || gap?.duck || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
-    this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
+    this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb && !g.climbswim.ladder; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch && !(g.hotbar?.raise > 0.5); // (glasses up, Shift is your breath: glass.js)
     let speed = 3.6;
     if (sprint) speed = 6.6;
@@ -364,6 +364,7 @@ export class Player {
     if (sprint && !this.slide) st.stamina = Math.max(0, st.stamina - 22 * dt);
     else if (!this.pin && !this.veil && !(moving && this.onGround && this.groundSlope > 0.55)) st.stamina = Math.min(100, st.stamina + (st.warmth > 0 ? 16 : 6) * dt);
 
+    const rung = g.climbswim.stepLadder(dt, input); // (on a ladder: where that has your feet)
     // jump & gravity
     // (Space a moment before you come down is a jump as you do, and a moment after you have stepped off an edge is one from it)
     this.jumpT = input.pressed('Space') ? 0.13 : Math.max(0, (this.jumpT || 0) - dt);
@@ -391,7 +392,8 @@ export class Player {
       nx = lerp(Q.x0, Q.x1, e); nz = lerp(Q.z0, Q.z1, e); ny = Q.y0 + (Q.y - Q.y0) * up * (2 - up); this.vel.set((Q.x1 - Q.x0) * 0.8, 0, (Q.z1 - Q.z0) * 0.8);
       if (k >= 1) this.vault = null;
     }
-    const over = !!V || !!this.vault;
+    if (rung) { nx = rung.x; ny = rung.y; nz = rung.z; this.vel.set(0, 0, 0); }
+    const over = !!V || !!this.vault || !!rung;
     // limbs first (they only nudge), then trunks, rocks and walls have the final say
     const within = g.inUnder; // (inside the hill: the woods on top of it are nothing to you)
     const lr = within || over ? { x: nx, z: nz, hits: 0, ceil: false } : resolveLimbs(g.colliders, nx, nz, this.pos.y, this.radius, this.crouch ? 1.2 : 1.78);
@@ -512,7 +514,7 @@ export class Player {
       if (this.fallStartY === null) this.fallStartY = this.pos.y;
       this.fallStartY = Math.max(this.fallStartY, ny);
     }
-    if (this.vault) { this.onGround = false; this.fallStartY = null; }
+    if (this.vault || rung) { this.onGround = false; this.fallStartY = null; }
     if (this.swimming) { if (this.fallStartY !== null && water) this.plunged(this.fallStartY - water.level, depth); this.onGround = false; this.fallStartY = null; }
     // Stuck: pressing on and going nowhere against something you can't see a way round (not a face: that is
     // the ground's doing and you can see it) puts you at the nearest free spot, and says where (F4)
@@ -545,7 +547,7 @@ export class Player {
     }
     this.noise = sprint ? 1 : this.crouch ? (moving ? 0.15 : 0.05) : moving ? 0.4 : 0.1;
     // on your back going down the hill, or getting up out of the dirt, your eye is low
-    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : over ? Math.min(0.8, (V || this.vault).room) : this.crouch ? Math.min(1.05, gap?.duck || 9) : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
+    this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : V || this.vault ? Math.min(0.8, (V || this.vault).room) : this.crouch ? Math.min(1.05, gap?.duck || 9) : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }
