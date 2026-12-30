@@ -76,9 +76,6 @@ select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); fo
 #dlgChoices button { font-family: 'IM Fell English', serif; font-size: 20px; letter-spacing: 0; padding: 3px 10px; text-align: left; }
 #dlgChoices button span { font-family: 'IM Fell English SC', serif; color: var(--dim); margin-right: 10px; color: #b5561a; }
 
-#mapScreen { background: rgba(0,0,0,0.96); flex-direction: column; justify-content: center; gap: 10px; pointer-events: auto; }
-#mapNav.book { height: auto; background: none; border: 0; box-shadow: none; padding: 0; }
-#map { width: min(100vh - 90px, 92vw); height: min(100vh - 90px, 92vw); filter: url(#wobble); }
 #clickToPlay { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); font-size: 24px; font-style: italic; color: var(--ink2); pointer-events: none; animation: pulse 1.6s infinite; text-shadow: 0 0 8px #000; }
 
 #perf { position: absolute; right: 22px; bottom: 48px; font-family: 'Special Elite', monospace; font-size: 13px; color: #f39a2c; background: rgba(0,0,0,0.6); padding: 3px 8px; }
@@ -250,3 +247,48 @@ body.touch .paper { padding: 18px 20px; }
   .set { grid-template-columns: minmax(0, 1fr) minmax(100px, 42%); } .walk li { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (max-height: 620px) { .book { font-size: 16px; padding-top: 10px; gap: 8px; } .book .big { width: 72px; height: 72px; margin-bottom: 6px; } .leafpage { font-size: 16px; } }
+
+/* the map (game/map.js): a sheet of paper held up in the country, not a screen over it. .low: in your lap as you walk;
+   .folded: small in the corner; .away: put out of the way while you run or have your hands full. */
+#mapScreen { --paper: #e2cb9d; --leaf: #d6bd8c; --pen: #2b1a10; --dark: 0; --warm: 0; position: fixed; inset: 0; z-index: 3; pointer-events: none; color: var(--pen); }
+#mapScreen .sheet { position: absolute; left: max(306px, 50vw - 330px); right: 20px; top: 66px; bottom: 18px; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 250px; pointer-events: auto; background: var(--leaf); border-radius: 3px 5px 4px 6px; box-shadow: 0 0 0 1px #6b4a24, 0 2px 0 1px #b99a64, 0 24px 70px rgba(0,0,0,0.75); transform-origin: 50% 100%; transition: transform 0.38s cubic-bezier(0.3, 0.9, 0.3, 1); animation: unfold 0.32s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes unfold { from { transform: translateY(70%) rotate(3deg) scale(0.8); } }
+#mapScreen.low .sheet { transform: translateY(48%); }
+#mapScreen .sheet::after, #mapScreen .dusk { content: ''; position: absolute; inset: 0; pointer-events: none; }
+#mapScreen .sheet::after { border-radius: inherit; z-index: 5; background: radial-gradient(ellipse at 40% 70%, rgba(255,140,40,calc(var(--warm) * 0.16)), rgba(120,40,0,calc(var(--warm) * 0.22)) 90%), rgba(9,7,16,var(--dark)); }
+#mapScreen .dusk { box-shadow: inset 0 0 0 1px #6b4a24, inset 0 0 34px rgba(80,45,10,0.28); }
+#mapScreen header { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px 16px; padding: 7px 10px 7px 16px; min-width: 0; }
+#mapScreen h2 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 23px; line-height: 1.1; margin: 0; white-space: nowrap; }
+#mapScreen header p { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.2; font-style: italic; color: #5a3a1c; }
+#mapScreen button { font-family: inherit; font-size: 16px; letter-spacing: 0; padding: 3px 10px; color: var(--pen); border-radius: 3px 6px 4px 5px; }
+#mapScreen button::before, #mapScreen button::after { content: none; }
+#mapScreen button:hover { background: rgba(43,26,16,0.12); color: #000; } #mapScreen button:focus-visible, #mapScreen input:focus-visible { outline: 2px solid #8e1d10; outline-offset: 1px; }
+#mapScreen kbd { font-family: 'IM Fell English SC', serif; font-size: 13px; border: 1px solid #8a6a40; border-radius: 3px 5px 4px 4px; padding: 0 5px; margin-left: 3px; }
+#mapScreen .field { position: relative; min-width: 0; min-height: 0; margin-left: 10px; overflow: hidden; background: var(--paper); }
+#mapScreen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#map { cursor: crosshair; touch-action: none; } #map.held { cursor: grabbing !important; }
+#mapScreen .sign { display: block; width: 20px; height: 20px; flex: none; }
+#mapScreen .tools { position: absolute; right: 10px; bottom: 12px; display: grid; gap: 5px; }
+#mapScreen .tools button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; font-size: 25px; line-height: 1; background: var(--leaf); border: 1px solid #8a6a40; } #mapScreen .tools button:hover { background: #efdcb2; }
+#mapScreen aside { min-height: 0; min-width: 0; display: flex; padding: 0 4px 0 10px; } #mapList { flex: 1; min-width: 0; scrollbar-color: #a3834f transparent; }
+#mapScreen h4 { font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 16px; letter-spacing: 0.5px; margin: 12px 0 2px; padding-bottom: 2px; color: #5a3a1c; border-bottom: 1px solid #a98a55; } #mapScreen h4:first-child { margin-top: 0; }
+#mapList button { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 4px 4px; line-height: 1.15; } #mapList .sign { color: var(--ink); }
+#mapList small { font-size: 14px; font-style: italic; color: #5a3a1c; } #mapList p { font-style: italic; margin: 8px 0; line-height: 1.3; }
+#mapList ul { list-style: none; margin: 4px 0; padding: 0; } #mapList li { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; padding: 2px 4px; font-size: 15px; }
+.ln { height: 0; border-top: 2px solid var(--pen); } .ln.road { height: 4px; border-bottom: 1px solid var(--pen); border-top-width: 1px; } .ln.rail { height: 7px; border: 0; background: linear-gradient(var(--pen), var(--pen)) 0 50% / 100% 2px no-repeat, repeating-linear-gradient(90deg, var(--pen) 0 1.5px, transparent 1.5px 7px); } .ln.trail { border-top: 1.5px dashed #54301a; } .ln.creek { border-color: #184a64; } .ln.walked { border-top: 2.5px dashed #963412; } .ln.night { border-top: 2.5px dashed #263a82; } .ln.course { border-top: 2px dashed #a8260f; }
+#mapScreen footer { grid-column: 1 / -1; padding: 5px 16px 6px; font-size: 14px; line-height: 1.2; font-style: italic; color: #5a3a1c; text-align: center; }
+#mapCard { position: absolute; left: 12px; top: 12px; width: 286px; max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow-y: auto; padding: 12px 14px 10px; background: #efdcb2; border: 1px solid #6b4a24; border-radius: 3px 7px 4px 6px; box-shadow: 0 6px 18px rgba(50,25,5,0.4); font-size: 16px; line-height: 1.3; }
+#mapCard h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; font-family: 'IM Fell English SC', serif; font-weight: normal; font-size: 20px; line-height: 1.1; --paper: #efdcb2; } #mapCard h3 .sign { width: 28px; height: 28px; } #mapCard p { margin: 0 0 6px; } #mapCard .far { font-style: italic; color: #5a3a1c; }
+#mapCard input { flex: 1; min-width: 0; font: italic 17px 'IM Fell English', serif; color: var(--pen); background: none; border: 0; border-bottom: 1px solid #8a6a40; padding: 2px; user-select: text; } #mapCard input::placeholder { color: #7a5c38; }
+#mapCard .signs { display: flex; justify-content: space-between; margin-bottom: 8px; } #mapCard .signs button { padding: 5px; border: 1px solid transparent; } #mapCard .signs button.on { border-color: #6b4a24; background: rgba(43,26,16,0.1); }
+#mapCard .lie { display: block; width: 100%; margin: 2px 0 8px; fill: none; stroke: #6b3a16; }
+#mapCard .acts { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; } #mapCard .acts button:first-child { color: #8e1d10; }
+#mapScreen.folded { z-index: auto; } #mapScreen.folded .sheet { left: auto; top: auto; right: 22px; bottom: 58px; width: min(290px, 30vw); height: min(290px, 38vh); display: block; pointer-events: none; padding: 6px; transform: rotate(-1.2deg); animation: none; box-shadow: 0 0 0 1px #6b4a24, 3px 3px 0 1px #b99a64, 0 12px 34px rgba(0,0,0,0.7); }
+#mapScreen.folded .field { width: 100%; height: 100%; margin: 0; } #mapScreen.folded :is(header, aside, footer, .tools, #mapCard) { display: none; }
+#mapScreen.folded.away .sheet { transform: translateY(140%) rotate(5deg); }
+/* with the map up before you: the clock, how you are, the compass and what is said stay in sight; the rest is behind it */
+body.mapping #hud { z-index: 4; } body.mapping #hud :is(#crosshair, #hotbar, #objective, #keys, #prompt, #glanceRing) { display: none; }
+body.mapping #toasts { top: 74px; bottom: auto; left: 22px; transform: none; width: 268px; text-align: left; } body.mapping .toast { font-size: 18px; } body.mapping .toast.big { font-size: 21px; letter-spacing: 1px; }
+body.mapping #clickToPlay { display: none; }
+@media (max-width: 1080px) { #mapScreen .sheet { grid-template-columns: minmax(0, 1fr); } #mapScreen .field { margin: 0 10px; } #mapScreen aside { display: none; } #mapScreen footer { display: none; } #mapScreen .sheet { padding-bottom: 10px; } }
+@media (max-width: 760px) { #mapScreen .sheet { left: 10px; right: 10px; top: 104px; bottom: 10px; } #mapScreen header { flex-wrap: wrap; } #mapScreen header p { order: 3; flex: 1 1 100%; } #mapScreen h2 { flex: 1; font-size: 20px; } body.mapping #bars { display: none; } body.mapping #toasts { top: auto; bottom: 20px; left: 20px; width: auto; right: 20px; padding: 2px 12px; background: rgba(7,3,2,0.86); border-radius: 4px; } body.mapping #toasts:empty { display: none; } }

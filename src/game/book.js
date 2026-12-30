@@ -1,7 +1,7 @@
 // What you carry, what you can make, and what you have written down: three pages of one book, each on its own
-// key, with the map as the fourth. A page fills a fixed frame and never grows past it: lists scroll inside their
+// key. (The map has a tab here but is no page of it: it is a sheet of its own, map.js.) A page fills a fixed frame and never grows past it: lists scroll inside their
 // own columns, and the buttons stay where they are. What a page answers ("You eat...") is said at its foot.
-//   Tab / I  the satchel     B  the bench     J  the journal     M  the map (ui.js openMap)
+//   Tab / I  the satchel     B  the bench     J  the journal     M  the map (map.js)
 //   arrows pick, Enter does it, Q and E turn the page, the page's own key or Esc shuts the book
 import { NOTES, ITEMS, RECIPES } from './data.js';
 import { POCKETS, WEAR, HAND, BENCH, MAKES, WHERE, CHAPTERS } from './bookdata.js';
@@ -217,8 +217,7 @@ export class Book {
   }
   goto(id) { this.recipe = id; this.bench = 'all'; this.game.openBook('make'); }
   keys(inp) {
-    if (inp.pressed('KeyQ') || inp.pressed('KeyE')) { const i = PAGES.findIndex((p) => p[0] === (this.ui.mode === 'map' ? 'map' : this.page)), n = PAGES.length; this.game.openBook(PAGES[(i + (inp.pressed('KeyE') ? 1 : n - 1)) % n][0]); return; }
-    if (this.ui.mode === 'map') return;
+    if (inp.pressed('KeyQ') || inp.pressed('KeyE')) { const n = PAGES.length - 1, i = PAGES.findIndex((p) => p[0] === this.page); this.game.openBook(PAGES[(i + (inp.pressed('KeyE') ? 1 : n - 1)) % n][0]); return; }
     if (inp.pressed('Enter') || inp.pressed('NumpadEnter')) { if (this.page === 'satchel') this.doItem(); else if (this.page === 'make') this.doMake(); return; }
     const dx = inp.pressed('ArrowRight') - inp.pressed('ArrowLeft'), dy = inp.pressed('ArrowDown') - inp.pressed('ArrowUp');
     if (dx || dy) this.step(dx, dy);

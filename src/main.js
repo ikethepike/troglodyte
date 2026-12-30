@@ -298,7 +298,6 @@ class Game {
     this.boat.init(); this.cable.init(); this.overgrowth.init(); this.strainers.init();
     // buildings and their furniture cast and take shadows
     this.scene.traverse((o) => { if (o.isMesh && (o.material === MATS.build || o.material === MATS.buildDS)) { o.castShadow = true; o.receiveShadow = true; } });
-    this.ui.buildMap();
     // a random time of the year, a random morning
     const rnd = mulberry32(world.seed + 31);
     this.season = SEASONS[Math.floor(rnd() * 4)];
@@ -679,7 +678,7 @@ class Game {
 
   onDeath(cause) {
     if (this.state === 'dead') return;
-    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower();
+    this.state = 'dead'; this.climbswim.hide(); this.hotbar.lower(); this.ui.map.drop();
     this.unlock();
     setTimeout(() => this.ui.openDeath(cause), 1400);
   }
@@ -1571,7 +1570,7 @@ class Game {
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
     d.boat = this.boat.toJSON(); d.cable = this.cable.toJSON();
-    d.reck = this.reck; d.marks = this.marks || []; d.story = this.story || [];
+    d.reck = this.reck; d.marks = this.marks || []; d.course = this.course || null; d.story = this.story || [];
     store.set(key, JSON.stringify(d));
     if (!quiet) this.toast('Saved.');
   }
@@ -1624,7 +1623,7 @@ class Game {
     this.folk.fromJSON(d.folk);
     this.boat.fromJSON(d.boat); this.cable.fromJSON(d.cable);
     this.story = d.story || [];
-    if (d.reck) { this.reck = d.reck; this.reck.lx = P.pos.x; this.reck.lz = P.pos.z; } this.marks = d.marks || [];
+    if (d.reck) { this.reck = d.reck; this.reck.lx = P.pos.x; this.reck.lz = P.pos.z; } this.marks = d.marks || []; this.course = d.course || null;
     this.titleFire.burn = 0;
     this.chunks.reset();
     this.startPlaying();
@@ -1647,7 +1646,7 @@ class Game {
     this.last = now;
     this.frameEma = lerp(this.frameEma, dt * 1000, 0.05);
     dt = Math.max(1e-4, Math.min(dt, 0.05)); // (a frame can be stamped a hair before the clock was last read; and never none at all: the creeks divide by it)
-    const held = this.state === 'playing' && !!this.ui.mode; // (paused, or in the book: the world stands still, and what was to come later waits)
+    const held = this.state === 'playing' && !!this.ui.mode && this.ui.mode !== 'map'; // (paused, or in the book, but not with the map out: the world stands still, and what was to come later waits)
     if (!held) G.uTime.value += dt;
     this.time = G.uTime.value;
     if (!held) for (const t of this.tasks) t.t -= dt;
@@ -1774,19 +1773,21 @@ class Game {
     if (!ui.mode || ui.mode === 'map' || ui.book.page || ui.panelKind === 'pause') {
       const now = ui.mode === 'map' ? 'map' : ui.book.page;
       const page = inp.pressed('Tab') || inp.pressed('KeyI') ? 'satchel' : inp.pressed('KeyB') ? 'make' : inp.pressed('KeyJ') ? 'journal' : inp.pressed('KeyM') ? 'map' : null;
-      if (page) { if (page === now) this.closeMenus(); else this.openBook(page); } else if (now) ui.book.keys(inp);
+      if (page) { if (page === now) this.closeMenus(); else this.openBook(page); } else if (now && now !== 'map') ui.book.keys(inp);
     }
-    if (ui.mode === 'map') for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
-    if (ui.mode) { this.hotbar.overlay.style.opacity = this.hotbar.glass.scale.style.opacity = this.hotbar.glass.el.style.opacity = 0; /* (the glasses don't black out the page; they are back as it shuts) */ this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
+    if (inp.pressed('KeyN') && (!ui.mode || ui.mode === 'map')) ui.map.fold(ui.map.spread || !ui.map.folded);
+    if (ui.mode === 'map' && this.debug.on) for (let d = 0; d <= 7; d++) if (inp.pressed('Digit' + d)) { this.debug.layer = d; ui.openMap(); }
+    const map = ui.mode === 'map'; // (the map is held up in the country, not over it: all goes on but what wants your hands)
+    if (ui.mode && !map) { this.hotbar.overlay.style.opacity = this.hotbar.glass.scale.style.opacity = this.hotbar.glass.el.style.opacity = 0; /* (the glasses don't black out the page; they are back as it shuts) */ this.ui.update(0); this.audio.update(dt, this.audioState()); return; }
 
-    if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.climbswim.ladder) this.climbswim.turnBack(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
-    if (inp.pressed('KeyQ')) this.lookOut();
+    if (map) { /* (both hands are on the sheet) */ } else if (inp.pressed('KeyE') && !this.player.slide) { if (this.riding) this.riding.land(); else if (this.climbswim.ladder) this.climbswim.turnBack(); else if (this.focus) this.interact(this.focus); else if (this.waterFocus) this.drinkOrSnow(); }
+    if (inp.pressed('KeyQ')) { if (map) this.closeMenus(); this.lookOut(); }
     if (this.look) this.updateLook(dt); else this.glassGaze(dt);
     this.updateGlance(dt);
     this.nav.updateWash(dt);
     if (inp.pressed('KeyF')) this.toggleTorch();
     if (inp.pressed('KeyL')) this.toggleLantern();
-    if (!this.fly) { // (in flight the number keys, the wheel and the click are the powers': game/powers.js)
+    if (!this.fly && !map) { // (in flight the number keys, the wheel and the click are the powers': game/powers.js)
       ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
       if (inp.wheel && this.locked) { if (this.hotbar.raised) this.hotbar.glass.turn(-Math.sign(inp.wheel)); else this.hotbar.cycle(Math.sign(inp.wheel)); }
       if (inp.mouseHit[2] && this.locked && this.hotbar.raise > 0.9) this.hotbar.glass.sight();

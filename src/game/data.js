@@ -126,7 +126,7 @@ export const CONTROLS = [
   ['WASD', 'walk'], ['SHIFT', 'run'], ['C', 'crouch: quiet and low; duck limbs, stalk game, eat snow'], ['SPACE', 'jump'], ['MOUSE', 'look'],
   ['E', 'interact · pick up · drink · forage'], ['Q', 'look out over the country: climb a big pine, hemlock or spruce at its trunk, or stand up on open high ground; look about, and what you look at goes on your map. Q again to come down'],
   ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses (then the wheel changes their power, right-click sights a thing onto your map, Shift steadies them); cast a line, strike when the cork goes under, then hold to bring the fish in and let go when it runs'],
-  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map'],
+  ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map: the country goes on while you read it. Drag and wheel to look closer, click to pencil a mark, walk with it in your lap'], ['N', 'keep the map folded in your hand as you go (− and + look closer)'],
   ['Z / X', 'eat / drink'], ['ESC', 'pause, and again to resume'], ['F4', 'debug inspector'],
 ];
 
