@@ -171,7 +171,7 @@ const F5 = await page.evaluate(async () => {
   const H = game.hatch; H.t1 = 0; H.update(0.01); const b0 = H.bite;
   const e0 = st.energy = 60; game.sleeping = true; for (let i = 0; i < 50; i++) { H.t1 = 9; H.update(4); } game.sleeping = false; const lost = e0 - st.energy;
   // smoke
-  const f = { x: P.pos.x + 2, z: P.pos.z, burn: 100, r: 3 }; game.fires.push(f); const smoke = H.biteLevel(); game.fires.pop();
+  const f = { x: P.pos.x + 2, y: P.pos.y, z: P.pos.z, burn: 100, r: 3 }; game.fires.push(f); const smoke = H.biteLevel(); game.fires.pop();
   return { b0, lost, smoke, flag: (H.t1 = 0, H.update(0.01), H.bite > 0.25) };
 });
 check('they cost a night its rest', F5.lost > 5, F5);
@@ -208,13 +208,14 @@ await page.waitForTimeout(2500); await shot('hands_rack'); await cam(null);
 const Hk = await page.evaluate(async () => {
   const W = WG.W(), P = game.player, F = game.forage;
   const away = game.canCraft({ needs: {}, water: true });
-  // a riffle: shallow, running, clean, with trout in it
-  let at = null;
-  for (const riv of W.rivers) { for (let i = 10; i < riv.length - 5 && !at; i += 3) { const n = riv[i], w = WG.waterAt(n.x, n.z); if (!w || w.lake) continue; const d = w.level - WG.height(n.x, n.z), r = WG.riverAt(n.x, n.z); if (d > 0.15 && d < 0.6 && !r.pool && r.w < 6 && WG.stainAt(n.x, n.z) < 0.1 && game.creek.thick(n.x, n.z) > 0.6) at = { x: n.x, z: n.z, d }; } if (at) break; }
-  if (!at) return { err: 'no riffle' };
-  // stand on the bank beside it
-  let bank = null; for (let a = 0; a < 6.28; a += 0.3) for (let d = 0.8; d < 6; d += 0.3) { const x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d; if (!WG.waterAt(x, z)) { if (d < 8 && (!bank || d < bank.d)) bank = { x, z, d }; break; } }
-  if (!bank) return { err: 'no bank within 8 m', at };
+  // a riffle: shallow, running, clean, with trout in it, and to be reached from the bank: the first water you come to, facing it, is what a trap wants
+  const dep = (x, z) => { const w = WG.waterAt(x, z); return w && !w.lake ? w.level - WG.height(x, z) : 0; };
+  const good = (x, z) => { const d = dep(x, z); return d > 0.15 && d < 0.6 && !WG.riverAt(x, z).pool; };
+  let at = null, bank = null;
+  for (const riv of W.rivers) { for (let i = 10; i < riv.length - 5 && !bank; i += 3) { const n = riv[i]; if (!good(n.x, n.z) || WG.riverAt(n.x, n.z).w >= 6 || WG.stainAt(n.x, n.z) >= 0.1 || !(game.creek.thick(n.x, n.z) > 0.6)) continue;
+    for (let a = 0; a < 6.28 && !bank; a += 0.3) for (let d = 0.8; d < 6; d += 0.3) { const c = Math.cos(a), s = Math.sin(a), x = n.x + c * d, z = n.z + s * d; if (WG.waterAt(x, z)) continue;
+      let k = 0.6; while (k < 3.2 && dep(x - c * k, z - s * k) < 0.1) k += 0.4; if (k < 3 && good(x - c * k, z - s * k)) { bank = { x, z, d }; at = { x: n.x, z: n.z, d: dep(n.x, n.z) }; } break; } } if (bank) break; }
+  if (!bank) return { err: 'no riffle to be reached from a bank' };
   P.spawn(bank.x, bank.z, 0); await new Promise((r) => setTimeout(r, 2500));
   P.yaw = Math.atan2(P.pos.x - at.x, P.pos.z - at.z); P.pitch = -0.4;
   const atWater = game.canCraft({ needs: {}, water: true });

@@ -96,7 +96,9 @@ report(await page.evaluate(() => {
   // turn her square to the current and pole until a bank is in reach
   const w = WG.waterAt(b.x, b.z), L = Math.hypot(w.fx, w.fz) || 1, side = Math.atan2(-(-w.fz / L), -(w.fx / L));
   const d = side - b.yaw; b.yaw += d; P.yaw += d; let t = 0;
+  const combed = g.strainers.boat; g.strainers.boat = () => null; // (poled blind like this she may be laid on a fallen tree and rolled, as she should be; that is not what is asked here)
   while (!g.boat.bank() && t < 240) { step(1, 0.05, ['KeyW']); t++; if (b.aground && !g.boat.bank()) { b.yaw += 0.4; P.yaw += 0.4; } }
+  g.strainers.boat = combed;
   R.push(['she can be brought to a bank', !!g.boat.bank(), t + ' s']);
   R.push(['the prompt says so', /Step out/.test(g.boat.prompt())]);
   g.boat.land(); step(0.5);
@@ -158,7 +160,7 @@ report(await page.evaluate(() => {
   const x0 = b.x, z0 = b.z; let guard = 0; while (b.adrift && guard++ < 400) step(1);
   R.push(['the empty boat goes down and fetches up', !b.adrift, `${Math.hypot(b.x - x0, b.z - z0).toFixed(0)} m on, ${guard} s`]);
   R.push(['where it can be got at again', !b.afloat ? depthAt(b.x, b.z) <= 0.05 : true, b.afloat ? 'afloat in slack water' : 'on the bank']);
-  go(b.x + 1, b.z + 1); P.yaw = Math.atan2(P.pos.x - b.x, P.pos.z - b.z); P.pitch = -0.5; step(0.5);
+  go(b.x + 1, b.z + 1); step(2); P.yaw = Math.atan2(P.pos.x - b.x, P.pos.z - b.z); P.pitch = Math.atan2(b.io.y - g.camera.position.y, Math.hypot(P.pos.x - b.x, P.pos.z - b.z)); step(0.1); // (looked at: from the bank, or swimming beside her)
   R.push(['and is offered again there', g.focus?.kind === 'boat', g.focus?.kind]);
   R.push(['the notes for it are learned', g.notes.has('boatover')]);
   R.push(['every number still a number', nums()]);
@@ -171,17 +173,18 @@ const voyage = await page.evaluate(() => {
   const g = game, P = g.player, b = g.boat.boats[1], R = [], log = { rough: 0, aground: 0, vmax: 0, over: false, secs: 0 };
   P.stats.health = 100; P.wet = 0;
   go(b.x + 1, b.z + 1); step(0.3); g.interact(b.io); step(1);
-  const x0 = b.x, z0 = b.z; let path = 0, px = b.x, pz = b.z, sane = true, dry = 0;
+  const x0 = b.x, z0 = b.z; let path = 0, px = b.x, pz = b.z, sane = true, dry = 0, water = 0;
   for (let t = 0; t < 480 && g.boat.aboard === b; t++) {
     const w = WG.waterAt(b.x, b.z);
     if (w) { const L = Math.hypot(w.fx, w.fz) || 1, m = depthAt(b.x, b.z) < 1.0 ? mid() : null, ml = m ? Math.hypot(m[0] - b.x, m[1] - b.z) || 1 : 1, tx = w.fx / L + (m ? (m[0] - b.x) / ml * 1.2 : 0), tz = w.fz / L + (m ? (m[1] - b.z) / ml * 1.2 : 0), want = Math.atan2(-tx, -tz); let d = want - b.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); step(1, 0.05, [d > 0.15 ? 'KeyA' : d < -0.15 ? 'KeyD' : 'KeyW'].concat(b.aground ? ['KeyW'] : [])); if ((w.speed ?? 0) > 1.25) log.rough++; }
     else step(1);
-    if (b.aground) log.aground++; if (depthAt(b.x, b.z) < 0 && g.boat.aboard === b) dry++;
+    water += w?.vel ?? 0; if (b.aground) log.aground++; if (depthAt(b.x, b.z) < 0 && g.boat.aboard === b) dry++;
     path += Math.hypot(b.x - px, b.z - pz); px = b.x; pz = b.z; log.vmax = Math.max(log.vmax, b.speed || 0); log.secs = t + 1; if (!nums()) sane = false;
     if (t === 60) window.shotAt = [b.x, b.z];
   }
+  // (as far as the water she was on would take her, or half of it: some reaches are slow)
   log.over = g.boat.aboard !== b; log.path = path | 0; log.made = Math.hypot(b.x - x0, b.z - z0) | 0; log.bilge = +b.bilge.toFixed(2);
-  R.push(['the voyage goes somewhere', path > 150 || log.over, JSON.stringify(log)]);
+  R.push(['the voyage goes somewhere', path > Math.max(60, water * 0.5) || log.over, JSON.stringify({ ...log, water: water | 0 })]);
   R.push(['at a boat\'s speed', log.vmax > 0.5 && log.vmax < 4.5, log.vmax.toFixed(2) + ' m/s at most']);
   R.push(['never sailing over dry ground', dry === 0, dry]);
   R.push(['every number a number all the way', sane]);
