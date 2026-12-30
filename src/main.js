@@ -540,8 +540,8 @@ class Game {
     }
     for (const f of this.floors) {
       if (Math.abs(x - f.x) > f.br + 0.1 || Math.abs(z - f.z) > f.br + 0.1) continue;
-      const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca;
-      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && f.y > gnd && y >= f.y - 0.65 && (!f.solid || f.solid(x, z))) { gnd = f.y; onFloor = true; } // (a floor with boards gone: only where one is left)
+      const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca, fy = f.slope ? f.y + f.slope * lz : f.y; // (slope: an apron, how much it climbs to a metre)
+      if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz && fy > gnd && y >= fy - (f.up || 0.65) && (!f.solid || f.solid(x, z))) { gnd = fy; onFloor = true; } // (a floor with boards gone: only where one is left)
     }
     // a boulder's top is ground when your feet are within a step of it (or above it, coming down); a stump's, a log's
     // (and so is the top of anything else solid that you come down on; on a building's floor, only what lies loose on it)

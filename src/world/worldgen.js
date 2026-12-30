@@ -22,6 +22,7 @@ let pads = [], overlookPads = [];
 let townPad = null;
 let quarries = [];
 let plunges = [];
+let spills = []; // the ground under the mill dams' spillways: { x, z, dx, dz, bottom, sw, foot, span }
 let mills = []; // wheel pits and tailraces: { wx, wz, dx, dz, R, bottom, race: [{x,z,lvl}], cx, cz, ext }
 let HT = null;
 let caveCuts = [];
@@ -129,6 +130,7 @@ export function initWorld(data) {
     return { lx: f.x, lz: f.z, w: f.w, land, dx, dz, x: f.x + dx * (land + R * 0.35), z: f.z + dz * (land + R * 0.35), R, Ra: R + 2.5 + drop * 0.45, D: Math.min(2.6, 0.9 + drop * 0.17), lvl: f.bottom, drop };
   });
   W.plunges = plunges;
+  spills = (W.falls || []).filter((f) => f.dam === 'mill').map((f) => { const S = spillway(f), l = Math.hypot(f.x2 - f.x, f.z2 - f.z) || 1; return { x: f.x, z: f.z, dx: (f.x2 - f.x) / l, dz: (f.z2 - f.z) / l, bottom: f.bottom, sw: S.sw, foot: S.foot, span: ((W.dams || []).find((d) => d.x === f.x && d.z === f.z)?.pw || 20) + 6 }; });
   mills = (W.dams || []).filter((d) => d.wheel && d.race).map((d) => {
     const R = Math.max(0.9, Math.min(2.3, (d.top - d.bottom - 0.6) / 2)), xs = [d.wheel.x, ...d.race.map((p) => p.x)], zs = [d.wheel.z, ...d.race.map((p) => p.z)];
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
@@ -843,6 +845,12 @@ export function sample(x, z, out) {
     if (d2 < R * R) { const t = smoothstep(P.r, R, Math.sqrt(d2)), k = P === townPad ? keepW * Math.max(smoothstep(2.6, 7, railD), 1 - smoothstep(P.r * 0.6, P.r + 8, Math.sqrt(d2))) : keep, d = Math.sqrt(d2), own = roadD < 7 && d > P.r ? (1 - smoothstep(2.3, 7, roadD)) * smoothstep(P.r, P.r + 3, d) : 0; // (a road coming up the bank to it keeps its own grade)
       const ph = P === townPad && railD < 6 ? lerp(railH, P.h, smoothstep(2.4, 6, railD)) : P.h; h = lerp(h, lerp(ph, h, t), k * (1 - own)); } // (the flag stop's yard comes up or down to the track where the line climbs through it)
   }
+  // under a mill dam's spillway the bed is dug out, from wall to wall, down to where the creek takes the water up: no
+  // bank stands up through the planks it runs down
+  for (let i = 0; i < spills.length; i++) {
+    const S = spills[i], ox = x - S.x, oz = z - S.z, al = ox * S.dx + oz * S.dz, ac = Math.abs(-ox * S.dz + oz * S.dx); if (al < -4 || al > 9 || ac > S.sw + 4) continue;
+    h = Math.min(h, S.bottom - 0.35 + (Math.max(0, ac - S.sw - 1.1) + Math.max(0, al - S.foot - 1.2) + Math.max(0, -1.2 - al)) * 1.4);
+  }
   // a mill's wheel pit and its tailrace, cut into the bank: the wheel's foot turns in the water, and the race
   // carries it back to the creek (its own water is the stream terrainGen added; the ground is cut here,
   // after the mill's levelled yard, so the yard doesn't fill them in)
@@ -1280,6 +1288,13 @@ export function wetAtRest(x, z) {
   const lvl = r.lvl, reach = r.reach, dc = r.d + r.w;
   return dc < reach && height(x, z) < lvl - 0.1;
 }
+// The spillway of a mill's dam, all that is built, dug and drawn to it (landmarks.js, waterfalls.js, sample() above):
+// a notch in the crest `sw` either side, its sill `sill` under the pond, and a plank apron from there down into the
+// creek, where its own water begins (`foot` m on). at(a): how high the planks are over the tailwater, a m on from the crest.
+export function spillway(f) {
+  const hw = Math.max(0.35, f.w * 0.95), drop = f.top - f.bottom, sill = 0.14, z0 = 0.15, foot = Math.max(1.9, Math.hypot(f.x2 - f.x, f.z2 - f.z) + 0.35), y0 = drop - sill, y1 = -0.25;
+  return { hw, sw: hw + 0.12, drop, sill, z0, foot, y0, y1, at: (a) => (a <= z0 ? y0 : y0 + (y1 - y0) * Math.min(1, (a - z0) / (foot - z0))) };
+}
 export function nearestWaterDist(x, z) {
   if (lakeAt(x, z) >= 0 || quarryPond(x, z)) return 0;
   return riverQuery(x, z).d;
@@ -1288,6 +1303,8 @@ export function nearestWaterDist(x, z) {
 export function clearing(x, z) {
   for (const P of pads) { const dx = x - P.x, dz = z - P.z, rr = P.r + 3; if (dx * dx + dz * dz < rr * rr) return 2; }
   for (const M of mines) { const dx = x - M.x, dz = z - M.z, u = dx * M.ux + dz * M.uz, v = Math.abs(-dx * M.uz + dz * M.ux); if (u > -3 && u < 7 && v < 4) return 2; if (u > -3 && u < M.L + 12 && v < 4 + Math.max(0, u - 6) * 0.32 + 4) return 1; }
+  // (along a mill's dam: no rock stands through it, and no limb reaches over the walk on it)
+  for (const S of spills) { const dx = x - S.x, dz = z - S.z; if (Math.abs(dx * S.dx + dz * S.dz) < 6.5 && Math.abs(-dx * S.dz + dz * S.dx) < S.span) return 2; }
   if (footHash) {
     const a = footHash.get(Math.floor(x / SH) * 100003 + Math.floor(z / SH));
     if (a) for (const f of a) { const dx = x - f[0], dz = z - f[1], lx = dx * f[4] + dz * f[5], lz = -dx * f[5] + dz * f[4]; if (Math.abs(lx) < f[2] && Math.abs(lz) < f[3]) return 2; }

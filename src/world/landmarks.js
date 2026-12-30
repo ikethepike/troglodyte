@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { prep, merge, M, jitter, SOLID_UV } from './geometries.js';
 import { mergeGeometries as mergeG } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, tunnelPortals, roadBedDist } from './worldgen.js';
+import { W, GEO, height, groundAt, waterAt, quarryPond, nearestWaterDist as nearestRiver, spillway, tunnelPortals, roadBedDist } from './worldgen.js';
 import { G, MATS } from '../render/materials.js';
 import { boxCollider } from '../util/spatial.js';
 import { makeFlame } from '../render/fx.js';
@@ -1007,25 +1007,56 @@ function damCrest(game, D, span, y, h = 0.45) {
   const ax = -D.dz, az = D.dx;
   for (let v = -span; v <= span; v += 0.8) addFloor(game, D.x + ax * v, D.z + az * v, y, h);
 }
-// An old gristmill: a timber-crib dam with a plank face and stone abutments, the water going over
-// the middle; a two-storey frame mill on the bank below with an overshot wheel fed by a flume.
+// An old gristmill: a timber-crib dam with a plank face and stone abutments, the water going through a
+// notch in the middle of its crest and down a plank apron between two walls (worldgen spillway()); a two-storey frame mill on the bank below with an overshot wheel fed by a flume.
 function buildMill(game, L) {
   const D = L.dam, rnd = mulberry32(Math.floor(D.x * 5 + D.z * 3) >>> 0);
   const ax = -D.dz, az = D.dx, drop = D.top - D.bottom, span = D.pw + 4;
   const yaw = Math.atan2(D.dx, D.dz);
   const b = new Build(game, D.x, D.bottom, D.z, yaw);
-  // local: +x across (toward -n), +z downstream. The dam body: a sloping plank apron on cribs
-  for (let v = -span; v <= span; v += 1.2) {
-    const [wx, wz] = b.w(v, 0), g = height(wx, wz);
-    const base = Math.min(g, D.bottom) - D.bottom - 0.3, top = drop + 0.15;
-    if (top - base < 0.2) continue;
-    b.box(1.25, top - base, 1.1, v, (top + base) / 2, -0.4, WOOD_D, 0, 0, 0, 0.18);              // crib
-    b.box(1.25, 0.08, 2.4, v, top * 0.55, 0.9, [0.36, 0.3, 0.22], 0.75, 0, 0, 0.2);                 // apron planks
+  // local: +x across (toward -n), +z downstream. The dam body: a crib of timber, planked on the downstream side and
+  // decked over, from the spillway to either bank
+  const Q = spillway(W.falls.find((f) => f.dam === 'mill' && f.x === D.x && f.z === D.z) || { x: D.x, z: D.z, x2: D.x + D.dx * 2, z2: D.z + D.dz * 2, w: D.w, top: D.top, bottom: D.bottom });
+  if (b.age) b.age = { ...b.age, decay: b.age.decay * 0.5, sag: false, lean: false }; // (it still holds the pond: weathered, nothing gone from it)
+  const crest = drop + 0.35, low = (v) => { let m = 0; for (const a of [-0.9, 0.2]) { const [x, z] = b.w(v, a); m = Math.min(m, groundAt(x, z) - D.bottom); } return m - 0.4; }, tone = (c) => { const k = 0.8 + rnd() * 0.35; return c.map((q) => q * k); };
+  const BOARD = [0.36, 0.3, 0.22], n = Math.max(1, Math.ceil((span - Q.sw) / 2.4)), l = (span - Q.sw) / n;
+  for (const sd of [-1, 1]) {
+    for (let k = 0; k < n; k++) {
+      const v = sd * (Q.sw + (k + 0.5) * l), base = Math.min(low(v - l / 2), low(v), low(v + l / 2)), top = crest - 0.1;
+      b.box(l + 0.02, top - base, 1.02, v, (top + base) / 2, -0.42, WOOD_D, 0, 0, 0, 0.1);
+      const m = Math.ceil((top - base) / 0.42), h = (top - base) / m;
+      for (let j = 0; j < m; j++) b.box(l + 0.01, h - 0.02, 0.07, v, base + (j + 0.5) * h, 0.115 + rnd() * 0.02, tone(BOARD), 0, 0, 0, 0.12);   // the planking
+      b.box(0.2, top - base, 0.16, v + sd * l * 0.5, (top + base) / 2, 0.2, WOOD_D, 0, 0, 0, 0.1);                                      // a post at every joint
+      for (const u of [-0.76, -0.38, 0]) b.box(l - 0.02, 0.1, 0.36, v, crest - 0.05, u - 0.02, tone(WOOD), 0, 0, 0, 0.1);                    // the walk along the top
+    }
+    const mid = sd * (Q.sw + span) / 2, half = (span - Q.sw) / 2;
+    b.collideBox(mid, -0.35, half, 0.6, 0, D.bottom - 2, D.top + 0.35);
+    b.floor(mid, -0.35, half + 0.45, 0.6, crest).cross = true;
+    // the abutment, where it runs into the bank
+    for (let i = 0; i < 6; i++) b.box(1.3, 0.55, 1.6, sd * (span + 0.4), drop - 2.4 + i * 0.55, -0.4, tone(STONE), 0, (rnd() - 0.5) * 0.2);
+    b.collideBox(sd * (span + 0.4), -0.4, 0.65, 0.8, 0, D.bottom - 2, D.top + 0.62);
+    // the wall of the spillway: laid stone, stepping down beside the apron
+    const N = Math.max(3, Math.round((Q.foot + 0.3) / 0.75)), w = (Q.foot + 0.3 - 0.08) / N;
+    for (let k = 0; k < N; k++) {
+      const z = 0.08 + (k + 0.5) * w, top = Math.max(0.4, Q.at(z) + 0.5), m = Math.ceil((top + 0.8) / 0.42), h = (top + 0.8) / m;
+      for (let j = 0; j < m; j++) b.box(0.5 + rnd() * 0.06, h + 0.01, w + 0.02, sd * (Q.sw + 0.27), -0.8 + (j + 0.5) * h, z, tone(STONE), 0, (rnd() - 0.5) * 0.05, 0, 0.12);
+      b.collideBox(sd * (Q.sw + 0.27), z, 0.27, w / 2, 0, D.bottom - 2, D.bottom + top);
+    }
   }
-  b.box(span * 2 + 1, 0.22, 0.5, 0, drop + 0.25, -0.45, WOOD, 0, 0, 0, 0.1);                       // the crest timber
-  for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) b.box(1.3, 0.55, 1.6, sd * (span + 0.4), drop - 2.4 + i * 0.55, -0.4, STONE.map((c) => c * (0.85 + rnd() * 0.3)), 0, (rnd() - 0.5) * 0.2);
+  // the spillway: its sill, and the apron the water runs down
+  {
+    const base = Math.min(low(0), low(Q.sw), low(-Q.sw)), run = Q.foot - Q.z0, fall = Q.y0 - Q.y1, L2 = Math.hypot(run, fall), tilt = Math.atan2(fall, run), m = Math.max(4, Math.round(Q.sw * 2 / 0.34)), pw = Q.sw * 2 / m;
+    b.box(Q.sw * 2, Q.y0 - base, 1.06, 0, (Q.y0 + base) / 2, -0.4, WOOD_D, 0, 0, 0, 0.1);
+    for (let k = 0; k < m; k++) b.box(pw - 0.015, 0.08, L2 + 0.06, -Q.sw + (k + 0.5) * pw, (Q.y0 + Q.y1) / 2 - 0.04 * Math.cos(tilt), (Q.z0 + Q.foot) / 2 - 0.04 * Math.sin(tilt), tone(BOARD), tilt, 0, 0, 0.12);
+    b.collideBox(0, -0.4, Q.sw, 0.5, 0, D.bottom - 2, D.top - 1.9); // (deep in the pond; nearer the top the water takes you onto the sill)
+    b.floor(0, -0.4, Q.sw, 0.56, Q.y0).up = 1.6;
+    const A = b.floor(0, (Q.z0 + Q.foot) / 2, Q.sw + 0.05, run / 2, (Q.y0 + Q.y1) / 2); A.slope = -fall / run;
+    // a footway over it, for the dry way across
+    for (const z of [-0.56, -0.26]) b.box(Q.sw * 2 + 0.7, 0.07, 0.27, 0, crest + 0.035, z, tone(WOOD), 0, 0, 0, 0.1);
+    if (Q.sw > 1.2) b.box(0.13, crest - Q.y0 + 0.02, 0.13, 0, (crest + Q.y0) / 2, -0.41, WOOD_D);
+    b.floor(0, -0.41, Q.sw + 0.35, 0.3, crest + 0.07).cross = true;
+  }
   b.finish();
-  damCrest(game, D, span, D.top + 0.35);
   // the mill: on the bank below the dam, its wheel between it and the creek (terrainGen placed both, and
   // cut the tailrace from the wheel pit back to the creek as a stream of its own)
   const mx = D.mx, mz = D.mz, my = L.h;
@@ -1053,7 +1084,8 @@ function buildMill(game, L) {
       B(0.9, 0.08, l, x, y - 0.18, z, WOOD, pitch);
       for (const sd2 of [-1, 1]) B(0.06, 0.38, l, x + Math.cos(fy) * 0.42 * sd2, y, z - Math.sin(fy) * 0.42 * sd2, WOOD_D, pitch);
       B(0.76, 0.05, l, x, y - 0.06, z, [0.72, 0.76, 0.78], pitch); // the water in it
-      if (Math.floor(t) % 3 === 0) { const g = groundAt(x, z); if (y - g > 0.4) for (const sd2 of [-1, 1]) B(0.14, y - g, 0.14, x + Math.cos(fy) * 0.38 * sd2, (y + g) / 2 - 0.1, z - Math.sin(fy) * 0.38 * sd2, WOOD_D); }
+      game.colliders.insert(boxCollider(x, z, 0.46, l / 2, -fy, y - 0.24, y + 0.2)); // (you walk under it where it stands high enough, never through it)
+      if (Math.floor(t) % 3 === 0) { const g = groundAt(x, z); if (y - g > 0.4) for (const sd2 of [-1, 1]) B(0.14, y - g, 0.14, x + Math.cos(fy) * 0.38 * sd2, (y + g) / 2 - 0.1, z - Math.sin(fy) * 0.38 * sd2, WOOD_D), game.colliders.insert({ x: x + Math.cos(fy) * 0.38 * sd2, z: z - Math.sin(fy) * 0.38 * sd2, r: 0.09, kind: 0, y0: g - 1, y1: y }); }
     }
     // the spill off the end onto the wheel
     B(0.7, 0.9, 0.08, e0.x + Math.sin(fy) * 0.35, e0.y - 0.5, e0.z + Math.cos(fy) * 0.35, [0.82, 0.85, 0.86]);

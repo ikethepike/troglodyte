@@ -2,7 +2,7 @@
 // lip, churning foam where it lands in the plunge pool, and drifting spray. The ledge, the ring of cliff
 // and the pool are carved into the ground itself (worldgen.js sample(): the amphitheatre).
 import * as THREE from 'three';
-import { W, riseOf, riseK, groundAt, floodAt } from './worldgen.js';
+import { W, riseOf, riseK, groundAt, floodAt, spillway } from './worldgen.js';
 import { G } from '../render/materials.js';
 import { mulberry32, clamp } from '../util/noise.js';
 
@@ -110,11 +110,12 @@ export function buildWaterfalls(game) {
     const thick = Math.min(hw * 0.45, 0.1 + drop * 0.045); // (how far the middle of the sheet stands out: a wide low dam's hardly does)
     const reach = Math.min(1.6, 0.25 + f.w * 0.35) + drop * 0.04;
     // the veil: leaves the lip nearly flat and curves down (a free-falling sheet)
+    const mill = f.dam === 'mill' ? spillway(f) : null; // (over a mill's dam it runs down the planks of the apron, between its walls)
     const S = 10, pos = [], uv = [], idx = [], kt = [], kb = [], ao = [], [KT, KB, poolP, lipP] = kAt(f);
     // the ledge is the ground, drawn on a lattice that can't stand truly vertical: each row of the veil
     // clears the drawn face (out from the lip until the ground across the veil lies below it)
     let clear = 0.15;
-    const offs = [];
+    const offs = [], ys = [];
     for (let i = 0; i <= S; i++) {
       const t = i / S, y = f.top + 0.05 - t * (drop + 0.2);
       let off = Math.max(reach * Math.sqrt(t) + 0.15, clear);
@@ -122,15 +123,19 @@ export function buildWaterfalls(game) {
         let gmax = -1e9; for (const v of [-1, -0.5, 0, 0.5, 1]) { const a = v * hw * (1 + t * 0.25); gmax = Math.max(gmax, groundAt(f.x + dx * off + px * a, f.z + dz * off + pz * a)); }
         if (gmax < y - 0.25 || t === 1 && gmax < y + 0.3) break;
       }
+      if (mill) { // (from just back of the sill, over it, and down: an even step along the boards each)
+        off = i === 0 ? -0.12 : i === 1 ? mill.z0 - 0.05 : mill.z0 + (mill.foot - mill.z0) * (i - 1) / (S - 1);
+        ys.push(f.bottom + (i < 2 ? mill.y0 + 0.13 - i * 0.03 : mill.at(off) + 0.1 - 0.02 * i / S));
+      }
       clear = off; offs.push(off);
     }
     for (let i = 0; i <= S; i++) {
-      const t = i / S, off = offs[i], y = f.top + 0.05 - t * (drop + 0.2);
+      const t = i / S, off = offs[i], y = ys[i] ?? f.top + 0.05 - t * (drop + 0.2);
       for (let j = 0; j <= 4; j++) {
-        const v = j / 4, a = (v - 0.5) * 2 * hw * (1 + t * 0.25);
-        const o = off + (1 - Math.abs(v - 0.5) * 2) * (2 - (1 - Math.abs(v - 0.5) * 2)) * thick * Math.min(1, t * 5); // (thick in the middle: seen from the side it is not a sheet of paper)
+        const v = j / 4, a = (v - 0.5) * 2 * (mill ? mill.sw : hw * (1 + t * 0.25));
+        const o = off + (mill ? 0 : 1) * (1 - Math.abs(v - 0.5) * 2) * (2 - (1 - Math.abs(v - 0.5) * 2)) * thick * Math.min(1, t * 5); // (thick in the middle: seen from the side it is not a sheet of paper)
         pos.push(f.x + dx * o + px * a, y, f.z + dz * o + pz * a);
-        uv.push(v, 1 - t); kt.push(...KT); kb.push(...KB); ao.push(px * (v * 2 - 1), 0, pz * (v * 2 - 1));
+        uv.push(v, 1 - t); kt.push(...KT); kb.push(...KB); if (mill) ao.push(0, 0, 0); else ao.push(px * (v * 2 - 1), 0, pz * (v * 2 - 1)); // (walls either side: a flood only deepens it)
       }
     }
     for (let i = 0; i < S; i++) for (let j = 0; j < 4; j++) { const a = i * 5 + j; idx.push(a, a + 5, a + 1, a + 1, a + 5, a + 6); }
@@ -144,7 +149,7 @@ export function buildWaterfalls(game) {
     scene.add(veil);
     // plunge pool: churning foam where the water lands
     const bx = f.x + dx * (offs[S] + 0.2), bz = f.z + dz * (offs[S] + 0.2);
-    const pr = hw * 1.5 + 1.2;
+    const pr = mill ? hw + 0.7 : hw * 1.5 + 1.2;
     const fg = new THREE.PlaneGeometry(pr * 2, pr * 2, 12, 12); fg.rotateX(-Math.PI / 2); fg.translate(bx, f.bottom + 0.06, bz);
     { const q = fg.attributes.position, up = Math.min(0.5, drop * 0.06); for (let k = 0; k < q.count; k++) { const e = Math.max(0, 1 - Math.hypot(q.getX(k) - bx, q.getZ(k) - bz) / pr); q.setY(k, q.getY(k) + e * e * up); } } // (heaped up where it lands, by how far it came)
     fg.setAttribute('aKb', new THREE.Float32BufferAttribute(new Array(fg.attributes.position.count).fill(KB).flat(), 3));
