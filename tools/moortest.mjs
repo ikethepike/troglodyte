@@ -5,8 +5,8 @@
 // PORT=5199 SEED=1 node tools/moortest.mjs
 import { open, ok, failed } from './_page.mjs';
 const { browser, page, logs } = await open(`seed=${process.env.SEED || 1}&season=summer`);
-// (the trees and rocks about the first boat made first: they are what she is tied to, and runs into)
-await page.evaluate(() => { const b = game.boat.boats[0]; game.newGame(); game.frame = () => {}; game.player.spawn(b.x, b.z, 0); window.iv = setInterval(() => game.chunks.update(b.x, b.z), 30); });
+// (the trees and rocks about one of the boats made first: they are what she is tied to, and runs into)
+await page.evaluate(() => { const wood = (b) => { let s = 0; for (let a = 0; a < 6.28; a += 0.4) for (const r of [8, 16, 24]) s += WG.forestDensity(b.x + Math.cos(a) * r, b.z + Math.sin(a) * r); return s; }, b = window.__b = [...game.boat.boats].sort((p, q) => wood(q) - wood(p))[0]; /* (the one with woods to her bank: another may lie in the open) */ game.newGame(); game.frame = () => {}; game.player.spawn(b.x, b.z, 0); window.iv = setInterval(() => game.chunks.update(b.x, b.z), 30); });
 await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 45000, polling: 300 }).catch(() => {});
 const R = await page.evaluate(() => {
   clearInterval(window.iv);
@@ -25,7 +25,7 @@ const R = await page.evaluate(() => {
     let low = 9, high = -9; const v = new P.pos.constructor(); b.mesh.updateMatrixWorld(); for (const x of [-0.5, 0.5]) for (const z of [-1.5, 1.5]) { v.set(x, -0.1, z).applyMatrix4(b.mesh.matrixWorld); const h = v.y - WG.height(v.x, v.z); low = Math.min(low, h); high = Math.max(high, h); }
     return { dot: +dot.toFixed(2), dry: D(b.x, b.z) <= 0 && D(P.pos.x, P.pos.z) <= 0, low: +low.toFixed(2), high: +high.toFixed(2), off: +Math.hypot(P.pos.x - b.x, P.pos.z - b.z).toFixed(1), tie: !!b.tie, msg: T[T.length - 1].slice(-40) }; });
   // a tree in reach of her line, somewhere along this bank
-  { fresh(); const b = B.boats[0]; let n = 0, k = 0; for (let r = 4; r < 60; r += 4) for (let a = 0; a < 12; a++) { const x = b.x + Math.cos(a / 12 * 6.283) * r, z = b.z + Math.sin(a / 12 * 6.283) * r, d = D(x, z); if (d < -0.8 || d > 0) continue; n++; const t = B.tree({ x, z }); if (t) { k++; if (Math.hypot(t[0] - x, t[1] - z) > 12 || D(t[0], t[1]) > 0) k = -1e9; } } o.trees12 = [n, k]; }
+  { fresh(); const b = window.__b; let n = 0, k = 0; for (let r = 4; r < 60; r += 4) for (let a = 0; a < 12; a++) { const x = b.x + Math.cos(a / 12 * 6.283) * r, z = b.z + Math.sin(a / 12 * 6.283) * r, d = D(x, z); if (d < -0.8 || d > 0) continue; n++; const t = B.tree({ x, z }); if (t) { k++; if (Math.hypot(t[0] - x, t[1] - z) > 12 || D(t[0], t[1]) > 0) k = -1e9; } } o.trees12 = [n, k]; }
   // high water: the same bank, tied and not
   const was = { ...F }, b = B.boats[0], flood = (k) => { F.slow = k; B.lieT = 0; };
   fresh(); let need = 0; for (let k = 0.2; k <= 6 && !need; k += 0.2) { F.slow = k; if (D(b.x, b.z) > 0.3) need = k; } o.need = +need.toFixed(1); F.slow = was.slow; const at = [b.x, b.z], gone = () => Math.hypot(b.x - at[0], b.z - at[1]);

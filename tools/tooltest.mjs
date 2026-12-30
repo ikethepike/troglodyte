@@ -30,7 +30,7 @@ const A = await page.evaluate(() => {
   const g = game, P = g.player; g.hotbar.select('hatchet', true); __run(0.4);
   // a middling tree in the open near where you start
   let T = null, bd = 1e9; const list = []; for (const q of g.tools.things(['oak', 'maple', 'birch', 'poplar', 'beech', 'hemlock', 'whitepine', 'oak_o', 'maple_o', 'pitchpine'], 60)) list.push(q);
-  for (const q of list) { const r = g.tools.trunkR(q), d = Math.hypot(q.x - P.pos.x, q.z - P.pos.z) + Math.abs(r - 0.3) * 60; if (d < bd && !list.some((w) => w !== q && Math.hypot(w.x - q.x, w.z - q.z) < 3)) { bd = d; T = q; } }
+  for (const q of list) { const r = g.tools.trunkR(q), d = Math.hypot(q.x - P.pos.x, q.z - P.pos.z) + Math.abs(r - 0.35) * 60; if (d < bd && r > 0.28 && /* (in a thin one the roughness of the cut is as deep as the cut) */ !list.some((w) => w !== q && Math.hypot(w.x - q.x, w.z - q.z) < 3)) { bd = d; T = q; } }
   const r = g.tools.trunkR(T); window.__T = { x: T.x, y: T.y, z: T.z, t: T.t, i: T.i, cx: T.c.cx, cz: T.c.cz, r };
   __look(T.x, T.y + 0.8, T.z, r + 1.3);
   const h = g.tools.aim(), need = g.tools.need(T, r);
@@ -101,7 +101,7 @@ const D3 = await page.evaluate(() => {
 check('and off a trunk half cut through, which keeps its notch', D3 && D3.now < D3.was && D3.n === 1 && D3.open, D3);
 // ---- kept: the chunks thrown away and fetched again, from the save's own words
 const K = await page.evaluate(async () => {
-  const g = game, saved = JSON.parse(JSON.stringify(g.aftermath.toJSON())); __look(__T.x, __T.y + 1, __T.z, 3); g.aftermath.fromJSON(saved); g.limbCuts.fromJSON(JSON.parse(JSON.stringify(g.limbCuts.toJSON()))); g.chunks.reset(); return saved.fallen.length;
+  const g = game, saved = JSON.parse(JSON.stringify(g.aftermath.toJSON())); for (const q of __L) { const c = g.chunks.chunks.get(g.chunks.key(q.cx, q.cz)); q.left = g.limbCuts.geo(c, q.t, q.i).index.count / 3; } /* (one of them may have lost another limb since) */ __look(__T.x, __T.y + 1, __T.z, 3); g.aftermath.fromJSON(saved); g.limbCuts.fromJSON(JSON.parse(JSON.stringify(g.limbCuts.toJSON()))); g.chunks.reset(); return saved.fallen.length;
 });
 await page.waitForTimeout(1500); await page.waitForFunction(() => game.chunks.loadedFraction() > 0.95 && game.chunks.pending === 0, null, { timeout: 200000 }).catch(() => errs.push('chunks never came back'));
 const K3 = await page.evaluate(() => __L.map((q) => { const g = game, c = g.chunks.chunks.get(g.chunks.key(q.cx, q.cz)), m = c?.data?.inst[q.t].m; return !!m && !!g.chunks.pool.trimmed.get(m)?.has(q.i * 16) && g.limbCuts.geo(c, q.t, q.i).index.count / 3 === q.left; }));

@@ -6,6 +6,7 @@
 import { GRID } from '../world/worldconst.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const RN = GRID / 8;               // the map in blocks this many a side (64 m each)
+const MORE = (GRID / 512) ** 2;           // (a bigger country has more storms standing over it at once, each the size it was)
 const PEAK = 1.3;                     // the most a cell's core gives, against the same storm spread evenly
 
 export class RainField {
@@ -23,13 +24,13 @@ export class RainField {
       const f = c.t / c.life; c.k = c.k0 * clamp(f / 0.22, 0, 1) * clamp((1 - f) / 0.35, 0, 1);
     }
     this.cells = this.cells.filter((c) => c.t < c.life);
-    if (patchy > 0.2 && storm > 0.1 && (this.next -= dt) <= 0 && this.cells.length < 5) {
-      this.next = 25 + R() * 45;
+    if (patchy > 0.2 && storm > 0.1 && (this.next -= dt) <= 0 && this.cells.length < 5 * MORE) {
+      this.next = (25 + R() * 45) / MORE;
       const v = 2 + R() * 2.5, life = 160 + R() * 140, r = 340 + R() * 280, H = this.half;
-      // (better than half of them come over where you are, some time in their life: the rest are weather you watch)
+      // (as many come over where you are, some time in their life, on a map of any size: the rest are weather you watch)
       let x = (R() * 2 - 1) * H * 0.95, z = (R() * 2 - 1) * H * 0.95;
       for (let q = 0; q < 3 && this.lift; q++) { const a = (R() * 2 - 1) * H * 0.95, b = (R() * 2 - 1) * H * 0.95; if (this.liftAt(a, b) > this.liftAt(x, z)) { x = a; z = b; } } // (they go up where the ground sends the air up)
-      if (R() < 0.55) { const back = v * life * (0.3 + R() * 0.3), side = (R() - 0.5) * r * 1.4; x = px - wx * back - wz * side; z = pz - wz * back + wx * side; }
+      if (R() < 0.55 / MORE) { const back = v * life * (0.3 + R() * 0.3), side = (R() - 0.5) * r * 1.4; x = px - wx * back - wz * side; z = pz - wz * back + wx * side; }
       this.cells.push({ x, z, vx: wx * v + (R() - 0.5), vz: wz * v + (R() - 0.5), r, k0: 0.8 + R() * 0.5, k: 0, t: 0, life });
     }
     if ((this.t -= dt) <= 0) { this.t = 1; this.fill(); }

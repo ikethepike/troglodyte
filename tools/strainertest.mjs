@@ -13,7 +13,7 @@ const R = await page.evaluate(() => {
   o.open = S.list.filter((q) => { for (let u = q.L + 1; u < q.L + 14; u += 0.5) { const w = WG.waterAt(q.x + q.dx * u, q.z + q.dz * u); if (w && w.level - WG.height(q.x + q.dx * u, q.z + q.dz * u) > 0.15) return true; } return false; }).length;
   const keys = new Set(), input = { key: (k) => keys.has(k), pressed: () => false };
   const vel = (q, f) => { const x = q.x + q.dx * q.L * f - q.vx * 1.5, z = q.z + q.dz * q.L * f - q.vz * 1.5, w = WG.waterAt(x, z); return w ? { x, z, w, dv: (w.level - WG.height(x, z)) * (w.vel || 0) } : null; };
-  let best = null; for (const q of S.list) for (const f of [0.5, 0.6, 0.7, 0.8]) { const a = vel(q, f); if (a && a.w.level - WG.height(a.x, a.z) > 1.35 && a.dv < 4 && (!best || a.dv > best.a.dv)) best = { q, a, f }; }
+  let best = null; for (const q of S.list) for (const f of [0.5, 0.6, 0.7, 0.8]) { const a = vel(q, f); if (a && a.w.level - WG.height(a.x, a.z) > 1.35 && a.dv < 4 && a.w.vel < 2.2 && /* (strong water, not the worst in the country: that takes all you have) */ (!best || a.dv > best.a.dv)) best = { q, a, f }; }
   if (!best) return o; const { q, a } = best; o.v = a.w.vel; o.at = [Math.round(q.mx), Math.round(q.mz)]; window.Q = q;
   const put = (stam) => { P.spawn(a.x - q.vx * 2.5, a.z - q.vz * 2.5, Math.atan2(-q.vx, -q.vz)); P.pos.y = a.w.level - 1.35; Object.assign(P.stats, { health: 100, stamina: stam, energy: 90, warmth: 90 }); P.numb = 0; P.dead = false; keys.clear(); S.t = 0; S.free = 0; S.update(1); };
   const step = (secs, until) => { let t = 0; for (; t < secs; t += 1 / 60) { g.time += 1 / 60; if (stop) break; P.update(1 / 60, input); if (until && until()) break; } return t; }, stop = false;

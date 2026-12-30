@@ -69,7 +69,7 @@ if (on('after')) {
     const g = game, S = g.loose.S, p = __p, r = WW.rivers[p.ri], lv = () => WG.waterAt(p.x, p.z)?.level ?? p.lvl, o = {}; g.godMode = true; flood(0.8, 0.3); o.fill = run(40);
     let n = 0; const d = g.loose.draw; g.loose.draw = function () { n++; d.call(this); }; run(5, null, 1 / 60); g.loose.draw = d; o.drawn = n / 5;
     g.jams.crest.clear(); g.jams.bed(); o.beds = g.jams.crest.size; o.any = g.loose.any;
-    const l0 = lv(); o.sent = g.freshet.send(p.ri, p.ix, 0.8); let low = 0; run(20, () => (low = Math.min(low, lv() - l0))); o.low = low; g.freshet.fronts = []; run(30);
+    g.freshet.fronts = []; g.freshet.sent.clear(); /* (one was sent down here just now) */ const l0 = lv(); o.sent = g.freshet.send(p.ri, p.ix, 0.8); let low = 0; run(20, () => (low = Math.min(low, lv() - l0))); o.low = low; g.freshet.fronts = []; run(30);
     const l1 = lv(); let u = p.ix; while (u > 0 && Math.hypot(r[u].x - p.x, r[u].z - p.z) < 60) u--; let top = 0; g.loose.release(p.ri, u, r[u].x, r[u].z, 6, 6000, 0); run(40, () => (top = Math.max(top, lv() - l1))); o.wave = top;
     S.free = 0; const was = S.list.length; g.player.pos.x += p.x > 0 ? -700 : 700; run(12); o.was = was; o.left = S.list.filter((T) => T.wet && Math.hypot(S.mid(T)[0] - p.x, S.mid(T)[1] - p.z) < 300).length; return o;
   });

@@ -29,7 +29,7 @@ const r = await page.evaluate(async () => {
   const air = e.air.at, rnd = Math.random; let blow = 0, sd = 1; e.air.at = (x, z, o = {}) => Object.assign(o, { x: Math.cos(blow) * 0.6, z: Math.sin(blow) * 0.6 }); Math.random = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (const wet of [0, 1]) for (const k in pick) {
     if (wet && k !== 'house') continue; const T = { of: 0, took: 0, s: [] }; kinds[k + (wet ? ' soaked' : '')] = T;
-    const six = pick[k].slice(0, 6); for (const S of k === 'bridge' ? [...six, ...six, ...six] : six) { blow = T.of * 1.7 + 0.4; // (a bridge is lost or not by the way the wind has the fire come at it: three winds at each)
+    const six = pick[k].slice(0, k === 'bridge' ? 12 : 6); for (const S of k === 'bridge' ? [...six, ...six, ...six] : six) { blow = T.of * 1.7 + 0.4; // (a bridge is lost or not by the way the wind has the fire come at it: three winds at each)
       g.houseFire.burning.clear(); clear(); if (wet) { e.dryness = 0.6; } dry(0.6); S.prepare(); for (const m of S.members) { m.burn = 0; m.heat = 0; m.wet = wet ? 0.95 : 0; } P.pos.set(S.center.x + 60, S.center.y, S.center.z); T.of++;
       const R = Math.ceil((S.radius + 14) / 8) * 8; for (let a = -R; a <= R; a += 8) for (const b of [-R, R]) { F.ignite(S.center.x + a, S.center.z + b, true); F.ignite(S.center.x + b, S.center.z + a, true); } let when = null; run(400, 0.5, (t) => { if (wet) for (const m of S.members) m.wet = 0.95; if (g.houseFire.burning.get(S)?.set.size) { when = t; return true; } }); if (when !== null) { T.took++; T.s.push(when); }
     }
