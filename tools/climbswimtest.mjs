@@ -100,7 +100,7 @@ if (ONLY.includes('swim')) {
   const spots = await page.evaluate(() => {
     const W = WG.W(), out = {}, deep = (x, z, d) => { const w = WG.waterAt(x, z); return w && !(w.ice > 0) && w.level - WG.height(x, z) > d; };
     const room = (x, z, d) => { for (let r = 0; r <= 9; r += 3) for (let a = 0; a < 6.28; a += 0.7) if (!deep(x + Math.cos(a) * r, z + Math.sin(a) * r, d)) return false; return true; };
-    for (const L of W.lakes || []) { for (const c of L.cells) { const x = -WG.HALF + ((c % 512) + 0.5) * 8, z = -WG.HALF + (((c / 512) | 0) + 0.5) * 8; if (room(x, z, 1.5)) { out.lake = { x, z }; break; } } if (out.lake) break; }
+    for (const L of W.lakes || []) { for (const c of L.cells) { const x = -WG.HALF + ((c % WG.GRID) + 0.5) * 8, z = -WG.HALF + (((c / WG.GRID) | 0) + 0.5) * 8; if (room(x, z, 1.5)) { out.lake = { x, z }; break; } } if (out.lake) break; }
     for (const s of [...W.segs].sort((a, b) => b.wa - a.wa)) { const x = (s.ax + s.bx) / 2, z = (s.az + s.bz) / 2; if (Math.max(Math.abs(x), Math.abs(z)) < WG.HALF - 250 && room(x, z, 1.6)) { out.river = { x, z }; break; } }
     return out;
   });

@@ -114,8 +114,8 @@ const SHOTS = {
         keys: [__k(p.x + nx * 75, p.lvl + 16, p.z + nz * 75, p.x - nx * 20, p.lvl, p.z - nz * 20), __k(q.x + nx * 60, p.lvl + 13, q.z + nz * 60, q.x - nx * 30, q.lvl, q.z - nz * 30)] };
     } },
     { name: 'storm', setup: () => {
-      const Wd = WG.W(); let bk = 0; for (let k = 0; k < Wd.H.length; k += 7) { const x = -2048 + (k % 512 + 0.5) * 8, z = -2048 + (Math.floor(k / 512) + 0.5) * 8; if (Math.abs(x) < 1600 && Math.abs(z) < 1600 && Wd.H[k] > Wd.H[bk]) bk = k; }
-      const x = -2048 + (bk % 512 + 0.5) * 8, z = -2048 + (Math.floor(bk / 512) + 0.5) * 8, y = __g(x, z);
+      const Wd = WG.W(); let bk = 0; for (let k = 0; k < Wd.H.length; k += 7) { const x = -WG.HALF + (k % WG.GRID + 0.5) * 8, z = -WG.HALF + (Math.floor(k / WG.GRID) + 0.5) * 8; if (Math.abs(x) < 1600 && Math.abs(z) < 1600 && Wd.H[k] > Wd.H[bk]) bk = k; }
+      const x = -WG.HALF + (bk % WG.GRID + 0.5) * 8, z = -WG.HALF + (Math.floor(bk / WG.GRID) + 0.5) * 8, y = __g(x, z);
       game.env.time = 0.6; game.env.setWeatherTarget('storm'); Object.assign(game.env.weather, game.env.target);
       window.__nextStrike = 0;
       return { cap: 'A thunderstorm on the ridges', sub: 'lightning finds the high ground', dur: 12, haze: 0.15, hide: 50,
@@ -137,7 +137,7 @@ const SHOTS = {
         keys: [__k(x + 55, y + 26, z + 40, x, y, z), __k(x - 25, y + 30, z + 60, x, y, z), __k(x - 60, y + 28, z + 5, x, y, z)] };
     } },
     { name: 'deer', setup: () => {
-      const Wd = WG.W(); let m = null; for (let k = 0; k < Wd.open.length; k += 13) if (Wd.open[k] > 180) { const x = -2048 + (k % 512 + 0.5) * 8, z = -2048 + (Math.floor(k / 512) + 0.5) * 8; if (Math.abs(x) < 1600 && Math.abs(z) < 1600 && !WG.waterAt(x, z) && WG.nearestWaterDist(x, z) > 12) { m = { x, z }; break; } }
+      const Wd = WG.W(); let m = null; for (let k = 0; k < Wd.open.length; k += 13) if (Wd.open[k] > 180) { const x = -WG.HALF + (k % WG.GRID + 0.5) * 8, z = -WG.HALF + (Math.floor(k / WG.GRID) + 0.5) * 8; if (Math.abs(x) < 1600 && Math.abs(z) < 1600 && !WG.waterAt(x, z) && WG.nearestWaterDist(x, z) > 12) { m = { x, z }; break; } }
       if (!m) return null;
       game.env.time = 0.31; game.player.spawn(m.x, m.z, 0);
       // a summer herd held in place, alive: does with spotted fawns feeding and looking up, a buck in velvet

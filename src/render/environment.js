@@ -763,7 +763,7 @@ export class Environment {
   // the share of a clear day's sun a place gets (light.js daily): south slopes and open tops against north coves
   sunDaily(x, z) { return this.sunField.daily(x, z); }
   sunAt(x, z, y) {
-    const k = Math.min(511, Math.max(0, Math.floor((z + 2048) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((x + 2048) / 8)));
+    const k = Math.min(GRID - 1, Math.max(0, Math.floor((z + HALF) / 8))) * GRID + Math.min(GRID - 1, Math.max(0, Math.floor((x + HALF) / 8)));
     return this.sunField.at(x, z, y ?? WG_H(k)) * (1 - (this.sunField.data[k * 4 + 1] / 255) * 0.7 * G.uShadowK.value.z);
   }
 

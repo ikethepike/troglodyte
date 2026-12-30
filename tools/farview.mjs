@@ -21,7 +21,7 @@ const at = await page.evaluate(async ([time, rain, fog, burn]) => {
   g.zoomTo = 1; g.hotbar.update = () => { g.camera.fov = 2 * Math.atan(Math.tan(37 * Math.PI / 180) / g.zoomTo) * 180 / Math.PI; g.camera.updateProjectionMatrix(); };
   g.adaptResolution = () => {}; g.post.scale = 1; g.post.resize?.(innerWidth, innerHeight, 1); // (drawn whole, however slow)
   // (written into the far range's own map of the land, a disc 200 m across)
-  if (burn) { const d = 700, cx = best.x - Math.sin(best.a) * d, cz = best.z - Math.cos(best.a) * d, L = g.far.land; for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) if (Math.hypot(i * 8 - 2044 - cx, j * 8 - 2044 - cz) < 100) L[(j * 512 + i) * 4 + 3] = 128; g.far.landTex.needsUpdate = true; g.far.woods.dirty = true; g.far.fireVer = g.fire?.ver; }
+  if (burn) { const d = 700, cx = best.x - Math.sin(best.a) * d, cz = best.z - Math.cos(best.a) * d, L = g.far.land; for (let j = 0; j < WG.GRID; j++) for (let i = 0; i < WG.GRID; i++) if (Math.hypot(i * 8 - 2044 - cx, j * 8 - 2044 - cz) < 100) L[(j * WG.GRID + i) * 4 + 3] = 128; g.far.landTex.needsUpdate = true; g.far.woods.dirty = true; g.far.fireVer = g.fire?.ver; }
   return best;
 }, [+(E.TIME || 0.4), +(E.RAIN || 0), +(E.FOG || 0), !!E.BURN]);
 console.log(`from a ${at.kind} at ${at.x | 0}, ${at.z | 0}`);

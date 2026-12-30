@@ -18,9 +18,9 @@ import { DAY_SECONDS } from '../render/environment.js';
 import { clamp, lerp, mulberry32 } from '../util/noise.js';
 
 const K = {
-  bobcat: { n: 4, cap: 6, gap: 900, beat: 700, need: 1.6, speed: 0.4, print: 4, kits: 2 },
-  fox: { n: 7, cap: 10, gap: 520, beat: 480, need: 0.9, speed: 0.6, print: 5, kits: 3 },     // (the other half of it mice)
-  owl: { n: 5, cap: 8, gap: 700, beat: 600, need: 0.9, speed: 1.6, print: 0, kits: 1 },
+  bobcat: { n: 6, cap: 9, gap: 900, beat: 700, need: 1.6, speed: 0.4, print: 4, kits: 2 },
+  fox: { n: 11, cap: 16, gap: 520, beat: 480, need: 0.9, speed: 0.6, print: 5, kits: 3 },     // (the other half of it mice)
+  owl: { n: 8, cap: 12, gap: 700, beat: 600, need: 0.9, speed: 1.6, print: 0, kits: 1 },
 };
 const hyp = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz), TAU = Math.PI * 2;
 const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;

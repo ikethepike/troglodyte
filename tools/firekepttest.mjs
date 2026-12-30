@@ -14,7 +14,7 @@ const open = async () => {
 };
 await open();
 await page.evaluate(() => {
-  const g = game, F = g.fire, N = 512, C = 8, H = N * C / 2;
+  const g = game, F = g.fire, N = WG.GRID, C = 8, H = N * C / 2;
   g.newGame(); g.ui.hide(); g.state = 'paused';
   window.dry = () => { const e = g.env; e.time = 0.55; e.nextWeather = 1e9; Object.assign(e.weather, { rain: 0, storm: 0, fog: 0, cloud: 0.1, wind: 0.7 }); e.dryness = 1; e.rainAccum = 0; e.snowCover = 0; };
   dry();
@@ -33,7 +33,7 @@ const cool = await page.evaluate(() => { const F = game.fire, warm = () => F.pro
 ok(cool[0] > 10 && cool[2] === 0, `ground it was warming cools when it is gone (${cool} cells warm at once, after 1 min, after 8)`);
 
 const big = await page.evaluate(() => {
-  const F = game.fire, N = 512; F.reset(); seeded(); dry(); let n = 0;
+  const F = game.fire, N = WG.GRID; F.reset(); seeded(); dry(); let n = 0;
   for (let r = 0; n < 5000; r++) for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) if (Math.max(Math.abs(a), Math.abs(c)) === r) { const i = site % N + a, j = (site / N | 0) + c; if (i > 0 && j > 0 && i < N && j < N && F.ignite(...pos(j * N + i))) n++; }
   const a = area(), cc = game.chunks.charCell; game.chunks.charCell = () => {}; const ms = [];
   for (let i = 0; i < 1800; i++) { F.renderT = 9; const t = performance.now(); F.update(1 / 60); ms.push(performance.now() - t); }

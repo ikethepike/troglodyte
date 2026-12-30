@@ -60,7 +60,7 @@ const state = (page) => page.evaluate(() => { const g = game, M = g.powers.mark;
   const F = await page.evaluate(([x, z, ux, uz]) => {
     // somewhere with fuel beside it, a little off the slide
     const f = game.fire; if (!f.fuelType) f.buildFuels();
-    for (let r = 40; r < 300; r += 10) for (let a = 0; a < 12; a++) { const px = x + Math.cos(a / 2) * r, pz = z + Math.sin(a / 2) * r, k = (game._W.H ? 0 : 0); const ci = Math.floor((px + 2048) / 8), cj = Math.floor((pz + 2048) / 8); const kk = cj * 512 + ci; const t = f.fuel(kk); if (t >= 2 && f.moisture(kk) < 0.2) return { x: px, z: pz }; }
+    for (let r = 40; r < 300; r += 10) for (let a = 0; a < 12; a++) { const px = x + Math.cos(a / 2) * r, pz = z + Math.sin(a / 2) * r, k = (game._W.H ? 0 : 0); const ci = Math.floor((px + WG.HALF) / 8), cj = Math.floor((pz + WG.HALF) / 8); const kk = cj * WG.GRID + ci; const t = f.fuel(kk); if (t >= 2 && f.moisture(kk) < 0.2) return { x: px, z: pz }; }
     return { x: x + 60, z: z + 60 };
   }, [T.x, T.z, T.ux, T.uz]);
   await lookAt(page, F.x, F.z, 140, 45, 40);

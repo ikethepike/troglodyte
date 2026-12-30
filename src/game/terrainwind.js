@@ -8,8 +8,10 @@
 // it is solved twice, once for a wind from the west and once from the north, and any other wind is those two added: a
 // new direction costs nothing. Then the lee: ground in under a higher hill upwind has less of it.
 //   Pure: heights in, no scene (tools/windtest.mjs runs it in node). Winds are in the shader's units (uWind).
+import { GRID } from '../world/worldconst.js';
+import { RN } from './rainfield.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), ss = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-export const WN = 128;                    // cells a side (32 m)
+export const WN = GRID / 4;                   // cells a side (32 m)
 const TH = 0.5;                           // the hills' own wind at its best, in the same units (a breeze by the weather's reckoning is about 1)
 export class TerrainWind {
   constructor(H, grid, cell) {
@@ -27,7 +29,7 @@ export class TerrainWind {
       // (the valley's own lean, the more the deeper in it you are; held off the hillside, so it runs along the floor)
       const deep = ss(4, 45, hv[k] - hs[k]), m = Math.hypot(bx, bz) || 1, f = Math.min(1, m / 0.05) / m * deep; this.vx[k] = bx * f; this.vz[k] = bz * f;
     }
-    this.lee = new Float32Array(N).fill(1); this.lift = new Float32Array(64 * 64).fill(1); this.fx = new Float32Array(N); this.fz = new Float32Array(N); this.drawn = false; this.o = { x: 0, z: 0, k: 1 };
+    this.lee = new Float32Array(N).fill(1); this.lift = new Float32Array(RN * RN).fill(1); this.fx = new Float32Array(N); this.fz = new Float32Array(N); this.drawn = false; this.o = { x: 0, z: 0, k: 1 };
   }
   // div(D (U0 + grad p)) = 0, over-relaxed; p is nothing at the edges, where the wind is the range's
   solve(D, ux, uz) {
@@ -53,7 +55,7 @@ export class TerrainWind {
       for (let s = 1; s <= 6; s++) { const x = Math.round(i + wx * s), z = Math.round(j + wz * s); if (x < 0 || z < 0 || x >= n || z >= n) break; const t = (h[z * n + x] - h[k]) / (s * c); if (t > o) o = t; }
       L[k] = 1.12 - 0.62 * ss(0.03, 0.3, m) - 0.14 * ss(0.1, 0.4, o);
     }
-    const w = new Float32Array(n * n); for (let k = 0; k < n * n; k++) w[k] = this.gx[k] * wx + this.gz[k] * wz; const u = smooth(w, 4), Q = 64, q = n / Q; let s = 0;
+    const w = new Float32Array(n * n); for (let k = 0; k < n * n; k++) w[k] = this.gx[k] * wx + this.gz[k] * wz; const u = smooth(w, 4), Q = RN, q = n / Q; let s = 0;
     for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const x = Math.min(n - 1, i * q + (q >> 1)), z = Math.min(n - 1, j * q + (q >> 1)); s += this.lift[j * Q + i] = clamp(1 + 3.2 * u[z * n + x], 0.45, 1.75); }
     s /= Q * Q; for (let k = 0; k < Q * Q; k++) this.lift[k] /= s;
   }

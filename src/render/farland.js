@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { G, MATS, sunPatch, SNOW_GLSL } from './materials.js';
-import { W, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
+import { W, GRID, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
 import { FarWoods } from './farwoods.js';
 
 // The range beyond the ground you stand on. The chunks draw a few hundred metres of forest tree by tree;
-// past them this is the rest of the 4 km world (and a skirt of more mountains beyond its edge, so the land
+// past them this is the rest of the 5 km world (and a skirt of more mountains beyond its edge, so the land
 // never ends at a line): the height grid as one mesh, 16 m to a cell, lifted to the canopy's top where
 // woods stand on it and shaded as woods are from far off: crown by crown, each its own green, its own
 // autumn colour, grey twigs in winter with the snow showing through; meadows and old fields pale between
@@ -16,7 +16,7 @@ import { FarWoods } from './farwoods.js';
 // Under the chunks it drops away (the near ground is drawn finer than this is), rising to its place over
 // the last stretch before the chunks end.
 
-const N = 512, CELL = 8, STEP = 2, M = N / STEP + 1; // (a vertex every second cell)
+const N = GRID, CELL = 8, STEP = 2, M = N / STEP + 1; // (a vertex every second cell)
 const RING = 22;                                      // rows of the skirt beyond the world's edge
 
 export class FarLand {

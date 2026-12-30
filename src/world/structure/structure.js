@@ -66,6 +66,7 @@ export class Member {
     this.links = null;                // the members it touches (prepare)
     this.sides0 = 0;                  // which ends it rested on when sound (bit 1: −, bit 2: +)
     this.salvage = !!o.salvage;
+    this.bed = !!o.bed;               // (laid in a bed of mortar: it stands on what is under it, and hangs from nothing)
     this.group = o.group || null; // (the assembly it belongs to: a wall, one side of a roof: world/structure/kit.js)
   }
   // (its corners: an array, and from where to where in it)
@@ -314,6 +315,7 @@ export class Structure {
           if (m.state !== STANDING) continue;
           let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
           if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
+          if (!down && m.bed && !m.anchor && !this.bedded(m)) down = true;
           if (!down && m.kind === 'ladder' && m.upright && m.long > 6 && !m.links.some((j) => ms[j].state === STANDING && ms[j].kind !== 'ladder')) down = true; // (a tall ladder, and nothing left to steady it)
           if (down) { this.fall(m, cause); fell.push(m); any = true; }
         }
@@ -328,6 +330,14 @@ export class Structure {
     if (fell.length || this.dirty) { this.dirty = true; this.derive(); } // (a board pried off changes the wall though nothing falls)
     this.flush();
     return fell;
+  }
+  // is there masonry (or a lintel) under it still? Brick is only stacked: a length of wall with nothing beneath drops out,
+  // whatever it is toothed to at its ends, and so a hole in a wall works upward to an arch
+  bedded(m) {
+    const o = m.obb; let lo = 0;
+    for (const j of m.links) { const n = this.members[j]; if (n.state !== STANDING || !(n.bed || n.kind === 'lintel' || n.mat === 'stone') || (n.kind === 'lintel' ? n.y0 > m.y0 + 0.02 : n.obb.c.y > o.c.y - 0.12)) continue;
+      const A = this._ab ||= new Map(), box = (q) => { let a = A.get(q); if (!a) A.set(q, a = obbAabb(q.obb)); return a; }, a = box(m), c = box(n), w = Math.max(a.x1 - a.x0, a.z1 - a.z0) || 1, ov = a.x1 - a.x0 > a.z1 - a.z0 ? Math.min(a.x1, c.x1) - Math.max(a.x0, c.x0) : Math.min(a.z1, c.z1) - Math.max(a.z0, c.z0); lo += Math.max(0, ov) / w; }
+    return lo > 0.34;
   }
   overloaded(held, depth, cause) {
     const out = new Set(); if (cause === 'audit') return out;
@@ -380,7 +390,12 @@ export class Structure {
         const logs = L.some((m) => m.kind === 'log');
         if (logs) go = share(L, (m) => m.kind === 'log') < 0.5;
         else go = share(L, (m) => m.kind === 'siding' || m.kind === 'sheathing' || m.kind === 'batten') < 0.3 || share(L, (m) => m.kind === 'stud') < 0.45;
-      } else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
+      } else if (id[0] === 'm') { // (a bay of a brick wall: with better than half of it out, what is left over your head comes down too, and the foot of it stays)
+        if (share(L, (m) => m.bed) >= 0.45) continue;
+        const foot = Math.min(...L.map((m) => m.y0)); for (const m of L) if (m.state === STANDING && !m.anchor && m.obb.c.y > foot + 1.9) { m._rack = true; this.fall(m, cause); fell.push(m); }
+        continue;
+      } else if (id[0] === 't') go = share(L, (m) => m.kind === 'post') < 0.7; // (a belfry on four posts: one gone and it stands; two, and the spire goes over with the bell in it)
+      else if (id[0] === 'r' || id[0] === 's') go = share(L, (m) => m.kind === 'rafter') < 0.5;
       if (!go) continue;
       for (const m of L) if (m.state === STANDING && !m.anchor) { m._rack = true; this.fall(m, cause); fell.push(m); }
     }
@@ -392,7 +407,7 @@ export class Structure {
   // its eave runs more than six and a half metres over nothing. Returns what is wrong with them, if only asked (cause null).
   roofs(cause, fell) {
     const ms = this.members, up = (m) => m.state === STANDING, bad = [];
-    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
+    this._bears ||= ms.filter((m) => (m.upright || m.kind === 'log' || m.bed || m.mat === 'stone' && m.kind !== 'chimney' && m.kind !== 'hearth' && m.kind !== 'lintel') && m.layer !== 'content' && !/^[rs]/.test(m.group || ''));
     if (!this._roofs) { this._roofs = new Map(); for (const [id, L] of this.groups()) if (/^[rs]/.test(id) && L.some((m) => m.kind === 'rafter')) { const k = id.replace(/[+-]$/, ''); if (!this._roofs.has(k)) this._roofs.set(k, []); this._roofs.get(k).push(L); } }
     if (!this._roofs.size) return bad;
     const sig = this._bears.reduce((n, m) => n + up(m), 0);

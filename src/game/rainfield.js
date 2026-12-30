@@ -3,8 +3,9 @@
 // has a cloudburst while the next has a breeze and a rumble. at(x, z) is how much of the range's rain (environment.js
 // region.rain) comes down there; mean() how much of it the whole range gets.
 //   A pure model: no scene, no world queries (tools/hydrotest.mjs runs it in node).
+import { GRID } from '../world/worldconst.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const RN = 64;                 // the map in blocks this many a side (64 m each)
+export const RN = GRID / 8;               // the map in blocks this many a side (64 m each)
 const PEAK = 1.3;                     // the most a cell's core gives, against the same storm spread evenly
 
 export class RainField {

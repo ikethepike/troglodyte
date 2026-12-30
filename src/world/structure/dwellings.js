@@ -12,7 +12,7 @@ import { C, wallFrame, logPen, frameWall, windowUnit, doorCasing, hangDoor, gabl
 // stone chimney at one gable end, a shed porch); the dogtrot (two pens under one roof with the open hall
 // between); the I-house (two storeys of frame, one room deep, a chimney at each end, a full porch); the
 // company house (a camp's frame house built to one plan, board and batten or clapboard, a brick flue, two
-// rooms); the store with its false front; the church with its belfry; the shacks; and the outbuildings.
+// rooms); the store with its false front; the shacks; and the outbuildings.
 
 const tint = (c, k) => c.map((v) => Math.min(1, v * k));
 const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
@@ -197,16 +197,16 @@ export function dogtrotHouse(b, o = {}) {
 
 // ---------------------------------------------------------------- frame houses
 // opt: { hw, hd, H (wall height; > 4: two storeys), siding: 'clap'|'batten'|'tar', paint, roofing, chimney:
-// 'ends'|'flue'|'pipe', porch, facade, steeple, rooms: 'one'|'two'|'hall', small }
+// 'ends'|'flue'|'pipe', porch, facade, school, rooms: 'one'|'two'|'hall', small }
 export function frameHouse(b, o = {}) {
   const rnd = b.rnd, HW = o.hw, HD = o.hd, H = o.H, FY = o.fy ?? 0.5, T = 0.1, two = H > 4;
   const x0 = -HW, x1 = HW, z0 = -HD, z1 = HD, yW0 = FY - 0.03, yW1 = FY + H;
   const paint = o.siding === 'tar' ? null : o.paint ?? null, trim = o.trim ?? (paint ? tint(paint, 1.08) : null);
   // openings
-  const door = { c: o.doorC ?? (o.rooms === 'hall' || o.store || o.church ? 0 : (rnd() < 0.5 ? -1 : 1) * HW * 0.35), w: o.store || o.church ? 1.3 : 1.0, y0: FY, y1: FY + 2.0, door: true };
+  const door = { c: o.doorC ?? (o.rooms === 'hall' || o.store || o.school ? 0 : (rnd() < 0.5 ? -1 : 1) * HW * 0.35), w: o.store || o.school ? 1.3 : 1.0, y0: FY, y1: FY + 2.0, door: true };
   const ops = { front: [door], back: [], left: [], right: [] };
   const wy0 = FY + 0.8, wy1 = FY + 2.05, ww = o.store ? 1.5 : 0.8;
-  if (o.church) { for (const s of ['left', 'right']) for (const c of [-HD * 0.55, 0, HD * 0.55]) ops[s].push({ c, w: 0.85, y0: FY + 1.0, y1: FY + 3.0 }); }
+  if (o.school) { for (const s of ['left', 'right']) for (const c of [-HD * 0.55, 0, HD * 0.55]) ops[s].push({ c, w: 0.85, y0: FY + 1.0, y1: FY + 3.0 }); }
   else if (o.rooms === 'hall') { for (const c of [-HW * 0.62, HW * 0.62]) ops.front.push({ c, w: 0.85, y0: wy0, y1: wy1 }); ops.back.push({ c: 0.44, w: 0.9, y0: FY, y1: FY + 2.0, door: true }); } // (the back door beside the stair, not under it)
   else {
     const n = Math.max(1, Math.round(HW * 2 / 3.2));
@@ -230,7 +230,7 @@ export function frameHouse(b, o = {}) {
     for (const W of walls) for (let t = W.f.a0; t <= W.f.a1; t += 0.9) if (!W.ops.some((op) => Math.abs(t - op.c) < op.w / 2 + 0.1)) W.f.boxAt(b, t - 0.03, t + 0.03, yW0, yW1, T / 2 + 0.045, T / 2 + 0.06, [0.42, 0.36, 0.28], 0.08);
     b.as(null);
   }
-  for (const W of walls) for (const op of W.ops) { if (op.door) { doorCasing(b, W.f, op, T, { trim }); hangDoor(b, W.f, op, { col: o.doorC2 || (paint ? tint(paint, 0.8) : C.sill) }); } else if (!op.fire) windowUnit(b, W.f, op, T, { trim, rows: o.church ? 4 : 2, cols: o.store ? 4 : 2, shutters: !o.store && !o.church && rnd() < 0.35, shutterC: paint ? tint(PAINT.green, 0.9) : null }); }
+  for (const W of walls) for (const op of W.ops) { if (op.door) { doorCasing(b, W.f, op, T, { trim }); hangDoor(b, W.f, op, { col: o.doorC2 || (paint ? tint(paint, 0.8) : C.sill) }); } else if (!op.fire) windowUnit(b, W.f, op, T, { trim, rows: o.school ? 4 : 2, cols: o.store ? 4 : 2, shutters: !o.store && !o.school && rnd() < 0.35, shutterC: paint ? tint(PAINT.green, 0.9) : null }); }
   // inside: rooms and the floor above
   const ins = { x0: x0 + T / 2 + 0.02, x1: x1 - T / 2 - 0.02, z0: z0 + T / 2 + 0.02, z1: z1 - T / 2 - 0.02 };
   const rooms = [];
@@ -274,7 +274,7 @@ export function frameHouse(b, o = {}) {
     ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
   } else ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
   // roof
-  const p = o.pitch ?? (o.church ? 1.0 : 0.62 + rnd() * 0.25), half = HD + T / 2;
+  const p = o.pitch ?? (o.school ? 1.0 : 0.62 + rnd() * 0.25), half = HD + T / 2;
   const roofing = o.roofing ?? (rnd() < 0.55 ? 'tin' : 'shake');
   if (o.shed) {
     // a shed roof falling to the back
@@ -311,24 +311,10 @@ export function frameHouse(b, o = {}) {
     b.box(HW * 1.4, 0.5, 0.03, 0, yW1 + 0.55, z1 + T / 2 + 0.07, [0.72, 0.7, 0.62], 0, 0, 0, 0.03); // (the sign board, its letters long gone)
     b.as(null);
   }
-  // a belfry and steeple over the front of the church
-  if (o.steeple) {
-    const sw = 0.95, zS = z1 - 0.9, yB = yW1 + 0.2;
-    b.as({ mat: 'board', kind: 'tower' });
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(0.14, 4.2, 0.14, sx * sw, yB + 2.1 - 0.6, zS + sz * sw, C.frame, 0, 0, 0, 0.04);
-    b.as({ mat: 'paint', kind: 'siding', layer: 'outer', salvage: true });
-    for (let y = yB - 0.6; y < yB + 1.9; y += 0.16) for (const [ax, sd] of [['x', -1], ['x', 1], ['z', -1], ['z', 1]]) { if (ax === 'x') b.box(sw * 2 + 0.06, 0.2, 0.02, 0, y + 0.1, zS + sd * (sw + 0.08), tint(paint || C.board, 0.9 + rnd() * 0.12), sd * -0.08, 0, 0, 0.03); else b.box(0.02, 0.2, sw * 2 + 0.06, sd * (sw + 0.08), y + 0.1, zS, tint(paint || C.board, 0.9 + rnd() * 0.12), 0, 0, sd * 0.08, 0.03); }
-    b.as({ mat: 'board', kind: 'louver', layer: 'outer' });
-    for (let y = yB + 2.0; y < yB + 3.3; y += 0.16) for (const sd of [-1, 1]) { b.box(sw * 2, 0.02, 0.18, 0, y, zS + sd * (sw + 0.02), tint(trim || C.trim, 0.85), sd * 0.5, 0, 0, 0.03); b.box(0.18, 0.02, sw * 2, sd * (sw + 0.02), y, zS, tint(trim || C.trim, 0.85), 0, 0, -sd * 0.5, 0.03); }
-    b.as({ mat: 'shake', kind: 'spire', layer: 'outer' });
-    b.geom(new THREE.ConeGeometry(sw * 1.45, 3.6, 4), C.shake, new THREE.Matrix4().makeRotationY(Math.PI / 4).setPosition(0, yB + 3.5 + 1.8, zS), 0.05);
-    b.box(sw * 2.3, 0.12, sw * 2.3, 0, yB + 3.42, zS, tint(trim || C.trim, 0.9), 0, 0, 0, 0.03);
-    b.as(null);
-  }
   // furniture by what the house was
   const F = (w, x, z, r, oo) => furnish(b, w, x, FY, z, r, oo);
   if (o.store) { F('counter', 0, -HD + 1.4, 0); F('shelf', -HW * 0.5, -HD + 0.2, 0); F('shelf', HW * 0.5, -HD + 0.2, 0); for (let k = 0; k < 3; k++) F('barrel', -HW + 0.6 + k * 0.6, HD - 0.6, 0); }
-  else if (o.church) { for (let k = 0; k < 5; k++) for (const sd of [-1, 1]) F('pew', sd * HW * 0.48, HD - 1.6 - k * 1.05, 0); b.as({ mat: 'board', kind: 'pulpit', layer: 'content' }); b.box(1.6, 0.25, 1.2, 0, FY + 0.125, -HD + 0.9, C.floor).box(0.8, 1.1, 0.5, 0, FY + 0.8, -HD + 1.0, tint(C.board, 0.9)); b.as(null); }
+  else if (o.school) { for (let k = 0; k < 5; k++) for (const sd of [-1, 1]) F('pew', sd * HW * 0.48, HD - 1.6 - k * 1.05, 0); b.as({ mat: 'board', kind: 'pulpit', layer: 'content' }); b.box(1.6, 0.25, 1.2, 0, FY + 0.125, -HD + 0.9, C.floor).box(0.8, 1.1, 0.5, 0, FY + 0.8, -HD + 1.0, tint(C.board, 0.9)); b.as(null); }
   else {
     const R0 = rooms[0], bedR = rooms[rooms.length > 2 ? 1 : rooms.length - 1];
     const back = Math.min(ins.z0 + 1.05, bedR.z + bedR.hz - 1.0);

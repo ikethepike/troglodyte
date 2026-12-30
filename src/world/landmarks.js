@@ -12,6 +12,7 @@ import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
 import { depot } from './structure/depot.js';
+import { churchHouse } from './structure/church.js';
 import * as RU from './ruins.js';
 import { LinePoles } from './linepoles.js';
 import { rootPlate } from './roots.js';
@@ -31,7 +32,7 @@ const NOAGE = typeof location !== 'undefined' && /[?&]noage/.test(location.searc
 export function withAge(A, fn) { const p = AGE; AGE = A; try { return fn(); } finally { AGE = p; } }
 let AGE = null; // { decay, seed, sag, lean, span }: set around each site's building (buildLandmarks)
 function ageFor(kind, rnd) {
-  const R = { homestead: [0.35, 0.9], ghosttown: [0.6, 1], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8], schoolhouse: [0.3, 0.8], cokeovens: [0.3, 0.6], tobaccobarn: [0.25, 0.65] }[kind] || [0.3, 0.7];
+  const R = { homestead: [0.35, 0.9], ghosttown: [0.6, 1], shack: [0.45, 0.95], mill: [0.45, 0.9], town: [0.12, 0.5], lookout: [0.2, 0.5], still: [0.3, 0.7], camp: [0.25, 0.6], start: [0.4, 0.75], quarry: [0.5, 0.9], beaver: [0, 0], spring: [0.4, 0.8], schoolhouse: [0.3, 0.8], cokeovens: [0.3, 0.6], tobaccobarn: [0.25, 0.65], factory: [0.62, 1] }[kind] || [0.3, 0.7];
   const u = rnd(), decay = R[0] + (R[1] - R[0]) * (u * 0.6 + rnd() * 0.4); // (skewed: most a middling age, a few far gone)
   return { decay, seed: Math.floor(rnd() * 1e9), sag: true, lean: true };
 }
@@ -249,7 +250,7 @@ export class Build {
     this.game.indoors.push(box);
   }
   // a hinged door: lx,lz is the hinge on the doorway line, the leaf extends along +x (local)
-  door(lx, ly, lz, w = 0.95, h = 1.95, col = WOOD_D, open = null, rot = 0) {
+  door(lx, ly, lz, w = 0.95, h = 1.95, col = WOOD_D, open = null, rot = 0, swing = -1.35) {
     const game = this.game;
     const [hx, hz] = this.w(lx, lz);
     const g = new THREE.BoxGeometry(w, h, 0.07); g.translate(w / 2, h / 2, 0);
@@ -258,9 +259,9 @@ export class Build {
     for (const by of [0.35, h - 0.35]) { const bg = new THREE.BoxGeometry(w * 0.9, 0.12, 0.05); bg.translate(w / 2, by, 0.06); parts.push(prep(bg, col.map((v) => v * 0.8), null, 0.1)); }
     const mesh = new THREE.Mesh(merge(parts), MATS.build);
     mesh.position.set(hx, this.y + ly, hz);
-    const D = { mesh, yaw: this.yaw + rot, open: open ?? this.rnd() < 0.55, angle: 0, w, swing: -1.35 };
+    const D = { mesh, yaw: this.yaw + rot, open: open ?? this.rnd() < 0.55, angle: 0, w, swing };
     D.angle = D.open ? D.swing * (0.6 + this.rnd() * 0.4) : 0;
-    mesh.rotation.y = this.yaw + D.angle;
+    mesh.rotation.y = D.yaw + D.angle;
     game.scene.add(mesh);
     const [cx, cz] = this.w(lx + Math.cos(rot) * w / 2, lz - Math.sin(rot) * w / 2);
     D.collider = boxCollider(cx, cz, w / 2, 0.08, -(this.yaw + rot), this.y - 1, this.y + ly + h);
@@ -853,15 +854,15 @@ export function townLoot(rnd, n) {
 
 function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
   const b = new Build(game, x, y, z, yaw);
-  const small = !!opt.small, store = !!opt.facade, church = !!opt.church;
+  const small = !!opt.small, store = !!opt.facade;
   const plan = {
     hw: opt.w || 2.6 + rnd() * 0.7, hd: opt.d || 2.3 + rnd() * 0.6, H: opt.h || 2.6,
     siding: opt.tarpaper ? 'tar' : opt.siding ?? (small ? 'batten' : rnd() < 0.55 ? 'clap' : 'batten'),
     paint: opt.paint ?? (small ? null : DW.PAINT[['white', 'cream', 'grey', 'ochre'][Math.floor(rnd() * 4)]]),
     roofing: opt.roofing ?? (opt.tarpaper ? 'tar' : small ? (rnd() < 0.5 ? 'tin' : 'shake') : rnd() < 0.6 ? 'tin' : 'shake'),
-    chimney: opt.endChimneys ? 'ends' : small ? 'pipe' : church ? null : 'flue',
-    porch: opt.porch ?? rnd() < 0.7, rooms: church || store ? 'one' : small ? 'one' : opt.h > 4 ? 'hall' : 'two',
-    shed: small && (opt.tarpaper || rnd() < 0.6), store, facade: store, church, steeple: church, paper: small && rnd() < 0.5,
+    chimney: opt.endChimneys ? 'ends' : small ? 'pipe' : 'flue',
+    porch: opt.porch ?? rnd() < 0.7, rooms: store ? 'one' : small ? 'one' : opt.h > 4 ? 'hall' : 'two',
+    shed: small && (opt.tarpaper || rnd() < 0.6), store, facade: store, paper: small && rnd() < 0.5,
     decay: AGE?.decay ?? 0.5, small,
   };
   const H = DW.frameHouse(b, plan);
@@ -869,7 +870,7 @@ function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
   if (opt.collapsed) { b.S.collapsed = true; if (b.S.age) b.S.age = { ...b.S.age, decay: Math.max(b.S.age.decay, 0.85) }; } // (world/structure/age.js: the roof in, a wall down)
   b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: id + '-a', loot: opt.lootA, label: store ? 'Search behind the counter' : 'Search the cupboard' });
   if (opt.lootB !== null) b.interact(H.trunk[0], H.trunk[1], H.trunk[2], 'loot', { id: id + '-b', loot: opt.lootB, label: 'Open the trunk' });
-  if (!church && !store) {
+  if (!store) {
     b.interact(H.sleep[0], H.sleep[1], H.sleep[2], 'sleep', { label: 'Sleep here', shelter: 2 });
     game.shelters.push({ x, z, r: Math.min(plan.hw, plan.hd), level: 2 });
   }
@@ -888,6 +889,15 @@ function wetFootprint(x, z, hx, hz, yaw, fast = 0.6, slow = 0.5) {
   }
   F.fast = saved.fast; F.slow = saved.slow;
   return wet;
+}
+// a church house (structure/church.js), its doors and steeple toward `yaw`: at the foot of a camp's street, or by itself up a hollow
+export function buildChurch(game, x, y, z, yaw, id, o = {}) {
+  const b = new Build(game, x, y, z, yaw - Math.PI / 2), H = churchHouse(b, { ...o, decay: AGE?.decay ?? 0.5 }); // (it is laid out along x, the front at +x)
+  b.finish();
+  b.interact(...H.loot, 'loot', { id: id + '-a', loot: o.loot, label: 'Search behind the pulpit' });
+  b.interact(...H.sleep, 'sleep', { label: 'Sleep on a pew', shelter: 2 }); game.shelters.push({ x, z, r: H.HW, level: 2 });
+  b.interact(...H.rope, 'ruinbell', { label: 'Pull the bell rope', S: b.S, r: 1.3 });
+  return { b, H };
 }
 function buildGhostTown(game, L) {
   const rnd = mulberry32(Math.floor(L.x * 7 + L.z * 13) >>> 0);
@@ -915,7 +925,7 @@ function buildGhostTown(game, L) {
   if (!wetFootprint(L.x + sx * 46, L.z + sz * 46, 5, 6, Math.atan2(-sx, -sz))) frameHouse(game, L.x + sx * 46, L.h, L.z + sz * 46, Math.atan2(-sx, -sz), rnd, `${L.id}-store`,
     { w: 4.2, d: 5, h: 3.2, solid: true, facade: true, porch: true, paint: DW.PAINT.ochre, lootA: townLoot(rnd, 3), lootB: townLoot(rnd, 2) });
   // the church at the foot of the street, steeple leaning
-  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 7, Math.atan2(sx, sz))) frameHouse(game, L.x - sx * 46, L.h, L.z - sz * 46, Math.atan2(sx, sz), rnd, `${L.id}-church`, { w: 3.6, d: 6.0, h: 3.6, solid: true, porch: false, church: true, paint: DW.PAINT.white, siding: 'clap', roofing: 'shake', lootA: { matches: 2, cloth: 1 }, lootB: null });
+  if (!wetFootprint(L.x - sx * 46, L.z - sz * 46, 4.5, 8, Math.atan2(sx, sz))) buildChurch(game, L.x - sx * 47, L.h, L.z - sz * 47, Math.atan2(sx, sz), `${L.id}-church`, { hl: 5.4, hw: 3.3, H: 3.6, roofing: 'shake', loot: { matches: 2, cloth: 1 } });
   // telephone poles and a rusted-out flivver
   const deco = new Build(game, L.x, L.h, L.z, 0);
   let last = null;
@@ -1863,7 +1873,7 @@ function buildMines(game) {
     buildWorkings(game, M, rnd() < 0.5 ? { kerosene: 2, canned: 1 } : { lantern: 1, kerosene: 1, canned: 1 });
   }
 }
-const RUINS = { reservoir: RU.buildReservoir, splashdam: RU.buildSplashDam, cokeovens: RU.buildCokeOvens, schoolhouse: RU.buildSchoolhouse, tobaccobarn: RU.buildTobaccoBarn, carbank: RU.buildCarBank, fallenbridge: RU.buildFallenBridge, cablecar: RU.buildCableCar };
+const RUINS = { reservoir: RU.buildReservoir, splashdam: RU.buildSplashDam, cokeovens: RU.buildCokeOvens, schoolhouse: RU.buildSchoolhouse, tobaccobarn: RU.buildTobaccoBarn, carbank: RU.buildCarBank, fallenbridge: RU.buildFallenBridge, cablecar: RU.buildCableCar, factory: RU.buildFactory };
 function buildSite(game, s) {
   {
     if (s.kind === 'homestead') buildHomestead(game, s);

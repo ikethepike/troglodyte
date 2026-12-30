@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD } from '../world/worldconst.js';
 import { SLICK_GLSL } from '../world/slick.js';
 import { ROCK_GLSL } from './rockface.js';
 import { MASK_U, MASK_PARS, MASK_OUT } from './post.js';
@@ -7,7 +8,7 @@ import { MASK_U, MASK_PARS, MASK_OUT } from './post.js';
 export const G = {
   uTime: { value: 0 },
   uWash: { value: new THREE.DataTexture(new Uint8Array([0, 0]), 1, 1, THREE.RGFormat) }, // (country just fixed in your head: game/navigation.js; drawn by post.js)
-  uWashK: { value: new THREE.Vector3(1 / 4096, 1, 0) }, // (world to its texture, blocks a side, anything in it now)
+  uWashK: { value: new THREE.Vector3(1 / WORLD, 1, 0) }, // (world to its texture, blocks a side, anything in it now)
   tHgt: { value: new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType) }, // (how high the bare ground stands, 8 m: farland.js; post.js draws contours by it)
   tWake: { value: new THREE.DataTexture(new Uint8Array([0, 128, 128, 0]), 1, 1, THREE.RGBAFormat) }, // (where rocks trouble the river: world/rockwakes.js)
   uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // (that map's corner, one over its width, whether there is anything in it)
@@ -50,7 +51,7 @@ export const G = {
   uSunDirW: { value: new THREE.Vector3(0.3, 0.8, 0.3) },
   uCloudK: { value: new THREE.Vector4(0, 0, 0.2, 0.8) },
   uCloudAlt: { value: 1500 },
-  uWorldK: { value: 1 / 4096 },
+  uWorldK: { value: 1 / WORLD },
   uEye: { value: new THREE.Vector3() },
   uShadowK: { value: new THREE.Vector3(60, 0, 1) },
 };

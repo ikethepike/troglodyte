@@ -25,7 +25,7 @@ const run = async (name, fn, arg) => { if (!only(name)) return; const r = await 
 await run('map', () => {
   const eco = game.eco, out = [`mast index this year: ${eco.mast()}  (next four: ${[1, 2, 3, 4].map((y) => eco.mast(y)).join(' ')})`];
   const mean = (k, f) => { let s = 0, n = 0; for (const G of eco.groups) if (G.k === k && G.n > 0) { s += f(G); n++; } return (s / (n || 1)).toFixed(2); };
-  const cell = (G) => Math.min(63, Math.floor((G.z + 2048) / 64)) * 64 + Math.min(63, Math.floor((G.x + 2048) / 64));
+  const cell = (G) => Math.min(WG.GRID / 8 - 1, Math.floor((G.z + WG.HALF) / 64)) * (WG.GRID / 8) + Math.min(WG.GRID / 8 - 1, Math.floor((G.x + WG.HALF) / 64));
   const world = (A) => (A.reduce((a, b) => a + b, 0) / A.length).toFixed(2);
   const count = {}; for (const G of eco.groups) count[G.k] = (count[G.k] || 0) + G.n;
   out.push('animals on the map: ' + JSON.stringify(count));

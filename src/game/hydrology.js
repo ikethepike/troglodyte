@@ -51,10 +51,10 @@ export class Hydrology {
     for (let a = 0; a < M; a++) run(a);
     for (let a = 0; a < M; a++) if (!done[a]) { for (const B of nodes) if (B.down === a && !done[nodes.indexOf(B)]) { B.down = -1; deg[a]--; } run(a); }
     // the ground of each reach, by blocks of the rain's map
-    const cnt = new Map(), per = grid / RN, ha = cell * cell / 1e4;
-    for (let q = 0; q < n; q++) { const k = order[q], a = to[k]; if (a < 0) continue; const b = Math.floor(((k / grid) | 0) / per) * RN + Math.floor((k % grid) / per), key = a * 4096 + b; cnt.set(key, (cnt.get(key) || 0) + 1); nodes[a].own += ha; }
+    const cnt = new Map(), per = grid / RN, ha = cell * cell / 1e4, RB = RN * RN;
+    for (let q = 0; q < n; q++) { const k = order[q], a = to[k]; if (a < 0) continue; const b = Math.floor(((k / grid) | 0) / per) * RN + Math.floor((k % grid) / per), key = a * RB + b; cnt.set(key, (cnt.get(key) || 0) + 1); nodes[a].own += ha; }
     const keys = [...cnt.keys()].sort((x, y) => x - y); this.nb = new Int32Array(keys.length); this.nw = new Float32Array(keys.length); this.n0 = new Int32Array(M + 1);
-    keys.forEach((key, i) => { this.nb[i] = key % 4096; this.nw[i] = cnt.get(key) * ha; this.n0[((key / 4096) | 0) + 1]++; }); for (let a = 0; a < M; a++) this.n0[a + 1] += this.n0[a];
+    keys.forEach((key, i) => { this.nb[i] = key % RB; this.nw[i] = cnt.get(key) * ha; this.n0[((key / RB) | 0) + 1]++; }); for (let a = 0; a < M; a++) this.n0[a + 1] += this.n0[a];
     // how much land is above it; what of that is off the map (the big river comes in with a country behind it)
     const up = new Float32Array(M);
     for (const a of ord) { const A = nodes[a]; let s = up[a] + A.own; const say = A.q.area || 0; if (say > s * 1.15 + 5 || s < say * 0.3) { A.ext = say - s; s = say; } A.area = Math.max(0.01, s); if (A.down >= 0) up[A.down] += A.area; }

@@ -1,6 +1,6 @@
 // The works people left behind, built (ruinsites.js says where): a company's dam, its powerhouse and what
 // stands in its lake; a splash dam with its middle gone; a washed-out bridge; a swinging bridge fallen in the
-// river; a coal tipple and the coke ovens below it; a schoolhouse or a church alone up a hollow; a tobacco
+// river; a coal tipple and the coke ovens below it; a schoolhouse or a church alone up a hollow; a brick works; a tobacco
 // barn; cars tipped down a creek bank; a root cellar; a cable car. All of it is members (structure/structure.js):
 // what a tree, a slide, a flood or your own weight is too much for breaks, and what it held comes down after it.
 // `frail` on a structure is how far gone what you walk on is (game/footfall.js: planks that go, spans that go).
@@ -9,7 +9,7 @@ import { W, height, groundAt, waterAt, nearestWaterDist } from './worldgen.js';
 import { jitter } from './geometries.js';
 import { mulberry32, lerp, clamp } from '../util/noise.js';
 import { boxCollider } from '../util/spatial.js';
-import { Build, withAge, cemetery, facingDownhill, townLoot } from './landmarks.js';
+import { Build, buildChurch, withAge, cemetery, facingDownhill, townLoot } from './landmarks.js';
 import * as DW from './structure/dwellings.js';
 import { C, Tris, corners, spans, beam, wallFrame, stonePier, gableRoof, gableBoards, shedRoof, stoneChimney, stovepipe, furnish, hangDoor } from './structure/kit.js';
 
@@ -28,7 +28,7 @@ function rod(b, a, e, r, col, r2 = r, seg = 6, vary = 0.14) {
   b.geom(new THREE.CylinderGeometry(r2, r, L, seg), col, m, vary);
 }
 // a wall of brick or block along x or z, in panels laid to break joint: each panel a member, a few courses of it
-function masonry(b, axis, fixed, a0, a1, top, cuts = [], { T = 0.3, mat = 'brick', col = C.brick, ph = 0.54, pw = 0.95 } = {}) {
+function masonry(b, axis, fixed, a0, a1, top, cuts = [], { T = 0.3, mat = 'brick', col = C.brick, ph = 0.54, pw = 0.95, head = null, bay = null, bed = false, wash = null } = {}) {
   const rnd = b.rnd, at = (t) => (axis === 'x' ? gy(b, t, fixed) : gy(b, fixed, t));
   let g0 = 0; for (let k = 0; k <= 6; k++) g0 = Math.min(g0, at(lerp(a0, a1, k / 6))); g0 -= 0.3;
   for (let y = g0, k = 0; y < top - 0.02; k++) {
@@ -37,13 +37,15 @@ function masonry(b, axis, fixed, a0, a1, top, cuts = [], { T = 0.3, mat = 'brick
     for (const [s0, s1] of spans(a0 - T / 2, a1 + T / 2, open)) {
       for (let s = s0, n = 0; s < s1 - 0.02; n++) {
         let e = Math.min(s1, s + (n === 0 && k % 2 ? pw / 2 : pw)); if (s1 - e < 0.25) e = s1;
-        b.member({ mat, kind: 'wall', anchor: y < g0 + 0.35 }, () => {
+        if (head && yy > head((s + e) / 2) + 0.03) { s = e; continue; } // (a gable, a parapet stepped up: the head of the wall is not level)
+        const paintd = wash?.((s + e) / 2, (y + yy) / 2);
+        b.member({ mat, kind: 'wall', anchor: y < g0 + 0.35, bed, group: bay ? 'm' + axis + fixed.toFixed(1) + ':' + bay((s + e) / 2) : null }, () => {
           const Q = new Tris(), nc = Math.max(1, Math.round((yy - y) / 0.18)), hc = (yy - y) / nc;
           for (let c = 0; c < nc; c++) for (let u = s, j = 0; u < e - 0.01; j++) {
-            const ue = Math.min(e, u + (j === 0 && (c + k) % 2 ? 0.24 : 0.47)), o = (rnd() - 0.5) * 0.014, cc = tint(col, 0.76 + rnd() * 0.4), y0 = y + c * hc;
+            const ue = Math.min(e, u + (j === 0 && (c + k) % 2 ? 0.24 : 0.47)), o = (rnd() - 0.5) * 0.014, cc = tint(paintd && rnd() < 0.8 ? paintd : col, 0.76 + rnd() * 0.4), y0 = y + c * hc;
             Q.box8(axis === 'x' ? corners(u, ue - 0.012, y0, y0 + hc - 0.012, fixed - T / 2 + o, fixed + T / 2 + o) : corners(fixed - T / 2 + o, fixed + T / 2 + o, y0, y0 + hc - 0.012, u, ue - 0.012), cc); u = ue;
           }
-          Q.box8(axis === 'x' ? corners(s, e, y, yy, fixed - T / 2 + 0.025, fixed + T / 2 - 0.025) : corners(fixed - T / 2 + 0.025, fixed + T / 2 - 0.025, y, yy, s, e), C.mortar);
+          Q.box8(axis === 'x' ? corners(s, e - 0.016, y, yy - 0.004, fixed - T / 2 + 0.025, fixed + T / 2 - 0.025) : corners(fixed - T / 2 + 0.025, fixed + T / 2 - 0.025, y, yy - 0.004, s, e - 0.016), C.mortar);
           b.raw(Q.geo());
         });
         s = e;
@@ -371,17 +373,23 @@ export function buildCokeOvens(game, L) {
 // ------------------------------------------------------------------ a school, or a church, by itself up a hollow
 export function buildSchoolhouse(game, L) {
   L.yaw = facingDownhill(L.x, L.z) ?? L.yaw;
-  const rnd = seeded(L), b = new Build(game, L.x, L.h, L.z, L.yaw), HW = L.church ? 2.9 : 3.1, HD = L.church ? 4.7 : 4.3, H = 3.4;
-  const K = DW.frameHouse(b, { hw: HW, hd: HD, H, siding: 'clap', paint: L.church || rnd() < 0.6 ? DW.PAINT.white : DW.PAINT.red, roofing: rnd() < 0.6 ? 'tin' : 'shake', chimney: null, rooms: 'one', church: true, steeple: !!L.church, pitch: L.church ? 1.0 : 0.75, decay: b.age?.decay ?? 0.5 });
+  const rnd = seeded(L);
+  if (L.church) { // (structure/church.js; the graves behind it, or beside)
+    const s = Math.sin(L.yaw), c = Math.cos(L.yaw); buildChurch(game, L.x - s * 1.2, L.h, L.z - c * 1.2, L.yaw, L.id, { hl: 4.7 + rnd() * 0.6, hw: 2.95 + rnd() * 0.3, H: 3.4 + rnd() * 0.4, roofing: rnd() < 0.5 ? 'tin' : 'shake', loot: { matches: 3, cloth: 1 } });
+    cemetery(game, L, rnd() < 0.5 ? -3 : 3, -12.5, rnd);
+    L.note = 'A church house with nobody left to come to it. Hymn numbers still up on the board: 212, 48, 305.'; return;
+  }
+  const b = new Build(game, L.x, L.h, L.z, L.yaw), HW = 3.1, HD = 4.3, H = 3.4;
+  const K = DW.frameHouse(b, { hw: HW, hd: HD, H, siding: 'clap', paint: rnd() < 0.6 ? DW.PAINT.white : DW.PAINT.red, roofing: rnd() < 0.6 ? 'tin' : 'shake', chimney: null, rooms: 'one', school: true, pitch: 0.75, decay: b.age?.decay ?? 0.5 });
   furnish(b, 'stove', HW - 0.7, K.FY, -0.2, -Math.PI / 2, { pipeTo: K.top - 0.2 }); stovepipe(b, HW - 0.62, -0.42, K.top - 0.25, K.top + 2.9);
-  if (!L.church) { // the blackboard, and the last thing on it
+  { // the blackboard, and the last thing on it
     b.as({ mat: 'board', kind: 'board', layer: 'content' }); b.box(2.9, 1.15, 0.03, 0, K.FY + 1.55, -HD + 0.09, [0.1, 0.12, 0.11], 0, 0, 0, 0.03); b.box(3.05, 0.06, 0.08, 0, K.FY + 0.95, -HD + 0.11, C.board);
     b.as({ mat: 'paper', kind: 'chalk', layer: 'content' }); for (let k = 0; k < 4; k++) for (let x = -1.2; x < 1.0 - k * 0.2;) { const l = 0.08 + rnd() * 0.2; b.box(l, 0.014 + rnd() * 0.03, 0.006, x + l / 2, K.FY + 1.95 - k * 0.22, -HD + 0.11, [0.62, 0.62, 0.58]); x += l + 0.05; }
     b.as(null);
   }
   b.finish();
-  b.interact(0, K.FY + 0.9, -HD + 1.3, 'loot', { id: L.id + '-a', loot: L.church ? { matches: 3, cloth: 1 } : rnd() < 0.5 ? { matches: 2, tinder: 2, blanket: 1 } : { tinder: 3, cap: 1 }, label: L.church ? 'Search behind the pulpit' : 'Search the teacher\'s desk' });
-  b.interact(-HW * 0.5, K.FY + 0.5, 0.3, 'sleep', { label: L.church ? 'Sleep on a pew' : 'Sleep on a bench', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: HW, level: 2 });
+  b.interact(0, K.FY + 0.9, -HD + 1.3, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { matches: 2, tinder: 2, blanket: 1 } : { tinder: 3, cap: 1 }, label: 'Search the teacher\'s desk' });
+  b.interact(-HW * 0.5, K.FY + 0.5, 0.3, 'sleep', { label: 'Sleep on a bench', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: HW, level: 2 });
   // the bell on its post in the yard: the rope is long gone, the clapper isn't
   const y = new Build(game, L.x, L.h, L.z, L.yaw), bx = HW + 2.6, bz = HD - 0.5, g = gy(y, bx, bz); if (y.age) y.age.decay = Math.min(y.age.decay, 0.3);
   y.as({ mat: 'hewn', kind: 'post', anchor: true }); for (const s of [-0.42, 0.42]) y.box(0.16, 2.9, 0.16, bx + s, g + 1.25, bz, C.hewn);
@@ -389,8 +397,102 @@ export function buildSchoolhouse(game, L) {
   y.as({ mat: 'iron', kind: 'bell', fill: 0.15 }); y.cyl(0.11, 0.3, 0.42, bx, g + 2.47, bz, [0.36, 0.28, 0.16], 0, 0, 0, 12); y.as(null);
   y.finish(); y.collideCircle(bx, bz, 0.5);
   y.interact(bx, g + 1.4, bz, 'ruinbell', { label: 'Ring the bell', S: y.S, r: 1.4 });
-  if (L.church || rnd() < 0.45) cemetery(game, L, rnd() < 0.5 ? -3 : 3, -HD - 7, rnd);
-  L.note = L.church ? 'A church house with nobody left to come to it. Hymn numbers still up on the board: 212, 48, 305.' : 'A one-room school. Eight grades, one stove, and a mile walk each way for most of them.';
+  if (rnd() < 0.45) cemetery(game, L, rnd() < 0.5 ? -3 : 3, -HD - 7, rnd);
+  L.note = 'A one-room school. Eight grades, one stove, and a mile walk each way for most of them.';
+}
+
+// ------------------------------------------------------------------ a brick works, shut, and falling in
+// One long hall of brick, as they were all built: piers every few metres with a big iron-sashed window under a flat arch
+// between, a stepped parapet at each end, and a timber roof on trusses under tin; the boiler and its stack at the back,
+// a loading door in front. What each has come to is its own. The builder raises it whole, says which winter a truss went
+// (S.breach), and the years do the rest (structure/age.js): the roof comes down bay by bay, the wall it thrust out goes
+// after it, and the rain gets into the heads of the walls left standing.
+export function buildFactory(game, L) {
+  L.yaw = facingDownhill(L.x, L.z) ?? L.yaw;
+  const rnd = seeded(L, 11, 17), b = new Build(game, L.x, L.h, L.z, L.yaw), nb = 4 + Math.floor(rnd() * 2), P = 4.4, HL = nb * P / 2, HD = 5 + rnd() * 1.1, H = 4.9 + rnd() * 0.7, T = 0.38, FY = 0.16, p = 0.42;
+  if (b.age) b.age.more = 22;
+  const red = [[0.55, 0.28, 0.2], [0.5, 0.25, 0.19], [0.57, 0.33, 0.23]][Math.floor(rnd() * 3)], bayAt = (t) => clamp(Math.floor((t + HL) / P), 0, nb - 1), yR = H + (HD + T / 2) * p;
+  const wy0 = 1.25, wy1 = 3.75, ww = 2.1, dockB = Math.floor(rnd() * nb), backB = Math.floor(rnd() * nb), mid = (k) => -HL + (k + 0.5) * P;
+  const win = (c, w = ww) => ({ c, w, y0: wy0, y1: wy1 }), gate = (c, w) => ({ c, w, y0: FY - 0.3, y1: 3.15, door: true });
+  const front = [], back = []; for (let k = 0; k < nb; k++) { front.push(k === dockB ? gate(mid(k), 2.6) : win(mid(k))); back.push(k === backB ? gate(mid(k), 1.5) : win(mid(k))); }
+  const ends = [win(-HD * 0.45, 1.7), win(HD * 0.45, 1.7)];
+  // the walls: the long ones in bays, each of which stands or falls by itself; the ends stepped up over the roof. And the
+  // name of the firm along the front in white lead, which has outlasted the firm
+  const wash = (t, y) => (y > wy1 + 0.4 && y < H - 0.12 && Math.abs(t) < HL * 0.72 ? [0.66, 0.62, 0.55] : null), step = (z) => { const u = Math.abs(z); return u > HD * 0.72 ? H + 0.45 : u > HD * 0.4 ? H + 0.45 + HD * 0.26 * p + 0.35 : yR + 0.75; };
+  const M = { T, col: red, ph: 0.55, pw: 1.25, bed: true };
+  masonry(b, 'x', HD, -HL, HL, H, front, { ...M, bay: bayAt, wash }); masonry(b, 'x', -HD, -HL, HL, H, back, { ...M, bay: bayAt });
+  for (const s of [-1, 1]) masonry(b, 'z', s * (HL + 0.01), -HD + T, HD - T, yR + 0.8, ends, { ...M, head: step, bay: (z) => (z < 0 ? 0 : 1) });
+  // piers on the long walls, corbelled under the eaves
+  for (const sd of [-1, 1]) for (let k = 0; k <= nb; k++) { const x = clamp(-HL + k * P, -HL + 0.1, HL - 0.1), z = sd * (HD + T / 2 + 0.09); masonry(b, 'x', z, x - 0.22, x + 0.22, H - 0.1, [], { T: 0.2, col: red, ph: 0.8, pw: 0.7, bed: true, bay: () => 'p' + k }); }
+  // over each opening a flat arch of brick on edge, springing from the wall either side of it; a stone sill under the windows
+  const head = (f, op) => {
+    b.member({ mat: 'brick', kind: 'lintel' }, () => { const Q = new Tris(), n = Math.round(op.w / 0.11) + 4, w = op.w + 0.44; for (let k = 0; k < n; k++) { const t0 = op.c - w / 2 + w * k / n, t1 = t0 + w / n - 0.012, u = (t0 - op.c) / (w / 2), l = 0.05 * (1 - u * u), c = tint(red, 0.62 + rnd() * 0.4), a = f.P(t0, op.y1 - 0.03 + l, T / 2 + 0.035), e = f.P(t1, op.y1 + 0.34 + l, -T / 2 - 0.02); Q.box8(corners(Math.min(a.x, e.x), Math.max(a.x, e.x), a.y, e.y, Math.min(a.z, e.z), Math.max(a.z, e.z)), c); } b.raw(Q.geo()); });
+    if (op.door) return;
+    b.as({ mat: 'stone', kind: 'lintel' }); f.boxAt(b, op.c - op.w / 2 - 0.1, op.c + op.w / 2 + 0.1, op.y0 - 0.02, op.y0 + 0.08, -T / 2, T / 2 + 0.07, C.stone[3], 0.05);
+    // the sash: iron, rusted, many small lights, some of them still in it
+    const rows = 5, cols = Math.round(op.w / 0.42), y0 = op.y0 + 0.08;
+    b.member({ mat: 'iron', kind: 'sash', fill: 0.3 }, () => { for (let c = 0; c <= cols; c++) { const t = op.c - op.w / 2 + op.w * c / cols; f.boxAt(b, t - 0.018, t + 0.018, y0, op.y1 + 0.02, 0.0, 0.05, RUST, 0.1); } for (let r = 0; r <= rows; r++) { const y = y0 + (op.y1 - y0) * r / rows; f.boxAt(b, op.c - op.w / 2, op.c + op.w / 2, y - 0.018, y + 0.018, 0.0, 0.045, RUST, 0.1); } });
+    b.as({ mat: 'glass', kind: 'glass' });
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (rnd() < 0.42) { const t = op.c - op.w / 2 + op.w * (c + 0.5) / cols, y = y0 + (op.y1 - y0) * (r + 0.5) / rows, hw = op.w / cols / 2 - 0.02, hh = (op.y1 - y0) / rows / 2 - 0.02; f.boxAt(b, t - hw, t + hw, y - hh, y + hh, 0.015, 0.025, tint([0.2, 0.24, 0.22], 0.8 + rnd() * 0.5), 0.05); }
+    b.as(null);
+  };
+  const fF = wallFrame('x', HD, -HL, HL, 1), fB = wallFrame('x', -HD, -HL, HL, -1), fE = [-1, 1].map((s) => wallFrame('z', s * (HL + 0.01), -HD, HD, s));
+  for (const op of front) head(fF, op); for (const op of back) head(fB, op); for (const f of fE) for (const op of ends) head(f, op);
+  // the floor: concrete, cracked in slabs; and the roof on it, a bay at a time on its trusses
+  b.as({ mat: 'stone', kind: 'floor', anchor: true });
+  for (let k = 0; k < nb * 2; k++) for (let j = 0; j < 4; j++) { const w = P / 2, d = (HD * 2 - T) / 4; b.box(w - 0.03, 0.5, d - 0.03, -HL + (k + 0.5) * w, FY - 0.25 - rnd() * 0.035, -HD + T / 2 + (j + 0.5) * d, tint(CONC, 0.72 + rnd() * 0.3), (rnd() - 0.5) * 0.012, 0, (rnd() - 0.5) * 0.012, 0.06); }
+  b.as(null); b.floor(0, 0, HL, HD - T / 2, FY);
+  for (let k = 0; k < nb; k++) gableRoof(b, -HL + k * P + (k ? 0.03 : T / 2 + 0.02), -HL + (k + 1) * P - (k < nb - 1 ? 0.03 : T / 2 + 0.02), 0, HD + T / 2, H, p, { roofing: 'tin', ov: 0.3, gov: 0.005, gid: 'b' + k + '_' });
+  for (let k = 0; k <= nb; k++) {
+    const x = clamp(-HL + k * P, -HL + T / 2 + 0.12, HL - T / 2 - 0.12), top = (z) => H + (HD + T / 2 - Math.abs(z)) * p - 0.17, y = H + 0.1, g0 = b.group; b.group = null;
+    b.as({ mat: 'hewn', kind: 'truss' }); b.box(0.2, 0.24, HD * 2 + T * 0.7, x, y, 0, C.hewn);
+    b.as({ mat: 'hewn', kind: 'truss' }); b.box(0.16, top(0) - y, 0.16, x, (top(0) + y) / 2, 0, C.hewn); for (const s of [-1, 1]) { b.box(0.13, top(HD * 0.5) - y, 0.13, x, (top(HD * 0.5) + y) / 2, s * HD * 0.5, C.hewn); b.as({ mat: 'hewn', kind: 'truss' }); beam(b, V(x, y + 0.1, s * 0.12), V(x, top(HD * 0.5) - 0.1, s * HD * 0.5), 0.1, 0.13, C.hewn); }
+    b.as(null); b.group = g0;
+  }
+  // the shaft that drove it all, hung under the trusses, with its pulleys
+  for (let k = 0; k < nb; k++) b.member({ mat: 'iron', kind: 'shaft', layer: 'content', fill: 0.05 }, () => {
+    const a = -HL + k * P + (k ? 0 : 0.5), e = -HL + (k + 1) * P - (k < nb - 1 ? 0 : 0.5), z = HD * 0.5, y = H - 0.42;
+    rod(b, V(a, y, z), V(e, y, z), 0.045, IRON, 0.045, 7); b.cyl(0.36, 0.36, 0.16, a + 1.1, y, z, RUST, 0, 0, Math.PI / 2, 14); b.cyl(0.24, 0.24, 0.12, a + 2.6, y, z, RUST, 0, 0, Math.PI / 2, 12);
+    for (const x of [k ? a + 0.05 : a - 0.38 + T / 2 - 0.05, k < nb - 1 ? e - 0.05 : e + 0.38 - T / 2 + 0.05]) b.box(0.07, 0.5, 0.07, x, H - 0.2, z, IRON);
+  });
+  b.as(null);
+  // what was too heavy to sell: the engine on its bed with the flywheel, the beds of the machines, their bolts
+  const ex = mid((dockB + 2) % nb), ez = -HD * 0.42;
+  b.as({ mat: 'stone', kind: 'base', anchor: true }); b.box(2.5, 0.75, 1.1, ex, FY + 0.3, ez, tint(CONC, 0.8)); b.collideBox(ex, ez, 1.25, 0.55, 0, b.y - 1, b.y + FY + 0.68); b.floor(ex, ez, 1.25, 0.55, FY + 0.675);
+  b.as({ mat: 'iron', kind: 'engine', anchor: true }); b.cyl(0.28, 0.28, 1.0, ex - 0.6, FY + 1.0, ez, RUST, 0, 0, Math.PI / 2, 12); b.box(1.2, 0.16, 0.34, ex + 0.35, FY + 0.76, ez, IRON); rod(b, V(ex - 0.1, FY + 1.0, ez), V(ex + 0.85, FY + 1.05, ez), 0.04, IRON);
+  b.member({ mat: 'iron', kind: 'engine', anchor: true }, () => { const R = 1.05, cx = ex + 0.95, cy = FY + 1.1, z = ez + 0.72; for (let k = 0; k < 18; k++) { const a = k / 18 * 6.283; b.box(0.38, 0.1, 0.2, cx + Math.cos(a) * R, cy + Math.sin(a) * R, z, RUST, 0, 0, a + Math.PI / 2, 0.12); } for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; rod(b, V(cx, cy, z), V(cx + Math.cos(a) * R, cy + Math.sin(a) * R, z), 0.04, RUST); } }); b.collideBox(ex + 0.95, ez + 0.72, 1.1, 0.14, 0, b.y - 1, b.y + FY + 2.2);
+  for (let k = 0; k < nb; k++) if (k !== dockB && rnd() < 0.8) { const x = mid(k) + (rnd() - 0.5) * 0.8, z = HD * 0.42; b.as({ mat: 'stone', kind: 'base', anchor: true }); b.box(1.5, 0.55, 0.8, x, FY + 0.17, z, tint(CONC, 0.7 + rnd() * 0.25)); b.floor(x, z, 0.75, 0.4, FY + 0.445); b.collideBox(x, z, 0.75, 0.4, 0, b.y - 1, b.y + FY + 0.44); b.as({ mat: 'iron', kind: 'bolt', anchor: true }); for (const [a, c] of [[-0.6, -0.28], [0.6, -0.28], [-0.6, 0.28], [0.6, 0.28]]) b.cyl(0.018, 0.018, 0.2, x + a, FY + 0.52, z + c, RUST, 0, 0, 0, 5); }
+  b.as(null);
+  // the stack, and the boiler at the foot of it that fed it, out behind; how much of the stack there is, is the world's say
+  {
+    const side = rnd() < 0.5 ? -1 : 1, x = side * (HL - 2.2), z = -HD - 3.9, full = 13 + rnd() * 4, left = full * (rnd() < 0.35 ? 0.35 + rnd() * 0.3 : 0.8 + rnd() * 0.2), g = lowest(b, x - 1, x + 1, z - 1, z + 1) - 0.3, r = (y) => lerp(0.98, 0.6, y / full), seg = 10, dy = 0.62;
+    for (let y = g, k = 0; y < left; y += dy, k++) b.member({ mat: 'brick', kind: 'chimney', anchor: k === 0 }, () => {
+      const Q = new Tris(), cap = y > full - 1.4 ? 0.09 : 0, ra = r(y) + cap, rb = r(y + dy) + cap, last = y + dy >= left && left < full * 0.98;
+      for (let s = 0; s < seg; s++) for (let c = 0; c < 3; c++) { if (last && Math.sin(s * 0.9 + k) > 0.55 - c * 0.35) continue; const o = c % 2 ? 0.5 : 0, t0 = (s + o) / seg * 6.283, t1 = (s + 1 + o) / seg * 6.283 - 0.014, y0 = y + dy * c / 3, y1 = y + dy * (c + 1) / 3 - 0.012, w = 0.26, pt = (R, t, h) => V(x + Math.cos(t) * R, h, z + Math.sin(t) * R); Q.box8([pt(ra - w, t1, y0), pt(ra, t1, y0), pt(rb - w, t1, y1), pt(rb, t1, y1), pt(ra - w, t0, y0), pt(ra, t0, y0), pt(rb - w, t0, y1), pt(rb, t0, y1)], tint(red, (0.7 + rnd() * 0.4) * (y > full - 2.5 ? 0.6 : 1))); }
+      b.raw(Q.geo());
+    });
+    b.collideCircle(x, z, 1.0, b.y - 2, b.y + left);
+    if (left < full * 0.7) rubble(b, 70, (q) => { const a = q() * 6.283, d = 1.1 + q() * q() * 4.2; return [x + Math.cos(a) * d, z + Math.sin(a) * d * 0.7]; }, { mat: 'brick', col: red, s: 0.24 });
+    const bx = x - side * 3.4; b.as({ mat: 'brick', kind: 'base', anchor: true }); for (const s of [-1, 1]) b.box(0.5, 0.9, 1.3, bx + s * 1.2, gy(b, bx, z) + 0.2, z, tint(red, 0.8));
+    b.as({ mat: 'iron', kind: 'boiler', anchor: true }); const by = gy(b, bx, z) + 1.25; b.cyl(0.72, 0.72, 3.6, bx, by, z, RUST, 0, 0, Math.PI / 2, 16); for (const s of [-1, 0, 1]) b.cyl(0.745, 0.745, 0.08, bx + s * 1.5, by, z, IRON, 0, 0, Math.PI / 2, 16); b.cyl(0.26, 0.26, 0.5, bx + 0.4, by + 0.85, z, RUST, 0, 0, 0, 10); b.as(null);
+    b.collideBox(bx, z, 1.8, 0.72, 0, b.y - 2, b.y + by + 0.75);
+    b.as({ mat: 'iron', kind: 'pipe', anchor: true }); rod(b, V(bx + side * 1.8, by + 0.2, z), V(x - side * 0.8, by + 0.4, z), 0.2, RUST, 0.2, 8); b.as(null);
+  }
+  // the dock in front of the big door
+  { const x = mid(dockB), g = lowest(b, x - 1.8, x + 1.8, HD + 0.4, HD + 2.2); b.as({ mat: 'stone', kind: 'dock', anchor: true }); b.box(3.6, FY - g + 0.3, 1.9, x, (FY + g - 0.3) / 2, HD + T / 2 + 1.0, tint(CONC, 0.8)); b.as(null); b.floor(x, HD + T / 2 + 0.75, 1.8, 1.25, FY); }
+  b.indoor(0, 0, HL - T, HD - T);
+  DW.wallColliders(b, [{ f: fF, ops: front }, { f: fB, ops: back }, ...fE.map((f) => ({ f, ops: ends }))], T - 0.08, b.y - 1, b.y + H);
+  b.finish();
+  // which winter it went: a bay or two of the roof at once, and the wall that bay stood against pushed out to its sills
+  const first = Math.floor(rnd() * nb), out = rnd() < 0.5 ? 1 : -1, bx0 = -HL + first * P, two = rnd() < 0.7 ? (first < nb - 1 ? 1 : -1) : 0;
+  const roofBay = (k, at) => ({ at, x0: -HL + k * P - 0.3, x1: -HL + (k + 1) * P + 0.3, z0: -HD - 1, z1: HD + 1, y: H - 0.2, rag: 0, only: (m) => m.mat !== 'brick' && m.kind !== 'shaft' });
+  { const S = b.S; S.breach = [roofBay(first, 0.3 + rnd() * 0.15), { at: 0.46 + rnd() * 0.1, x0: bx0 - 0.2, x1: bx0 + P + 0.2, z0: out > 0 ? HD - 0.6 : -HD - 0.6, z1: out > 0 ? HD + 0.6 : -HD + 0.6, y: 0.9 + rnd() * 1.6, rag: 0.7 }]; if (two) S.breach.push(roofBay(first + two, 0.5 + rnd() * 0.2)); if (rnd() < 0.5) { const s = rnd() < 0.5 ? -1 : 1; S.breach.push({ at: 0.6 + rnd() * 0.2, x0: s * HL - 0.6, x1: s * HL + 0.6, z0: -HD, z1: HD, y: 2.6 + rnd() * 2.2, rag: 1.0 }); }
+    // (the brick of it, spilt down the face it fell from and through the hole)
+    const r2 = new Build(game, L.x, L.h, L.z, L.yaw); rubble(r2, 130, (q) => [bx0 + P / 2 + (q() + q() - 1) * P * 0.75, out * (HD + 0.5 + (q() + q() + q() - 1.2) * 1.9)], { mat: 'brick', col: red, s: 0.23 }); r2.finish(); }
+  const far = (first + 2 + Math.floor(rnd() * (nb - 2))) % nb;
+  b.interact(mid(far), FY + 0.8, -HD + 1.0, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { kerosene: 1, cordage: 1, gloves: 1 } : { kerosene: 1, matches: 2, tincan: 1 }, label: 'Search the tool crib' });
+  b.interact(mid(far), FY + 0.4, 0.4, 'sleep', { label: 'Sleep under what roof there is', shelter: 1, r: 1.4 });
+  L.note = 'A brick works. Nobody shut it so much as stopped coming. The windows went first, then a truss one winter, and the trees have come in to see about the rest.';
 }
 
 // ------------------------------------------------------------------ a tobacco barn

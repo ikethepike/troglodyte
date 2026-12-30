@@ -7,7 +7,7 @@ import { G } from '../render/materials.js';
 const $ = (id) => document.getElementById(id);
 
 const BARS = [['health', 'Health'], ['hunger', 'Food'], ['thirst', 'Water'], ['warmth', 'Warmth'], ['energy', 'Energy'], ['stamina', 'Wind'], ['fuel', 'Torch']]; // (wind: your breath, spent running, climbing, swimming)
-const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈', reservoir: '▤', splashdam: '▥', cokeovens: '∩∩', schoolhouse: '⌂', tobaccobarn: '⌂', carbank: '▭', fallenbridge: '⌇', cablecar: '⌁' };
+const GLYPH = { town: '⚑', start: '✕', homestead: '⌂', ghosttown: '⌂⌂', lookout: '♜', still: '♨', camp: '⋀', shack: '⌂', quarry: '⛏', overlook: '△', spring: '◌', falls: '≋', cave: '◖', shelter: '⌒', ford: '⁞', bridge: '⌇', mill: '⊛', beaver: '≈', reservoir: '▤', splashdam: '▥', cokeovens: '∩∩', schoolhouse: '⌂', factory: '▙', tobaccobarn: '⌂', carbank: '▭', fallenbridge: '⌇', cablecar: '⌁' };
 
 export class UI {
   constructor(game) {

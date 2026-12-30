@@ -1,4 +1,4 @@
-// The railroad runs. Two trains a day over the line up the big river, one each way: an old ten-wheeler, two
+// The railroad runs. Two trains a day over the line (up the big river, or just in over one edge of the country and out again), one each way: an old ten-wheeler, two
 // boxcars and a coach, one in the middle of the morning and one after supper with the headlamp lit. It is on
 // the track whether you are there or not: you hear it blow for the grade crossings two hollows over, and see the
 // smoke lie along the river. At the flag stop it goes by, unless the flag is out. If it is, and you are there,

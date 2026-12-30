@@ -18,7 +18,7 @@ const r = await page.evaluate((shots) => {
   const C = []; W.rivers.forEach((r, ri) => { let b = null; r.forEach((p, i) => { if (p.w > 0.9 && p.w < 3 && !p.pool && !p.fall && p.kf > 0.06 && p.area > 20 && p.area < 160 && i > 8 && i < r.length - 12) b = { ri, i, p }; }); if (b) C.push(b); });
   C.sort((a, b) => b.p.kf * Math.sqrt(b.p.area) - a.p.kf * Math.sqrt(a.p.area)); const A = C[0], B = C.find((q) => q.ri !== A.ri && Math.hypot(q.p.x - A.p.x, q.p.z - A.p.z) > 300);
   window.__A = A; window.__B = B; if (!A || !B) return { C: C.length };
-  const into = new Uint8Array(512 * 512); into[A.p.dk] = 1; for (let i = R.n - 1; i >= 0; i--) { const k = R.order[i], q = R.recv[k]; if (q >= 0 && into[q]) into[k] = 1; }
+  const into = new Uint8Array(WG.GRID * WG.GRID); into[A.p.dk] = 1; for (let i = R.n - 1; i >= 0; i--) { const k = R.order[i], q = R.recv[k]; if (q >= 0 && into[q]) into[k] = 1; }
   let n = 0; for (let k = 0; k < into.length; k++) if (into[k] && F.fuelType[k]) { F.state[k] = 2; n++; } F.ver++; window.__into = into;
   const t0 = performance.now(); R.work(); out.ms = +(performance.now() - t0).toFixed(1);
   out.burned = n * 64 / 1e4; out.area = [A.p.area, B.p.area]; out.g = [A.p.bg, B.p.bg]; out.ash = [A.p.ash, B.p.ash];

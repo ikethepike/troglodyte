@@ -61,7 +61,7 @@ const C = await page.evaluate(async () => {
   // a pond: walk out from a lake's middle to its shore
   let found = null;
   for (const L of W.lakes || []) {
-    let sx = 0, sz = 0; for (const c of L.cells) { sx += -WG.HALF + ((c % 512) + 0.5) * 8; sz += -WG.HALF + (((c / 512) | 0) + 0.5) * 8; }
+    let sx = 0, sz = 0; for (const c of L.cells) { sx += -WG.HALF + ((c % WG.GRID) + 0.5) * 8; sz += -WG.HALF + (((c / WG.GRID) | 0) + 0.5) * 8; }
     const cx = sx / L.cells.length, cz = sz / L.cells.length; if (!WG.waterAt(cx, cz)?.lake) continue;
     for (let a = 0; a < 6.28 && !found; a += 0.4) for (let d = 2; d < 120; d += 1) { const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, dry = (q) => !WG.waterAt(cx + Math.cos(a) * q, cz + Math.sin(a) * q); if (dry(d)) { if (d > 30 && dry(d + 1) && dry(d + 2) && dry(d + 3)) found = { x: cx + Math.cos(a) * (d + 1.2), z: cz + Math.sin(a) * (d + 1.2), cx, cz, d }; break; } }
     if (found) break;

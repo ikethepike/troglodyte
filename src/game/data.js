@@ -132,9 +132,9 @@ export const CONTROLS = [
 
 export const INTRO = (season, days) => `You come to beside a dead fire, somewhere deep in the mountains. ${season[0].toUpperCase() + season.slice(1)}, and the air already tells you what the night will be.
 
-Two ridges back is nothing but wilderness. The railroad flag stop at Tolliver's Gap is the only way out. You know it lies along the big river, somewhere across these mountains, and not much more.
+Two ridges back is nothing but wilderness. The railroad flag stop at Tolliver's Gap is the only way out. It lies somewhere across these mountains, over the big river from here. Some of these lines keep to the river the whole way. Some only dip in through a low place and are gone again in a couple of kilometres. You do not know which this is.
 
-The map in your pocket is blank but for where you have been. Get up high — a rock ledge, a bald, a fire tower, the top of a tall pine — and look out. Water runs downhill to the river.
+The map in your pocket is blank but for where you have been. Get up high — a rock ledge, a bald, a fire tower, the top of a tall pine — and look out. Water runs downhill to the river, and two trains a day blow for the flag stop.
 
 Between here and there: hollows, rivers, weather, and whatever lives in the woods.
 

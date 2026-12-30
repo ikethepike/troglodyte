@@ -86,7 +86,7 @@ export class Footfall {
     const g = this.game;
     if (o.kind === 'say') { g.toast(o.say); g.audio?.creak?.(); return true; }
     if (o.kind !== 'ruinbell') return false;
-    if (o.S.members.some((m) => m.kind === 'bell' && m.state === STANDING)) { g.audio?.bell?.(); g.toast('You swing the clapper by hand. The note goes up the hollow and comes back.'); }
+    if (o.S.members.some((m) => m.kind === 'bell' && m.state === STANDING)) { g.audio?.bell?.(); g.toast(o.label.includes('rope') ? 'You lean on the rope. Overhead she turns over, once, and the note goes out over the hollow and comes back.' : 'You swing the clapper by hand. The note goes up the hollow and comes back.'); }
     else g.toast('The bell lies in the weeds, mouth down.');
     return true;
   }

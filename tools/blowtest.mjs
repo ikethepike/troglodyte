@@ -42,7 +42,7 @@ const f = await page.evaluate(() => {
     // (the range's wind set down the patch, and bent by the country as it is in play: game/terrainwind.js)
     const blow = () => env.air.update(0.5, P.fx, P.fz, 1.6, 0, 0, 0, F.burning); blow();
     for (; T < 900 && F.burning.size; T += 0.5) { blow(); F.update(0.5); for (const q of F.burning.values()) { if (B.at(P, q.x, q.z) < 0.5) continue; if (q.flame > flame) flame = q.flame; if (q.crown) crown++; } }
-    let n = 0; for (let k = 0; k < F.state.length; k++) if (F.state[k] >= 1 && keep[k] > 0.3 && Math.abs(-2048 + (k % 512 + 0.5) * 8 - P.x) < P.a * 1.3 && Math.abs(-2048 + ((k >> 9) + 0.5) * 8 - P.z) < P.a * 1.3) n++;
+    let n = 0; for (let k = 0; k < F.state.length; k++) if (F.state[k] >= 1 && keep[k] > 0.3 && Math.abs(-WG.HALF + (k % WG.GRID + 0.5) * 8 - P.x) < P.a * 1.3 && Math.abs(-WG.HALF + (((k / WG.GRID) | 0) + 0.5) * 8 - P.z) < P.a * 1.3) n++;
     out[mode] = { flame: +flame.toFixed(1), crown, cells: n, spent: B.spent.size };
   }
   Math.random = rnd; F.reset(); B.spent.clear(); B.down.set(keep); return out;
@@ -52,7 +52,7 @@ ok('green, it holds a fire back', f.green.cells < f.bare.cells || f.green.flame 
 ok('cured, it burns far harder than the litter', f.cured.flame > f.bare.flame * 1.4 && f.cured.crown > f.bare.crown);
 ok('and is used up', f.cured.spent > 10);
 const r = await page.evaluate(() => {
-  const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < 64;) E.scars();
+  const E = game.eco, B = game.blowdown, P = __P; B.spent.clear(); B.rebuild(); if (!E.built) E.build(); for (E.row = 0; E.row < WG.GRID / 8;) E.scars();
   const c = E.ci(P.x, P.z), k1 = E.capR(c); const g = E.gap[c]; E.gap[c] = 0; const k0 = E.capR(c);
   const j = JSON.parse(JSON.stringify(B.toJSON())), s0 = B.down.reduce((a, b) => a + b, 0); B.patches = []; B.down.fill(0); B.fromJSON(j);
   return { g, k0, k1, s0, s1: B.down.reduce((a, b) => a + b, 0) };

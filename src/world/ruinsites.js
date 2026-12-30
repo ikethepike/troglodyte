@@ -1,6 +1,6 @@
 // Where the works people left behind stand: a company's dam and the lake behind it, and the smaller ruins
 // (a breached splash dam, a fallen swinging bridge, a row of coke ovens, a schoolhouse or a church alone up a
-// hollow, a tobacco barn, cars dumped on a creek bank, a cable car over the river). Built in ruins.js.
+// hollow, a brick works fallen in, a tobacco barn, cars dumped on a creek bank, a cable car over the river). Built in ruins.js.
 // Any one of them is in perhaps a third of worlds or fewer. Each draws from its own stream of chance, so nothing laid
 // out before them moves for their being there; the lake has to be known before the falls and springs are.
 import { GRID, CELL, HALF } from './worldconst.js';
@@ -258,6 +258,12 @@ export function placeRuins(C) {
   if (homes.length && (rnd = want(4, 0.36))) {
     const P = plot(rnd, { from: homes, a: 65, b: 240, r: 8, fall: 2.2, creek: [18, 1e9], road: [16, 1e9], gapOf: (s) => (s.kind === 'homestead' ? 62 : 80) });
     if (P) add('tobaccobarn', P);
+  }
+  // a works: brick, one long floor under tall windows, put up where a road and a creek gave it a way out
+  // and water for the boiler. There is one in perhaps every fourth world, and it has been shut a long time
+  if ((rnd = want(8, 0.26))) {
+    const P = plot(rnd, { r: 17, fall: 3.6, creek: [26, 170], road: [27, 240], gapOf: (s) => (s.kind === 'ghosttown' || s.kind === 'town' ? 150 : 120), tries: 14000, score: (x, z, cd, rd) => -rd / 200 });
+    if (P) add('factory', P);
   }
   // old cars tipped down a creek bank to hold it, where the creek was taking a road or a field
   if ((rnd = want(5, 0.32))) {

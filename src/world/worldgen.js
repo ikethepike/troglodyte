@@ -18,7 +18,7 @@ export let W = null;          // the world
 export let GEO = null;        // the rock (geology.js)
 let segHash = null;           // river segment spatial hash
 const SH = 32;                // hash cell (m)
-let pads = [], overlookPads = [];
+let pads = [], overlookPads = [], fieldPads = [];
 let townPad = null;
 let quarries = [];
 let plunges = [];
@@ -264,14 +264,14 @@ export function initWorld(data) {
   lo = 1e9; hi = -1e9;
   for (let k = 0; k < W.H.length; k++) { lo = Math.min(lo, W.H[k]); hi = Math.max(hi, W.H[k]); }
   W.lo = lo; W.hi = hi;
-  const PAD_R = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, spring: 3, overlook: 12, quarry: 24, falls: 10, cave: 6, shelter: 6, ford: 0, bridge: 6, mill: 7, beaver: 0, reservoir: 0, splashdam: 0, cokeovens: 13, schoolhouse: 10, tobaccobarn: 7, carbank: 0, fallenbridge: 0, cablecar: 0 };
+  const PAD_R = { town: 34, ghosttown: 48, lookout: 9, camp: 7, start: 6, shack: 7, spring: 3, overlook: 12, quarry: 24, falls: 10, cave: 6, shelter: 6, ford: 0, bridge: 6, mill: 7, beaver: 0, reservoir: 0, splashdam: 0, cokeovens: 13, schoolhouse: 10, tobaccobarn: 7, factory: 21, carbank: 0, fallenbridge: 0, cablecar: 0 };
   const NOFLAT = new Set(['quarry', 'overlook', 'falls', 'cave', 'shelter', 'ford', 'spring', 'bridge', 'beaver', 'reservoir', 'splashdam', 'carbank', 'fallenbridge', 'cablecar']);
   pads = W.sites.map((s) => ({ x: s.x, z: s.z, r: PAD_R[s.kind] ?? 13, h: s.h, kind: s.kind, flat: !NOFLAT.has(s.kind) }));
   // cave mouths: a notch cut back into the cliff so the passage can open from it
   caveCuts = (W.caves || []).map((c) => ({ ...c }));
   // rock shelters: the soft bed weathered back under the sandstone cap — a wide shallow recess
   for (const c of W.shelters || []) caveCuts.push({ ...c, shelter: true });
-  W.pads = pads;
+  W.pads = pads; fieldPads = pads.filter((P) => ['homestead', 'town', 'ghosttown', 'shack', 'schoolhouse', 'tobaccobarn', 'factory'].includes(P.kind));
   overlookPads = pads.filter((p) => p.kind === 'overlook');
   townPad = pads.find((P) => P.kind === 'town') || null;
   baked = (W.slides || []).map((S) => prepSlide({ ...S })); live = []; slideList = baked;
@@ -1344,10 +1344,11 @@ export function forestDensity(x, z) {
 // cedar, then a crowded stand of young tulip poplar (chunkWorker).
 export function fieldAt(x, z) {
   let f = 0, age = 0.6, P0 = null, dd0 = 0;
-  for (const P of pads) if (P.kind === 'homestead' || P.kind === 'town' || P.kind === 'ghosttown' || P.kind === 'shack' || P.kind === 'schoolhouse' || P.kind === 'tobaccobarn') {
+  for (const P of fieldPads) {
     const dd = Math.hypot(x - P.x, z - P.z);
     let v;
     if (P.kind === 'shack' || P.kind === 'schoolhouse') v = (1 - smoothstep(10, 30, dd)) * 0.6;
+    else if (P.kind === 'factory') v = (1 - smoothstep(16, 42, dd)) * 0.7; // (its yard, cinders and brickbats: slow to go back)
     else { const big = P.kind !== 'homestead' && P.kind !== 'tobaccobarn'; v = (1 - smoothstep(big ? 60 : 28, big ? 140 : 70, dd)) * (P.kind === 'ghosttown' ? 0.7 : 1); }
     if (v > f) { f = v; age = P.kind === 'town' ? 0.15 : P.age ?? 0.6; P0 = P; dd0 = dd; }
   }

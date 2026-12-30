@@ -21,7 +21,7 @@ await page.goto(`http://localhost:5199/?seed=${SEED}&season=summer`);
 await page.waitForFunction(() => window.game && window.game.state === 'title' && window.game.warmed, null, { timeout: 120000 });
 const R = await page.evaluate(() => {
   game.newGame();
-  const W = WG.W(), HALF = W.half || 2048, look = game.debug.waterTop(W.flood), out = [], ends = [], crossings = [];
+  const W = WG.W(), HALF = WG.HALF, look = game.debug.waterTop(W.flood), out = [], ends = [], crossings = [];
   const pt = (r, i) => r[Math.max(0, Math.min(r.length - 1, i))];
   // a spatial hash of every segment
   const HS = 30, hash = new Map(), key = (x, z) => Math.floor(x / HS) * 100003 + Math.floor(z / HS);

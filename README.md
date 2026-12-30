@@ -2,7 +2,7 @@
 
 A first-person backcountry survival game set in procedurally generated Appalachian wilderness, drawn in boiling ink.
 
-Every run builds a new 4 × 4 km range of mountains. You wake by a dead fire in one corner. The railroad flag stop at Tolliver's Gap lies somewhere on the far side, along the big river, and you have to find it. In between are ridges, cliff bands, hollows, rivers, weather, wildfire and wildlife. The season and starting gear are random too.
+Every run builds a new range of mountains, 5 km on a side. You wake by a dead fire in one corner. The railroad flag stop at Tolliver's Gap lies somewhere on the far side of the big river, and you have to find it: in some worlds the line keeps to the river, in others it only dips in over one edge and out again. In between are ridges, cliff bands, hollows, rivers, weather, wildfire and wildlife. The season and starting gear are random too.
 
 ```bash
 npm install
@@ -139,7 +139,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
 ## Finding your way
 
 - **The river between.** You wake across the big river from the flag stop, so every walk out has the river at the end of it: a ford at ordinary water (not in a flood), the swinging bridge if you find it, one of the old johnboats, or the railroad's own span. Which of them will do depends on the water you have been watching all along. (A world whose river leaves by a side of the map, with no way over it, sets you down on the near bank instead.) `tools/cruxtest.mjs` checks it on eight worlds, and `game.audit()` that the railroad is still reachable on foot.
-- **Nobody tells you which way.** The flag stop is on the big river, toward one end of it or the other, and you wake in the far corner on one side or the other (`terrainGen.js`, from the seed). The HUD says only that the railroad is along the big river, and the creeks run down to it.
+- **Nobody tells you which way.** The flag stop is on the big river, toward one end of it or the other, or in about half of worlds off up a side hollow where a line only dips in (see [the railroad](#the-railroad-terraingenjs-features-worldgenjs-sample-landmarksjs-buildrailroad)); you wake in the far corner on one side or the other (`terrainGen.js`, from the seed). The HUD says only that the railroad may keep to the river or may not, and to listen for the whistle. Following the water down is no longer sure to bring you to it; a stranger will tell you which sort of line it is.
 - **Your map starts blank.** It holds only the ground you have seen. Walking reveals your surroundings: plenty in the open, little under the trees.
 - **The map does not know where you are.** It knows where you were last sure (a place you have found, a look-out, where you woke) and how you have walked since, by dead reckoning, which drifts: a small bias in your heading and a stride never quite what you think. Your mark on the map sits inside a circle that grows about twelve metres for every hundred walked, and closes again at the next place you know. **The pencil:** click the map to mark where you reckon you are (or anything else); right-click rubs a mark out. Marks are kept in the save.
 - **The depot is seen by its smoke or its lamp** (`main.js` townShows, as `beacons.js` draws them): its stove's smoke by day, tallest at the cooking hours and lost when a strong wind lays it flat, its lamp by night; neither through rain, fog or thick haze. When you climb to look out is part of finding it. `tools/navtest.mjs` checks all of this across seeds.
@@ -152,7 +152,7 @@ A dry spell makes everything but spring water worse. Boiling (a tin can at a fir
   - The view is best from fire towers, rock overlooks, balds and cliff edges, and the top of a tall conifer. Fog, cloud, rain and the dark close it in (a moonlit night lets you make out a little).
   - (The eye is never put under the 8 m height grid's own cell: on a knob or a ledge that cell can stand a metre or two above the drawn ground, which used to blind every look-out from a rock overlook.) `tools/lookouttest.mjs` climbs the nearest pine and checks all of this.
 - **Sightings are named:** chimney smoke at the railroad, fire towers on knobs, quarry scars, coal camps, the big creek in the valley and which way it runs.
-- **The compass marks the railroad only once you have sighted it.** Until then you know only roughly which way it lies, and that the creeks run down to it.
+- **The compass marks the railroad only once you have sighted it.** Until then you know only that it is over the big river, and what a whistle tells you.
 - **Trapper's maps:** a pencil map tacked up in some shacks fills in the hollows around it.
 
 ## Surviving
@@ -466,7 +466,7 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
     - **Fords:** through a ford the bed drops to a shallow gravel riffle, with ramps cut down through low banks.
 13. **Channel shape.** Bankfull width ≈ 4·A^0.4 m and depth ≈ 0.3·A^0.3 m (A = drainage area in km²), from eastern-US regional curves. A creek draining 1 km² is about 4 m wide; the river at the railroad is about 12 m. Boulders crowd the channel where it runs steep.
 14. **Ecology inputs.** Topographic position (ridge versus cove) and a moisture field built from distance to water and accumulated flow.
-15. **Site selection.** The flag stop and the place you wake come first, then the railroad between them, then everything else. A place below a big stream's flood line or in the railroad's way is passed over for the next best, so every map has its nine homesteads. Each site goes where it would actually be:
+15. **Site selection.** The flag stop and the place you wake come first, then the railroad between them, then everything else. A place below a big stream's flood line or in the railroad's way is passed over for the next best, so every map has its fourteen homesteads. (The counts go by the square kilometre: the country is as thick with places as it was when it was smaller.) Each site goes where it would actually be:
     - settlements on flat ground near water
     - fire lookouts on knobs
     - stills in hollows
@@ -485,9 +485,12 @@ Caves and coal workings are the same thing underneath: a net of passages laid ou
 
 ### The railroad (`terrainGen.js` features, `worldgen.js` sample, `landmarks.js` buildRailroad)
 
-The way out is a real line, not a prop at the depot. It runs from map edge to map edge up the big river's valley, on the flag stop's side.
+The way out is a real line, not a prop at the depot. It comes in over the map's edge and goes out over it again, in one of two ways:
 
-- **Route:** the cheapest way an engineer could build it, from the flag stop out to the map edge near each end of the big river (Dijkstra over the 8 m grid, then smoothed to railway curves). Every cell is priced per metre of line: the line wants to run a few metres above the river's highest flood, falling with the river, and rising to meet the flag stop at its own ground. Ground above that is a cutting, dearer the deeper; past ~22 m of rock over the rails it is a tunnel, priced by its length alone, so a tunnel through a spur competes with the long way round it. Ground below is a fill, and past a dozen metres a trestle, which is dear. Crossing the big river or a lake is very dear, a creek cheap (a short bridge).
+- **Up the river.** From one end of the big river's valley to the other, on the flag stop's side: 5 to 6 km of it.
+- **Dipping in** (`town.dip`: about half of worlds). The line has business elsewhere and only cuts a corner of this country: in by whatever hollow lets it, past a flag stop away from the river, and out by another way at least 700 m along, 1.4 to 2.6 km in all. The train is there and gone. The first arm is priced so that the second does not come back beside it. `town` is looked for first in such a world (level ground 360–960 m in from an edge, well off the river, a creek near); where there is none, the line keeps to the river after all.
+
+- **Route:** the cheapest way an engineer could build it, from the flag stop out to the map edge near each end of the big river, or wherever along the edge a line that dips in gets out cheapest (Dijkstra over the 8 m grid, then smoothed to railway curves). Every cell is priced per metre of line: the line wants to run a few metres above the river's highest flood, falling with the river, and rising to meet the flag stop at its own ground. (One that dips in has no river to keep to: it wants the ground itself, as near as the grade lets it.) Ground above that is a cutting, dearer the deeper; past ~22 m of rock over the rails it is a tunnel, priced by its length alone, so a tunnel through a spur competes with the long way round it. Ground below is a fill, and past a dozen metres a trestle, which is dear. Crossing the big river or a lake is very dear, a creek cheap (a short bridge).
 - **Grade:** a 1.8% ruling grade, on the bed the route was priced for: a few metres over the river's flood, following the ground within a few metres either way. It is never below the highest flood, and it clears every creek it crosses in the open by a bridge opening. Over a small dip the ties ride on built-up ballast; past 30 cm, on a trestle.
 - **Sites above the floods:** no homeplace or camp is left standing below a big stream's flood line close by.
 - **Tunnels:** wherever more than 20 m of rock would stand over the rails, carried out to where the cover falls to ~12 m. Never under the flag stop; a tunnel that runs out across the map edge has one portal. The hill over a tunnel is left as it was (trees, creeks and all). At each portal the approach cutting ends in a vertical face; the mouth is a hole in the ground mesh, framed by a dressed-stone portal with an arch ring, coping and date stone, thick enough to fill the mouth of the hill. Inside, a lined bore blackened at the crown, the track on a ballast floor, walked like a cave passage (it is underground: cool, dark). Telegraph poles stop at the portals. The map shows tunnels dashed. Most worlds need none; the router goes round where it can.
@@ -556,7 +559,7 @@ Every building is made of **members** (`structure.js`): a sill, a stud, a log, t
 - porches, lofts and ladders, an I-house's centre hall and stair;
 - what people kept inside.
 
-The types are the single-pen cabin, the dogtrot, the I-house, the company house, the store with a false front, the church with its belfry, the shacks, and the outbuildings. Light only gets in where something is missing: `tools/lighttight.mjs` looks out from every room and counts what shows through.
+The types are the single-pen cabin, the dogtrot, the I-house, the company house, the store with a false front, the schoolhouse with its bell, the shacks, and the outbuildings. Light only gets in where something is missing: `tools/lighttight.mjs` looks out from every room and counts what shows through.
 
 **The years** (`age.js`) are lived through, not painted on. Each year the weather works on what it reaches:
 - the roofing first;
@@ -576,6 +579,13 @@ Whatever rots through gives way and brings down what it held. What fell lies whe
 
 What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumble, float and drift. They come to rest on the ground or on what still stands, and the big ones lie in your way. A save keeps only what has changed since the world was made (`Structures.toJSON`).
 
+**The church** (`structure/church.js`: at the foot of a coal camp's street, or by itself up a hollow) is a frame meeting house. A white clapboard nave under a steep shake roof, with pointed windows of coloured glass; a square tower at the front with the double doors in it under a small pediment, a louvred belfry with the bell hung on its beam, and a shingled spire with an iron cross. Inside: pews either side of an aisle, a stove, a hymn board, the altar rail, the communion table under a cross on the end wall, the pulpit, and the bell rope, which still rings if the bell is up there. All of it is members like any house: the shakes go, the nave opens, and the belfry stands on four posts. One can rot out from under it; with two gone the spire and the bell come down together. What grows on houses grows on it.
+
+**The brick works** (`ruins.js` buildFactory: about one world in four). Four or five bays of brick wall between piers, stepped gables, iron sashes under flat arches, a tin roof on timber trusses, a line shaft and pulleys, an engine bed and flywheel, a boiler and a stack. No two have come down alike: each has its own years, and its own breaches, that open in the year they are due. Brick has rules of its own (`structure.js`):
+- a course is held by what is under it, and a wall over an opening by its lintel: when that goes, the brick above drops out in a ragged arch;
+- a bay with less than half of itself left standing comes down to head height;
+- a wall head with no roof on it takes the frost, and unravels from the top far faster than one kept dry (`age.js`).
+
 - **What it holds in memory.** A world has some ninety thousand members. Each structure keeps their corners and colours packed end to end (`structure.js` Member: `m.view` is a member's own corners and colours in place, `m.geo` a whole geometry made on the spot), and what rotted away is dropped. The drawn mesh of a building, and of its wreck, is made when it comes near enough to be seen and let go when it is not (`farland.js` sight, `debris.js` flush), nearest first, a few milliseconds a frame. `tools/memtest.mjs` measures it.
 
 **Getting about in them** (`dwellings.js`, `structure.js`, `game/player.js`):
@@ -591,7 +601,7 @@ What the companies and the families left. None of it is certain: each has its ow
 - **The company dam** (about one world in five or fewer): a stone dam 8 to 11 m high with a reservoir behind it, a spillway, a gate wheel, a powerhouse, and what the water covered: drowned snags, a road that goes down into it, a chimney. Its crest is a dry way across. (A big flood into it for several minutes brings it down: see [each creek its own flood](#each-creek-its-own-flood-srcgamehydrologyjs-rainfieldjs-srcrenderlocalwaterjs).)
 - **The splash dam**: log cribs either side of the gap the last flood left, for driving timber down a creek too small to float it.
 - **Bridges**: now and then a small road bridge is out, its stringers in the creek (never one on a wide river), and a swinging bridge lies fallen beside the river. The sound swinging bridge is always there as well.
-- **Coal**: a tipple at some of the mines, and a bank of beehive coke ovens. **A one-room school or a hollow church**, with a graveyard and a bell. **Smaller things**: root cellars, tobacco barns, old cars laid along a creek bank to hold it, and a cable car you haul yourself across the river in.
+- **Coal**: a tipple at some of the mines, and a bank of beehive coke ovens. **A one-room school or a church** alone up a hollow, with a graveyard and a bell. **A brick works**, fallen in. **Smaller things**: root cellars, tobacco barns, old cars laid along a creek bank to hold it, and a cable car you haul yourself across the river in.
 - **Your weight counts.** Planks on the old crossings are each as sound as their luck. A soft one creaks. A rotten one snaps, sooner if you run; going over crouched will cross nearly anything. The worst of the log and timber road bridges are rotten in what holds the planks up: they groan, and can go down whole with you on them. (The one swinging bridge only ever loses planks.)
 - `tools/ruintest.mjs` walks, runs and creeps over them, hauls the cable car over, cuts its cable, and brings a wall down with its vines. `tools/ruinview.mjs` photographs them (`SEED= ONLY= DIST= SEASON=`).
 

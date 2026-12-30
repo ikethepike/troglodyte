@@ -39,7 +39,7 @@ import { ChunkManager } from './world/chunks.js';
 import { buildWater } from './world/water.js';
 import { buildLandmarks, makeLeanTo } from './world/landmarks.js';
 import { updateUnders } from './world/caverns.js';
-import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, HALF, site } from './world/worldgen.js';
+import { trailDist, initWorld, W, height, groundAt, sample, waterAt, waterSource, nearestWaterDist, forestDensity, GRID, HALF, site } from './world/worldgen.js';
 import { resolveCircle, SpatialHash, rockTopAt, solidTopAt } from './util/spatial.js';
 import { clamp, lerp, mulberry32, smoothstep } from './util/noise.js';
 import { Player } from './game/player.js';
@@ -77,8 +77,8 @@ window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
 window.__G = G; // (tools/film.mjs: shared uniforms)
 window.__DATA = { ITEMS, RECIPES }; // (tools/yeartest.mjs: what there is to carry and to make)
 
-const SAVE_KEY = 'backcountry-save-v5';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
-const SUSPEND_KEY = 'backcountry-suspend-v5'; // where you quit to the title: Continue picks it up once, then it is gone
+const SAVE_KEY = 'backcountry-save-v6';       // your last rest: a sleep, or a dawn by your fire. Death takes you back here
+const SUSPEND_KEY = 'backcountry-suspend-v6'; // where you quit to the title: Continue picks it up once, then it is gone
 const NOTES_KEY = 'holler-notes-v1';          // field notes: what the country has taught you, kept from one life to the next
 const SET_KEY = 'backcountry-settings-v2';
 const SESSION_KEY = 'backcountry-next';
@@ -641,7 +641,7 @@ class Game {
     this.env.begin(mulberry32(this.seed + 47)); // (some way into the weather, not at the start of a fair spell)
     this.startPlaying();
     this.later(1.5, () => this.toast(`${this.season[0].toUpperCase() + this.season.slice(1)}. Somewhere deep in the mountains.`, true));
-    this.later(5, () => this.toast('The railroad follows the big river. Which way the river is, and which way along it the flag stop, you will have to find out: get up high and look out (Q).'));
+    this.later(5, () => this.toast('There is a railroad. It may keep to the big river, or it may only dip into these mountains and out again, over one edge of them. Get up high and look out (Q), and listen for the whistle: mid-morning, and after supper.'));
     this.later(12, () => this.toast('Pick up sticks, stones and tinder as you go. Fires need all three.'));
     { const dens = this.caves.filter((c) => c.under); if (this.season === 'winter' && dens.length && rnd() < 0.7) this.fauna.denBear(dens[Math.floor(rnd() * dens.length)]); } // (not in a railroad tunnel)
     store.set(SUSPEND_KEY, ''); // (a new walk: whatever you quit out of before is over)
@@ -733,7 +733,7 @@ class Game {
     if (this.won) return '<b>made it out</b>The railroad. You can rest now.';
     if (!this.knowsWayOut()) {
       const st = this.startSite || site('start'), t = site('town');
-      return `<b>the way out</b>The railroad, along the big river<br><i>get up high and look out (Q) · creeks run down to the river</i>`;
+      return `<b>the way out</b>The railroad, somewhere across these mountains<br><i>get up high and look out (Q) · listen for the train, mid-morning and after supper</i>`;
     }
     return `<b>the way out</b>Railroad at Tolliver's Gap<br><i>${(this.distToExtraction() / 1000).toFixed(1)} km ${this.bearingWord()}</i>`;
   }
@@ -1873,7 +1873,7 @@ class Game {
       this._still = [];
       for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
       for (const P of this.beavers.dams) if (P.S && P.up > 0.3) this._still.push([P.x - P.dx * 12, P.z - P.dz * 12]);
-      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % 512) + 0.5) * 8; sz += -HALF + (((c / 512) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
+      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % GRID) + 0.5) * 8; sz += -HALF + (((c / GRID) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
       for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
     }
     let best = 999; for (const [px, pz] of this._still) best = Math.min(best, Math.hypot(px - x, pz - z));
@@ -1910,7 +1910,7 @@ class Game {
     }
     // wind chill: exposure falls under canopy and in shelter; the wind itself is stronger on the
     // ridges and summits and dies away in the sheltered hollows and coves
-    const k0 = Math.min(511, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * 512 + Math.min(511, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
+    const k0 = Math.min(GRID - 1, Math.max(0, Math.floor((P.pos.z + HALF) / 8))) * GRID + Math.min(GRID - 1, Math.max(0, Math.floor((P.pos.x + HALF) / 8)));
     const terrainWind = env.airK ?? 0.55 + 0.9 * smoothstep(-6, 12, W.tpi[k0]) + 0.3 * smoothstep(0.6, 0.95, (W.H[k0] - W.lo) / (W.hi - W.lo));
     this.terrainWind = terrainWind;
     const wind = (0.25 + env.weather.wind * 1.9) * terrainWind;

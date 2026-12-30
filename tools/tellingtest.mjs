@@ -21,7 +21,7 @@ const r = await page.evaluate(() => {
 });
 ok(r.n >= 5 && /woke by a dead fire/.test(r.first), `the walk is logged: ${r.n} things (${r.kinds})`);
 await page.evaluate(() => { game.save(true); });
-const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('backcountry-save-v5')).story?.length || 0);
+const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('backcountry-save-v6')).story?.length || 0);
 ok(kept === r.n, `and kept in the save (${kept})`);
 await page.evaluate(() => { game.unlock?.(); game.ui.openMap(); });
 if (OUT) await page.screenshot({ path: `${OUT}/telling_map.png` });
