@@ -184,7 +184,7 @@ export class Work {
     else this.damp = Math.max(melt, this.damp - days * (0.45 + env.dayFactor * (1 - Wd.cloud) * 0.9 + Wd.wind * 0.6 + (env.dryness ?? 0.5) * 0.4));
     this.carry(el);
     for (const p of this.piles) {
-      const cover = this.covered(p.x, p.z);
+      const cover = this.covered(p.x, p.z, p.y);
       if (cover) p.wet = Math.max(0, p.wet - days * 0.8); else p.wet += (this.damp - p.wet) * Math.min(1, days * (raining ? 14 : 2));
     }
     // --- fires: wet wood smokes till it is burnt off
@@ -215,7 +215,7 @@ export class Work {
     ITEMS.sticks.name = this.wet > 0.55 ? 'Sticks (wet)' : this.wet > 0.25 ? 'Sticks (damp)' : 'Sticks';
     if (this.wet > 0.4) g.learn('wetwood');
   }
-  covered(x, z) { const g = this.game; return !!(g.shelterAt(x, z) || (g.roofedAt ? g.roofedAt(x, z) : g.inside?.(g.indoors, x, z)) || (g.caves?.length && g.caveAt?.(x, z, height(x, z))?.u > 1)); }
+  covered(x, z, y) { const g = this.game; return !!(g.shelterAt(x, z) || (g.roofedAt ? g.roofedAt(x, z, y) : g.inside?.(g.indoors, x, z, y)) || (g.caves?.length && g.caveAt?.(x, z, height(x, z))?.u > 1)); }
   get bare() { return G.uBare.value; } // (how far the woods are out of leaf, for the tools)
   greenWood(n) { this.green = (this.green || 0) + n; } // (the next n are green, cut from a living tree: wet through with sap)
   dryWood(n) { this.dry += n; } // (the next n sticks to come into the satchel are dry ones)
@@ -245,7 +245,7 @@ export class Work {
     if (near) { near.wet = (near.wet * near.n + this.wet * 6) / (near.n + 6); near.n += 6; g.toast(`Six more on the pile (${near.n}).`); return; }
     if (this.piles.length >= MAXPILE) { g.inv.add('sticks', 6); g.toast('You have woodpiles enough to keep track of.'); return; }
     this.placePile(x, z, 6, this.wet, at.floor ? at.y : undefined);
-    g.toast(this.covered(x, z) ? 'Stacked under cover. It will keep dry here, and dry out.' : 'Stacked, but in the open: it will take whatever weather comes. Under a lean-to it would keep.');
+    g.toast(this.covered(x, z, at.y) ? 'Stacked under cover. It will keep dry here, and dry out.' : 'Stacked, but in the open: it will take whatever weather comes. Under a lean-to it would keep.');
     g.learn('wetwood');
   }
   // (up: the height of the floor it is on, if it is on one)

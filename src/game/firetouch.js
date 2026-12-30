@@ -125,6 +125,7 @@ export class FireTouch {
   warm(S, m, q, dt, why) {
     const fuel = SMATS[m.mat]?.fuel ?? 0; if (q < TOOK * 0.6 || fuel <= 0.05) return;
     const rain = this.game.env.weather.rain, dry = (1 - Math.min(0.95, m.wet || 0)) ** 2 * (1 - Math.min(0.9, rain)); // (soaked, it has all that to boil off first)
+    const now = this.game.time; if (m.heat && m.warmed) m.heat *= Math.pow(0.5, Math.max(0, now - m.warmed - 4) / 120); m.warmed = now; // (left alone it cools: half in two minutes)
     m.heat = (m.heat || 0) + dt * (Math.min(60, q) - TOOK * 0.6) / 90 * fuel * dry * (0.6 + (m.wx || 0) * 0.7) / Math.sqrt(1 + (m.mass || 10) / 60);
     if (m.heat > 1) this.game.houseFire.ignite(S, m, why);
   }
@@ -166,13 +167,13 @@ export class FireTouch {
   // all the heat there is at a point, kW/m². y: its height (your chest). inside: the room you are in, if you are in one, or 'cave' (walls keep out most of what is beyond them)
   heat(x, y, z, inside = null) {
     const g = this.game; let q = 0, out = 0;
-    for (const f of g.fires) { if (f.burn <= 0 && !(f.coal > 0.05)) continue; const d2 = (f.x - x) ** 2 + (f.y + 0.4 - y) ** 2 * 0.4 + (f.z - z) ** 2; if (d2 > 900) continue; const v = fireKW(f) * QK / (d2 + 0.35); if (!inside || (inside === 'cave' ? d2 < 200 : g.inside([inside], f.x, f.z))) q += v; else out += v; }
+    for (const f of g.fires) { if (f.burn <= 0 && !(f.coal > 0.05)) continue; const d2 = (f.x - x) ** 2 + (f.y + 0.4 - y) ** 2 * 0.4 + (f.z - z) ** 2; if (d2 > 900) continue; const v = fireKW(f) * QK / (d2 + 0.35); if (!inside || (inside === 'cave' ? d2 < 200 : g.inside([inside], f.x, f.z, f.y))) q += v; else out += v; }
     const H = g.houseFire?.hot || []; let own = null; if (inside && inside !== 'cave' && H.length) own = g.houseFire.roomAt(x, z, y)?.S || null;
     for (const o of H) { const d2 = (o.p.x - x) ** 2 + (o.p.y - y) ** 2 + (o.p.z - z) ** 2; if (d2 > 14400) continue; const v = o.kW * QK / (d2 + 0.3); if (!inside || o.S === own) q += v; else out += v; }
     for (const o of this.items) { const y1 = clamp(y, o.y, o.y + o.h), d2 = (o.x - x) ** 2 + (y1 - y) ** 2 + (o.z - z) ** 2; if (d2 < 10000) out += o.kW * QK * this.power(o) / (d2 + 0.3 + o.w * o.w * 0.5); }
     for (const s of g.tools?.spots || []) out += 8 * QK / ((s.x - x) ** 2 + (s.z - z) ** 2 + 0.3);
     if (g.fire.line.length) out += g.fire.heatAt(x, z, y);
-    return Math.min(90, q + out * (inside ? 0.12 : 1));
+    return Math.min(90, q + out * (!inside ? 1 : inside.open ? 0.7 : 0.12)); // (open: a fire tower's cab, walled only to the waist)
   }
   draw() {
     const S = this.game.flames?.sheet('things'), g = this.game; if (!S) return; S.begin(); const P = g.player.pos; this.lights = [];
