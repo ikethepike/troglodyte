@@ -14,7 +14,7 @@ const R = await page.evaluate(() => {
   let S = null; const s0 = WG.site('start');
   for (let r = 40; r < 900 && !S; r += 20) for (let a = 0; a < 6.28 && !S; a += 0.2) {
     const x = s0.x + Math.cos(a) * r, z = s0.z + Math.sin(a) * r, h = WG.height(x, z), gx = (WG.height(x + 4, z) - WG.height(x - 4, z)) / 8, gz = (WG.height(x, z + 4) - WG.height(x, z - 4)) / 8, sl = Math.hypot(gx, gz);
-    if (sl > 0.42 && sl < 0.6 && WG.forestDensity(x, z) > 0.5 && !WG.waterAt(x, z)) S = { x, z, gx: gx / sl, gz: gz / sl, sl };
+    if (sl > 0.48 && sl < 0.58 && [6, 12, 18].every((d) => { const u = (WG.height(x + gx / sl * (d - 6), z + gz / sl * (d - 6)) - WG.height(x + gx / sl * (d - 18), z + gz / sl * (d - 18))) / 12; return u > 0.42 && u < 0.7; }) && WG.forestDensity(x, z) > 0.5 && !WG.waterAt(x, z)) S = { x, z, gx: gx / sl, gz: gz / sl, sl };
   }
   if (!S) return { err: 'no slope' };
   const run = (name, setup, keys, heed = false) => {

@@ -13,7 +13,10 @@ const a = await page.evaluate(() => { game.newGame(); game.ui.hide(); game.godMo
 ok('a world begins with old blowdowns', a.n >= 2 && a.cells > 50, JSON.stringify(a));
 // ---- one laid down now, walked to
 const b = await page.evaluate(async () => {
-  const B = game.blowdown, P = B.strike(B.now, 0.8, 1, 300); if (!P) return null;
+  const B = game.blowdown, F = game.fire, G = -2048, c = (x, z) => (((z - G) / 8) | 0) * 512 + (((x - G) / 8) | 0); let P = null;
+  // (in woods that burn, all along the edge the fire will come in by: a damp cove or a creek there stops it, whatever is down behind)
+  for (let i = 0; i < 40; i++) { const n = B.patches.length; P = B.strike(B.now, 0.8, 1, 300); if (!P) continue; let good = 0; for (let v = -3; v <= 3; v++) for (const u of [0.5, 0.65, 0.8]) { const t = F.fuelType[c(P.x - P.fx * P.a * u - P.fz * v * 8, P.z - P.fz * P.a * u + P.fx * v * 8)]; if (t >= 2 && t !== 5) good++; } if (good >= 17) break; B.patches.length = n; B.rebuild(); P = null; }
+  if (!P) return null;
   const x = P.x - P.fx * (P.a + 6), z = P.z - P.fz * (P.a + 6); window.__P = P;
   game.player.spawn(x, z, 0); game.env.nextWeather = 9999; game.env.setWeatherTarget('clear'); Object.assign(game.env.weather, game.env.target); game.env.time = 0.5;
   const cx = P.x - P.fx * P.a * 0.6, cz = P.z - P.fz * P.a * 0.6; game.debugCam = { x: cx, y: Math.max(game.groundY(cx, cz), game.groundY(P.x, P.z)) + 13, z: cz, yaw: Math.atan2(-P.fx, -P.fz), pitch: -0.55 };
@@ -37,7 +40,7 @@ const f = await page.evaluate(() => {
     let s = 5; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647;
     F.reset(); B.spent.clear(); B.down.set(keep); if (mode === 'bare') B.down.fill(0);
     B.day.fill(mode === 'cured' ? B.now - 20 : B.now - 0.5);
-    for (let v = -3; v <= 3; v++) F.ignite(P.x - P.fx * (P.a + 10) - P.fz * v * 8, P.z - P.fz * (P.a + 10) + P.fx * v * 8, true);
+    for (let v = -3; v <= 3; v++) F.ignite(P.x - P.fx * P.a * 0.8 - P.fz * v * 8, P.z - P.fz * P.a * 0.8 + P.fx * v * 8, true);
     let flame = 0, crown = 0, took = null, T = 0;
     // (the range's wind set down the patch, and bent by the country as it is in play: game/terrainwind.js)
     const blow = () => env.air.update(0.5, P.fx, P.fz, 1.6, 0, 0, 0, F.burning); blow();
