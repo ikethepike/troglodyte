@@ -7,7 +7,8 @@ const r = await page.evaluate((audit) => {
   game.newGame(); game.ui.hide(); game.godMode = true; const W = WG.W(), env = game.env, H = game.runoff.hydro, P = game.player, out = {}, RF = env.rainField;
   const run = (s, dt = 1) => { for (let t = 0; t < s; t += dt) { env.update(dt, P); game.runoff.update(dt); } };
   Object.assign(W.flood, { fast: 0, slow: 0, bare: 0 }); env.nextWeather = 1e9; env.rainAccum = 3; Object.assign(env.target, { rain: 0.8, storm: 0.9, wind: 0.4 });
-  const A = H.nodes.filter((q) => q.q.w > 0.9 && q.q.w < 2.6 && q.area > 25 && q.area < 90 && !q.ext && q.q.kf > 0.05).sort((a, b) => b.q.kf - a.q.kf)[0], p = A.q; out.A = [p.x | 0, p.z | 0, A.area | 0];
+  const under = (A) => { let s = 0; const L = [H.nodes.indexOf(A)], K = H.nodes; for (let q = 0; q < L.length; q++) { const B = K[L[q]]; if (Math.hypot(B.q.x - A.q.x, B.q.z - A.q.z) < 400) s += B.own; K.forEach((C, i) => { if (C.down === L[q] && !L.includes(i)) L.push(i); }); } return s / A.area; }; // (how much of a creek's land the storm is over)
+  const A = H.nodes.filter((q) => q.q.w > 0.9 && q.q.w < 2.6 && q.area > 20 && q.area < 32 && !q.ext && q.q.kf > 0.05 && under(q) > 0.8).sort((a, b) => b.q.kf - a.q.kf)[0], p = A.q; out.A = [p.x | 0, p.z | 0, A.area | 0];
   P.pos.x = p.x; P.pos.z = p.z; env.patchy = 1; RF.patch = 1; RF.next = 1e9; RF.cells = [{ x: p.x, z: p.z, vx: 0, vz: 0, r: 400, k0: 1.2, k: 1.2, t: 60, life: 400 }];
   const B = H.nodes.find((q) => Math.hypot(q.q.x - p.x, q.q.z - p.z) > 1400 && q.q.w > 0.9 && q.q.w < 2.6 && q.q.kf > 0.05 && !q.ext);
   const lvl = (q) => (WG.waterAt(q.x, q.z)?.level ?? q.lvl) - q.lvl; const l0 = [lvl(p), lvl(B.q)]; out.kb = B.q.kf; run(170); out.rise = [lvl(p) - l0[0], lvl(B.q) - l0[1]]; out.k = p.kf; out.rain = [env.region.rain, env.weather.rain];

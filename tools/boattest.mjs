@@ -20,6 +20,7 @@ await page.evaluate(() => {
   const g = game, env = g.env, P = g.player, G = window.__G;
   g.godMode = true; env.nextWeather = 1e9; g.eventT = 1e9; env.holdYear = true; env.time = 0.42;
   for (const o of [env.weather, env.target]) if (o) Object.assign(o, { rain: 0, wind: 0.1, cloud: 0.2, storm: 0, fog: 0 });
+  g.settings.glance = false; g.glance = null; // (nothing to turn your head from what is looked at)
   window.toasts = []; const t0 = g.toast.bind(g); g.toast = (m, b) => { window.toasts.push(m); t0(m, b); };
   window.step = (secs, dt = 0.05, keys = []) => {
     const inp = g.input; inp.down.clear(); keys.forEach((k) => inp.down.add(k));

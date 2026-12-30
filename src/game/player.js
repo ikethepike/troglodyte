@@ -475,14 +475,21 @@ export class Player {
       if (this.slide) this.slideImpact(Math.hypot(this.slide.vx || 0, this.slide.vz || 0));
       s2 = g.surfaceInfo(nx, nz, this.pos.y); gy = s2.ground;
     }
+    // The side of a low stone under your feet as the hill drops away beside it: you walk over it, never down through it
+    // (what is no more than your toes' height over where your feet were, and not a step off the ground: no way up, and no perch)
+    if (wasGround && !s2.onFloor && !s2.cave && !this.slide && !this.swimming && !within && !over && this.vel.y <= 0) {
+      const low = flankAt(g.rockTops, nx, nz, this.pos.y - 0.05, gy + 0.12);
+      if (low && low.y - gy < 0.5) { gy = low.y; s2 = { ...s2, ground: gy, rock: true }; }
+    }
     // Off a rock's top, walking (not jumping): onto ground too steep to stand on you go down it as you would have walking
     // onto it (on your back, a slide), not out into the air over it; a step down is a step (the eye follows over a moment),
     // and anything deeper you drop
     if (wasGround && surf.rock && !s2.onFloor && !s2.cave && !this.slide && !this.swimming && this.vel.y <= 0 && ny - gy > 0.25 && ny - gy < 3.5) {
       let steep = false;
       if (!s2.rock) { const e = 0.45, gA2 = (x, z) => g.surfaceInfo(x, z, gy, true).ground; steep = Math.hypot((gA2(nx + e, nz) - gA2(nx - e, nz)) / (2 * e), (gA2(nx, nz + e) - gA2(nx, nz - e)) / (2 * e)) > 1.0; }
-      if (steep) { this.stepY = clamp((this.stepY || 0) + ny - gy, -2, 2); ny = gy; this.startSlide({ how: 'steep', run: false }); }
-      else if (ny - gy < 0.55 && !flankAt(g.rockTops, nx, nz, this.pos.y, gy + 0.12)) ny = gy; // (not down through the side of what you are stepping off)
+      if (flankAt(g.rockTops, nx, nz, this.pos.y, gy + 0.12)) { /* (not down through the side of what you are stepping off: you slip down it, below) */ }
+      else if (steep) { ny = gy; this.startSlide({ how: 'steep', run: false }); } // (the eye follows, as after any step: below)
+      else if (ny - gy < 0.55) ny = gy;
     }
     // Down onto a flank too steep to stand on: never into it. You slip off it, onto the top if that is by you, else down
     // the side; wedged where there is no way off (between two rocks), you have your feet
