@@ -70,6 +70,20 @@ export function lakeAt(x, z) { const id = W.lakeId[cellIndex(x, z)]; return id >
 // A creek's line runs on into the water it joins, out toward the middle of it. Inside that water it stands at that
 // water's level: left at its own, falling at its own grade from the top of the bank, it hung in the air over a lake or a
 // river. What is left between the bank and there is a last steep run down to it, in a notch of its own.
+// A pond lying in a river's own bed, and standing higher or lower than the river, is no pond: the water is the river's,
+// which fills the low ground there from its own channel at its own level. (A creek runs through a pond at the pond's level,
+// and that is a pond. It keeps its place in the list, with nothing in it: the others go by their numbers.)
+function drownPonds() {
+  const R = 6; // (the narrowest river that does it, by its half-width)
+  for (const r of W.rivers) for (const p of r) {
+    if (p.w < R || p.pool || p.fall) continue;
+    for (let dz = -p.w; dz <= p.w; dz += CELL / 2) for (let dx = -p.w; dx <= p.w; dx += CELL / 2) {
+      const x = p.x + dx, z = p.z + dz; if (dx * dx + dz * dz > p.w * p.w || Math.abs(x) >= HALF || Math.abs(z) >= HALF) continue;
+      const L = W.lakes[W.lakeId[cellIndex(x, z)]]; if (!L || L.dam || L.id === W.reservoir?.lid || Math.abs(L.level - p.lvl) < 0.15) continue;
+      for (const c of L.cells) W.lakeId[c] = -1; L.cells = L.cells.slice(0, 0);
+    }
+  }
+}
 function meetWaters() {
   const C = 32, big = new Map(), key = (x, z) => Math.floor(x / C) * 4099 + Math.floor(z / C);
   W.rivers.forEach((r, ri) => { for (const p of r) if (p.w > 0.8 && !p.fall) { const k = key(p.x, p.z), a = big.get(k); if (a) a.push(ri, p); else big.set(k, [ri, p]); } });
@@ -94,6 +108,7 @@ export function initWorld(data) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let b = j * B; b < Math.min(GRID, j * B + B); b += 2) for (let a = i * B; a < Math.min(GRID, i * B + B); a += 2) { s += H[b * GRID + a]; c++; } A[j * n + i] = s / c; }
     const S = B * CELL; GEO.ref = (x, z) => { const u = clamp((x + HALF) / S - 0.5, 0, n - 1.001), v = clamp((z + HALF) / S - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, a = smoothstep(0, 1, u - i), b = smoothstep(0, 1, v - j), k = j * n + i; return lerp(lerp(A[k], A[k + 1], a), lerp(A[k + n], A[k + n + 1], a), b); };
   }
+  drownPonds();
   meetWaters();
   // the strata as the height grid weathered them, cell by cell (terrainGen weatherStrata): sample()
   // takes this coarse version out and puts the same weathering back at its own point, so a sandstone

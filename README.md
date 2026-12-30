@@ -933,6 +933,7 @@ The flood stages above are the range's as a whole. Each stream keeps how far it 
 - **Down the valley:** streams are cut into reaches of about 45 m, each a store that empties into the next in the time the water takes to cross it. A crest passes you, goes on down, and flattens as other water joins it.
 - **The same in the shader:** each point's stage goes to the water shader in a small texture, by the rule `riseAt` uses, so the water drawn is the water you wade in.
 - **Behind the levee:** where the bank stands lower a little way up the stream (or down it), a flood comes in over it there and along behind. The drawn sheet (`overBank`) and the water you wade in (`waterAt`) both go by that, and it stands no higher there than the river does alongside.
+- **No pond in the river's bed:** a pond the ground was left with inside the big river's own channel, standing higher or lower than the river, is the river's (`drownPonds`). A creek still runs through a pond at the pond's level.
 - **In from the edge:** the big river's bed and water run on out past the edge of the map where it comes in, straight across it (`comesIn`), so no corner of it is left bare.
 - Tools: `hydrotest.mjs` (no browser), `stormtest.mjs` (`PART=audit` for the drawn water), `floodtest.mjs` (no browser: the water drawn against the water there is, both ways, over several worlds and stages of a flood).
 
