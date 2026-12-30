@@ -138,9 +138,10 @@ export class Debug {
       if (mx - mn > 2.2) steep.push(`${s.kind}@${s.x | 0},${s.z | 0} (${(mx - mn).toFixed(1)}m)`);
     }
     // (the buildings themselves, room by room: a camp's centre may well be the creek its houses line)
+    // (ground well above the floor is the hill over a rock shelter's back, and a creek may run there)
     for (const f of g.indoors) for (const [a, b] of [[0, 0], [-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) {
       const lx = a * f.hx, lz = b * f.hz, x = f.x + lx * f.ca - lz * f.sa, z = f.z + lx * f.sa + lz * f.ca, w = waterAt(x, z);
-      if (w && w.level > groundAt(x, z) + 0.05 && groundAt(x, z) < groundAt(f.x, f.z) + 1.5) { // (not a creek on the hill over a rock shelter's back) wet.push(`room@${f.x | 0},${f.z | 0}`); break; }
+      if (w && w.level > groundAt(x, z) + 0.05 && groundAt(x, z) < groundAt(f.x, f.z) + 1.5) { wet.push(`room@${f.x | 0},${f.z | 0}`); break; }
     }
     add('no buildings standing in water', wet.length === 0, wet.slice(0, 5).join(' ') || `ok (${g.indoors.length} rooms)`);
     add('buildings on level ground', steep.length === 0, steep.slice(0, 5).join(' ') || 'ok', 'warn');
