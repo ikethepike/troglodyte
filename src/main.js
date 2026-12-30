@@ -1899,7 +1899,7 @@ class Game {
       this._still = [];
       for (const d of W.dams || []) this._still.push([d.x - d.dx * Math.min(30, d.len * 0.5), d.z - d.dz * Math.min(30, d.len * 0.5)]);
       for (const P of this.beavers.dams) if (P.S && P.up > 0.3) this._still.push([P.x - P.dx * 12, P.z - P.dz * 12]);
-      for (const L of W.lakes || []) { let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % GRID) + 0.5) * 8; sz += -HALF + (((c / GRID) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
+      for (const L of W.lakes || []) { if (!L.cells.length) continue; let sx = 0, sz = 0; for (const c of L.cells) { sx += -HALF + ((c % GRID) + 0.5) * 8; sz += -HALF + (((c / GRID) | 0) + 0.5) * 8; } this._still.push([sx / L.cells.length, sz / L.cells.length]); }
       for (const q of W.quarries || []) if (q.level !== null) this._still.push([q.x, q.z]);
     }
     let best = 999; for (const [px, pz] of this._still) best = Math.min(best, Math.hypot(px - x, pz - z));
