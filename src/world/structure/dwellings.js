@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { C, wallFrame, logPen, frameWall, windowUnit, doorCasing, hangDoor, gableRoof, gableBoards, shedRoof, stoneChimney, brickFlue, stovepipe, stonePier, stoneUnder, floorFrame, porch, furnish, spans, beam, Tris, corners } from './kit.js';
+import { stash, stow, trunkBy, footOf } from './stash.js';
 
 // ------------------------------------------------------------------ houses, built
 // Each building here is laid out as its builder would have: a plan (the pens or the frame, the rooms, where
@@ -79,6 +80,8 @@ export function partition(b, axis, fixed, a0, a1, y0, y1, door) {
 
 // ---------------------------------------------------------------- the single-pen log house (and the pens of others)
 // returns what the game needs: { hearth, rooms:[{x,z,hx,hz}], loot:[x,y,z], sleep:[x,y,z] }
+// (a bed as somewhere to lie down: its own box, to look at: game/aim.js)
+const bedAt = (x, y, z) => { const p = [x, y + 0.5, z]; p.box = { x, y: y + 0.32, z, hx: 0.52, hy: 0.32, hz: 0.98 }; return p; };
 export function logHouse(b, o = {}) {
   const rnd = b.rnd, hewn = o.hewn ?? rnd() < 0.75;
   const HW = o.hw ?? 2.6 + rnd() * 0.5, HD = o.hd ?? 2.3 + rnd() * 0.4, FY = o.fy ?? 0.55, H = o.H ?? 2.3 + rnd() * 0.3;
@@ -125,15 +128,22 @@ export function logHouse(b, o = {}) {
   // inside
   const inside = { x0: x0 + T / 2, x1: x1 - T / 2, z0: z0 + T / 2, z1: z1 - T / 2 };
   const bedX = side < 0 ? inside.x1 - 0.6 : inside.x0 + 0.6;
-  furnish(b, 'bed', bedX, FY, inside.z0 + 1.05, 0);
+  const room = { ...inside, ops }, occ = [...(o.avoid || [])], F = (what, x, y, z, r, oo) => { const q = footOf(what, x, z, r); if (q) occ.push(q); furnish(b, what, x, y, z, r, oo); };
+  if (loft) { const lx = side < 0 ? x1 - 0.7 : x0 + 0.7; occ.push({ x0: lx - 0.25, x1: lx + 0.25, z0: -0.2, z1: 0.45 }); }
+  F('bed', bedX, FY, inside.z0 + 1.05, 0);
   const tx = side ? -side * 0.4 : 0.5;
-  furnish(b, 'table', tx, FY, -0.1, 0.1 * (rnd() - 0.5));
-  furnish(b, 'chair', tx - 0.5, FY, 0.45, Math.PI + (rnd() - 0.5) * 0.4, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });
-  furnish(b, 'bench', tx + 0.1, FY, -0.75, 0);
-  if (side) furnish(b, 'rocker', side * (HW - 1.4), FY, 1.0, side * 0.8 + Math.PI);
-  furnish(b, 'shelf', (side < 0 ? 0.8 : -0.8), FY, inside.z0 + 0.15, 0);
-  furnish(b, 'pegs', inside.x0 + 1.4 * (side < 0 ? 0 : 1) + (side < 0 ? 0.9 : 1.2), FY, inside.z1 - 0.018, Math.PI); // (the peg rail nailed to the wall)
-  if (rnd() < 0.6) furnish(b, 'trunk', bedX, FY, inside.z0 + 2.15, 0);
+  const tr = 0.1 * (rnd() - 0.5); F('table', tx, FY, -0.1, tr);
+  F('chair', tx - 0.5, FY, 0.45, Math.PI + (rnd() - 0.5) * 0.4, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });
+  F('bench', tx + 0.1, FY, -0.75, 0);
+  if (side) F('rocker', side * (HW - 1.4), FY, 1.0, side * 0.8 + Math.PI);
+  F('pegs', inside.x0 + 1.4 * (side < 0 ? 0 : 1) + (side < 0 ? 0.9 : 1.2), FY, inside.z1 - 0.018, Math.PI); // (the peg rail nailed to the wall)
+  // what is worth searching: the press for the victuals, by the hearth if there is a wall for it; the trunk at the foot of the bed
+  const wants = rnd() < 0.6; let safe = null, trunk = null;
+  if (o.pot) safe = stash(b, 'pot', hearth.x - side * 0.62, FY + 0.03, 0.2, 0.4, { solid: false }); // (it will all burn, but the iron on the hearth)
+  else {
+    safe = stow(b, room, occ, FY, [['cupboard'], ['cupboard', { w: 0.72, d: 0.38 }], ['cupboard', { w: 0.6, d: 0.34, h: 1.5 }], ['chest'], ['crate']], (x, z, k) => (k === 'back' ? 1 : 0) + x * side * 0.2 - Math.abs(z) * 0.05, { x: tx, z: -0.1, rot: tr });
+    if (wants) trunk = trunkBy(b, room, occ, FY, { x: bedX, z: inside.z0 + 1.05 });
+  }
   if (rnd() < 0.5) furnish(b, 'rug', tx, FY, 0.9, 0.1);
   if ((o.decay || 0) > 0.45) furnish(b, 'leaves', 0, FY, 0.8, 0, { w: HW * 1.6, d: HD * 1.4 });
   // gameplay
@@ -145,7 +155,7 @@ export function logHouse(b, o = {}) {
   if (side) b.collideBox(side < 0 ? x0 - T / 2 - 0.5 : x1 + T / 2 + 0.5, 0, 0.5, 0.86);
   b.collideBox(tx, -0.1, 0.65, 0.4, 0, b.y, b.y + FY + 0.75);
   b.collideBox(bedX, inside.z0 + 1.05, 0.5, 0.95, 0, b.y, b.y + FY + 0.5);
-  return { hearth, top, R, FY, rooms: [{ x: 0, z: 0, hx: HW, hz: HD }], loot: [side < 0 ? 0.8 : -0.8, FY + 1.4, inside.z0 + 0.3], sleep: [bedX, FY + 0.5, inside.z0 + 1.05], walls, HW, HD, T };
+  return { hearth, top, R, FY, rooms: [{ x: 0, z: 0, hx: HW, hz: HD }], safe, trunk, sleep: bedAt(bedX, FY, inside.z0 + 1.05), walls, HW, HD, T };
 }
 
 // ---------------------------------------------------------------- the dogtrot
@@ -156,7 +166,7 @@ export function dogtrotHouse(b, o = {}) {
   piersRound(b, -cx - pw, cx + pw, -HD, HD, FY - 0.23);
   floorFrame(b, -cx - pw, cx + pw, -HD, HD, FY);
   let top = 0;
-  const out = { rooms: [], walls: [] };
+  const out = { rooms: [], walls: [] }, pens = [];
   for (const sd of [-1, 1]) {
     const x0 = sd * cx - pw, x1 = sd * cx + pw;
     // the doors open on the hall; a window front and back; the chimney at the outer end
@@ -164,6 +174,7 @@ export function dogtrotHouse(b, o = {}) {
     const ops = { front: [{ c: sd * cx, w: 0.7, y0: FY + 0.85, y1: FY + 1.7 }], back: [{ c: sd * cx, w: 0.6, y0: FY + 0.95, y1: FY + 1.65 }], left: [], right: [] };
     ops[sd < 0 ? 'right' : 'left'].push(door);
     ops[sd < 0 ? 'left' : 'right'].push({ c: 0, w: 1.12, y0: FY - 0.02, y1: FY + 0.95, fire: true });
+    pens.push({ x0: x0 + T / 2, x1: x1 - T / 2, z0: -HD + T / 2, z1: HD - T / 2, ops });
     const pen = logPen(b, x0, x1, -HD, HD, FY - 0.03, H, { hewn, ...ops });
     top = pen.top;
     const walls = boxWalls(x0, x1, -HD, HD, ops); out.walls.push(...walls);
@@ -186,13 +197,14 @@ export function dogtrotHouse(b, o = {}) {
   // inside: the kitchen pen (stove pipe into the chimney's room), the other a bedroom; a bench in the hall
   const L = -cx, Rr = cx;
   furnish(b, 'table', L + 0.3, FY, 0, 0); furnish(b, 'chair', L + 0.3, FY, 0.6, Math.PI); furnish(b, 'chair', L - 0.4, FY, -0.1, Math.PI / 2);
-  furnish(b, 'shelf', L, FY, -HD + T / 2 + 0.15, 0);
-  furnish(b, 'bed', Rr + 0.6, FY, -HD + 1.2, 0); furnish(b, 'trunk', Rr + 0.6, FY, HD - 0.6, 0); furnish(b, 'washstand', Rr - 0.6, FY, -HD + 0.45, 0);
+  furnish(b, 'bed', Rr + 0.6, FY, -HD + 1.2, 0); furnish(b, 'washstand', Rr - 0.6, FY, -HD + 0.45, 0);
   furnish(b, 'bench', 0, FY, -HD + 0.5, 0);
+  const safe = stow(b, pens[0], [footOf('table', L + 0.3, 0, 0), footOf('chair', L + 0.3, 0.6, Math.PI), footOf('chair', L - 0.4, -0.1, Math.PI / 2)], FY, [['cupboard'], ['cupboard', { w: 0.72, d: 0.38 }], ['chest']], (x, z, k) => (k === 'back' ? 1 : 0) - (x - L) * 0.2, { x: L + 0.3, z: 0, rot: 0 });
+  const trunk = trunkBy(b, pens[1], [footOf('bed', Rr + 0.6, -HD + 1.2, 0), footOf('washstand', Rr - 0.6, -HD + 0.45, 0)], FY, { x: Rr + 0.6, z: -HD + 1.2 });
   b.floor(0, 0, cx + pw, HD, FY);
   b.collideBox(L + 0.3, 0, 0.65, 0.4, 0, b.y, b.y + FY + 0.75);
   b.collideBox(Rr + 0.6, -HD + 1.2, 0.5, 0.95, 0, b.y, b.y + FY + 0.5);
-  return { ...out, top, R, FY, hearth: new THREE.Vector3(-(cx + pw + T / 2) + 0.45, FY + 0.02, 0), loot: [L, FY + 1.4, -HD + 0.4], sleep: [Rr + 0.6, FY + 0.5, -HD + 1.2] };
+  return { ...out, top, R, FY, hearth: new THREE.Vector3(-(cx + pw + T / 2) + 0.45, FY + 0.02, 0), safe, trunk, sleep: bedAt(Rr + 0.6, FY, -HD + 1.2) };
 }
 
 // ---------------------------------------------------------------- frame houses
@@ -233,13 +245,13 @@ export function frameHouse(b, o = {}) {
   for (const W of walls) for (const op of W.ops) { if (op.door) { doorCasing(b, W.f, op, T, { trim }); hangDoor(b, W.f, op, { col: o.doorC2 || (paint ? tint(paint, 0.8) : C.sill) }); } else if (!op.fire) windowUnit(b, W.f, op, T, { trim, rows: o.school ? 4 : 2, cols: o.store ? 4 : 2, shutters: !o.store && !o.school && rnd() < 0.35, shutterC: paint ? tint(PAINT.green, 0.9) : null }); }
   // inside: rooms and the floor above
   const ins = { x0: x0 + T / 2 + 0.02, x1: x1 - T / 2 - 0.02, z0: z0 + T / 2 + 0.02, z1: z1 - T / 2 - 0.02 };
-  const rooms = [];
+  const rooms = [], pt = []; // (pt: the partitions' doorways)
   if (o.rooms === 'hall') {
     // a centre hall, a room each side; the stair up in the hall
-    for (const sd of [-1, 1]) partition(b, 'z', sd * 1.0, ins.z0, ins.z1, FY, two ? FY + H / 2 - 0.2 : yW1 - 0.1, { c: sd < 0 && two ? HD - 0.58 : 0.6, w: 0.9, y0: FY, y1: FY + 2.0 }); // (the stair goes up along the left one: its door is in front of the stair's foot)
+    for (const sd of [-1, 1]) pt.push(partition(b, 'z', sd * 1.0, ins.z0, ins.z1, FY, two ? FY + H / 2 - 0.2 : yW1 - 0.1, { c: sd < 0 && two ? HD - 0.58 : 0.6, w: 0.9, y0: FY, y1: FY + 2.0, door: true }).ops); // (the stair goes up along the left one: its door is in front of the stair's foot)
     rooms.push({ x: -(HW + 1) / 2, z: 0, hx: (HW - 1) / 2, hz: HD }, { x: (HW + 1) / 2, z: 0, hx: (HW - 1) / 2, hz: HD }, { x: 0, z: 0, hx: 1, hz: HD });
   } else if (o.rooms === 'two' && HD > 2.2) {
-    partition(b, 'x', 0, ins.x0, ins.x1, FY, yW1 - 0.1, { c: (rnd() - 0.5) * HW, w: 0.9, y0: FY, y1: FY + 2.0 });
+    pt.push(partition(b, 'x', 0, ins.x0, ins.x1, FY, yW1 - 0.1, { c: (rnd() - 0.5) * HW, w: 0.9, y0: FY, y1: FY + 2.0, door: true }).ops);
     rooms.push({ x: 0, z: HD / 2, hx: HW, hz: HD / 2 }, { x: 0, z: -HD / 2, hx: HW, hz: HD / 2 });
   } else rooms.push({ x: 0, z: 0, hx: HW, hz: HD });
   if (two) {
@@ -268,8 +280,8 @@ export function frameHouse(b, o = {}) {
     for (const h of [0.5, 0.92]) { rail(V(hx + 0.03, yF2 + h, ze), V(hx + 0.03, yF2 + h, zr)); rail(V(well.x0 + 0.03, yF2 + h, zr), V(hx + 0.03, yF2 + h, zr)); }
     b.collideBox(hx + 0.04, (ze + zr) / 2, 0.03, (zr - ze) / 2, 0, b.y + yF2, b.y + yF2 + 0.95); b.collideBox(cx, zr + 0.02, sw / 2 + 0.05, 0.03, 0, b.y + yF2, b.y + yF2 + 0.95);
     b.as(null);
-    // what is up there: a bed under the window, a trunk, a chair
-    furnish(b, 'bed', ins.x1 - 0.9, yF2, ins.z0 + 1.05, 0); furnish(b, 'trunk', ins.x1 - 0.55, yF2, ins.z1 - 0.45, Math.PI / 2); furnish(b, 'chair', -HW * 0.55, yF2, 0.5, Math.PI + 0.6);
+    // what is up there: a bed under the window, a stand by it, a chair (and a trunk at its foot: below, with the rest)
+    furnish(b, 'bed', ins.x1 - 0.9, yF2, ins.z0 + 1.05, 0); furnish(b, 'stand', ins.x1 - 0.19, yF2, ins.z0 + 0.22, 0); furnish(b, 'chair', -HW * 0.55, yF2, 0.5, Math.PI + 0.6);
     b.collideBox(ins.x1 - 0.9, ins.z0 + 1.05, 0.5, 0.95, 0, b.y + yF2, b.y + yF2 + 0.5);
     ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
   } else ceiling(b, ins.x0, ins.x1, ins.z0, ins.z1, yW1 - 0.17);
@@ -312,21 +324,28 @@ export function frameHouse(b, o = {}) {
     b.as(null);
   }
   // furniture by what the house was
-  const F = (w, x, z, r, oo) => furnish(b, w, x, FY, z, r, oo);
-  if (o.store) { F('counter', 0, -HD + 1.4, 0); F('shelf', -HW * 0.5, -HD + 0.2, 0); F('shelf', HW * 0.5, -HD + 0.2, 0); for (let k = 0; k < 3; k++) F('barrel', -HW + 0.6 + k * 0.6, HD - 0.6, 0); }
-  else if (o.school) { for (let k = 0; k < 5; k++) for (const sd of [-1, 1]) F('pew', sd * HW * 0.48, HD - 1.6 - k * 1.05, 0); b.as({ mat: 'board', kind: 'pulpit', layer: 'content' }); b.box(1.6, 0.25, 1.2, 0, FY + 0.125, -HD + 0.9, C.floor).box(0.8, 1.1, 0.5, 0, FY + 0.8, -HD + 1.0, tint(C.board, 0.9)); b.as(null); }
+  const occ = [], F = (w, x, z, r, oo) => { const q = footOf(w, x, z, r); if (q) occ.push(q); furnish(b, w, x, FY, z, r, oo); };
+  let safe = null, trunk = null, sleep = [0, FY + 0.5, 0];
+  const inRoom = (k) => rooms.length === 3 ? (k ? { x0: 1.09, x1: ins.x1, z0: ins.z0, z1: ins.z1, ops: { ...ops, left: pt[1] } } : { x0: ins.x0, x1: -1.09, z0: ins.z0, z1: ins.z1, ops: { ...ops, right: pt[0] } })
+    : rooms.length === 2 ? (k ? { ...ins, z1: -0.09, ops: { ...ops, front: pt[0] } } : { ...ins, z0: 0.09, ops: { ...ops, back: pt[0] } }) : { ...ins, ops };
+  if (o.store) { safe = stash(b, 'counter', 0, FY, -HD + 1.4, Math.PI); occ.push(footOf('counter', 0, -HD + 1.4, 0)); F('shelf', -HW * 0.5, -HD + 0.2, 0); F('shelf', HW * 0.5, -HD + 0.2, 0); for (let k = 0; k < 3; k++) F('barrel', -HW + 0.6 + k * 0.6, HD - 0.6, 0); trunk = stow(b, inRoom(0), occ, FY, [['crate', { w: 0.8, h: 0.5, d: 0.52 }], ['crate']], (x, z, k) => (k === 'right' ? 1 : 0) + z * 0.05); }
+  else if (o.school) { for (let k = 0; k < 5; k++) for (const sd of [-1, 1]) F('pew', sd * HW * 0.48, HD - 1.6 - k * 1.05, 0); b.as({ mat: 'board', kind: 'pulpit', layer: 'content' }); b.box(2.6, 0.2, 1.75, 0, FY + 0.1, -HD + 0.95, C.floor); b.as(null); b.floor(0, -HD + 0.95, 1.3, 0.875, FY + 0.2); safe = stash(b, 'desk', 0, FY + 0.2, -HD + 1.4, Math.PI); }
   else {
     const R0 = rooms[0], bedR = rooms[rooms.length > 2 ? 1 : rooms.length - 1];
     const back = Math.min(ins.z0 + 1.05, bedR.z + bedR.hz - 1.0);
     const bx = bedR.x + (bedR.hx - 0.75) * (door.c > 0 ? -1 : 1);
-    F('bed', Math.max(ins.x0 + 0.55, Math.min(ins.x1 - 0.55, bx)), back, 0);
+    const bedX = Math.max(ins.x0 + 0.55, Math.min(ins.x1 - 0.55, bx)); F('bed', bedX, back, 0); sleep = bedAt(bedX, FY, back);
     if (o.chimney === 'pipe' || o.chimney === 'flue') F('stove', o.chimney === 'flue' ? flueX + 0.25 : HW - 0.35, o.chimney === 'flue' ? -0.2 + 0.15 : -HD * 0.3 + 0.15, Math.PI, { pipeTo: o.chimney === 'pipe' ? yW1 - 0.2 : yW1 - 0.1 });
     const tX = o.rooms === 'hall' ? R0.x : R0.x * 0.3 + (rnd() - 0.5) * 0.6; // (in its room: the I-house's hall is the stair's)
-    F('table', tX, R0.z + 0.3, rnd() * 0.3);
+    const tr = rnd() * 0.3; F('table', tX, R0.z + 0.3, tr);
     F('chair', tX + 0.4, R0.z + 0.95, Math.PI + (rnd() - 0.5) * 0.6, { over: (o.decay || 0) > 0.6 && rnd() < 0.5 });
-    F('shelf', ins.x0 + 0.7, ins.z0 + 0.15, 0);
-    if (rnd() < 0.7) F('trunk', ins.x1 - 0.55, ins.z1 - 0.4, Math.PI / 2);
-    if (rnd() < 0.6) F('washstand', ins.x1 - 0.4, ins.z0 + 0.3, 0);
+    // the pie safe in the kitchen (the room with the table); the trunk at the foot of the bed, the one upstairs if there is an upstairs
+    safe = stow(b, inRoom(0), occ, FY, [['cupboard'], ['cupboard', { w: 0.72, d: 0.38 }], ['cupboard', { w: 0.6, d: 0.34, h: 1.5 }], ['chest'], ['crate']], (x, z, k) => (k === 'front' ? 0 : 1) - Math.hypot(x - tX, z - R0.z) * 0.1, { x: tX, z: R0.z + 0.3, rot: tr });
+    if (o.trunk !== false) {
+      if (two) { const yU = FY + H / 2 - 0.008; trunk = trunkBy(b, { x0: 0.25, x1: ins.x1, z0: ins.z0, z1: ins.z1, ops }, [footOf('bed', ins.x1 - 0.9, ins.z0 + 1.05, 0)], yU, { x: ins.x1 - 0.9, z: ins.z0 + 1.05 }); }
+      else trunk = trunkBy(b, inRoom(rooms.length > 1 ? 1 : 0), occ, FY, { x: bedX, z: back });
+    }
+    if (rnd() < 0.6 && !occ.some((q) => q.x1 > ins.x1 - 0.72 && q.z0 < ins.z0 + 0.52)) F('washstand', ins.x1 - 0.4, ins.z0 + 0.3, 0);
     if (o.paper || rnd() < 0.35) furnish(b, 'papers', 0, FY, ins.z0 + 0.012, 0);
     if ((o.decay || 0) > 0.45) F('leaves', 0, 0.5, 0, { w: HW * 1.4, d: HD * 1.4 });
   }
@@ -335,7 +354,7 @@ export function frameHouse(b, o = {}) {
   for (const r of rooms) b.indoor(r.x, r.z, Math.max(0.3, r.hx - T / 2 - 0.05), Math.max(0.3, r.hz - T / 2 - 0.05));
   wallColliders(b, walls, T, b.y - 1, b.y + yW1 + 0.3);
   if (endChim) for (const sd of [-1, 1]) b.collideBox(sd * (HW + T / 2 + 0.45), 0, 0.45, 0.8);
-  return { rooms, walls, FY, top: yW1, hearth, HW, HD, T, loot: [ins.x0 + 0.7, FY + 1.3, ins.z0 + 0.3], trunk: [ins.x1 - 0.55, FY + 0.5, ins.z1 - 0.4], sleep: [0, FY + 0.5, 0] };
+  return { rooms, walls, FY, top: yW1, hearth, HW, HD, T, safe, trunk, sleep };
 }
 
 // ---------------------------------------------------------------- outbuildings
