@@ -608,6 +608,11 @@ What falls is **debris** (`debris.js`): kinematic pieces that fall, strike, tumb
 - A two-storey house has a stair up along the hall to a floor you can stand on, and a cabin with the height for it has a ladder to its loft. You stoop by yourself where the head is low.
 - **A hole in a wall is a way through.** Pry enough boards off between two studs and the wall is open there: step through it, or Space to climb over what is left of the sill.
 - **A roof needs something under it on more than one side.** It comes down if its weight isn't over the walls and posts still standing, or if they stand all in a line; one side of it goes where its eave runs more than 6.5 m over nothing.
+- **What you can search is a thing in the room** (`structure/stash.js`, `game/aim.js`). A pie safe stands against the kitchen wall, a domed trunk at the foot of the bed, a counter in the store, a desk in the school, a pulpit in the church, shelves of jars in a root cellar.
+  - **Where it goes:** each is stood on the floor, clear of the doors, the hearth, the windows it is too tall for and the rest of the furniture, with room in front of it to stand and to open it. Clothes and bedding are in the trunk, food and the rest in the kitchen.
+  - **Taking hold of it:** look at any part of it from within 2.9 m and that is what you have hold of, before anything near it; just off its edge still counts. Not through a wall or a shut door.
+  - **Once searched** its lid, doors or drawer stand open, and still do after a save.
+  - `tools/loottest.mjs` checks every one in a world: standing on something, clear of everything, reachable on foot from outdoors, and taken hold of from everywhere you can see it.
 - `tools/housetest.mjs` walks the stairs, lofts and depot, climbs through walls, and takes the walls out from under roofs; `tools/creationtest.mjs` walks the swinging bridge and checks the lean-to; `tools/creationview.mjs` photographs them.
 
 Tools: `lighttight.mjs`, `wrecktest.mjs` (`CAUSE=tree|realtree|hit|piers|surge|slide`), `housefiretest.mjs`, `buildperf.mjs`, `destructionfilm.mjs`.

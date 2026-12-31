@@ -67,6 +67,7 @@ import { Blowdown } from './game/blowdown.js';
 import { Audio } from './game/audio.js';
 import { UI } from './game/ui.js';
 import { siteName } from './game/sitenames.js';
+import { aim } from './game/aim.js';
 import { ITEMS, RECIPES, NOTES, TELL } from './game/data.js';
 import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
@@ -870,12 +871,7 @@ class Game {
     let best = null, bs = -1e9;
     this.interactables.query(P.pos.x, P.pos.z, 4.5, (o) => {
       if ((o.kind === 'resin' || o.kind === 'bark' || o.kind === 'deadwood') && this.harvested.has(o.id)) return;
-      const dx = o.x - eye.x, dy = (o.y ?? P.pos.y) - eye.y, dz = o.z - eye.z;
-      const d = Math.hypot(dx, dy, dz);
-      if (d > (o.r || 1) + 2.0) return;
-      const dot = (dx * f.x + dy * f.y + dz * f.z) / d;
-      if (dot < 0.72) return;
-      const s = dot * 2 - d * 0.15 + (o.kind === 'resin' || o.kind === 'bark' ? -0.4 : 0);
+      const s = aim(this, o, eye, f, o.kind === 'loot' && this.looted.has(o.id)); // (game/aim.js: a thing with a size is looked at, not a point in it)
       if (s > bs && this.labelFor(o) !== '') { bs = s; best = o; } // (a thing with nothing to offer just now doesn't stand in the way of what has)
     });
     if (!best) best = this.eco.hangSpot() || this.work.tapSpot();   // (a tree to hang the bear bag from, if you carry one)
@@ -941,7 +937,7 @@ class Game {
       case 'deadwood': this.harvested.add(o.id); this.inv.add('sticks', 3); this.audio.pickup(); this.toast('+3 Sticks'); break;
       case 'loot':
         if (this.looted.has(o.id)) { this.toast('Nothing left but mouse droppings.'); break; }
-        this.looted.add(o.id);
+        this.looted.add(o.id); if (o.stash) { o.stash.open(); this.audio.creak?.(); } // (and it is left standing open)
         if (!o.loot || !Object.keys(o.loot).length) { this.toast('Empty. Someone got here first.'); break; }
         for (const [k, n] of Object.entries(o.loot)) this.inv.add(k, n);
         this.audio.pickup();
@@ -1595,6 +1591,7 @@ class Game {
     this.nav.fromJSON(d.seen);
     this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
     this.structures.fromJSON(d.structs); // (the buildings as they were left: what fell, what burned, what the flood took)
+    for (const H of this.stashes || []) if (this.looted.has(H.id)) H.open(); // (what you have been through stands open)
     const openIds = Array.isArray(d.doors) ? new Set(d.doors) : null;
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = openIds ? openIds.has(D.id) : d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });
     P.spawn(d.pos[0], d.pos[2], d.yaw);

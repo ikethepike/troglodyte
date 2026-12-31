@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32, smoothstep } from '../../util/noise.js';
 import { STANDING, FALLEN, GONE, MATS } from './structure.js';
 import { obbAabb, obbContainsXZ } from './obb.js';
+import { seatStashes } from './stash.js';
 
 // ------------------------------------------------------------------ the years since anyone kept it up
 // A building's age is not painted on: its years are lived through, member by member, by the same rules the
@@ -70,6 +71,7 @@ export function ageStructure(game, S, A) {
     if (y % 3 === 0) { rebuild(); dry = ms.map((m) => m.layer === 'outer' || m.kind === 'roofing' ? false : cover(m)); }
     for (const m of ms) {
       if (m.state !== STANDING) continue;
+      if (m.stash) { m.wx = Math.min(0.8, m.wx + (dry[m.i] ? 0.006 : 0.02)); continue; } // (good joinery, and kept: what is in it outlasts the house)
       let k = base[m.i];
       if (!dry[m.i] && m.layer !== 'outer' && m.kind !== 'roofing') k *= WETX;
       if (low[m.i] && (m.mat === 'board' || m.mat === 'hewn' || m.mat === 'log' || m.mat === 'paint')) k *= 2.2;
@@ -97,7 +99,7 @@ export function ageStructure(game, S, A) {
   for (const m of ms) if (m.state !== GONE) colour(m, S, rnd, d);
   for (const m of S.quietFell) if (m.state !== GONE) { m.state = FALLEN; game.debris?.lay(S, m, rnd); }
   S.quietFell = null;
-  S.derive(); S.repack(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
+  S.derive(); seatStashes(S); S.repack(); S.remesh(); S.ageRnd = null; S.gen = Uint8Array.from(ms, (m) => m.state); S.genChar = Float32Array.from(ms, (m) => m.char); AT.tail += performance.now() - tT;
   // the doors: off their hinges, some; the rest grey
   for (const D of game.doors || []) if (D.S === S) {
     const c = D.mesh.geometry.attributes.color; if (c) { for (let k = 0; k < c.count; k++) c.setXYZ(k, c.getX(k) + (GREY[0] - c.getX(k)) * d * 0.6, c.getY(k) + (GREY[1] - c.getY(k)) * d * 0.6, c.getZ(k) + (GREY[2] - c.getZ(k)) * d * 0.6); c.needsUpdate = true; }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stash } from './stash.js';
 import { C, frameWall, windowUnit, doorCasing, hangDoor, gableRoof, gableBoards, brickFlue, stonePier, stoneUnder, floorFrame, furnish, beam } from './kit.js';
 import { boxWalls, wallColliders, ceiling, partition } from './dwellings.js';
 
@@ -92,7 +93,7 @@ export function depot(b) {
   b.as({ mat: 'iron', kind: 'key', layer: 'content' }); b.box(0.16, 0.04, 0.1, -0.2, FY + 0.785, Z + 0.1, [0.55, 0.42, 0.2]); b.box(0.1, 0.12, 0.08, 0.15, FY + 0.825, Z + 0.2, IRON); // the key and the sounder
   b.as({ mat: 'paper', kind: 'papers', layer: 'content' }); b.box(0.22, 0.02, 0.3, 0.42, FY + 0.775, Z + 0.05, C.paper, 0, 0.2, 0); b.as(null);
   for (const [x, z] of [[5.5, -2.4], [5.55, -1.8], [2.1, 2.5]]) furnish(b, 'barrel', x, FY, z, 0);
-  furnish(b, 'trunk', 2.3, FY, 0.7, Math.PI / 2);
+  stash(b, 'trunk', 2.02, FY, 0.7, Math.PI / 2);
   b.as({ mat: 'board', kind: 'crate', layer: 'content' });
   for (const [w, h, d, x, y, z, r] of [[0.9, 0.7, 0.7, 5.4, 0, 0.5, 0.06], [0.7, 0.55, 0.6, 5.42, 0.7, 0.45, -0.12], [0.8, 0.6, 0.6, 5.45, 0, 1.4, 0]]) crate(b, w, h, d, x, FY + y, z, r);
   b.as(null);

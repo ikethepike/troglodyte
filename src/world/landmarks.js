@@ -12,6 +12,7 @@ import * as DW from './structure/dwellings.js';
 import { ageAll } from './structure/age.js';
 import { stovepipe, furnish as furnishS } from './structure/kit.js';
 import { depot } from './structure/depot.js';
+import { stash, shareOut } from './structure/stash.js';
 import { churchHouse } from './structure/church.js';
 import * as RU from './ruins.js';
 import { LinePoles } from './linepoles.js';
@@ -281,6 +282,15 @@ export class Build {
     this.game.interactables.insert(o);
     return o;
   }
+  // something of its own to look at: a box standing on the building's floor ({ x, y, z, hx, hy, hz }, its middle; yaw: as the building)
+  boxAt(B) { const c = this.worldPos(B.x, B.y, B.z), box = { c, u: [new THREE.Vector3(this.c, 0, -this.s), new THREE.Vector3(0, 1, 0), new THREE.Vector3(this.s, 0, this.c)], h: [B.hx, B.hy, B.hz] }; return box; }
+  // where you can lie down: on the bed, if it has one
+  bed(p, extra) { return this.interact(p[0], p[1], p[2], 'sleep', p.box ? { box: this.boxAt(p.box), ...extra } : extra); }
+  // what is in a trunk, a cupboard, a desk (structure/stash.js), after finish(): you search the thing itself
+  search(H, extra) {
+    if (!H) return null; H.id = extra.id; (this.game.stashes ||= []).push(H);
+    return (H.io = this.interact(H.x, H.y + H.h / 2, H.z, 'loot', { box: () => H.world(), stash: H, on: () => H.there, ...extra }));
+  }
   worldPos(lx, ly, lz) { const [wx, wz] = this.w(lx, lz); return new THREE.Vector3(wx, this.y + ly, wz); }
   // The parts become the members of a structure (world/structure/structure.js): drawn as one mesh, but each
   // one able to break, fall, burn or rot out on its own, and the building's walls, floors and rooms with it.
@@ -303,11 +313,12 @@ export class Build {
         D.mesh.position.x += ox * this.c + oz * this.s; D.mesh.position.z += -ox * this.s + oz * this.c;
       }
     }
-    const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw);
+    const S = this.S = new Structure(this.game, this.x, this.y, this.z, this.yaw, { id: this.sid });
     const exact = !tilt && this.parts.some((g) => g.userData.meta); // (the old builders' weathering and a lean move the parts: their boxes are fitted)
     for (const g of this.parts) {
       const m = g.userData.meta, M = S.add(g, { kind: g.userData.kind, layer: g.userData.layer, ...(m || {}), anchor: !!g.userData.pier || !!m?.anchor, obb: exact ? g.userData.obb : undefined });
       if (g.userData.sound) g.userData.member = M;
+      if (g.userData.stash) { const { H, move } = g.userData.stash; H.S = S; H.body ||= M; H.members.push({ m: M, move }); M.stash = g.userData.stash; }
       for (const c of g.userData.cols || []) { c.S = S; c.of = M.i; }
     }
     // (built with the kit: its years are lived through after everything is built, world/structure/age.js)
@@ -417,7 +428,7 @@ function buildLookout(game, L) {
   b.geom(new THREE.ConeGeometry(3.4, 1.4, 4), ROOF, M(0, T + 3.2, 0, 0, Math.PI / 4, 0)); b.parts.at(-1).userData.kind = 'roofing';
   // the fire-finder on its stand, and the ranger's footlocker
   const stand = box(0.8, 0.9, 0.8, 0, F + 0.45, 0, WOOD); b.cyl(0.25, 0.3, 0.3, 0, F + 1.05, 0, [0.7, 0.62, 0.45]);
-  const locker = box(0.8, 0.42, 0.42, 1.4, F + 0.21, -1.62, WOOD_D); b.box(0.84, 0.06, 0.46, 1.4, F + 0.44, -1.62, WOOD);
+  const locker = stash(b, 'chest', 1.4, F, -1.62, 0, { plain: true });
   const room = b.parts.length;
   // the ladder: up the outside of the front face, on stand-offs from the girts, its rails run on past the floor to hold by
   // as you step off
@@ -442,7 +453,7 @@ function buildLookout(game, L) {
   b.interact(0, g0 + 1.3, LZ, 'climb', { ladder, up: true, label: 'Climb the ladder', on: () => ladder.sound() && game.climbswim.atLadder(ladder, true) });
   b.interact(0, F + 0.7, LZ - 0.1, 'climb', { ladder, up: false, label: 'Climb down', on: () => ladder.sound() && game.climbswim.atLadder(ladder, false) });
   b.interact(0, F + 1.2, 0, 'survey', { label: 'Study the fire-finder map', r: 1.4, on: stands(stand) });
-  b.interact(1.4, F + 0.5, -1.6, 'loot', { id: L.id + '-box', loot: L.loot, label: 'Open the ranger\'s footlocker', on: stands(locker) });
+  b.search(locker, { id: L.id + '-box', loot: L.loot, label: 'Open the ranger\'s footlocker' });
 }
 
 
@@ -462,13 +473,14 @@ function buildStill(game, L) {
   // the shed over it (world/structure/dwellings.js)
   b.as({ mat: 'stone', kind: 'furnace' }); b.as(null);
   DW.stillShed(b);
+  const jugs = stash(b, 'crate', -1.95, 0, 0.55, Math.PI / 2, { w: 0.7 });
   b.finish();
   b.collideCircle(0, 0, 1.0); b.collideCircle(1.6, 0, 0.5);
   for (let i = 0; i < 3; i++) b.collideCircle(-1.8 + i * 0.8, -1.8, 0.4);
   b.indoor(0, -0.55, 2.6, 2.4); game.indoors.at(-1).open = true; // (open-sided: the roof keeps the rain off, nothing keeps the wind out)
   game.lightSources.push({ pos: b.worldPos(0, 0.4, 0), color: new THREE.Color(1, 0.45, 0.15), intensity: 9, flicker: 0.35, range: 16 });
   const sf = makeFlame(0.7, 0.6); sf.position.copy(b.worldPos(0, 0.05, 0)); game.scene.add(sf);
-  b.interact(-1.0, 0.5, 1.5, 'loot', { id: L.id + '-jars', loot: L.loot, label: 'Search the moonshiner\'s stash' });
+  b.search(jugs, { id: L.id + '-jars', loot: L.loot, label: 'Search the moonshiner\'s stash' });
 }
 
 
@@ -644,26 +656,34 @@ export function cemetery(game, L, lx, lz, rnd) {
   });
 }
 
+// what the things a house's goods were kept in are called, by what there was room for
+const SAFE = { cupboard: 'Search the cupboard', chest: 'Open the chest', crate: 'Search the crate', box: 'Open the box on the table', counter: 'Search behind the counter' };
+// one lot of goods, laid by as they would have been: the clothes and bedding in the trunk, if there is one
+function stock(b, H, idA, idB, loot) {
+  const [a, t] = H.trunk ? shareOut(loot) : [loot, null];
+  b.search(H.safe, { id: idA, loot: a, label: SAFE[H.safe.kind] });
+  if (H.trunk) b.search(H.trunk, { id: idB, loot: t, label: 'Open the trunk' });
+}
 function buildHomestead(game, L) {
   const rnd = mulberry32(Math.floor(L.x * 17 + L.z * 29) >>> 0);
   L.yaw = facingDownhill(L.x, L.z) ?? L.yaw;
   const kind = rnd() < 0.3 ? 'cabin' : rnd() < 0.45 ? 'dogtrot' : rnd() < 0.55 ? 'ihouse' : 'burned';
-  let lootPos = null, sleepPos = null, indoorShelter = kind !== 'burned', H = null;
+  let sleepPos = null, indoorShelter = kind !== 'burned', H = null;
   const b = new Build(game, L.x, L.h, L.z, L.yaw), decay = AGE?.decay ?? 0.5;
-  if (kind === 'cabin' || kind === 'burned') H = DW.logHouse(b, { decay });
+  if (kind === 'cabin' || kind === 'burned') H = DW.logHouse(b, { decay, pot: kind === 'burned' });
   else if (kind === 'dogtrot') H = DW.dogtrotHouse(b, { decay });
   else H = DW.frameHouse(b, { hw: 4.2, hd: 2.6, H: 5.4, rooms: 'hall', chimney: 'ends', siding: 'clap', paint: rnd() < 0.6 ? DW.PAINT.white : DW.PAINT.cream, roofing: 'tin', porch: true, porchD: 2.2, stoneFound: true, decay });
   if (kind === 'burned') b.burned = true; // (world/structure/age.js: burned out, years ago; the chimney stands)
   b.finish();
   if (kind === 'burned') indoorShelter = false;
-  lootPos = H.loot; sleepPos = H.sleep;
+  sleepPos = H.sleep;
   const b0 = new Build(game, L.x, L.h, L.z, L.yaw);
-  if (kind === 'burned') b0.interact(H.hearth ? H.hearth.x : -3.2, 0.6, H.hearth ? H.hearth.z : 0.2, 'loot', { id: L.id + '-hearth', loot: L.loot, label: 'Dig through the ashes by the hearth' });
+  if (kind === 'burned') b.search(H.safe, { id: L.id + '-hearth', loot: L.loot, label: 'Lift the lid of the oven in the ashes' });
   else {
-    b0.interact(lootPos[0], lootPos[1], lootPos[2], 'loot', { id: L.id + '-shelf', loot: L.loot, label: 'Search the house' });
+    stock(b, H, L.id + '-shelf', L.id + '-trunk', L.loot);
     if (H.hearth) b0.interact(H.hearth.x, H.hearth.y + 0.4, H.hearth.z, 'hearth', { id: L.id + '-hearth', pos: b0.worldPos(H.hearth.x, H.hearth.y, H.hearth.z) }); // (the firebox of the stone chimney, open to the room)
   }
-  if (indoorShelter) { b0.interact(sleepPos[0], sleepPos[1], sleepPos[2], 'sleep', { label: 'Sleep in the old house', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: 3.2, level: 2 }); }
+  if (indoorShelter) { b0.bed(sleepPos, { label: 'Sleep in the old house', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: 3.2, level: 2 }); }
   // the yard: work buildings behind and beside the house (local -z is uphill, behind)
   const side = rnd() < 0.5 ? -1 : 1;
   place(game, L, side * 13, -9, (b) => DW.logBarn(b), false);
@@ -755,13 +775,18 @@ export function makeLeanTo(game, x, z, yaw) {
   game.scene.add(m); return m;
 }
 
+// a pack, a crate, set down by itself on the ground (its own small structure, named so the others keep their numbers in old saves)
+export function standAlone(game, x, z, yaw, kind, extra, o = {}) {
+  let y = o.y ?? 1e9; const s = 0.18; if (o.y == null) for (const [a, c] of [[0, 0], [s, s], [-s, s], [s, -s], [-s, -s]]) y = Math.min(y, groundAt(x + a, z + c)); if (o.y == null) y = (y + groundAt(x, z)) / 2; // (on a slope, dug in on the high side a little)
+  const b = new Build(game, x, y, z, yaw); b.age = null; b.sid = 'k-' + extra.id;
+  const H = stash(b, kind, 0, 0, 0, 0, o); b.finish(); return b.search(H, extra);
+}
 function buildCamp(game, L) {
   const b = new Build(game, L.x, L.h, L.z, L.yaw);
   leanTo(b, [0.31, 0.25, 0.13]); // (its boughs long since brown)
   for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; b.geom(jitter(new THREE.IcosahedronGeometry(0.17, 0), 0.06, i), [0.5, 0.47, 0.42], M(Math.cos(a) * 0.55, 0.08, 2 + Math.sin(a) * 0.55)); }
-  b.box(0.42, 0.3, 0.26, 0.85, 0.2, -0.2, [0.36, 0.3, 0.22], 0, 0.4); // the old pack
   b.finish();
-  b.interact(0.85, 0.5, -0.1, 'loot', { id: L.id + '-pack', loot: L.loot, label: 'Search the old pack' });
+  standAlone(game, ...b.w(0.85, 0.02), L.yaw + 0.4, 'pack', { id: L.id + '-pack', loot: L.loot, label: 'Search the old pack' });
   b.interact(0, 0.6, -0.4, 'sleep', { label: 'Rest under the lean-to', shelter: 1 });
   game.shelters.push({ x: L.x, z: L.z, r: 2.4, level: 1 });
   const [fx, fz] = b.w(0, 2);
@@ -869,15 +894,15 @@ function frameHouse(game, x, y, z, yaw, rnd, id, opt = {}) {
     chimney: opt.endChimneys ? 'ends' : small ? 'pipe' : 'flue',
     porch: opt.porch ?? rnd() < 0.7, rooms: store ? 'one' : small ? 'one' : opt.h > 4 ? 'hall' : 'two',
     shed: small && (opt.tarpaper || rnd() < 0.6), store, facade: store, paper: small && rnd() < 0.5,
-    decay: AGE?.decay ?? 0.5, small,
+    decay: AGE?.decay ?? 0.5, small, trunk: opt.lootB !== null,
   };
   const H = DW.frameHouse(b, plan);
   b.finish();
   if (opt.collapsed) { b.S.collapsed = true; if (b.S.age) b.S.age = { ...b.S.age, decay: Math.max(b.S.age.decay, 0.85) }; } // (world/structure/age.js: the roof in, a wall down)
-  b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: id + '-a', loot: opt.lootA, label: store ? 'Search behind the counter' : 'Search the cupboard' });
-  if (opt.lootB !== null) b.interact(H.trunk[0], H.trunk[1], H.trunk[2], 'loot', { id: id + '-b', loot: opt.lootB, label: 'Open the trunk' });
+  b.search(H.safe, { id: id + '-a', loot: !H.trunk && opt.lootB ? { ...opt.lootB, ...opt.lootA } : opt.lootA, label: SAFE[H.safe.kind] }); // (no room for a trunk: it is all in the one)
+  b.search(H.trunk, { id: id + '-b', loot: opt.lootB, label: store ? 'Search the crate' : 'Open the trunk' });
   if (!store) {
-    b.interact(H.sleep[0], H.sleep[1], H.sleep[2], 'sleep', { label: 'Sleep here', shelter: 2 });
+    b.bed(H.sleep, { label: 'Sleep here', shelter: 2 });
     game.shelters.push({ x, z, r: Math.min(plan.hw, plan.hd), level: 2 });
   }
   return b;
@@ -900,7 +925,7 @@ function wetFootprint(x, z, hx, hz, yaw, fast = 0.6, slow = 0.5) {
 export function buildChurch(game, x, y, z, yaw, id, o = {}) {
   const b = new Build(game, x, y, z, yaw - Math.PI / 2), H = churchHouse(b, { ...o, decay: AGE?.decay ?? 0.5 }); // (it is laid out along x, the front at +x)
   b.finish();
-  b.interact(...H.loot, 'loot', { id: id + '-a', loot: o.loot, label: 'Search behind the pulpit' });
+  b.search(H.safe, { id: id + '-a', loot: o.loot, label: 'Search the pulpit' });
   b.interact(...H.sleep, 'sleep', { label: 'Sleep on a pew', shelter: 2 }); game.shelters.push({ x, z, r: H.HW, level: 2 });
   b.interact(...H.rope, 'ruinbell', { label: 'Pull the bell rope', S: b.S, r: 1.3 });
   return { b, H };
@@ -966,12 +991,12 @@ function buildShack(game, L) {
   const tilt = variant === 'collapsed' || rnd() < 0.4 ? [(rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.09] : null;
   if (variant === 'logcabin') {
     const b = new Build(game, L.x, L.h, L.z, L.yaw);
-    const H = DW.logHouse(b, { hw: 1.8, hd: 1.7, H: 2.0, chimney: 0, porch: rnd() < 0.3, hewn: rnd() < 0.4, decay: AGE?.decay ?? 0.6 });
+    const H = DW.logHouse(b, { hw: 1.8, hd: 1.7, H: 2.0, chimney: 0, porch: rnd() < 0.3, hewn: rnd() < 0.4, decay: AGE?.decay ?? 0.6, avoid: [{ x0: 0.7, x1: 1.6, z0: -0.76, z1: -0.14, solid: true }] }); // (the stove's place)
     stovepipe(b, 0.9, -0.6, H.top - 0.15, H.R.yR + 0.9);
     furnishS(b, 'stove', 0.9 + 0.25, H.FY, -0.6 + 0.15, Math.PI, { pipeTo: H.top - 0.15 });
     b.finish();
-    b.interact(H.loot[0], H.loot[1], H.loot[2], 'loot', { id: L.id + '-a', loot: L.loot, label: 'Search the cabin' });
-    b.interact(H.sleep[0], H.sleep[1], H.sleep[2], 'sleep', { label: 'Sleep here', shelter: 2 });
+    stock(b, H, L.id + '-a', L.id + '-b', L.loot);
+    b.bed(H.sleep, { label: 'Sleep here', shelter: 2 });
     game.shelters.push({ x: L.x, z: L.z, r: 1.6, level: 2 });
   } else {
     frameHouse(game, L.x, L.h, L.z, L.yaw, rnd, L.id, { w: 1.7 + rnd() * 0.4, d: 1.5 + rnd() * 0.3, h: 2.2, porch: rnd() < 0.4, lootA: L.loot, lootB: rnd() < 0.4 ? { sticks: 3, tinder: 1 } : null, tilt, small: true, tarpaper: variant === 'tarpaper', collapsed: variant === 'collapsed' });
@@ -997,20 +1022,22 @@ function buildQuarry(game, L) {
   const b = new Build(game, L.x, L.h, L.z, 0);
   const at = (lx, lz) => height(L.x + lx, L.z + lz) - L.h;
   const GREY = [0.62, 0.6, 0.55];
+  // (where the derrick stands, on the high side, and the powder shed by it)
+  let hx = 0, hz = 0, hy = -1e9;
+  for (let a = 0; a < 12; a++) { const lx = Math.cos(a / 12 * 6.283) * ((Q ? Q.r : 18) + 7), lz = Math.sin(a / 12 * 6.283) * ((Q ? Q.r : 18) + 7); const y = at(lx, lz); if (y > hy) { hy = y; hx = lx; hz = lz; } }
+  const ba = Math.atan2(-hz, -hx), sx = hx + Math.cos(ba + 1.6) * 9, sz = hz + Math.sin(ba + 1.6) * 9;
   // cut blocks: on the floor, and stacked at the rim waiting for a wagon that never came
   for (let i = 0; i < 26; i++) {
     const a = rnd() * 6.283, r = i < 14 ? rnd() * (Q ? Q.r - 3 : 14) : (Q ? Q.r + 5 : 20) + rnd() * 6;
-    const lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    let lx = Math.cos(a) * r, lz = Math.sin(a) * r;
+    { const dx = lx - sx, dz = lz - sz, d = Math.hypot(dx, dz) || 1; if (d < 3.6) { lx = sx + dx / d * 3.6; lz = sz + dz / d * 3.6; } } // (none against the shed, across its door)
     if (i < 14 && Q && Q.level !== null) continue; // flooded floor: no blocks to see
     const w = 0.8 + rnd() * 1.2, h = 0.6 + rnd() * 0.6, dd = 0.7 + rnd() * 0.9;
     b.box(w, h, dd, lx, at(lx, lz) + h / 2 - 0.05, lz, GREY.map((v) => v * (0.85 + rnd() * 0.25)), 0, rnd() * 3, 0, 0.06);
     if (w > 1.2) b.collideCircle(lx, lz, Math.min(w, dd) * 0.55);
   }
   // a guy derrick on the high side: mast, boom, cables down to deadmen
-  let hx = 0, hz = 0, hy = -1e9;
-  for (let a = 0; a < 12; a++) { const lx = Math.cos(a / 12 * 6.283) * ((Q ? Q.r : 18) + 7), lz = Math.sin(a / 12 * 6.283) * ((Q ? Q.r : 18) + 7); const y = at(lx, lz); if (y > hy) { hy = y; hx = lx; hz = lz; } }
   b.cyl(0.2, 0.26, 13, hx, hy + 6.5, hz, WOOD_D, 0, 0, 0, 7);
-  const ba = Math.atan2(-hz, -hx);
   b.cyl(0.14, 0.18, 11, hx + Math.cos(ba) * 4.6, hy + 4.5, hz + Math.sin(ba) * 4.6, WOOD_D, 0, -ba, -1.05, 6);
   for (let k = 0; k < 4; k++) {
     const a = ba + Math.PI * 0.6 + k * 0.45, gx = hx + Math.cos(a) * 14, gz = hz + Math.sin(a) * 14;
@@ -1021,11 +1048,12 @@ function buildQuarry(game, L) {
   }
   b.collideCircle(hx, hz, 0.35);
   // the powder shed: low stone walls, iron door
-  const sx = hx + Math.cos(ba + 1.6) * 9, sz = hz + Math.sin(ba + 1.6) * 9, sy = at(sx, sz);
+  const sy = at(sx, sz);
   const sh = new Build(game, L.x + sx, L.h + sy, L.z + sz, ba);
   DW.powderHouse(sh);
+  const keg = stash(sh, 'crate', 0, 0, -0.84, 0, { w: 0.78, h: 0.46, d: 0.46, col: [0.5, 0.34, 0.24] });
   sh.finish();
-  sh.interact(0, 0.6, -0.8, 'loot', { id: L.id + '-shed', loot: L.loot, label: 'Search the powder shed' });
+  sh.search(keg, { id: L.id + '-shed', loot: L.loot, label: 'Open the powder box' });
   sh.interact(0, 0.5, 0, 'sleep', { label: 'Sleep behind the stone walls', shelter: 2 });
   game.shelters.push({ x: L.x + sx, z: L.z + sz, r: 1.4, level: 2 });
   b.finish();
@@ -1923,7 +1951,7 @@ function buildMines(game) {
     for (let k = 0; k < 6; k++) b.box(0.1, 0.18, 0.045, W2 + 0.57 + k * 0.13, 1.27, 0.84, [0.32, 0.1, 0.08], 0, -0.3, 0.08, 0.05);
     b.finish();
     b.collideCircle(W2 + 0.9, 0.8, 0.1);
-    b.interact(W2 + 0.4, 0.6, 0.7, 'loot', { id: M.id, loot: rnd() < 0.5 ? { kerosene: 1 } : { matches: 3, cloth: 1 }, label: 'Search the mine mouth' });
+    standAlone(game, ...b.w(W2 + 0.62, 1.35), yaw + 0.35, 'crate', { id: M.id, loot: rnd() < 0.5 ? { kerosene: 1 } : { matches: 3, cloth: 1 }, label: 'Search the crate by the mine mouth' });
     if (mulberry32(Math.floor(M.x * 19 + M.z * 31) >>> 0)() < 0.4) RU.buildTipple(game, M);
     buildWorkings(game, M, rnd() < 0.5 ? { kerosene: 2, canned: 1 } : { lantern: 1, kerosene: 1, canned: 1 });
   }

@@ -63,9 +63,9 @@ const holes = await page.evaluate(() => {
   for (const S of L) {
     const siding = S.members.some((m) => m.kind === 'batten') ? 'batten' : 'clapboard'; if ((seen[siding] = (seen[siding] || 0) + 1) > 2) continue;
     // the back wall, at a place with no window: every board there from half a metre up to a metre and a half, inside and out
-    const Z = Math.min(...S.members.filter((m) => m.kind === 'siding' && m.obb.c.y < 2.5).map((m) => m.obb.c.z)) + 0.07, y0 = T.floorOf(S, 0, 0), wall = S.members.filter((m) => Math.abs(m.obb.c.z - Z) < 0.15);
+    const Z = Math.min(...S.members.filter((m) => m.kind === 'siding' && m.obb.c.y < 2.5).map((m) => m.obb.c.z)) + 0.07, y0 = T.floorOf(S, 0, 0), wall = S.members.filter((m) => Math.abs(m.obb.c.z - Z) < 0.15), by = S.members.filter((m) => m.stash && m.state === 0 && m.obb.c.z - Z < 1.2).map((m) => m.obb); // (by: what stands against it: not there, you would only climb in onto a trunk)
     const glass = wall.filter((m) => m.kind === 'casing' || m.kind === 'threshold').map((m) => m.obb.c.x), W = Math.max(...wall.map((m) => m.obb.c.x)); let X = null;
-    for (const x of [0, 0.6, -0.6, 1.2, -1.2, 1.6, -1.6, 2, -2]) if (Math.abs(x) < W - 0.8 && glass.every((g) => Math.abs(g - x) > 0.9) && X === null) { const w = S.toWorld(new THREE.Vector3(x, 0, Z - 1)); if (WG.groundAt(w.x, w.z) - S.toWorld(new THREE.Vector3(0, y0, 0)).y > -1.2) X = x; }
+    for (const x of [0, 0.6, -0.6, 1.2, -1.2, 1.6, -1.6, 2, -2]) if (Math.abs(x) < W - 0.8 && glass.every((g) => Math.abs(g - x) > 0.9) && by.every((o) => Math.abs(o.c.x - x) > Math.max(o.h[0], o.h[2]) + 0.45) && X === null) { const w = S.toWorld(new THREE.Vector3(x, 0, Z - 1)); if (WG.groundAt(w.x, w.z) - S.toWorld(new THREE.Vector3(0, y0, 0)).y > -1.2) X = x; }
     if (X === null) continue;
     const g = S.toWorld(new THREE.Vector3(X, 0, Z - 1.1)), gl = WG.groundAt(g.x, g.z) - S.toWorld(new THREE.Vector3()).y; // (the ground outside)
     const go = (space) => { T.put(S, X, gl, Z - 1.1); const a = T.go(S, [[X, Z + 0.75]], { space, secs: 3, tol: 0.35 }); return a; };
