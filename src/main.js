@@ -75,6 +75,7 @@ import { Tools } from './game/tools.js';
 import { Firefight } from './game/firefight.js';
 import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
+import { sheetLift } from './world/waterlay.js';
 window.THREE = THREE; window.G = G; window.OBB = OBB; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
 window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
 window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
@@ -519,6 +520,16 @@ class Game {
   }
   // ===================================================================== world queries
   groundY(x, z) { return groundAt(x, z); }
+  // the top of the ice at a point, where it would hold you (null: open water, thin ice, a hole in it, or dry ground), as
+  // high as it is drawn, which on a small creek is a little over the water's level: waterlay.js
+  iceTop(x, z) {
+    if (!(W.ice >= 1.5)) return null;
+    const h = this.iceHole; if (h && this.time < h.until && Math.hypot(x - h.x, z - h.z) < h.r) return null;
+    const w = waterAt(x, z); if (!w || !(w.ice >= 1.5)) return null;
+    const lv = w.level + (w.w && !w.lake ? sheetLift(w.w) : 0); return lv > groundAt(x, z) ? lv : null;
+  }
+  // what an animal's foot comes down on: the ground, or the ice over it
+  footY(x, z) { return this.iceTop(x, z) ?? groundAt(x, z); }
   // inside a cave passage (and at its height), the floor is the cave floor, not the hill above
   caveAt(x, z, y = 1e9) {
     for (const U of this.unders) { const q = U.query(x, z, y); if (q) return q; }
@@ -542,10 +553,7 @@ class Game {
     if (cv) return { ground: cv.floor, onFloor: true, cave: cv };
     let gnd = groundAt(x, z), onFloor = false; // the ground as drawn
     // ice thick enough to hold you is ground; where it has broken, it isn't
-    if (W.ice > 1.5) {
-      const w = waterAt(x, z);
-      if (w && w.ice >= 1.5 && w.level > gnd && y >= w.level - 0.4 && !(this.iceHole && Math.hypot(x - this.iceHole.x, z - this.iceHole.z) < 2.2 && this.time < this.iceHole.until)) return { ground: w.level, onFloor: false, ice: w.ice };
-    }
+    { const lv = this.iceTop(x, z); if (lv !== null && y >= lv - 0.4) return { ground: lv, onFloor: false, ice: waterAt(x, z).ice }; }
     for (const f of this.floors) {
       if (Math.abs(x - f.x) > f.br + 0.1 || Math.abs(z - f.z) > f.br + 0.1) continue;
       const dx = x - f.x, dz = z - f.z, lx = dx * f.ca + dz * f.sa, lz = -dx * f.sa + dz * f.ca, fy = f.slope ? f.y + f.slope * lz : f.y; // (slope: an apron, how much it climbs to a metre)
@@ -881,8 +889,8 @@ class Game {
     if (!best && !P.swimming) {
       const ax = P.pos.x - Math.sin(P.yaw) * 1.8, az = P.pos.z - Math.cos(P.yaw) * 1.8;
       const cw = this.inUnder?.cave.water(ax, az), w = this.inUnder ? cw : waterAt(ax, az);
-      if (cw && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = cw.mine ? { kind: 'mine', risk: 0.5, stain: 1, text: 'Mine water, orange and sour as pennies.' } : cw.flood ? { kind: 'flood', risk: 0.2, text: 'Brown floodwater, down through the sinkholes from everything above.' } : { kind: 'spring', risk: 0, text: 'Water straight out of the rock: so cold it aches, and clean.' }; }
-      else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); }
+      if (cw && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterIce = 0; this.waterSrc = cw.mine ? { kind: 'mine', risk: 0.5, stain: 1, text: 'Mine water, orange and sour as pennies.' } : cw.flood ? { kind: 'flood', risk: 0.2, text: 'Brown floodwater, down through the sinkholes from everything above.' } : { kind: 'spring', risk: 0, text: 'Water straight out of the rock: so cold it aches, and clean.' }; }
+      else if (w && w.level > height(ax, az) && P.pitch < 0.1) { this.waterFocus = 'water'; this.waterSrc = waterSource(ax, az, w); this.waterIce = this.iceTop(ax, az) === null ? 0 : w.ice; }
       else if (P.crouch && !this.inUnder && this.env.snowAt(P.pos.x, P.pos.z) > 0.25 && P.pitch < -0.4) this.waterFocus = 'snow'; // only when you crouch for it
     }
     { const h = this.hotbar.angle.hint(); if (h) { this.ui.prompt(h, 'CLICK'); return; } }
@@ -893,7 +901,7 @@ class Game {
     if (!best && !this.waterFocus && P.onGround && P.gapHere()?.climb) { this.ui.prompt('Climb through', 'SPACE'); return; }
     if (climb) { this.ui.prompt(`Climb the ${CLIMB_NAME[climb.t] || 'pine'} and look out`, 'Q'); return; }
     if (this.look) { this.ui.prompt(this.look.tree ? 'Climb down' : 'Done looking', 'Q'); return; }
-    this.ui.prompt(this.riding ? this.riding.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (W.ice > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', lake: 'lake', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
+    this.ui.prompt(this.riding ? this.riding.prompt() : best ? this.labelFor(best) : this.waterFocus === 'water' ? (this.waterIce > 4 ? 'Break the ice and drink' : 'Drink from the ' + ({ creek: 'creek', quarry: 'quarry', pond: 'pond', beaver: 'beaver pond', lake: 'lake', millpond: 'millpond', spring: 'spring run', river: 'river', brook: 'brook', flood: 'flood water', mine: 'mine water' }[this.waterSrc?.kind] || 'water')) : this.waterFocus === 'snow' ? 'Eat a handful of snow' : '');
   }
 
   labelFor(o) {
@@ -1814,6 +1822,7 @@ class Game {
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
+    { const h = this.iceHole, left = h ? h.until - this.time : 0; G.uIceHole.value.set(h?.x || 0, h?.z || 0, h?.r || 0, Math.min(1, Math.max(0, left / 2))); } // (the hole in the ice, as wide as iceTop has it)
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     this.wakes?.update(dt);
     const px = P.pos.x, pz = P.pos.z;

@@ -232,7 +232,7 @@ export class Hotbar {
         const need = Math.ceil(w.ice / 6);
         if (g.iceChops < need) { g.toast(`Chips of ice fly. (${w.ice.toFixed(0)} cm thick)`); return; }
         g.iceChops = 0;
-        g.iceHole = { x, z, until: g.time + 600 };
+        g.iceHole = { x, z, r: 0.7, until: g.time + 600 };
         g.toast('You chop through to black water. Cold, clean enough to drink — and a hole to stay clear of.');
         return;
       }

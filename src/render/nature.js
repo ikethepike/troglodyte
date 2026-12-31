@@ -132,7 +132,7 @@ export class Nature {
     this.batU = { uTime: G.uTime, uOn: { value: 0 }, uMouth: { value: new THREE.Vector3() }, uOut: { value: new THREE.Vector2(1, 0) } };
     this.bats = points(260, BAT_V, BAT_F, this.batU);
     this.breathU = { uLight: { value: 1 }, uTime: G.uTime, uOn: { value: 0 }, uMouth: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() }, uWind: G.uWind };
-    this.breath = points(14, BREATH_V, BREATH_F, this.breathU, { transparent: true, depthWrite: false });
+    this.breath = points(14, BREATH_V, BREATH_F, this.breathU, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); // (the picture's alpha is the water's: a puff over it would leave a round patch of mirror)
     scene.add(this.flies, this.leaves, this.bats, this.breath);
   }
   update(dt, env, indoor, caves = [], P = null) {

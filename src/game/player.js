@@ -218,7 +218,7 @@ export class Player {
     if (surf.ice && surf.ice < 4 && this.onGround) {
       const moving = Math.hypot(this.vel.x, this.vel.z) > 0.5;
       if (moving && Math.random() < dt * (1 - surf.ice / 4) * (input.key('ShiftLeft') ? 1.6 : 0.6)) {
-        g.iceHole = { x: this.pos.x, z: this.pos.z, until: g.time + 25 };
+        g.iceHole = { x: this.pos.x, z: this.pos.z, r: 2.2, until: g.time + 25 };
         g.toast('The ice cracks like a shot — and gives way under you!');
         g.learn?.('ice');
         g.audio?.crash?.();
@@ -463,6 +463,11 @@ export class Player {
       }
     }
 
+    // in the water and against the edge of the ice: you haul out onto it, never on under it
+    if (!within && !over && !g.riding && !surf.cave) {
+      const top = g.iceTop(nx, nz), up = top === null ? 0 : top - this.pos.y;
+      if (up > 0.4 && up < 1.9) { this.pos.y = ny = top; this.vel.y = 0; this.swimming = false; this.wading = 0; this.fallStartY = null; this.stepY = -up; st.stamina = Math.max(0, st.stamina - 12); }
+    }
     let s2 = g.surfaceInfo(nx, nz, this.pos.y);
     let gy = s2.ground;
     const wasGround = this.onGround;

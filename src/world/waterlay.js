@@ -5,6 +5,8 @@ import { smoothstep, clamp } from '../util/noise.js';
 // Ribbons extend over the floodplain: at normal flow the terrain hides the outer parts,
 // when the water rises (uFlood) it spills onto the low ground on its own.
 const TILE = 256;
+// how far over its own level a creek's sheet is drawn, by its channel's half-width (below; and main.js iceTop: ice is stood on where it is drawn)
+export const sheetLift = (w) => 0.12 * (1 - smoothstep(1.5, 3, w));
 
 // Worked out in parts, on the chunk workers while the main thread puts up the buildings (chunks.js water): each part is a
 // run of cross-sections, from..to of all there are, one stream after another; the last has the lakes too. Put together in
@@ -115,7 +117,7 @@ export function layWater(from, to, lakes) {
       const lay = (c, n) => { if (t.at === ri * 100000 + n) return t.from; t.from = t.n; t.at = ri * 100000 + n; for (const v of c.verts) {
         // (a small creek's water is drawn a little proud: the drawn ground is a lattice 1.67 m apart, and
         // across a channel narrower than that it can sit a few centimetres over the water, breaking it up)
-        const lift = 0.12 * (1 - smoothstep(1.5, 3, v.cw));
+        const lift = sheetLift(v.cw);
         t.pos.push(v.x, c.lvl + lift, v.z);
         // "across" in units of the main channel width so foam hugs the real banks
         t.flow.push(c.along * 0.3, v.f, c.ff);

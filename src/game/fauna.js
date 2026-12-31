@@ -83,11 +83,11 @@ function steer(g, a, want, speed, opt = {}) {
     const h = want + off, x = p.x + Math.sin(h) * L, z = p.z + Math.cos(h) * L;
     let sc = Math.cos(off) * 2.2;
     if (Math.abs(x) > HALF - 25 || Math.abs(z) > HALF - 25) sc -= 20;
-    const h1 = g.groundY(x, z), grade = (h1 - p.y) / L;
+    const h1 = g.footY(x, z), grade = (h1 - p.y) / L;
     if (grade > (opt.climb ?? 0.85) || grade < -(opt.drop ?? 1.1)) sc -= 12;  // a ledge, a cliff
     else sc -= Math.abs(grade) * 0.8;
     const w = g.waterAt(x, z);
-    if (w && w.level - h1 > (opt.wade ?? 0.7) && !(w.ice > 5)) sc -= 8;
+    if (w && w.level - g.groundY(x, z) > (opt.wade ?? 0.7) && !(w.ice > 5)) sc -= 8;
     let hit = 0;
     g.colliders.query(x, z, 1.2, (c) => { if (c.kind === 0 && !c.box && (c.y1 === undefined || c.y1 - p.y > 0.6)) { const d = Math.hypot(c.x - x, c.z - z); if (d < c.r + 0.6) hit++; } else if (c.box) { hit += 0.3; } });
     sc -= hit * 2.5;
@@ -249,10 +249,10 @@ export class Fauna {
       if (k >= n) break;
       const off = mode === 'travel' ? k * 3.5 : 0;
       D.pos.set(x + (mode === 'travel' ? -Math.sin(goalA) * off : (Math.random() - 0.5) * 12), 0, z + (mode === 'travel' ? -Math.cos(goalA) * off : (Math.random() - 0.5) * 12));
-      D.pos.y = g.groundY(D.pos.x, D.pos.z);
+      D.pos.y = g.footY(D.pos.x, D.pos.z);
       D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
       D.leader = k === 0 ? null : slots[k - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
-      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.groundY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
+      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.footY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
     this.herd = G; G.live = true; this.herdN = 0; g.moment?.("deer");
@@ -283,7 +283,7 @@ export class Fauna {
   // the way up out of rising water: the highest ground a few strides off
   uphill(p) {
     let best = 0, bh = -1e9;
-    for (let i = 0; i < 8; i++) { const a = i * 0.785, h = this.game.groundY(p.x + Math.sin(a) * 9, p.z + Math.cos(a) * 9); if (h > bh) { bh = h; best = a; } }
+    for (let i = 0; i < 8; i++) { const a = i * 0.785, h = this.game.footY(p.x + Math.sin(a) * 9, p.z + Math.cos(a) * 9); if (h > bh) { bh = h; best = a; } }
     return best;
   }
 
@@ -404,7 +404,7 @@ export class Fauna {
       const nx = D.pos.x + Math.sin(D.yaw) * D.speed * dt, nz = D.pos.z + Math.cos(D.yaw) * D.speed * dt;
       const r = resolveCircle(g.colliders, nx, nz, 0.5, D.pos.y);
       D.pos.x = r.x; D.pos.z = r.z;
-      D.pos.y = g.groundY(D.pos.x, D.pos.z);
+      D.pos.y = g.footY(D.pos.x, D.pos.z);
       this.prints(D, 1, D.state === 'flee' ? 1.6 : 0.55, dt);
       if (dist > 240) { D.state = 'off'; D.m.visible = false; continue; }
       this.animDeer(D, dt);
@@ -425,8 +425,8 @@ export class Fauna {
   // Across a slope it leans too (A.roll, + right side up), the legs kept plumb under it.
   place(A, L, dt, Wd = L * 0.3) {
     const g = this.game, s = Math.sin(A.yaw), c = Math.cos(A.yaw);
-    const gF = g.groundY(A.pos.x + s * L * 0.5, A.pos.z + c * L * 0.5), gH = g.groundY(A.pos.x - s * L * 0.5, A.pos.z - c * L * 0.5);
-    const gR = g.groundY(A.pos.x + c * Wd * 0.5, A.pos.z - s * Wd * 0.5), gL = g.groundY(A.pos.x - c * Wd * 0.5, A.pos.z + s * Wd * 0.5);
+    const gF = g.footY(A.pos.x + s * L * 0.5, A.pos.z + c * L * 0.5), gH = g.footY(A.pos.x - s * L * 0.5, A.pos.z - c * L * 0.5);
+    const gR = g.footY(A.pos.x + c * Wd * 0.5, A.pos.z - s * Wd * 0.5), gL = g.footY(A.pos.x - c * Wd * 0.5, A.pos.z + s * Wd * 0.5);
     const pitch = clamp(Math.atan2(gF - gH, L), -0.55, 0.55), roll = clamp(Math.atan2(gR - gL, Wd), -0.4, 0.4);
     A.pitch = lerp(A.pitch ?? pitch, pitch, Math.min(1, dt * 6));
     A.roll = lerp(A.roll ?? roll, roll, Math.min(1, dt * 6));
@@ -447,7 +447,7 @@ export class Fauna {
       if (!legs.includes(i)) continue;
       if (moving && A.gOff) { const p = A.gPh + A.gOff[i]; if (p - Math.floor(p) >= A.gDuty) { A.fold[i] *= 1 - Math.min(1, dt * 8); continue; } }
       const J = u.legs[i]; J[J.length - 1].getWorldPosition(_v);
-      e[i] = _v.y - this.game.groundY(_v.x, _v.z) - sole * sk;
+      e[i] = _v.y - this.game.footY(_v.x, _v.z) - sole * sk;
       if (e[i] > top) top = e[i];
       n++;
     }
@@ -470,7 +470,7 @@ export class Fauna {
   // it, found a frame at a time, on any slope. k: how much one unit of it brings the mouth down is up to the pose
   mouth(A, u, h, dt, lo, hi) {
     u.head.updateWorldMatrix(true, false); _v.set(...u.muzzle).applyMatrix4(u.head.matrixWorld); const sk = u.mesh.scale.x;
-    A.low = clamp((A.low || 0) + clamp((_v.y - this.game.groundY(_v.x, _v.z) - h) / sk, -0.2, 0.2) * Math.min(1, dt * 9), lo, hi);
+    A.low = clamp((A.low || 0) + clamp((_v.y - this.game.footY(_v.x, _v.z) - h) / sk, -0.2, 0.2) * Math.min(1, dt * 9), lo, hi);
   }
   // a breath of life: ears flick, tails swish, heads turn now and then (t: the animal's clock)
   twitch(A, dt, rate = 1) {
@@ -696,7 +696,7 @@ export class Fauna {
     B.speed = lerp(B.speed, spd, dt * (B.fp === 'rush' ? 10 : 3));
     let nx = B.pos.x + Math.sin(B.yaw) * B.speed * dt, nz = B.pos.z + Math.cos(B.yaw) * B.speed * dt;
     const r = resolveCircle(g.colliders, nx, nz, 0.7, B.pos.y);
-    B.pos.x = r.x; B.pos.z = r.z; B.pos.y = g.groundY(B.pos.x, B.pos.z);
+    B.pos.x = r.x; B.pos.z = r.z; B.pos.y = g.footY(B.pos.x, B.pos.z);
     this.prints(B, 2, 0.75, dt);
     if (dist > 260) { B.state = 'off'; B.m.visible = false; return; }
     this.animBear(B, dt);
@@ -720,7 +720,7 @@ export class Fauna {
       if (B.ft < dt * 1.5) { B.via = -1; B.stk = 0; B.sx = B.pos.x; B.sz = B.pos.z; }
       if ((B.stk += dt) > 9) {
         if (Math.hypot(B.sx - B.pos.x, B.sz - B.pos.z) < 3 && d > 1.3) {
-          let b = 1e9, bi = -1; for (let i = Math.max(0, q.bi - 40); i < Math.min(r.length, q.bi + 40); i++) { const e = Math.hypot(r[i].x - B.pos.x, r[i].z - B.pos.z), up = Math.abs(g.groundY(r[i].x, r[i].z) - B.pos.y) / Math.max(e, 1), s = e + Math.max(0, up - 0.4) * 80 + Math.random() * 12; if (s < b && Math.hypot(r[i].x - q.bx, r[i].z - q.bz) < 60) { b = s; bi = i; } } B.via = bi;
+          let b = 1e9, bi = -1; for (let i = Math.max(0, q.bi - 40); i < Math.min(r.length, q.bi + 40); i++) { const e = Math.hypot(r[i].x - B.pos.x, r[i].z - B.pos.z), up = Math.abs(g.footY(r[i].x, r[i].z) - B.pos.y) / Math.max(e, 1), s = e + Math.max(0, up - 0.4) * 80 + Math.random() * 12; if (s < b && Math.hypot(r[i].x - q.bx, r[i].z - q.bz) < 60) { b = s; bi = i; } } B.via = bi;
         }
         B.stk = 0; B.sx = B.pos.x; B.sz = B.pos.z;
       }
@@ -744,7 +744,7 @@ export class Fauna {
       }
     } else if (B.fp === 'carry') {
       // out to dry ground by it (looked for all round, the flattest near side first), and down with it there
-      if (!B.bank) { let b = 1e9; for (let a = 0; a < TAU; a += 0.5) for (let r = 2.5; r < 9; r += 1.5) { const x = B.pos.x + Math.sin(a) * r, z = B.pos.z + Math.cos(a) * r; if (g.waterAt(x, z)) continue; const s = r + Math.abs(g.groundY(x, z) - B.pos.y) * 4 + (Math.hypot(x - P.x, z - P.z) < 15 ? 20 : 0); if (s < b) { b = s; B.bank = { x, z }; } } if (!B.bank) B.bank = { x: B.pos.x, z: B.pos.z }; }
+      if (!B.bank) { let b = 1e9; for (let a = 0; a < TAU; a += 0.5) for (let r = 2.5; r < 9; r += 1.5) { const x = B.pos.x + Math.sin(a) * r, z = B.pos.z + Math.cos(a) * r; if (g.waterAt(x, z)) continue; const s = r + Math.abs(g.footY(x, z) - B.pos.y) * 4 + (Math.hypot(x - P.x, z - P.z) < 15 ? 20 : 0); if (s < b) { b = s; B.bank = { x, z }; } } if (!B.bank) B.bank = { x: B.pos.x, z: B.pos.z }; }
       const d = Math.hypot(B.bank.x - B.pos.x, B.bank.z - B.pos.z); want = Math.atan2(B.bank.x - B.pos.x, B.bank.z - B.pos.z); spd = 1.5; if (d < 0.8 || B.ft > 9) { B.fp = 'eat'; B.ft = 0; B.bank = null; }
     } else if (B.fp === 'eat') {
       B.eat = true; if (B.ft > 7) { B.fish.visible = false; B.fp = 'go'; B.ft = 0; if (B.had >= 5 + (B.seed % 3) || q.n < 3) { this.dropFish(B); B.fishCool = 240; return null; } }
@@ -774,7 +774,7 @@ export class Fauna {
     }
     if (!best) return;
     const [x, z] = best;
-    B.pos.set(x, g.groundY(x, z), z);
+    B.pos.set(x, g.footY(x, z), z);
     B.yaw = Math.random() * 6.28; B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null;
     B.grp = G; G.live = true; B.goal = false; B.told = false; B.bagT = 0; B.look = 0; this.dropFish(B); B.fishCool = 0; this.game.moment?.("bear");
     this.cubsOut(G);
@@ -786,7 +786,7 @@ export class Fauna {
     this.cubs.forEach((C, i) => {
       if (i >= n) { C.state = 'off'; C.m.visible = false; return; }
       const a = B.yaw + Math.PI + (i - 0.5) * 0.9, x = B.pos.x + Math.sin(a) * 2.5, z = B.pos.z + Math.cos(a) * 2.5;
-      C.pos.set(x, g.groundY(x, z), z); C.yaw = B.yaw; C.state = 'follow'; C.t = 0; C.up = 0; C.tree = null; C.m.visible = true; C.m.rotation.x = 0;
+      C.pos.set(x, g.footY(x, z), z); C.yaw = B.yaw; C.state = 'follow'; C.t = 0; C.up = 0; C.tree = null; C.m.visible = true; C.m.rotation.x = 0;
     });
   }
   // the cubs: at her heels, and when she is alarmed or you come near them, up the nearest tree like squirrels,
@@ -820,11 +820,11 @@ export class Fauna {
       if (C.state !== 'up') {
         C.pos.x += Math.sin(C.yaw) * C.speed * dt; C.pos.z += Math.cos(C.yaw) * C.speed * dt;
         const r = resolveCircle(g.colliders, C.pos.x, C.pos.z, 0.3, C.pos.y); C.pos.x = r.x; C.pos.z = r.z;
-        C.pos.y = g.groundY(C.pos.x, C.pos.z);
+        C.pos.y = g.footY(C.pos.x, C.pos.z);
         this.animBear(C, dt);
       } else {
         const T = C.tree, away = Math.atan2(T.x - P.x, T.z - P.z);
-        C.pos.set(T.x + Math.sin(away) * T.r, g.groundY(T.x, T.z) + C.up, T.z + Math.cos(away) * T.r);
+        C.pos.set(T.x + Math.sin(away) * T.r, g.footY(T.x, T.z) + C.up, T.z + Math.cos(away) * T.r);
         C.speed = 0; this.animBear(C, dt); C.m.position.copy(C.pos); C.m.rotation.x = -1.35; C.m.rotation.y = away + Math.PI; // (head up the trunk)
       }
     }
@@ -835,7 +835,7 @@ export class Fauna {
     if (B.state === 'den') return;
     if (B.grp && B.grp !== G) B.grp.live = false;
     const a = Math.random() * 6.28, x = P.pos.x + Math.sin(a) * 7, z = P.pos.z + Math.cos(a) * 7;
-    B.pos.set(x, g.groundY(x, z), z); B.yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
+    B.pos.set(x, g.footY(x, z), z); B.yaw = Math.atan2(P.pos.x - x, P.pos.z - z);
     B.state = 'forage'; B.t = 0; B.m.visible = true; B.den = null; B.grp = G; G.live = true; B.goal = false; B.eat = false; B.look = 3; this.cubsOut(G); this.game.moment?.("bear");
     g.audio?.bearHuff(B.pos, P.pos);
   }
@@ -872,7 +872,7 @@ export class Fauna {
           const x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
           if (g.waterAt(x, z)) continue;
           if (c.kind === 'squirrel' && forestDensity(x, z) < 0.5) continue;
-          c.pos.set(x, g.groundY(x, z), z); c.state = 'idle'; c.t = 0; c.climb = 0; c.m.visible = true;
+          c.pos.set(x, g.footY(x, z), z); c.state = 'idle'; c.t = 0; c.climb = 0; c.m.visible = true;
           if (fc) { const r = Math.atan2(x - fc.x, z - fc.z) + (Math.random() - 0.5) * 0.6, sp = c.kind === 'rabbit' ? 7 : 5.5; c.state = 'run'; c.vx = Math.sin(r) * sp; c.vz = Math.cos(r) * sp; }
         }
         continue;
@@ -916,7 +916,7 @@ export class Fauna {
       }
       if (c.state === 'climb') { c.climb = Math.min(7, c.climb + dt * 3.5 * (c.climb < 6 ? 1 : 0.2)); if (c.t > 8) { c.state = 'off'; c.m.visible = false; continue; } }
       c.speed = c.state === 'climb' ? (c.climb < 7 ? 3.5 : 0) : Math.hypot(c.vx, c.vz) * (c.state === 'idle' ? 0 : 1);
-      c.pos.y = g.groundY(c.pos.x, c.pos.z);
+      c.pos.y = g.footY(c.pos.x, c.pos.z);
       this.animCritter(c, dt);
       if (d > (c.chased ? 120 : 70)) { c.state = 'off'; c.m.visible = false; }
     }
@@ -987,7 +987,7 @@ export class Fauna {
       } else {
         if (far > 260 || F.c.y === 0) {
           F.c.set(P.x + (Math.random() - 0.5) * 300, 0, P.z + (Math.random() - 0.5) * 300);
-          F.c.y = g.groundY(F.c.x, F.c.z) + F.h;
+          F.c.y = g.footY(F.c.x, F.c.z) + F.h;
           F.landed = F.ground;
         }
         F.c.x += Math.cos(F.a * 0.3) * dt * 3; F.c.z += Math.sin(F.a * 0.3) * dt * 3;
@@ -1008,14 +1008,14 @@ export class Fauna {
         tx = F.c.x + Math.cos(a) * (2 + (i % 5)); tz = F.c.z + Math.sin(a) * (2 + (i % 4));
         // walking about and pecking
         const pk = Math.max(0, Math.sin(g.time * 3 + i * 1.7)) ** 3;
-        ty = g.groundY(tx, tz) + 0.07 - pk * 0.03;
+        ty = g.footY(tx, tz) + 0.07 - pk * 0.03;
         b.p.set(tx, ty, tz); b.v.set(Math.cos(a + g.time * 0.2), 0, Math.sin(a + g.time * 0.2)).multiplyScalar(0.01);
         b.pk = pk;
       } else {
         const a = F.a + i * 0.63;
         const rr = F.r * (F.tight || 1) * (kind === 1 ? 0.45 + (j % 5) * 0.08 : 0.6 + (i % 5) * 0.1);
         tx = F.c.x + Math.cos(a) * rr; tz = F.c.z + Math.sin(a) * rr;
-        ty = (F.ground ? g.groundY(F.c.x, F.c.z) + 8 + F.t * 2 : F.c.y) + Math.sin(F.t * (kind === 1 ? 0.2 : 1) + i) * (kind === 1 ? 6 : 3);
+        ty = (F.ground ? g.footY(F.c.x, F.c.z) + 8 + F.t * 2 : F.c.y) + Math.sin(F.t * (kind === 1 ? 0.2 : 1) + i) * (kind === 1 ? 6 : 3);
         const ax = (tx - b.p.x) * 0.8 - b.v.x * 0.6, ay = (ty - b.p.y) * 0.8 - b.v.y * 0.6, az = (tz - b.p.z) * 0.8 - b.v.z * 0.6;
         if (b.p.y < -500) b.p.set(tx, ty, tz);
         b.v.x += ax * dt; b.v.y += ay * dt; b.v.z += az * dt;
@@ -1063,9 +1063,9 @@ export class Fauna {
         if (Math.hypot(x - P.pos.x, z - P.pos.z) < 45 || dens < 0.25 || dens > 0.85 || g.waterAt(x, z) || Math.abs(x) > HALF - 40 || Math.abs(z) > HALF - 40) continue;
         // (hens and toms as the flock has them, poults as many as the hens have raised: ecology.js)
         let n = Math.min(7, G.n), np = G.young || 0, na = Math.max(1, G.n - np);
-        this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; if (T.kind === 'poult' && this.game.season === 'summer') { if (np <= 0) return; np--; } else { if (na <= 0) return; na--; } n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.groundY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0;
+        this.turkeys.forEach((T) => { if (n <= 0 || T.state === 'dead') return; if (T.kind === 'poult' && this.game.season === 'summer') { if (np <= 0) return; np--; } else { if (na <= 0) return; na--; } n--; T.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); T.pos.y = g.footY(T.pos.x, T.pos.z); T.state = 'feed'; T.t = Math.random() * 5; T.yaw = Math.random() * 6.28; T.alt = 0; T.m.visible = true; T.speed = 0;
           // (after dark a flock is up in the trees, a bird or two to a limb, and has been since sundown)
-          if (dusk) { const q = g.hunters?.tree?.(T.pos.x, T.pos.z, 0, 24), b = q && g.hunters.perchAt(q); if (b) { T.pos.set(b.x, g.groundY(b.x, b.z), b.z); T.alt = b.y - T.pos.y; T.yaw = T.nyaw = b.yaw; T.state = 'perch'; T.night = true; } }
+          if (dusk) { const q = g.hunters?.tree?.(T.pos.x, T.pos.z, 0, 24), b = q && g.hunters.perchAt(q); if (b) { T.pos.set(b.x, g.footY(b.x, b.z), b.z); T.alt = b.y - T.pos.y; T.yaw = T.nyaw = b.yaw; T.state = 'perch'; T.night = true; } }
         });
         this.flockG = G; G.live = true; this.game.moment?.("turkeys");
         break;
@@ -1097,7 +1097,7 @@ export class Fauna {
         if (T.to) {
           // up hard, across, and in to a limb (or, coming down, to the ground)
           const k = clamp(T.t / T.dur, 0, 1), e = k * k * (3 - 2 * k), lift = Math.sin(k * Math.PI) * (T.down ? 0.6 : 2.2), x = lerp(T.fx, T.to.x, k), z = lerp(T.fz, T.to.z, k);
-          T.pos.set(x, g.groundY(x, z), z); T.alt = Math.max(0, lerp(T.fy, T.to.y, e) + lift - T.pos.y); want = Math.atan2(T.to.x - T.fx, T.to.z - T.fz); T.yaw = lerpAngle(T.yaw, want, dt * 6); T.speed = 11;
+          T.pos.set(x, g.footY(x, z), z); T.alt = Math.max(0, lerp(T.fy, T.to.y, e) + lift - T.pos.y); want = Math.atan2(T.to.x - T.fx, T.to.z - T.fz); T.yaw = lerpAngle(T.yaw, want, dt * 6); T.speed = 11;
           if (k >= 1) { T.speed = 0; T.t = 0; if (T.down) { T.state = 'feed'; T.alt = 0; T.down = false; } else { T.state = 'perch'; T.nyaw = T.to.yaw; } }
           this.animTurkey(T, dt); if (dist > 190) { T.state = 'off'; T.m.visible = false; } continue;
         }
@@ -1108,7 +1108,7 @@ export class Fauna {
         T.yaw = lerpAngle(T.yaw, T.nyaw ?? T.yaw, dt * 3); T.speed = 0;
         const under = dist < (P.noise > 0.8 ? 16 : P.noise > 0.3 ? 9 : 4) && T.t > 2;
         if (under || (fc && g.fire.nearest < 60)) { this.wing(T, away, 40, 34, T.night); g.audio?.flush?.(T.pos, P.pos); }
-        else if (g.env.dayFactor > 0.45 && T.t > (T.night ? 4 : 40) && dist > 26 && Math.random() < dt * 0.12 && !this.menace(T.pos, 'turkey')) { const a = Math.random() * 6.28, r = 12 + Math.random() * 12, x = T.pos.x + Math.sin(a) * r, z = T.pos.z + Math.cos(a) * r; if (!g.waterAt(x, z)) { this.wing(T, a, 0, 0, false, { x, y: g.groundY(x, z), z, yaw: a }); } }
+        else if (g.env.dayFactor > 0.45 && T.t > (T.night ? 4 : 40) && dist > 26 && Math.random() < dt * 0.12 && !this.menace(T.pos, 'turkey')) { const a = Math.random() * 6.28, r = 12 + Math.random() * 12, x = T.pos.x + Math.sin(a) * r, z = T.pos.z + Math.cos(a) * r; if (!g.waterAt(x, z)) { this.wing(T, a, 0, 0, false, { x, y: g.footY(x, z), z, yaw: a }); } }
         if (T.state === 'perch') {
           // a tom gobbles from the limb before he comes down (and at an owl, or anything else loud, he cannot help it)
           if (T.kind === 'tom' && g.season === 'spring' && !evening && g.env.dayFactor > 0.12 && g.env.dayFactor < 0.8 && (T.gob = (T.gob ?? Math.random() * 12) - dt) < 0) this.gobble(T);
@@ -1121,7 +1121,7 @@ export class Fauna {
       T.speed = lerp(T.speed, spd, dt * 3);
       let nx = T.pos.x + Math.sin(T.yaw) * T.speed * dt, nz = T.pos.z + Math.cos(T.yaw) * T.speed * dt;
       if (T.state !== 'fly') { const r = resolveCircle(g.colliders, nx, nz, 0.3, T.pos.y); nx = r.x; nz = r.z; }
-      T.pos.x = nx; T.pos.z = nz; T.pos.y = g.groundY(nx, nz);
+      T.pos.x = nx; T.pos.z = nz; T.pos.y = g.footY(nx, nz);
       if (!T.alt) this.prints(T, 3, 0.3, dt);
       this.animTurkey(T, dt);
       if (dist > 160) { T.state = 'off'; T.m.visible = false; }
@@ -1202,7 +1202,7 @@ export class Fauna {
     const A = coy ? this.coyotes.find(free) : coon ? this.coon : deer ? this.deer.find((d) => d.m.userData.kind === s.what && free(d)) || this.deer.find(free) : /bear/.test(s.what) ? this.bear : turkey ? this.turkeys.find((t) => t.kind === (s.what === 'turkey' ? 'hen' : s.what) && free(t)) || this.turkeys.find(free) : this.critters.find((c) => c.kind === s.what && free(c));
     if (this._many) this._staged.add(A);
     else for (const o of [...this.deer, this.bear, ...this.turkeys, ...this.critters, ...this.coyotes, this.coon]) if (o !== A) { o.m.visible = false; o.state = 'off'; }
-    A.pos.set(s.x, this.game.groundY(s.x, s.z), s.z); A.yaw = s.yaw; A.state = s.state === 'walk' ? (turkey ? 'feed' : deer ? 'travel' : 'forage') : s.state === 'run' && !turkey && !deer && /bear/.test(s.what) ? 'charge' : s.state; A.t = s.state === 'huff' ? 1.2 : (A.t || 0) + dt; A.m.visible = true;
+    A.pos.set(s.x, this.game.footY(s.x, s.z), s.z); A.yaw = s.yaw; A.state = s.state === 'walk' ? (turkey ? 'feed' : deer ? 'travel' : 'forage') : s.state === 'run' && !turkey && !deer && /bear/.test(s.what) ? 'charge' : s.state; A.t = s.state === 'huff' ? 1.2 : (A.t || 0) + dt; A.m.visible = true;
     if (s.state === 'strut') A.state = 'strut';
     A.speed = s.speed ?? { walk: deer ? 1.4 : turkey ? 0.6 : 1.1, flee: 10, run: turkey ? 5.5 : /bear/.test(s.what) ? 8 : 5, hop: 1.5, climb: 3.5 }[s.state] ?? 0;
     if (coy) { A.state = 'on'; A.act = s.state === 'feed' ? 1 : 0; if (s.state === 'howl') A.howlT = 1; A.speed = s.speed ?? { walk: 1.4, trot: 3.4, run: 12 }[s.state] ?? 0; this.animCoyote(A, dt); }
@@ -1291,7 +1291,7 @@ export class Fauna {
     let i = 0;
     for (const C of this.coyotes) {
       if (i++ >= G.n) break;
-      C.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); C.pos.y = g.groundY(C.pos.x, C.pos.z);
+      C.pos.set(x + (Math.random() - 0.5) * 10, 0, z + (Math.random() - 0.5) * 10); C.pos.y = g.footY(C.pos.x, C.pos.z);
       C.yaw = Math.random() * 6.28; C.state = 'on'; C.t = Math.random() * 5; C.speed = 0; C.m.visible = true; C.dart = 0; C.act = 0; C.howlT = 0; C.prey = null; C.run = null; C.eatT = 0; C.preyT = 2;
     }
     K.g = G; G.live = true; K.mode = 'roam'; K.t = 0; K.tgt = null; K.think = 0; K.huntCool = 4; K.push = 0; K.scared = false; K.x = x; K.z = z;
@@ -1455,7 +1455,7 @@ export class Fauna {
       C.yaw = lerpAngle(C.yaw, want, dt * (close ? 12 : spd > 6 ? 5 : 3.5));
       C.speed = lerp(C.speed, spd, dt * 3);
       const r = resolveCircle(g.colliders, C.pos.x + Math.sin(C.yaw) * C.speed * dt, C.pos.z + Math.cos(C.yaw) * C.speed * dt, 0.35, C.pos.y);
-      C.pos.x = r.x; C.pos.z = r.z; C.pos.y = g.groundY(C.pos.x, C.pos.z);
+      C.pos.x = r.x; C.pos.z = r.z; C.pos.y = g.footY(C.pos.x, C.pos.z);
       this.animCoyote(C, dt);
     }
     if (K.mode === 'hunt') {
@@ -1531,14 +1531,14 @@ export class Fauna {
       if (!(bag || (eco.still > 25 && eco.scent > 0.2)) || Math.random() > 0.3) {
         // or about its own business: along the edge of the water, feeling under the stones for crayfish
         const bed = g.creek.bedNear(P.pos.x, P.pos.z, 55); // (or, while the trout are on their beds, for something better)
-        if (Math.random() < (bed ? 0.7 : 0.25) && nearestWaterDist(P.pos.x, P.pos.z) < 45) for (let t = 0; t < 14; t++) { const a = Math.random() * 6.28, d = bed ? 1 + Math.random() * 5 : 24 + Math.random() * 22, x = (bed ? bed.bx : P.pos.x) + Math.sin(a) * d, z = (bed ? bed.bz : P.pos.z) + Math.cos(a) * d; if (bed && Math.hypot(x - P.pos.x, z - P.pos.z) < 14) continue; if (g.waterAt(x, z) || nearestWaterDist(x, z) > 2.2) continue; R.pos.set(x, g.groundY(x, z), z); R.yaw = a; R.state = 'dabble'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = false; R.m.visible = true; R.hd = a; break; }
+        if (Math.random() < (bed ? 0.7 : 0.25) && nearestWaterDist(P.pos.x, P.pos.z) < 45) for (let t = 0; t < 14; t++) { const a = Math.random() * 6.28, d = bed ? 1 + Math.random() * 5 : 24 + Math.random() * 22, x = (bed ? bed.bx : P.pos.x) + Math.sin(a) * d, z = (bed ? bed.bz : P.pos.z) + Math.cos(a) * d; if (bed && Math.hypot(x - P.pos.x, z - P.pos.z) < 14) continue; if (g.waterAt(x, z) || nearestWaterDist(x, z) > 2.2) continue; R.pos.set(x, g.footY(x, z), z); R.yaw = a; R.state = 'dabble'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = false; R.m.visible = true; R.hd = a; break; }
         return;
       }
       const tx = bag ? bag.x : P.pos.x, tz = bag ? bag.z : P.pos.z;
       for (let t = 0; t < 8; t++) {
         const a = Math.random() * 6.28, d = 22 + Math.random() * 10, x = tx + Math.sin(a) * d, z = tz + Math.cos(a) * d;
         if (Math.hypot(x - P.pos.x, z - P.pos.z) < 18 || g.waterAt(x, z)) continue;
-        R.pos.set(x, g.groundY(x, z), z); R.yaw = Math.atan2(tx - x, tz - z); R.state = 'sneak'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = !!bag; R.m.visible = true;
+        R.pos.set(x, g.footY(x, z), z); R.yaw = Math.atan2(tx - x, tz - z); R.state = 'sneak'; R.t = 0; R.grab = 0; R.speed = 0; R.bag = !!bag; R.m.visible = true;
         break;
       }
       return;
@@ -1573,7 +1573,7 @@ export class Fauna {
     R.yaw = lerpAngle(R.yaw, want, dt * 4);
     R.speed = lerp(R.speed, spd, dt * 4);
     const r = resolveCircle(g.colliders, R.pos.x + Math.sin(R.yaw) * R.speed * dt, R.pos.z + Math.cos(R.yaw) * R.speed * dt, 0.2, R.pos.y);
-    R.pos.x = r.x; R.pos.z = r.z; R.pos.y = g.groundY(R.pos.x, R.pos.z);
+    R.pos.x = r.x; R.pos.z = r.z; R.pos.y = g.footY(R.pos.x, R.pos.z);
     this.animCoon(R, dt);
   }
   animCoon(R, dt) {
@@ -1658,7 +1658,7 @@ export class Fauna {
     _v.set(sx, 0, sz);
     g.audio?.scold?.(kind, _v, P.pos);
     const heard = this.alarm(sx, sz, wp);
-    if ((who !== P && near < 150) || (heard && Math.hypot(sx - P.pos.x, sz - P.pos.z) < 60)) g.learn?.('alarm', { x: sx, y: (kind === 'crow' ? F.c.y : g.groundY(sx, sz) + 6), z: sz }); // (where the scolding comes from)
+    if ((who !== P && near < 150) || (heard && Math.hypot(sx - P.pos.x, sz - P.pos.z) < 60)) g.learn?.('alarm', { x: sx, y: (kind === 'crow' ? F.c.y : g.footY(sx, sz) + 6), z: sz }); // (where the scolding comes from)
   }
   // an alarm call at (x, z) about something at wp: who hears it and looks up
   alarm(x, z, wp, r = 75) {
