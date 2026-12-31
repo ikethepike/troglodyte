@@ -773,7 +773,9 @@ Also:
 - **Lightning finds the high ground.** Of a few places in the storm's reach, the highest takes the strike, so bolts, and the fires a dry storm starts, favour ridges, knobs and summits. Strikes land at about the 87th height percentile of the ground around you.
 - A storm is named by what falls where you stand. The same cold front brings a thunderstorm to the valley and **thundersnow** to a ridge above the snow line, or heavy rain under a winter inversion.
 - **Freezing rain** falls when a warm layer aloft meets ground below freezing. It glazes the woods, makes footing treacherous and snaps limbs.
-- **Ice** grows on still and slow water with freezing degree-time. At 4 cm and up it holds you; thinner ice creaks and can break. Fast water stays open, and waterfalls freeze into curtains in a long cold.
+- **Ice** grows on still and slow water with freezing degree-time. At 4 cm and up it holds you; thinner ice creaks and can break. Fast water stays open but for a shelf along its edges, and waterfalls freeze into curtains in a long cold.
+  - **How it looks** (`ICE_GLSL` in `materials.js`): a skin in patches that join by 1.5 cm, black and clear while it is thin, grey and milky as it thickens. Long cracks run over and down into it, bubbles hang in it, and the wind leaves the snow on it in drifts with swept ice between. It is a dull mirror that keeps still. A hole chopped or broken through is black water, and skins over as it closes. Ponds and wide slow water far off turn grey too (`farland.js`).
+  - `tools/iceview.mjs` photographs it on every kind of water.
 
 ### Light and the sky (`src/render/light.js`, `environment.js`, `materials.js` sunPatch)
 

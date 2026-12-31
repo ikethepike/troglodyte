@@ -62,8 +62,8 @@ vec3 sceneColor(vec2 uv, out float mist, out float smA, out float zr, out vec3 w
   // water keeps the plain sky it already had.
   float lvl = abs(dFdx(wp.y)) + abs(dFdy(wp.y)); // (and it must lie level: smoke or rain drawn thin over a hillside can leave the same mark)
   if (c4.a > 0.22 && c4.a < 0.78 && zr < 0.99999 && rd.y < -0.003 && lvl < 0.05 + dist * 0.02) {
-    vec2 rp = wp.xz * 1.6;
-    vec3 rr = normalize(vec3(rd.x, -rd.y, rd.z) + vec3(vn(rp + uReflT * 0.4) - 0.5, 0.0, vn(rp * 1.3 + 9.0 - uReflT * 0.33) - 0.5) * 0.045);
+    vec2 rp = wp.xz * 1.6; float mv = smoothstep(0.38, 0.48, c4.a); // (a dull mirror keeps still: ice is never more than that, materials.js)
+    vec3 rr = normalize(vec3(rd.x, -rd.y, rd.z) + vec3(mix(vn(rp), vn(rp + uReflT * 0.4), mv) - 0.5, 0.0, mix(vn(rp * 1.3 + 9.0), vn(rp * 1.3 + 9.0 - uReflT * 0.33), mv) - 0.5) * 0.045);
     rr.y = abs(rr.y) + 0.002;
     float t = (0.4 + dist * 0.012) * (0.8 + 0.45 * h21(uv * 913.0 + fract(uReflT))), got = 0.0; vec3 rc = vec3(0.0); vec2 suv = uv;
     for (int i = 0; i < 24; i++) {

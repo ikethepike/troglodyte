@@ -1817,6 +1817,7 @@ class Game {
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
+    { const h = this.iceHole, left = h ? h.until - this.time : 0; G.uIceHole.value.set(h?.x || 0, h?.z || 0, 2.2, Math.min(1, Math.max(0, left / 8))); } // (the hole in the ice, as wide as surfaceInfo has it)
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     this.wakes?.update(dt);
     const px = P.pos.x, pz = P.pos.z;

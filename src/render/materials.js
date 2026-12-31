@@ -14,7 +14,8 @@ export const G = {
   uWake: { value: new THREE.Vector4(0, 0, 1, 0) }, // (that map's corner, one over its width, whether there is anything in it)
   uWind: { value: new THREE.Vector2(0.3, 0.1) },
   uWindOff: { value: new THREE.Vector2(0, 0) },
-  uIce: { value: 0 },
+  uIce: { value: 0 },          // ice on still water (cm / 10)
+  uIceHole: { value: new THREE.Vector4(0, 0, 0, 0) }, // the hole chopped or broken through it: x, z, how wide, how open (1, to 0 as it skins over)
   uFarR: { value: 1e6 },       // where the far range has fully taken over from the chunks (farland.js)
   uSunUp: { value: 0 },        // the sun's own strength on what it reaches, 0 at night
   uImpBare: { value: 0 },      // winter: the far trees' pictures are the bare ones
@@ -612,19 +613,80 @@ export function makeTerrainMaterial() {
   return m;
 }
 
+// Ice. It skins over in patches that join as it thickens and is whole at 1.5 cm, where it is ground to stand on
+// (main.js surfaceInfo). Thin, it is black and clear, the dark water showing through; thicker, it goes grey and
+// milky. Long cracks run across it, white at the surface and down into it, with bubbles caught between; the wind
+// leaves the snow on it in drifts, never the even white of the bank. All of it stands on the ground (vWPos), so
+// nothing slides along when the water under it does.
+const ICE_GLSL = /* glsl */`
+float iceSnow = 0.0;
+// how much of the surface here is ice (cm: how thick it is on this water; dep: the water's depth, where it runs)
+float iceCover(vec2 p, float cm, float dep) {
+  if (uIce <= 0.0) return 0.0;
+  float n = vn(p * 0.35) * 0.6 + vn(p * 1.7 + 3.0) * 0.4;
+  float c = smoothstep(n - 0.06, n + 0.06, cm / 1.5 * 1.12 - 0.06);
+  // running water: a shelf over the shallows at the edge, ankle deep, where there is nothing to fall into
+  c = max(c, 1.0 - smoothstep(0.75, 1.0, dep / max(0.001, 0.3 * clamp(uIce * 1.5, 0.0, 1.0) * (0.35 + 0.9 * n))));
+  // the hole: black water, its rim broken into corners, skinning over from the rim
+  if (uIceHole.w > 0.0) {
+    vec2 d = p - uIceHole.xy; float r = uIceHole.z * uIceHole.w, l = length(d);
+    if (l < r * 1.3) { float a = atan(d.y, d.x); l /= 0.94 + 0.09 * abs(fract(a * 0.955 + 0.3) * 2.0 - 1.0) + 0.05 * abs(fract(a * 2.07) * 2.0 - 1.0); c *= smoothstep(r - 0.04, r + 0.04, l); }
+  }
+  return c;
+}
+// lines L metres apart across dir, wandering and broken: w wide (m), no thinner than a pixel (px) but fainter
+float iceCrack(vec2 p, vec2 dir, float L, float w, float px) {
+  float u = dot(p, dir) + (vn(p * 0.8 / L) - 0.5) * L * 1.1 + (vn(p * 5.0 / L + 7.0) - 0.5) * L * 0.16;
+  float d = abs(fract(u / L) - 0.5) * L, ww = max(w, px);
+  return (1.0 - smoothstep(ww * 0.4, ww, d)) * min(1.0, w / ww + 0.12) * smoothstep(0.34, 0.5, vn(p * 1.1 / L + dir * 9.0));
+}
+float iceCracks(vec2 p, float w, float px) {
+  return max(iceCrack(p, vec2(0.94, 0.34), 7.0, w, px), max(iceCrack(p, vec2(-0.42, 0.91), 9.5, w, px), iceCrack(p, vec2(0.64, -0.77), 4.3, w * 0.6, px)));
+}
+vec3 iceLook(vec3 wp, float cm, float lie, out float sky) {
+  vec2 p = wp.xz; vec3 v = normalize(wp - uEye); float far = distance(wp, uEye), px = length(fwidth(p)) * 0.6;
+  float milk = smoothstep(1.0, 20.0, cm), blot = vn(p * 0.16) * 0.6 + vn(p * 0.7 + 4.0) * 0.4;
+  // the body: black ice, clouded in patches and all through as it thickens
+  float cloud = clamp(milk * 0.75 + (blot - 0.45) * 0.9, 0.0, 1.0);
+  vec3 c = mix(vec3(0.04, 0.06, 0.07), vec3(0.36, 0.45, 0.5), cloud) * (0.9 + 0.2 * vn(p * 6.0));
+  // what is in it lies under the surface, and shifts against it as you move
+  vec2 dn = v.xz / max(-v.y, 0.25);
+  float near = 1.0 - smoothstep(12.0, 26.0, far);
+  float old = smoothstep(1.5, 5.0, cm); // (it cracks as it takes up the strain of the cold)
+  float deep = iceCracks(p + dn * min(0.25, cm * 0.012), 0.08, px);
+  c = mix(c, vec3(0.42, 0.5, 0.54), deep * 0.4 * old);
+  if (near > 0.0) {
+    vec2 bp = (p + dn * 0.05) * 8.0, id = floor(bp), f = fract(bp) - 0.5; float h = h21(id);
+    float bub = 1.0 - smoothstep(0.04 + 0.2 * pow(fract(h * 57.0), 3.0), 0.12 + 0.24 * pow(fract(h * 57.0), 3.0), length(f + (vec2(fract(h * 13.0), fract(h * 31.0)) - 0.5) * 0.4));
+    c = mix(c, vec3(0.42, 0.5, 0.53), bub * step(0.55, h) * smoothstep(0.56, 0.74, vn(p * 0.8 + 11.0)) * near * 0.6);
+  }
+  float line = iceCracks(p, 0.018, px);
+  c = mix(c, vec3(0.82, 0.86, 0.87), line * old * 0.9);
+  // the snow the wind has left: drifts drawn out along one way, the ice swept clean between them
+  vec2 q = vec2(dot(p, vec2(0.86, 0.5)), dot(p, vec2(-0.5, 0.86)));
+  float dr = vn(q * vec2(0.07, 0.24)) * 0.62 + vn(q * vec2(0.3, 0.95) + 5.0) * 0.26 + vn(q * vec2(1.4, 3.6)) * 0.12;
+  float edge = 0.78 - 0.26 * lie;
+  iceSnow = lie * smoothstep(0.0, 0.3, lie) * smoothstep(edge - 0.035, edge + 0.045, dr);
+  c = mix(c, vec3(0.9, 0.9, 0.88), iceSnow);
+  float fres = pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0);
+  sky = (0.07 + 0.38 * fres) * (1.0 - 0.45 * cloud) * (1.0 - iceSnow);
+  return c * (1.0 - sky * 0.6);
+}
+`;
+
 export function makeWaterMaterial() {
   const m = new THREE.MeshPhongMaterial({ color: 0x1c1712, specular: 0x6a5a48, shininess: 70, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = G.uTime; sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike;
     sh.uniforms.uFlood = G.uFlood;
     sh.uniforms.uFlash = G.uFlash; sh.uniforms.uFlashB = G.uFlashB;
-    sh.uniforms.uIce = G.uIce;
+    sh.uniforms.uIce = G.uIce; sh.uniforms.uIceHole = G.uIceHole;
     sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow;
     sh.uniforms.uDrought = G.uDrought;
     sh.uniforms.tLoc = G.tLoc;
     sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uFarR = G.uFarR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aBurn; uniform float uFlashB; varying vec3 vBurn;\nattribute vec2 aSrc; uniform highp sampler2D tLoc;\nattribute float aMouth;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFlow;\nattribute vec2 aFlow2;\nattribute vec2 aBank;\nattribute vec3 aRise;\nattribute vec2 aAcross;\nattribute float aStain;\nattribute vec2 aBurn; uniform float uFlashB; varying vec3 vBurn;\nattribute vec2 aSrc; uniform highp sampler2D tLoc;\nattribute float aMouth;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nvarying float vIceCm;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uDrought; uniform vec4 uSurge; uniform float uSurgeL;')
       .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
         vFlow = aFlow; vFlow2 = aFlow2;
         vec4 own = vec4(0.0); // (this stream's own, over the range's: worldgen riseAt)
@@ -636,7 +698,9 @@ export function makeWaterMaterial() {
         // a rising flood runs faster and won't freeze (worldgen iceOf); still water (lakes) excepted
         if (aFlow2.x >= 0.1) vFlow2.x = aFlow2.x + max(rise, 0.0) * 1.4 + aBurn.x * vBurn.x * 1.1;
         float stillV = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, aFlow.z));
-        float frozenV = clamp(uIce * 3.0, 0.0, 1.0) * stillV;
+        if (aSrc.x < -8000.0) stillV = 0.0; // (loose water is on the move)
+        vIceCm = uIce * 10.0 * stillV; // how thick the ice is here: the number waterAt gives (worldgen iceOf), so what holds you is what looks it
+        float frozenV = smoothstep(0.3, 1.5, vIceCm);
         transformed.y += rise + sin(aFlow.x * 0.7 - uTime * 2.2 + aFlow.y * 5.0) * 0.04 * (0.5 + aFlow2.y) * (1.0 - frozenV);
         // standing waves in a rapid: they hold their place while the water runs through them
         transformed.y += aFlow2.y * 0.14 * sin(aFlow.x * 2.4 + sin(uTime * 1.3 + aFlow.x) * 0.3) * (0.6 + 0.4 * cos(aFlow.y * 19.0)) * (1.0 - frozenV);
@@ -649,7 +713,7 @@ export function makeWaterMaterial() {
         if (position.y + rise < aBank.x) transformed.y = min(position.y + rise, aBank.y - 1.2);
         vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying vec3 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + SNOW_GLSL + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform mat4 projectionMatrix;\nvarying float vMouth;\nvarying vec3 vWPos;\nvarying vec3 vBurn;\nvarying float vStain;\nvarying vec3 vFlow;\nvarying vec2 vFlow2;\nvarying float vDepth;\nvarying vec2 vAcross;\nvarying float vIceCm;\nuniform float uTime; uniform float uFlood; uniform float uFlash; uniform float uIce; uniform vec4 uIceHole; uniform float uSnow; uniform vec3 uSkyCol; uniform float uFarR;\n' + SNOW_GLSL + NOISE_GLSL + ICE_GLSL)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         // (past the chunks the far range draws the rivers itself; the sheet out there would only fight it for the depth)
         if (distance(vWPos.xz, uEye.xz) > uFarR + 50.0) discard;
@@ -713,7 +777,7 @@ export function makeWaterMaterial() {
         // water shows the sky: some of it even looking straight down, most of it at a low angle (where the
         // water is shallow the bed shows through more); it's what tells water from wet ground at a glance
         float refl = (0.22 + 0.6 * fres) * (1.0 - shallow * 0.45) * (1.0 - clamp(white, 0.0, 1.0));
-        wRefl = refl * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x))); // (open water tells post.js how much of a mirror it is here)
+        wRefl = refl; // (open water tells post.js how much of a mirror it is here)
         // (the reflection is light the water sends back, not lit again by the sun: it goes in as emitted light)
         diffuseColor.rgb *= 1.0 - refl;
         // what a low look at water sends back is the far bank: under trees, the dark of the woods standing
@@ -726,15 +790,14 @@ export function makeWaterMaterial() {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.28, 0.18), clamp(flood * 0.55, 0.0, 0.6));
         // off burned ground it runs black with ash, blacker the harder it runs
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.055, 0.05) * (0.8 + 0.5 * vn(vec2(am0 * 0.2 - uTime * 0.4, xm0 * 0.7))), clamp(vBurn.y * (0.1 + vBurn.x * 1.4), 0.0, 0.85));
-        // ice on still and slow water: grey, cracked, dusted with snow; fast water stays open
-        float still = (1.0 - smoothstep(0.55, 0.9, vFlow2.x)) * (1.0 - smoothstep(0.7, 0.9, vFlow.z));
-        float fz = clamp(uIce * 3.0, 0.0, 1.0) * still;
-        if (fz > 0.01) {
-          vec2 ip = vFlow.xy * vec2(0.5, 3.0);
-          float crack = 1.0 - smoothstep(0.0, 0.035, abs(vn(ip * 0.8) - 0.5)) * 0.7 - (1.0 - smoothstep(0.0, 0.02, abs(vn(ip * 2.3 + 4.0) - 0.5))) * 0.3;
-          vec3 ice = vec3(0.58, 0.62, 0.64) * (0.85 + 0.15 * vn(ip * 5.0)) * (0.75 + 0.25 * crack);
-          ice = mix(ice, vec3(0.9, 0.9, 0.88), clamp(snowLies(vWPos) * 1.2, 0.0, 0.85) * smoothstep(0.3, 0.7, vn(ip * 1.3 + 9.0)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, ice, smoothstep(0.0, 0.4, fz));
+        // ice on still and slow water (ICE_GLSL); fast water stays open, but for a shelf along its edges
+        wIce = iceCover(vWPos.xz, vIceCm, running ? dep : 1.0);
+        if (wIce > 0.004) {
+          float thick = max(vIceCm, 1.0), sky; vec3 ice = iceLook(vWPos, thick, snowLies(vWPos), sky);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ice, wIce);
+          // (the light water sends back stops at the ice, which sends back its own: less, and none where snow lies on it)
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, uSkyCol * sky, wIce);
+          wRefl = mix(wRefl, sky * 0.55, wIce); // (never over 0.26: under that post.js takes it for a mirror that doesn't shiver)
         }`);
     // the surface is never flat: small ripples carried on the current break the sun on it into glitter
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -751,15 +814,17 @@ export function makeWaterMaterial() {
         vec2 pp = vWPos.xz * 5.0 - uWindOff * 4.0; float p0 = vn(pp);
         wg += vec3(vn(pp + vec2(0.4, 0.0)) - p0, 0.0, vn(pp + vec2(0.0, 0.4)) - p0) * paw * 2.2;
         { vec2 wt = wk.gb * 2.0 - 1.004; if (wk.a > 0.01) wt *= sin(wk.a * 17.0 + uTime * 2.6) * 1.6; wg -= vec3(wt.x, 0.0, wt.y) * 1.8; } // (heaped and hollowed by the rocks in it; or small rings going out from one)
-        normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * (0.55 - 0.2 * (1.0 - paw) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x))) * (1.0 - clamp(uIce * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.55, 0.9, vFlow2.x)))); }`);
+        normal = normalize(normal + (viewMatrix * vec4(wg, 0.0)).xyz * (0.55 - 0.2 * (1.0 - paw) * (1.0 - smoothstep(0.3, 0.8, vFlow2.x))) * (1.0 - wIce)); }`);
+    // (snow on the ice doesn't shine)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <specularmap_fragment>', '#include <specularmap_fragment>\n  specularStrength *= 1.0 - wIce * iceSnow;');
     sh.uniforms.uWind = G.uWind; sh.uniforms.uWindOff = G.uWindOff; sh.uniforms.tWake = G.tWake; sh.uniforms.uWake = G.uWake;
     sh.fragmentShader = 'uniform vec2 uWind, uWindOff; uniform sampler2D tWake; uniform vec4 uWake;\n' + sh.fragmentShader;
     // the mirror: the picture's alpha, which nothing else uses, carries how much of one this water is (post.js
     // sceneColor finds what stands in it); everything else that is drawn solid writes 1
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0, wIce = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water30';
+  m.customProgramCacheKey = () => 'water31';
   return m;
 }
 

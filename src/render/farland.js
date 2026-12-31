@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { G, MATS, sunPatch, SNOW_GLSL } from './materials.js';
-import { W, GRID, HALF, fieldAt, sample, slidesAll } from '../world/worldgen.js';
+import { W, GRID, HALF, fieldAt, sample, slidesAll, iceOf } from '../world/worldgen.js';
 import { makeSimplex, smoothstep } from '../util/noise.js';
 import { FarWoods } from './farwoods.js';
 
@@ -84,13 +84,13 @@ export class FarLand {
       const ever = (0.12 + Math.max(0, m * 0.9 + north * 0.5 - 0.55) + Math.max(0, r - 0.45) * (1 - m) * 0.9 + smoothstep(0.68, 0.86, elev) * 0.85) * grove;
       sun[k * 4 + 2] = Math.round(255 * Math.min(1, ever));
     }
-    // water: the streams wide enough to see from a ridge, and the lakes
+    // water: the streams wide enough to see from a ridge, and the lakes (over 0.7: water that freezes, by worldgen iceOf)
     const wet = (x, z, v) => { const i = Math.floor((x + HALF) / CELL), j = Math.floor((z + HALF) / CELL); if (i < 0 || j < 0 || i >= N || j >= N) return; const o = (j * N + i) * 4; land[o] = Math.max(land[o], Math.round(255 * Math.min(1, v))); };
     for (const r of W.rivers) for (let q = 0; q < r.length; q++) {
       const p = r[q]; if (!(p.w > 2.5)) continue;
-      const hw = p.w * 0.5;
-      if (hw <= CELL * 0.5) wet(p.x, p.z, p.w / CELL * 0.9);
-      else for (let dz = -hw; dz <= hw; dz += CELL * 0.5) for (let dx = -hw; dx <= hw; dx += CELL * 0.5) if (dx * dx + dz * dz <= hw * hw) wet(p.x + dx, p.z + dz, 1);
+      const hw = p.w * 0.5, full = iceOf(p.steep, p.resp ?? 0.5) > 0.5 ? 1 : 0.7;
+      if (hw <= CELL * 0.5) wet(p.x, p.z, Math.min(full, p.w / CELL * 0.9));
+      else for (let dz = -hw; dz <= hw; dz += CELL * 0.5) for (let dx = -hw; dx <= hw; dx += CELL * 0.5) if (dx * dx + dz * dz <= hw * hw) wet(p.x + dx, p.z + dz, full);
     }
     if (W.lakeId) for (let k = 0; k < N * N; k++) if (W.lakeId[k] >= 0) land[k * 4] = 255;
     for (const S of slidesAll()) this.paintSlide(S, false);
@@ -132,7 +132,7 @@ export class FarLand {
     this.U = { tLand: { value: this.landTex }, uFarR: { value: 200 }, uHalf: { value: HALF }, tForm: { value: this.form(H) }, uPx: { value: 0.0021 } };
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare });
+      Object.assign(sh.uniforms, this.U, { uLeafTint: G.uLeafTint, uAutumn: G.uAutumn, uSnow: G.uSnow, tSnow: G.tSnow, uSnowOut: G.uSnowOut, uSkyCol: G.uSkyCol, uSunDirF: G.uSunDirW, uWet: G.uWet, uTime: G.uTime, uBare: G.uBare, uIce: G.uIce });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tLand; uniform float uFarR, uHalf; uniform vec3 uEye;
@@ -143,7 +143,7 @@ export class FarLand {
           {
             vec4 sm = texture2D(tSunMap, vLUv), ld = texture2D(tLand, vLUv);
             // the canopy's top where woods stand (beyond the world's edge: woods everywhere)
-            transformed.y += mix(sm.g * (1.0 - ld.r) * (1.0 - ld.g), 0.9, vOut) * 12.0;
+            transformed.y += mix(sm.g * (1.0 - min(1.0, ld.r / 0.7)) * (1.0 - ld.g), 0.9, vOut) * 12.0;
             // and well under the ground the chunks draw, out to where they end
             transformed.y -= (1.0 - smoothstep(uFarR, uFarR + 90.0, distance(position.xz, uEye.xz))) * 60.0;
           }`)
@@ -151,7 +151,7 @@ export class FarLand {
           vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare; uniform vec2 uSnowOut;${SNOW_GLSL}
+          uniform sampler2D tLand, tSunMap; uniform vec3 uLeafTint, uSkyCol, uSunDirF; uniform float uAutumn, uSnow, uWet, uTime, uBare, uIce; uniform vec2 uSnowOut;${SNOW_GLSL}
           varying vec3 vWPos; varying vec2 vLUv; varying float vOut;
           float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
           uniform sampler2D tNoise, tForm; uniform float uPx;
@@ -228,19 +228,22 @@ export class FarLand {
           c = mix(c, vec3(0.2, 0.27, 0.08) * (1.0 - 0.5 * uBare), smoothstep(0.07, 0.14, burn) * (1.0 - smoothstep(0.2, 0.3, burn)) * 0.7);
           // water shows the sky
           c = mix(c, vec3(0.05, 0.05, 0.05), smoothstep(0.25, 0.6, water));
+          // and frozen it is grey, with what snow has stayed on it
+          float iced = smoothstep(0.74, 0.92, water) * smoothstep(0.05, 0.3, uIce);
+          c = mix(c, mix(vec3(0.2, 0.25, 0.28), vec3(0.8, 0.81, 0.8), snowLies(vWPos) * (0.35 + 0.5 * vn(vWPos.xz * 0.05))), iced);
           diffuseColor.rgb = c;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           // the lie of the ground at 8 m, finer than the mesh, and a little steeper than it is, as a pen would draw it
           if (vOut < 0.5) normal = normalize((viewMatrix * vec4(normalize(vec3(-form.x * 1.3, 1.0, -form.y * 1.3)), 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += uSkyCol * 0.75 * smoothstep(0.25, 0.6, water);
+          totalEmissiveRadiance += uSkyCol * 0.75 * smoothstep(0.25, 0.6, water) * (1.0 - 0.85 * iced);
           // the fire's line, seen from across the valley
           totalEmissiveRadiance += vec3(2.6, 0.9, 0.18) * smoothstep(0.7, 0.95, burn) * (0.6 + 0.4 * vn(vWPos.xz * 0.2 + uTime * 1.7));`);
       sunPatch(sh);
       // (past the world's edge there is no map of the ridges' shadows: the clouds' only)
       sh.vertexShader = sh.vertexShader.replace('vSun = hSunAt(vWPos);', 'vSun = hSunAt(vWPos); if (vOut > 0.5) vSun.x = 1.0 - hCover(hCloud(vWPos.xz + uCloudK.xy), uCloudK.z) * uCloudK.w;');
     };
-    mat.customProgramCacheKey = () => 'farland7';
+    mat.customProgramCacheKey = () => 'farland8';
     // (in square pieces that share the one set of points, so that only the country in front of you is drawn)
     this.mesh = new THREE.Group(); this.mesh.matrixAutoUpdate = false;
     const P = 40;
