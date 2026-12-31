@@ -37,7 +37,7 @@ for (const v of views.out) {
       const e = game.env; e.setWeatherTarget('clear'); Object.assign(e.weather, e.target); e.time = TIME; e.snowCover = SNOW; e.ice = ICE; const F = WG.W().flood; F.fast = F.slow = 0;
       if (game._at !== v.name) { game._at = v.name; game.player.spawn(v.x, v.z, 0); }
       const y = v.up ? v.lvl + v.up : Math.max(WG.height(v.x, v.z), v.lvl) + 1.7, D = Math.hypot(v.tx - v.x, v.tz - v.z);
-      game.iceHole = v.hole ? { x: v.x + (v.tx - v.x) / D * 5.5, z: v.z + (v.tz - v.z) / D * 5.5, until: game.time + 1e6 } : null;
+      game.iceHole = v.hole ? { x: v.x + (v.tx - v.x) / D * 5.5, z: v.z + (v.tz - v.z) / D * 5.5, r: +(v.r || 0.7), until: game.time + 1e6 } : null;
       game.debugCam = { x: v.x, y, z: v.z, yaw: Math.atan2(-(v.tx - v.x), -(v.tz - v.z)), pitch: v.up ? Math.atan2(-v.up, D) : v.hole ? -0.3 : v.name === 'brook' ? -0.5 : -0.16 };
       return WG.waterAt(v.tx, v.tz);
     }, [v, ICE, SNOW, TIME]);

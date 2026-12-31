@@ -116,9 +116,9 @@ export class Hunters {
   // its line of prints, if it has just gone by where you are and the ground will take one
   lay(H, P) {
     const g = this.game, d = hyp(H.x, H.z, P.x, P.z), now = g.time; if (g.sleeping || d > 130 || d < 22 || now < H.lay || g.inCave) return;
-    const y = g.groundY(H.x, H.z); if (!g.printable(H.x, H.z, y)) return;
+    const y = g.footY(H.x, H.z); if (!g.printable(H.x, H.z, y)) return;
     H.lay = now + 70; const yaw = Math.atan2(H.tx - H.x, H.tz - H.z);
-    g.tracks.trail(K[H.k].print, H.x, H.z, yaw, 26 + Math.random() * 14, g.groundY.bind(g), 0.1);
+    g.tracks.trail(K[H.k].print, H.x, H.z, yaw, 26 + Math.random() * 14, g.footY.bind(g), 0.1);
     this.prints.push({ k: H.k, x: H.x - Math.sin(yaw) * 14, z: H.z - Math.cos(yaw) * 14, yaw }); if (this.prints.length > 12) this.prints.shift();
   }
 
@@ -135,7 +135,7 @@ export class Hunters {
     for (let i = this.prints.length - 1; i >= 0; i--) {
       const q = this.prints[i], d = hyp(q.x, q.z, P.x, P.z);
       if (d > 260) this.prints.splice(i, 1);
-      else if (d < 9 && !g.inCave) { this.prints.splice(i, 1); if (!(this.said ||= {})[q.k]) { this.said[q.k] = true; g.toast(q.k === 'bobcat' ? 'Round prints, four toes and no claw marks, each set exactly in the last, a line as straight as a string. A cat.' : 'Small neat dog prints in a dead straight line. A fox, going somewhere.'); } g.learn(q.k === 'bobcat' ? 'catprints' : 'foxprints', { x: q.x, y: g.groundY(q.x, q.z) + 0.1, z: q.z }); }
+      else if (d < 9 && !g.inCave) { this.prints.splice(i, 1); if (!(this.said ||= {})[q.k]) { this.said[q.k] = true; g.toast(q.k === 'bobcat' ? 'Round prints, four toes and no claw marks, each set exactly in the last, a line as straight as a string. A cat.' : 'Small neat dog prints in a dead straight line. A fox, going somewhere.'); } g.learn(q.k === 'bobcat' ? 'catprints' : 'foxprints', { x: q.x, y: g.footY(q.x, q.z) + 0.1, z: q.z }); }
     }
     let r = 0; const near = E.carcasses.filter((c) => c.cached && c.k === 'deer' && hyp(c.x, c.z, P.x, P.z) < 120).slice(0, 2);
     for (const c of near) {
@@ -166,7 +166,7 @@ export class Hunters {
     const g = this.game, P = g.player.pos; A.wait = (A.wait || 0) - 1; if (A.wait > 0 || g.inCave || Math.random() > odds) return false;
     let H = null, bd = 120; for (const q of this.list) if (q.k === k) { const d = hyp(q.x, q.z, P.x, P.z); if (d < bd) { bd = d; H = q; } } if (!H) return false;
     for (let t = 0; t < 10; t++) { const a = Math.atan2(H.x - P.x, H.z - P.z) + (Math.random() - 0.5) * (0.6 + t * 0.3), d = r0 + Math.random() * (r1 - r0), x = P.x + Math.sin(a) * d, z = P.z + Math.cos(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 30 || waterAt(x, z) || (ok && !ok(x, z))) continue;
-      A.H = H; H.live = true; A.pos.set(x, g.groundY(x, z), z); A.yaw = Math.random() * TAU; A.m.visible = true; A.t = 0; A.speed = 0; A.lk = 0; return true; }
+      A.H = H; H.live = true; A.pos.set(x, g.footY(x, z), z); A.yaw = Math.random() * TAU; A.m.visible = true; A.t = 0; A.speed = 0; A.lk = 0; return true; }
     return false;
   }
   off(A, wait = 20) { this.drop(A); A.threat = null; A.act = 0; A.strike = false; if (A.H) { A.H.x = A.pos.x; A.H.z = A.pos.z; A.H.live = false; A.H = null; } A.state = 'off'; A.m.visible = false; A.wait = wait; }
@@ -174,7 +174,7 @@ export class Hunters {
     const g = this.game; A.speed += clamp(spd - A.speed, -14 * dt, 9 * dt); A.yaw = lerpAngle(A.yaw, yaw, Math.min(1, dt * turn));
     let x = A.pos.x + Math.sin(A.yaw) * A.speed * dt, z = A.pos.z + Math.cos(A.yaw) * A.speed * dt;
     if (A.speed > 0.05 && waterAt(x + Math.sin(A.yaw) * 1.2, z + Math.cos(A.yaw) * 1.2)) { A.yaw += dt * 5 * (A.seed > 5 ? 1 : -1); x = A.pos.x; z = A.pos.z; }
-    A.pos.x = x; A.pos.z = z; A.pos.y = g.groundY(x, z);
+    A.pos.x = x; A.pos.z = z; A.pos.y = g.footY(x, z);
     if (A.H) { A.gone = (A.gone || 0) + A.speed * dt; const st = K[A.H.k].print === 4 ? 0.42 : A.speed > 4 ? 1.1 : 0.36; if (A.gone > st) { A.gone = 0; A.sd = -(A.sd || 1); if (g.printable(x, z, A.pos.y)) g.tracks.add(K[A.H.k].print, x + Math.cos(A.yaw) * 0.02 * A.sd, A.pos.y, z - Math.sin(A.yaw) * 0.02 * A.sd, A.yaw, A.sd); } }
   }
   // has it got wind of you? (your noise, your scent on the wind, a fire, how low you keep)
@@ -243,7 +243,7 @@ export class Hunters {
     else if (A.state === 'up') {
       // up the trunk with the pack under it, till they have lost interest
       const T = A.tree, a = Math.atan2(T.x - P.x, T.z - P.z), M = g.fauna.menace({ x: T.x, z: T.z }, 'bobcat', A); if (M || (d < 20 && A.t > 8)) A.t = Math.min(A.t, 8); A.up = clamp(A.up + dt * (A.t > 22 ? -2 : 3.2), 0, 4.6); A.speed = 0;
-      A.pos.set(T.x + Math.sin(a) * T.r, g.groundY(T.x, T.z), T.z + Math.cos(a) * T.r); this.pose(A, dt); A.m.position.set(A.pos.x, A.pos.y + A.up, A.pos.z); A.m.rotation.set(-1.35, a + Math.PI, 0, 'YXZ');
+      A.pos.set(T.x + Math.sin(a) * T.r, g.footY(T.x, T.z), T.z + Math.cos(a) * T.r); this.pose(A, dt); A.m.position.set(A.pos.x, A.pos.y + A.up, A.pos.z); A.m.rotation.set(-1.35, a + Math.PI, 0, 'YXZ');
       if (A.t > 22 && A.up <= 0) { A.state = 'walk'; A.t = 0; A.goal = a; A.m.rotation.x = 0; } return;
     }
     else { A.crouch = 0; this.go(A, A.goal, A.t < 5 ? 9.5 : 5, dt, 4); if (A.t > 3 && d > 60) return this.off(A, 60); if (A.t > 7 && A.threat) { A.threat = null; A.state = 'walk'; A.t = 0; } }

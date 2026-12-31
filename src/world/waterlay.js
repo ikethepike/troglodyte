@@ -5,7 +5,7 @@ import { smoothstep, clamp } from '../util/noise.js';
 // Ribbons extend over the floodplain: at normal flow the terrain hides the outer parts,
 // when the water rises (uFlood) it spills onto the low ground on its own.
 const TILE = 256;
-// how far over its own level a creek's sheet is drawn, by its channel's half-width (below; and main.js surfaceInfo: ice is stood on where it is drawn)
+// how far over its own level a creek's sheet is drawn, by its channel's half-width (below; and main.js iceTop: ice is stood on where it is drawn)
 export const sheetLift = (w) => 0.12 * (1 - smoothstep(1.5, 3, w));
 
 // Worked out in parts, on the chunk workers while the main thread puts up the buildings (chunks.js water): each part is a

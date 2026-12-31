@@ -614,7 +614,7 @@ export function makeTerrainMaterial() {
 }
 
 // Ice. It skins over in patches that join as it thickens and is whole at 1.5 cm, where it is ground to stand on
-// (main.js surfaceInfo). Thin, it is black and clear, the dark water showing through; thicker, it goes grey and
+// (main.js iceTop). Thin, it is black and clear, the dark water showing through; thicker, it goes grey and
 // milky. Long cracks run across it, white at the surface and down into it, with bubbles caught between; the wind
 // leaves the snow on it in drifts, never the even white of the bank. All of it stands on the ground (vWPos), so
 // nothing slides along when the water under it does.
@@ -646,8 +646,8 @@ float iceCrack(vec2 p, vec2 dir, float L, float w, float px) {
 float iceCracks(vec2 p, float w, float px) {
   return max(iceCrack(p, vec2(0.94, 0.34), 7.0, w, px), max(iceCrack(p, vec2(-0.42, 0.91), 9.5, w, px), iceCrack(p, vec2(0.64, -0.77), 4.3, w * 0.6, px)));
 }
-vec3 iceLook(vec3 wp, float cm, float lie, out float sky) {
-  vec2 p = wp.xz; vec3 v = normalize(wp - uEye); float far = distance(wp, uEye), px = length(fwidth(p)) * 0.6;
+vec3 iceLook(vec3 wp, float cm, float lie, float px, out float sky) { // (px: a pixel's width on it, m)
+  vec2 p = wp.xz; vec3 v = normalize(wp - uEye); float far = distance(wp, uEye);
   float milk = smoothstep(1.0, 20.0, cm), blot = vn(p * 0.16) * 0.6 + vn(p * 0.7 + 4.0) * 0.4;
   // the body: black ice, clouded in patches and all through as it thickens
   float cloud = clamp(milk * 0.75 + (blot - 0.45) * 0.9, 0.0, 1.0);
@@ -795,9 +795,10 @@ export function makeWaterMaterial() {
         // off burned ground it runs black with ash, blacker the harder it runs
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.055, 0.05) * (0.8 + 0.5 * vn(vec2(am0 * 0.2 - uTime * 0.4, xm0 * 0.7))), clamp(vBurn.y * (0.1 + vBurn.x * 1.4), 0.0, 0.85));
         // ice on still and slow water (ICE_GLSL); fast water stays open, but for a shelf along its edges
+        float icePx = length(fwidth(vWPos.xz)) * 0.6; // (out here: a derivative inside a branch is anybody's guess)
         wIce = iceCover(vWPos.xz, vIceCm, running ? dep : 1.0);
         if (wIce > 0.004) {
-          float thick = max(vIceCm, 1.0), sky; vec3 ice = iceLook(vWPos, thick, snowLies(vWPos), sky);
+          float thick = max(vIceCm, 1.0), sky; vec3 ice = iceLook(vWPos, thick, snowLies(vWPos), icePx, sky);
           diffuseColor.rgb = mix(diffuseColor.rgb, ice, wIce);
           // (the light water sends back stops at the ice, which sends back its own: less, and none where snow lies on it)
           totalEmissiveRadiance = mix(totalEmissiveRadiance, uSkyCol * sky, wIce);
@@ -828,7 +829,7 @@ export function makeWaterMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0, wIce = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water32';
+  m.customProgramCacheKey = () => 'water33';
   return m;
 }
 

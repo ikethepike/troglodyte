@@ -522,8 +522,8 @@ export class Forage {
             if (w.ice > 3) {
               // ice: it rings and skitters
               this.snd((a) => { const o = this.at(p.x, p.z, 0.7, 0.5); a.tone(1900, 1500, 0.25, 'triangle', 0.15, o, 0.002); a.burst(0.04, 2400, 3, 0.4, 'bandpass', o, null, 0, 0.002); });
-              p.y = w.level + 0.02; v.y = -v.y * 0.3; v.x *= 0.7; v.z *= 0.7;
-              if (++s.bounces > 3 || v.length() < 2.5) this.land(s, p.x, w.level, p.z);
+              p.y = (g.iceTop(p.x, p.z) ?? w.level) + 0.02; v.y = -v.y * 0.3; v.x *= 0.7; v.z *= 0.7;
+              if (++s.bounces > 3 || v.length() < 2.5) this.land(s, p.x, p.y - 0.02, p.z);
               continue;
             }
             const still = w.lake || (w.vel ?? w.speed) < 0.4;

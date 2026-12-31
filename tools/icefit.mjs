@@ -22,7 +22,7 @@ const r = await page.evaluate((ICES) => {
   const N = Math.sqrt(W.lakeId.length), C = WG.CELL || 8; for (const L of W.lakes) for (const c of L.cells) pts.push([-WG.HALF + (c % N + 0.5) * C, -WG.HALF + (((c / N) | 0) + 0.5) * C, 'lake']);
   for (const Q of W.quarries || []) if (Q.level !== null) for (let a = 0; a < 6.2; a += 0.5) pts.push([Q.x + Math.cos(a) * Q.r * 0.5, Q.z + Math.sin(a) * Q.r * 0.5, 'quarry']);
   for (const ice of ICES) { W.ice = ice; const K = {};
-    for (const [x, z, kind] of pts) { const gnd = WG.groundAt(x, z), w = WG.waterAt(x, z), t = top(x, z); if (!w || !t || t.y < gnd + 0.02) continue;
+    for (const [x, z, kind] of pts) { const gnd = WG.groundAt(x, z), w = WG.waterAt(x, z), t = top(x, z); if (!w || w.pond && w.ri === undefined /* (a beavers' or a slide's pond, with a sheet of its own) */ || !t || t.y < gnd + 0.02) continue;
       const s = g.surfaceInfo(x, z, w.level + 0.05), cm = ice * t.s, holds = !!s.ice, whole = cm >= 1.5, k = K[kind] ||= { n: 0, holds: 0, under: 0, over: 0, worst: [0], looksOnly: 0, holdsOnly: 0, looksEg: null, part: 0 };
       k.n++; if (cm > 0.1 && cm < 1.5) k.part++;
       if (holds) { k.holds++; const d = t.y - s.ground; if (d > 0.05) k.under++; if (d < -0.05) k.over++; if (Math.abs(d) > Math.abs(k.worst[0])) k.worst = [+d.toFixed(2), Math.round(x), Math.round(z)]; if (Math.abs(d) > 0.05) (k.off ||= []).push(+d.toFixed(2)); }
