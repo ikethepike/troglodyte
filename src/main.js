@@ -74,6 +74,7 @@ import { Tools } from './game/tools.js';
 import { Firefight } from './game/firefight.js';
 import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
+import { sheetLift } from './world/waterlay.js';
 window.THREE = THREE; window.G = G; window.OBB = OBB; // (debugging: tools/ build test props with them, and drive the shaders' uniforms)
 window.WG = { ...WG, W: () => WG.W, GEO: () => WG.GEO }; // debugging: world queries for the console and tools/
 window.__RC = THREE.Raycaster; // (tools/rockfit.mjs)
@@ -543,7 +544,9 @@ class Game {
     // ice thick enough to hold you is ground; where it has broken, it isn't
     if (W.ice > 1.5) {
       const w = waterAt(x, z);
-      if (w && w.ice >= 1.5 && w.level > gnd && y >= w.level - 0.4 && !(this.iceHole && Math.hypot(x - this.iceHole.x, z - this.iceHole.z) < 2.2 && this.time < this.iceHole.until)) return { ground: w.level, onFloor: false, ice: w.ice };
+      // (as high as it is drawn, which on a small creek is a little over the water's level: waterlay.js)
+      const lv = w && w.level + (w.w && !w.lake ? sheetLift(w.w) : 0);
+      if (w && w.ice >= 1.5 && lv > gnd && y >= lv - 0.4 && !(this.iceHole && Math.hypot(x - this.iceHole.x, z - this.iceHole.z) < 2.2 && this.time < this.iceHole.until)) return { ground: lv, onFloor: false, ice: w.ice };
     }
     for (const f of this.floors) {
       if (Math.abs(x - f.x) > f.br + 0.1 || Math.abs(z - f.z) > f.br + 0.1) continue;
@@ -1817,7 +1820,7 @@ class Game {
     this.forage.tick(dt); this.hatch.update(dt);
     if (this.env.snowCover > 0.12 && this.env.snowCover < 0.55 && this.env.valleyTemp > 3) this.learn('south');
     if (this.spinners) { for (const sp of this.spinners) { const turn = this.env.ice > 9 ? 0 : 1 + this.runoff.near(sp.x, sp.z).slow * 0.8 - (W.drought || 0) * 0.7; sp.obj.rotation.x += dt * sp.speed * turn; if (turn > 0 && Math.hypot(sp.x - this.player.pos.x, sp.z - this.player.pos.z) < 40 && Math.random() < dt * 0.6 * turn) this.audio.creak?.(); } }
-    { const h = this.iceHole, left = h ? h.until - this.time : 0; G.uIceHole.value.set(h?.x || 0, h?.z || 0, 2.2, Math.min(1, Math.max(0, left / 8))); } // (the hole in the ice, as wide as surfaceInfo has it)
+    { const h = this.iceHole, left = h ? h.until - this.time : 0; G.uIceHole.value.set(h?.x || 0, h?.z || 0, 2.2, Math.min(1, Math.max(0, left / 2))); } // (the hole in the ice, as wide as surfaceInfo has it)
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     this.wakes?.update(dt);
     const px = P.pos.x, pz = P.pos.z;

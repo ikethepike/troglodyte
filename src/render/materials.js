@@ -619,18 +619,21 @@ export function makeTerrainMaterial() {
 // leaves the snow on it in drifts, never the even white of the bank. All of it stands on the ground (vWPos), so
 // nothing slides along when the water under it does.
 const ICE_GLSL = /* glsl */`
-float iceSnow = 0.0;
+float iceSnow = 0.0, iceRim = 0.0;
 // how much of the surface here is ice (cm: how thick it is on this water; dep: the water's depth, where it runs)
 float iceCover(vec2 p, float cm, float dep) {
   if (uIce <= 0.0) return 0.0;
   float n = vn(p * 0.35) * 0.6 + vn(p * 1.7 + 3.0) * 0.4;
-  float c = smoothstep(n - 0.06, n + 0.06, cm / 1.5 * 1.12 - 0.06);
+  float e = cm / 1.5 * 1.12 - 0.06, c = smoothstep(n - 0.06, n + 0.06, e);
+  // (wherever it stops, a pale rim of frost: you can see where not to step)
+  iceRim = 0.45 * (1.0 - smoothstep(0.0, 0.05, e - n)) * step(cm, 1.5);
   // running water: a shelf over the shallows at the edge, ankle deep, where there is nothing to fall into
-  c = max(c, 1.0 - smoothstep(0.75, 1.0, dep / max(0.001, 0.3 * clamp(uIce * 1.5, 0.0, 1.0) * (0.35 + 0.9 * n))));
+  float q = dep / max(0.001, 0.3 * clamp(uIce * 1.5, 0.0, 1.0) * (0.35 + 0.9 * n)), shelf = 1.0 - smoothstep(0.85, 1.0, q);
+  if (shelf > c) { c = shelf; iceRim = smoothstep(0.45, 0.8, q); }
   // the hole: black water, its rim broken into corners, skinning over from the rim
   if (uIceHole.w > 0.0) {
     vec2 d = p - uIceHole.xy; float r = uIceHole.z * uIceHole.w, l = length(d);
-    if (l < r * 1.3) { float a = atan(d.y, d.x); l /= 0.94 + 0.09 * abs(fract(a * 0.955 + 0.3) * 2.0 - 1.0) + 0.05 * abs(fract(a * 2.07) * 2.0 - 1.0); c *= smoothstep(r - 0.04, r + 0.04, l); }
+    if (l < r * 1.3) { float a = atan(d.y, d.x); l /= 0.94 + 0.09 * abs(fract(a * 0.955 + 0.3) * 2.0 - 1.0) + 0.05 * abs(fract(a * 2.07) * 2.0 - 1.0); c *= smoothstep(r - 0.04, r + 0.04, l); iceRim = max(iceRim, 1.0 - smoothstep(r + 0.06, r + 0.2, l)); }
   }
   return c;
 }
@@ -668,6 +671,7 @@ vec3 iceLook(vec3 wp, float cm, float lie, out float sky) {
   float edge = 0.78 - 0.26 * lie;
   iceSnow = lie * smoothstep(0.0, 0.3, lie) * smoothstep(edge - 0.035, edge + 0.045, dr);
   c = mix(c, vec3(0.9, 0.9, 0.88), iceSnow);
+  c = mix(c, vec3(0.86, 0.89, 0.9), iceRim * 0.85);
   float fres = pow(1.0 - clamp(-v.y, 0.0, 1.0), 4.0);
   sky = (0.07 + 0.38 * fres) * (1.0 - 0.45 * cloud) * (1.0 - iceSnow);
   return c * (1.0 - sky * 0.6);
@@ -824,7 +828,7 @@ export function makeWaterMaterial() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat wRefl = 0.0, wIce = 0.0;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.25 + 0.5 * clamp(wRefl, 0.0, 1.0);\n  // the shoreline: a level sheet cuts the facets of the ground in straight lines, so near the shore each pixel of it\n  // is tested against the ground as if the water stood a few centimetres lower here than there. The edge wanders in\n  // and out with that, and laps a little. (Not on a creek hardly deeper than the difference.)\n  gl_FragDepth = gl_FragCoord.z;\n  if (vViewPosition.z < 90.0) {\n    float still = step(100.0, vAcross.y), near = mix(1.0 - 0.4 * smoothstep(0.5, 1.5, vDepth), 0.6, still) * (1.0 - smoothstep(50.0, 88.0, vViewPosition.z));\n    // (a steep bank moves the line less for the same drop, so it is dropped further there: the bed slope, off the depth)\n    vec2 wx = dFdx(vWPos.xz), wy = dFdy(vWPos.xz); float ddx = dFdx(vDepth), ddy = dFdy(vDepth), wd = wx.x * wy.y - wx.y * wy.x;\n    float bed = abs(wd) > 1e-9 ? length(vec2(ddx * wy.y - ddy * wx.y, ddy * wx.x - ddx * wy.x) / wd) : 0.0;\n    float steepBed = smoothstep(0.15, 0.7, bed) * (1.0 - still) * (1.0 - smoothstep(0.7, 1.6, vDepth));\n    // (and looked up where the ray meets the lowered water, not where it met the sheet: at a low angle those are far apart)\n    vec2 wq = vWPos.xz + (vWPos.xz - uEye.xz) * min(mix(0.12, 0.2, steepBed) / max(uEye.y - vWPos.y, 0.5), 0.4);\n    float wob = vn(wq * 0.8) * 0.6 + vn(wq * 2.6 + 11.0) * 0.28 + vn(wq * 8.0) * 0.12;\n    float low = near * mix(0.3, 1.0, smoothstep(1.0, 3.0, vAcross.y)) * (mix(0.24, 0.42, steepBed) * wob + 0.012 * sin(uTime * 1.1 + wob * 9.0));\n    float zv = vViewPosition.z * (1.0 + max(low, 0.0) / max(uEye.y - vWPos.y, 0.5)) * -1.0;\n    gl_FragDepth = clamp((projectionMatrix[2][2] * zv + projectionMatrix[3][2]) / -zv * 0.5 + 0.5, 0.0, 1.0);\n  }');
     sunPatch(sh);
   };
-  m.customProgramCacheKey = () => 'water31';
+  m.customProgramCacheKey = () => 'water32';
   return m;
 }
 
