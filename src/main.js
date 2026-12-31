@@ -1553,7 +1553,7 @@ class Game {
     const d = {
       v: 2, seed: this.seed, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, stats: P.stats, inv: this.inv.toJSON(), worn: [...this.worn],
       time: this.env.time, day: this.env.day, season: this.season, year: this.env.year, yearN: this.env.yearN || 0, snow: this.env.snowCover, snowMap: this.env.snow.toJSON(), ice: this.env.ice, rainAccum: this.env.rainAccum, sky: this.env.toJSON(), numb: +(P.numb || 0).toFixed(2),
-      picked: [...this.picked], looted: [...this.looted], disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), lopped: this.limbCuts.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), scour: this.loose.toJSON(), jams: this.jams.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
+      picked: [...this.picked], looted: [...this.looted], kept: 1, disc: [...this.discovered], dist: this.distanceWalked, trail: this.trail.slice(-400), burnt, seen: this.nav.toJSON(), doors: (this.doors || []).filter((D) => D.open).map((D) => D.id), structs: this.structures.toJSON(), held: this.hotbar.held, notes: [...(this.notes || [])], after: this.aftermath.toJSON(), lopped: this.limbCuts.toJSON(), blow: this.blowdown.toJSON(), creek: this.creek.toJSON(), hydro: this.runoff.toJSON(), scour: this.loose.toJSON(), jams: this.jams.toJSON(), beavers: this.beavers.toJSON(), slides: this.slides.toJSON(),
     };
     d.hands = this.forage.toJSON();
     d.eco = this.eco.toJSON(); d.hunters = this.hunters.toJSON(); d.train = this.train.toJSON();
@@ -1583,14 +1583,14 @@ class Game {
     Object.assign(P.stats, d.stats); // (as you were: a rest that left you weak leaves you weak)
     this.env.time = d.time; this.env.day = d.day; this.season = d.season; this.env.setSeason(d.season, d.year != null ? d.year % 1 : 0.5); this.env.yearN = d.yearN || 0;
     if (d.snowMap) this.env.snow.fromJSON(d.snowMap); else this.env.snowCover = d.snow || 0; this.env.ice = d.ice || 0; this.env.rainAccum = d.rainAccum || 0; this.env.fromJSON(d.sky); P.numb = d.numb || 0;
-    d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); d.disc.forEach((x) => this.discovered.add(x));
+    d.picked.forEach((x) => this.picked.add(x)); d.looted.forEach((x) => this.looted.add(x)); if (!d.kept) for (const H of this.stashes || []) if (H.was && this.looted.has(H.was)) this.looted.add(H.id); // (a save from when a house's goods were all in one place: what you have had out of it, you have had) d.disc.forEach((x) => this.discovered.add(x));
     this.distanceWalked = d.dist || 0; this.trail = d.trail || [];
     for (const k of d.burnt || []) if (k < 0) this.fire.state[-k - 1] = 3; else this.fire.state[k] = 2;
     (d.burnt || []).forEach((k, i) => { this.fire.sev[k < 0 ? -k - 1 : k] = d.burntHow?.[i] ?? 96; });
     this.fire.ver++;
     this.nav.fromJSON(d.seen);
     this.slides.fromJSON(d.slides); // (before you are set down: you may have been standing on one)
-    this.structures.fromJSON(d.structs); // (the buildings as they were left: what fell, what burned, what the flood took)
+    this.structures.fromJSON(d.structs, !d.kept); // (the buildings as they were left: what fell, what burned, what the flood took)
     for (const H of this.stashes || []) if (this.looted.has(H.id)) H.open(); // (what you have been through stands open)
     const openIds = Array.isArray(d.doors) ? new Set(d.doors) : null;
     if (d.doors && this.doors) this.doors.forEach((D, i) => { const o = openIds ? openIds.has(D.id) : d.doors[i] === '1'; if (o !== D.open) { D.open = o; D.angle = o ? D.swing : 0; D.mesh.rotation.y = D.yaw + D.angle; if (o) this.colliders.remove(D.collider); else this.colliders.insert(D.collider); } });

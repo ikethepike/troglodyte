@@ -662,7 +662,7 @@ const SAFE = { cupboard: 'Search the cupboard', chest: 'Open the chest', crate: 
 function stock(b, H, idA, idB, loot) {
   const [a, t] = H.trunk ? shareOut(loot) : [loot, null];
   b.search(H.safe, { id: idA, loot: a, label: SAFE[H.safe.kind] });
-  if (H.trunk) b.search(H.trunk, { id: idB, loot: t, label: 'Open the trunk' });
+  if (H.trunk) { b.search(H.trunk, { id: idB, loot: t, label: 'Open the trunk' }); H.trunk.was = idA; } // (was: where these were in an old save, main.js loadGame)
 }
 function buildHomestead(game, L) {
   const rnd = mulberry32(Math.floor(L.x * 17 + L.z * 29) >>> 0);

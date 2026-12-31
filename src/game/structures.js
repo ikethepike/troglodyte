@@ -88,7 +88,9 @@ export class Structures {
     }
     return out;
   }
-  fromJSON(d) {
+  // (old: from before what is searched was a thing of its own, structure/stash.js. A house's timbers have the numbers they
+  // had, its furniture hasn't: what was done to that is let go, sooner than done to something else)
+  fromJSON(d, old = false) {
     if (!d) return;
     const g = this.game;
     for (const [id, o] of Object.entries(d)) {
@@ -97,8 +99,9 @@ export class Structures {
       if (o.M) { S.mesh.matrix.fromArray(o.M); S.mesh.matrixWorldNeedsUpdate = true; S.moved = true; this.move(S); }
       S.quiet = true; S.quietFell = [];
       const rnd = ((t) => () => (t = (t * 16807) % 2147483647) / 2147483647)(7); S.ageRnd = rnd;
+      const furn = old && S.members.some((m) => m.stash);
       for (const [i, st, char, pose] of o.c) {
-        const m = S.members[i]; if (!m) continue;
+        const m = S.members[i]; if (!m || old && furn && m.layer === 'content' && m.kind !== 'stair') continue;
         if (char) { m.char = char; S.charMember?.(m); }
         if (st === 2) { m.state = 2; S.dirty = true; }
         else if (st === 1 && m.state === 0) { m.state = 1; S.dirty = true; if (pose) g.debris?.placeAt(S, m, pose); else g.debris?.lay(S, m, rnd); }

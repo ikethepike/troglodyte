@@ -93,7 +93,7 @@ export function depot(b) {
   b.as({ mat: 'iron', kind: 'key', layer: 'content' }); b.box(0.16, 0.04, 0.1, -0.2, FY + 0.785, Z + 0.1, [0.55, 0.42, 0.2]); b.box(0.1, 0.12, 0.08, 0.15, FY + 0.825, Z + 0.2, IRON); // the key and the sounder
   b.as({ mat: 'paper', kind: 'papers', layer: 'content' }); b.box(0.22, 0.02, 0.3, 0.42, FY + 0.775, Z + 0.05, C.paper, 0, 0.2, 0); b.as(null);
   for (const [x, z] of [[5.5, -2.4], [5.55, -1.8], [2.1, 2.5]]) furnish(b, 'barrel', x, FY, z, 0);
-  stash(b, 'trunk', 2.02, FY, 0.7, Math.PI / 2);
+  furnish(b, 'stand', 1.87, FY, 1.52, Math.PI / 2); // (of as many pieces as the trunk that was here in old saves; the trunk is made last)
   b.as({ mat: 'board', kind: 'crate', layer: 'content' });
   for (const [w, h, d, x, y, z, r] of [[0.9, 0.7, 0.7, 5.4, 0, 0.5, 0.06], [0.7, 0.55, 0.6, 5.42, 0.7, 0.45, -0.12], [0.8, 0.6, 0.6, 5.45, 0, 1.4, 0]]) crate(b, w, h, d, x, FY + y, z, r);
   b.as(null);
@@ -122,6 +122,7 @@ export function depot(b) {
   b.member({ mat: 'iron', kind: 'lamp' }, () => { b.box(0.12, 0.3, 0.04, -4.32, FY + 2.36, Z + 0.1, IRON); b.box(0.035, 0.035, 0.5, -4.32, FY + 2.42, Z + 0.32, IRON); b.box(0.02, 0.3, 0.02, -4.32, FY + 2.28, Z + 0.14, IRON, 0.7);
   b.cyl(0.03, 0.12, 0.1, -4.32, FY + 2.32, Z + 0.52, IRON, 0, 0, 0, 8); b.cyl(0.09, 0.06, 0.2, -4.32, FY + 2.17, Z + 0.52, [0.98, 0.82, 0.45], 0, 0, 0, 8); b.cyl(0.075, 0.075, 0.04, -4.32, FY + 2.05, Z + 0.52, IRON, 0, 0, 0, 8); });
   signal(b, 2.15, PY, Z + 2.55); b.collideCircle(2.15, Z + 2.55, 0.16);
+  stash(b, 'trunk', 2.02, FY, 0.7, Math.PI / 2);
   return { FY, PY, X, Z, TOP, R, T, lamp: V(-4.32, FY + 2.17, Z + 0.6), flue: V(-1.75, R.yR + 1.1, -0.9), sign: TOP + 0.62, stand: V(-7.6, PY, Z + 1.2) };
 }
 function crate(b, w, h, d, x, y, z, r) {

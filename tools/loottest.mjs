@@ -15,9 +15,9 @@ const R = await page.evaluate(async () => {
     if (!o.stash) { out.push({ id: o.id, point: true, boxed: !!o.box }); continue; }
     const H = o.stash, S = H.S, B = H.world(), foot = B.c.y - B.h[1], own = H.members.map((q) => q.m), r = { id: o.id, kind: H.kind, there: H.there, clash: [] };
     for (const m of S.members) if (m.state === 0 && !own.includes(m) && obbTouch(H.obb, m.obb, -0.03) && !['daub', 'rug', 'leaves', 'papers', ...(H.kind === 'pot' ? ['chimney'] : [])].includes(m.kind) && m.mat !== 'earth') r.clash.push(m.kind);
-    // how far it is off what is under it
+    // how far it is off what is under it (one that stands by itself: the floor it was set down on, too)
     let up = -1e9; const c = H.obb.c, lf = c.y - H.obb.h[1]; for (const m of S.members) if (m.state === 0 && !own.includes(m)) { const A = obbAabb(m.obb); if (A.x0 < c.x + 0.15 && A.x1 > c.x - 0.15 && A.z0 < c.z + 0.15 && A.z1 > c.z - 0.15 && A.y1 < lf + 0.1) up = Math.max(up, A.y1); }
-    r.gap = +Math.min(Math.abs(lf - up), Math.abs(foot - WG.groundAt(B.c.x, B.c.z))).toFixed(2);
+    r.gap = +Math.min(Math.abs(lf - up), Math.abs(foot - WG.groundAt(B.c.x, B.c.z)), S.id[0] !== 'k' ? 9 : Math.abs(foot - game.surfaceInfo(B.c.x, B.c.z, foot).ground)).toFixed(2);
     // where you can stand by it, and whether that joins up with the outdoors
     const lowBy = H.kind === 'box' || H.kind === 'chest' && B.h[1] < 0.18 ? 0.78 : 0, fy = foot - lowBy, stand = [];
     for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) { const x = B.c.x + i * 0.4, z = B.c.z + j * 0.4; if (Math.hypot(x - B.c.x, z - B.c.z) < 2 && free(x, z, fy)) stand.push([x, z]); }
