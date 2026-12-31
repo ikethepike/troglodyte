@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stash } from './stash.js';
 import { C, frameWall, doorCasing, gableRoof, gableBoards, stoneUnder, floorFrame, stovepipe, furnish, beam, Tris } from './kit.js';
 import { boxWalls, ceiling, wallColliders, PAINT } from './dwellings.js';
 
@@ -137,8 +138,8 @@ export function churchHouse(b, o = {}) {
   put('altar'); b.box(0.62, 0.06, 1.7, x0 + 0.85, cy + 0.86, 0, tint(W, 0.9)); b.box(0.5, 0.83, 1.5, x0 + 0.85, cy + 0.415, 0, tint(W, 0.75)); b.box(0.02, 0.4, 1.1, x0 + 1.11, cy + 0.45, 0, tint(W, 1.05));
   put('altar', 'cloth'); b.box(0.66, 0.012, 0.6, x0 + 0.85, cy + 0.897, 0, [0.72, 0.69, 0.6]); b.box(0.012, 0.34, 0.6, x0 + 1.185, cy + 0.73, 0, [0.7, 0.67, 0.58]);
   cross(b, { mat: 'board', kind: 'cross', layer: 'content' }, x0 + T / 2 + 0.06, FY + 1.55, 0, 1.55, 0.13, 0.06, tint(C.sill, 0.85));
-  put('pulpit'); b.box(0.55, 1.05, 0.7, cx - 0.62, cy + 0.525, -1.25, tint(W, 0.8)); b.box(0.5, 0.04, 0.8, cx - 0.62, cy + 1.1, -1.25, tint(W, 1.0), 0, 0, 0.25); b.box(0.02, 0.6, 0.42, cx - 0.34, cy + 0.55, -1.25, tint(W, 1.05));
-  b.collideBox(cx - 0.62, -1.25, 0.28, 0.36, 0, b.y - 1, b.y + cy + 1.1); b.collideBox(x0 + 0.85, 0, 0.3, 0.85, 0, b.y - 1, b.y + cy + 0.9);
+  const pulpit = stash(b, 'pulpit', cx - 0.62, cy, -1.25, Math.PI / 2);
+  b.collideBox(x0 + 0.85, 0, 0.3, 0.85, 0, b.y - 1, b.y + cy + 0.9);
   F('bench', x0 + 1.2, HW - 0.5, Math.PI);
   { // the hymn board
     const z = HW - 0.075, x = cx + 0.12; put('board'); b.box(0.55, 0.78, 0.03, x, FY + 1.75, z, tint(C.sill, 0.8)); put('board', 'paper');
@@ -160,5 +161,5 @@ export function churchHouse(b, o = {}) {
   b.floor(0, 0, HL, HW, FY); b.floor(tc, 0, tw + 0.1, tw, FY);
   b.indoor(0, 0, HL - T / 2 - 0.05, HW - T / 2 - 0.05); b.indoor(tc, 0, tw - 0.1, tw - 0.1);
   wallColliders(b, walls, T, b.y - 1, b.y + yW1 + 0.3); wallColliders(b, low, T, b.y - 1, b.y + yW1);
-  return { FY, top: yW1, HL, HW, x1: tx1, height: yS + sH + 1.1, loot: [cx - 1.05, cy + 0.6, -1.25], sleep: [cx + 1.0 + Math.floor(np / 2) * 0.98, FY + 0.5, -zc], rope: [tc, FY + 1.3, tw * 0.5] };
+  return { FY, top: yW1, HL, HW, x1: tx1, height: yS + sH + 1.1, safe: pulpit, sleep: [cx + 1.0 + Math.floor(np / 2) * 0.98, FY + 0.5, -zc], rope: [tc, FY + 1.3, tw * 0.5] };
 }

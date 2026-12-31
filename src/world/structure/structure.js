@@ -302,6 +302,7 @@ export class Structure {
           const i = q[qi], a = ms[i], ay = a.obb.c.y;
           for (const j of a.links) {
             const b = ms[j]; if (held[j] === 1 || b.state !== STANDING || b.cond <= 0.04) continue; // (met first as hanging, it may yet stand on something)
+            if (a.stash && !b.stash) continue; // (a trunk against a wall holds no wall up)
             if (a.kind === 'ladder' && b.kind !== 'ladder') continue; // (nor does a ladder hold up what it leans on)
             if (a.kind === 'chimney' && b.kind !== 'chimney' && b.kind !== 'lintel') continue; // (a chimney stands on its own: it holds up no framing)
             if (b.obb.c.y >= a.y0 - 0.02 || b.anchor) { held[j] = 1; depth[j] = depth[i] + 1; q.push(j); } // (not under it: a long sloped rafter holds a deck board at its foot)
@@ -314,7 +315,7 @@ export class Structure {
         const over = this.overloaded(held, depth, cause);
         let any = false;
         for (const m of ms) {
-          if (m.state !== STANDING) continue;
+          if (m.state !== STANDING || m.stash && this.quiet) continue; // (over the years a trunk comes down with the floor, and is a trunk still: stash.js seatStashes)
           let down = !held[m.i] || m.cond <= 0.04 || over.has(m.i);
           if (!down && m.sides0) { const s = this.sides(m); if ((m.sides0 & 3) === 3 && (s & 3) !== 3 && !(s & 4) && m.long > 1.4) down = true; else if (!s) down = true; }
           if (!down && m.bed && !m.anchor && !this.bedded(m)) down = true;

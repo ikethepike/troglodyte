@@ -9,8 +9,10 @@ import { W, height, groundAt, waterAt, nearestWaterDist } from './worldgen.js';
 import { jitter } from './geometries.js';
 import { mulberry32, lerp, clamp } from '../util/noise.js';
 import { boxCollider } from '../util/spatial.js';
-import { Build, buildChurch, withAge, cemetery, facingDownhill, townLoot } from './landmarks.js';
+import { obbFromMatrix } from './structure/obb.js';
+import { Build, buildChurch, withAge, cemetery, facingDownhill, townLoot, standAlone } from './landmarks.js';
 import * as DW from './structure/dwellings.js';
+import { stash } from './structure/stash.js';
 import { C, Tris, corners, spans, beam, wallFrame, stonePier, gableRoof, gableBoards, shedRoof, stoneChimney, stovepipe, furnish, hangDoor } from './structure/kit.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), tint = (c, k) => c.map((v) => Math.min(1, v * k));
@@ -146,11 +148,11 @@ function powerhouse(game, L, dam, P, yaw, rnd, batter, drop) {
   b.as({ mat: 'iron', kind: 'machine', layer: 'content', fill: 0.4 });
   b.box(1.9, 0.3, 1.1, -0.7, 0.17, -0.7, tint(CONC, 0.8)); b.cyl(0.55, 0.55, 1.0, -1.0, 0.85, -0.7, [0.22, 0.24, 0.22], 0, 0, Math.PI / 2, 12); b.cyl(0.36, 0.36, 0.3, -0.25, 0.85, -0.7, RUST, 0, 0, Math.PI / 2, 10);
   b.box(1.4, 1.5, 0.1, 1.4, 1.1, -HD + T + 0.1, [0.13, 0.13, 0.13]); for (let k = 0; k < 6; k++) b.cyl(0.11, 0.11, 0.03, 0.95 + (k % 3) * 0.45, 1.3 + (k > 2 ? 0.32 : 0), -HD + T + 0.17, [0.6, 0.58, 0.5], Math.PI / 2, 0, 0, 10);
-  b.as(null); furnish(b, 'table', 1.9, 0.02, 1.2, Math.PI / 2);
+  b.as(null); furnish(b, 'table', 1.9, 0.02, 1.2, Math.PI / 2); const kit = stash(b, 'chest', 1.95, 0.785, 1.0, -Math.PI / 2, { w: 0.6, h: 0.3, d: 0.34, col: [0.34, 0.2, 0.16], solid: false }); // (the toolbox on the bench)
   b.floor(0, 0, HW - 0.1, HD - 0.1, 0.02); b.indoor(0, 0, HW - T / 2, HD - T / 2);
   DW.wallColliders(b, DW.boxWalls(-HW, HW, -HD, HD, { front: [{ ...door, door: true }] }), T, b.y - 1, b.y + H + 0.3); b.collideBox(-0.8, -0.7, 0.95, 0.55, 0, b.y - 1, b.y + 1.4);
   b.finish();
-  b.interact(1.9, 0.8, 1.2, 'loot', { id: L.id + '-bench', loot: rnd() < 0.5 ? { kerosene: 2, gloves: 1 } : { cordage: 1, kerosene: 1, canned: 1 }, label: 'Search the powerhouse bench' });
+  b.search(kit, { id: L.id + '-bench', loot: rnd() < 0.5 ? { kerosene: 2, gloves: 1 } : { cordage: 1, kerosene: 1, canned: 1 }, label: 'Open the toolbox' });
   b.interact(1.1, 0.5, 0.2, 'sleep', { label: 'Sleep in the powerhouse', shelter: 2 }); game.shelters.push({ x, z, r: 2.4, level: 2 });
   // the penstock: riveted pipe from the foot of the dam to the wall of the house, on saddles, holed with rust
   const p = new Build(game, dam.x, dam.y, dam.z, yaw); p.age = null; p.green = 0.7;
@@ -320,8 +322,9 @@ export function buildTipple(game, M) {
   b.as(null);
   for (const s of [-1, 1]) b.collideBox(s * HW, (z0 + z1) / 2, 0.08, (z1 - z0) / 2, 0, top - 0.3, top + YR);
   b.indoor(0, (z0 + z1) / 2, HW - 0.15, (z1 - z0) / 2 - 0.1); { const [sx, sz] = b.w(0, (z0 + z1) / 2); game.shelters.push({ x: sx, z: sz, r: 2.6, level: 1 }); }
+  const tally = stash(b, 'chest', -HW + 0.36, 0.01, 3.5, Math.PI / 2, { w: 0.66, h: 0.4, d: 0.36, col: tint(C.board, 0.8) });
   keep(b, 0, len / 2 + 3, HW + 1.4, len / 2 + 5.5); b.finish(); b.S.frail = 0.75; M.tipple = { x: b.w(0, 6)[0], z: b.w(0, 6)[1], y: top };
-  b.interact(-1.3, 0.6, 3.4, 'loot', { id: M.id + '-tipple', loot: rnd() < 0.5 ? { gloves: 1, kerosene: 1 } : { cordage: 2 }, label: 'Search the weighman\'s box' });
+  b.search(tally, { id: M.id + '-tipple', loot: rnd() < 0.5 ? { gloves: 1, kerosene: 1 } : { cordage: 2 }, label: 'Search the weighman\'s box' });
   return true;
 }
 // ------------------------------------------------------------------ coke ovens
@@ -362,10 +365,10 @@ export function buildCokeOvens(game, L) {
   DW.wallColliders(b, [{ f: wallFrame('x', zF, x0, -x0, 1), ops: doors.map((d) => ({ ...d, door: true })) }], 0.6, b.y - 1, b.y + H);
   // the yard: coke breeze, black, where it was drawn and quenched
   b.as({ mat: 'earth', kind: 'heap', anchor: true }); for (let k = 0; k < 12; k++) { const px = (rnd() - 0.5) * n * P, pz = zF + 2.2 + rnd() * 4.5, s = 0.5 + rnd() * 1.0, g = new THREE.DodecahedronGeometry(1, 0); jitter(g, 0.25, k); b.geom(g, tint([0.12, 0.115, 0.11], 0.8 + rnd() * 0.6), new THREE.Matrix4().makeScale(s * 1.3, s * 0.32, s).setPosition(px, gy(b, px, pz) - s * 0.14, pz)); }
-  b.as(null); b.finish();
+  b.as(null); const tramp = doors[(down + 3) % n], bindle = stash(b, 'crate', tramp.c + 0.25, 0.03, zF - 0.35 - RI - 0.85, -0.25); b.finish();
   const k = (down + 2) % n, d = doors[k], zc = zF - 0.35 - RI;
   b.interact(d.c, 0.5, zc - 0.3, 'sleep', { label: 'Sleep in the oven', shelter: 2, r: 1.4 });
-  const e = doors[(down + 3) % n]; b.interact(e.c, 0.4, zc - 0.8, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { canned: 1, matches: 2 } : { tincan: 1, blanket: 1 }, label: 'Search what a tramp left' });
+  b.search(bindle, { id: L.id + '-a', loot: rnd() < 0.5 ? { canned: 1, matches: 2 } : { tincan: 1, blanket: 1 }, label: 'Search what a tramp left' });
   { const [fx, fz] = b.w(d.c, zF + 1.6); game.fireRings.push({ x: fx, z: fz, y: groundAt(fx, fz) }); }
   L.note = 'Beehive ovens. The night sky up this valley used to be red with them. They are brick, and dry, and the wind does not get in.';
 }
@@ -388,7 +391,7 @@ export function buildSchoolhouse(game, L) {
     b.as(null);
   }
   b.finish();
-  b.interact(0, K.FY + 0.9, -HD + 1.3, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { matches: 2, tinder: 2, blanket: 1 } : { tinder: 3, cap: 1 }, label: 'Search the teacher\'s desk' });
+  b.search(K.safe, { id: L.id + '-a', loot: rnd() < 0.5 ? { matches: 2, tinder: 2, blanket: 1 } : { tinder: 3, cap: 1 }, label: 'Search the teacher\'s desk' });
   b.interact(-HW * 0.5, K.FY + 0.5, 0.3, 'sleep', { label: 'Sleep on a bench', shelter: 2 }); game.shelters.push({ x: L.x, z: L.z, r: HW, level: 2 });
   // the bell on its post in the yard: the rope is long gone, the clapper isn't
   const y = new Build(game, L.x, L.h, L.z, L.yaw), bx = HW + 2.6, bz = HD - 0.5, g = gy(y, bx, bz); if (y.age) y.age.decay = Math.min(y.age.decay, 0.3);
@@ -490,7 +493,8 @@ export function buildFactory(game, L) {
     // (the brick of it, spilt down the face it fell from and through the hole)
     const r2 = new Build(game, L.x, L.h, L.z, L.yaw); rubble(r2, 130, (q) => [bx0 + P / 2 + (q() + q() - 1) * P * 0.75, out * (HD + 0.5 + (q() + q() + q() - 1.2) * 1.9)], { mat: 'brick', col: red, s: 0.23 }); r2.finish(); }
   const far = (first + 2 + Math.floor(rnd() * (nb - 2))) % nb;
-  b.interact(mid(far), FY + 0.8, -HD + 1.0, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { kerosene: 1, cordage: 1, gloves: 1 } : { kerosene: 1, matches: 2, tincan: 1 }, label: 'Search the tool crib' });
+  const [bx, bz] = b.w(mid(far) + (far === backB ? (far ? -1.8 : 1.8) : 0), -HD + T / 2 + 0.36);
+  standAlone(game, bx, bz, L.yaw, 'workbench', { id: L.id + '-a', loot: rnd() < 0.5 ? { kerosene: 1, cordage: 1, gloves: 1 } : { kerosene: 1, matches: 2, tincan: 1 }, label: 'Search the workbench' }, { y: L.h + FY });
   b.interact(mid(far), FY + 0.4, 0.4, 'sleep', { label: 'Sleep under what roof there is', shelter: 1, r: 1.4 });
   L.note = 'A brick works. Nobody shut it so much as stopped coming. The windows went first, then a truss one winter, and the trees have come in to see about the rest.';
 }
@@ -517,8 +521,9 @@ export function buildTobaccoBarn(game, L) {
   for (const [x, out] of [[-HW, -1], [HW, 1]]) gableBoards(b, x, out, 0, HD + 0.1, H + 0.17, 0.8, { T: 0.2, inner: false });
   b.as(null); b.indoor(0, 0, HW - 0.2, HD - 0.2);
   DW.wallColliders(b, DW.boxWalls(-HW, HW, -HD, HD, { front: [{ c: 0, w: gate * 2, door: true }] }), 0.24, b.y - 1, b.y + H);
+  const bench = stash(b, 'workbench', -HW + 1.15, 0.02, -HD + 0.52, 0, { col: C.board });
   b.finish(); game.shelters.push({ x: L.x, z: L.z, r: 2.6, level: 1 });
-  b.interact(-HW + 0.7, 0.8, -HD + 0.6, 'loot', { id: L.id + '-a', loot: rnd() < 0.5 ? { cordage: 2 } : { cordage: 1, cloth: 1 }, label: 'Search the stripping bench' });
+  b.search(bench, { id: L.id + '-a', loot: rnd() < 0.5 ? { cordage: 2 } : { cordage: 1, cloth: 1 }, label: 'Search the stripping bench' });
   b.interact(1.4, 0.5, -0.8, 'sleep', { label: 'Sleep in the barn', shelter: 1 });
   L.note = 'A tobacco barn, black with old smoke up in the tiers. It still smells sweet when the sun is on the tin.';
 }
@@ -554,7 +559,7 @@ export function buildCarBank(game, L) {
     const over = rnd() < 0.22; // (one on its roof)
     const M = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(clamp(Math.atan2(hB - hF, 3.2) + 0.08, 0.05, 0.75), 0, over ? Math.PI + 0.15 : (rnd() - 0.5) * 0.3)); if (over) M.setPosition(0, 1.35, 0);
     hulk(b, M, rnd); b.finish(); b.collideBox(0, 0, 0.8, 1.85, 0, y - 2, y + 1.25);
-    if (!box && !over) { box = b; b.interact(0, 0.8, 0.4, 'loot', { id: L.id + '-glove', loot: rnd() < 0.5 ? { matches: 2, cloth: 1 } : { cloth: 1, gloves: 1 }, label: 'Search the glove box', r: 1.9 }); }
+    if (!box && !over) { box = b; const q = obbFromMatrix(1.5, 0.95, 1.5, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z).multiply(M).multiply(new THREE.Matrix4().makeTranslation(0, 1.2, 0.1))); b.interact(0, 0.8, 0.4, 'loot', { box: q, id: L.id + '-glove', loot: rnd() < 0.5 ? { matches: 2, cloth: 1 } : { cloth: 1, gloves: 1 }, label: 'Search the glove box', r: 1.9 }); }
   }
   // and cable, to keep them there
   const b = new Build(game, L.x, K.lvl, L.z, Math.atan2(K.dx, K.dz)); b.age = null; b.as({ mat: 'iron', kind: 'cable', anchor: true });
@@ -577,12 +582,12 @@ export function buildRootCellar(game, L, lx, lz, rnd) {
   b.member({ mat: 'earth', kind: 'cover' }, () => { const Q = new Tris(), v = corners(-HW - 0.35, HW + 0.35, H + 0.22, H + 0.52, -HD - 0.2, HD - 0.15); Q.box8(v, G); b.raw(Q.geo()); });
   for (const sd of [-1, 1]) b.member({ mat: 'earth', kind: 'bank', anchor: true }, () => { const Q = new Tris(), v = corners(sd > 0 ? HW + 0.2 : -HW - 2.3, sd > 0 ? HW + 2.3 : -HW - 0.2, g, H + 0.5, -HD - 0.3, HD - 0.1); for (const k of sd > 0 ? [6, 7] : [2, 3]) v[k].x = sd * (HW + 0.5); Q.box8(v, tint(G, 0.93)); b.raw(Q.geo()); });
   b.member({ mat: 'earth', kind: 'bank', anchor: true }, () => { const Q = new Tris(), v = corners(-HW - 0.6, HW + 0.6, g, H + 0.5, -HD - 2.2, -HD - 0.18); v[2].z = v[6].z = -HD - 0.5; Q.box8(v, tint(G, 0.9)); b.raw(Q.geo()); });
-  const f = wallFrame('x', HD, -HW, HW, 1); hangDoor(b, f, { ...door, door: true }, { open: rnd() < 0.5 }); furnish(b, 'shelf', -HW + 0.36, 0.02, -0.5, Math.PI / 2);
+  const f = wallFrame('x', HD, -HW, HW, 1); hangDoor(b, f, { ...door, door: true }, { open: rnd() < 0.5 }); const shelves = stash(b, 'larder', -HW + T / 2 + 0.3, 0.02, -0.55, Math.PI / 2);
   b.as({ mat: 'glass', kind: 'jar', layer: 'content' }); for (let k = 0; k < 7; k++) if (rnd() < 0.7) b.cyl(0.05, 0.05, 0.16, HW - 0.35, 0.1, -1.0 + k * 0.25, rnd() < 0.5 ? [0.4, 0.3, 0.14] : [0.3, 0.36, 0.3]);
   b.as(null); b.floor(0, 0, HW, HD, 0.02); b.indoor(0, 0, HW - T / 2, HD - T / 2);
   DW.wallColliders(b, DW.boxWalls(-HW, HW, -HD, HD, { front: [{ ...door, door: true }] }), T, b.y - 1, b.y + H + 0.4); for (const sd of [-1, 1]) b.collideBox(sd * (HW + 1), -0.2, 0.9, HD, 0, b.y - 2, b.y + 1.2); b.collideBox(0, -HD - 0.8, HW + 0.5, 0.7, 0, b.y - 2, b.y + 1.4);
   b.finish(); game.shelters.push({ x, z, r: 1.3, level: 2 });
-  b.interact(-HW + 0.4, 1.2, -0.5, 'loot', { id: L.id + '-cellar', loot: { canned: 1 + Math.floor(rnd() * 2), ...(rnd() < 0.4 ? { nuts: 2 } : {}) }, label: 'Look along the cellar shelves' });
+  b.search(shelves, { id: L.id + '-cellar', loot: { canned: 1 + Math.floor(rnd() * 2), ...(rnd() < 0.4 ? { nuts: 2 } : {}) }, label: 'Look along the cellar shelves' });
   return true;
 }
 
