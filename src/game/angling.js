@@ -127,7 +127,7 @@ export class Angling {
   }
 
   fight(dt) {
-    const g = this.game, P = g.player.pos, H = this.H, f = this.f, pull = this.hold ?? !!(g.input.mouse[0] && g.locked), d = hyp(this.x - P.x, this.z - P.z) || 0.01;
+    const g = this.game, P = g.player.pos, H = this.H, f = this.f, pull = this.hold ?? !!(g.input.mouse[0] && g.aimed), d = hyp(this.x - P.x, this.z - P.z) || 0.01;
     if (f?.gone) { this.f = null; return this.lost('Something in the creek had it off your line.'); }
     if ((H.rt -= dt) < 0) {
       H.run = !H.run && H.E > 0.22; H.rt = H.run ? 0.7 + Math.random() * (0.5 + 0.7 * H.E) : 0.9 + Math.random() * 1.2;
