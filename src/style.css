@@ -94,10 +94,11 @@ select { background: #000; color: var(--ink); border: 1.5px solid var(--ink); fo
 #hotbar .slot.none { opacity: 0.22; }
 #hotbar .slot.lit::after { content: ''; position: absolute; right: 5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: #ffcf6a; box-shadow: 0 0 6px #ffae3a; }
 
-/* phones: the canvas takes the fingers (no scrolling or zoom), a menu button stands in for Esc */
+/* phones and tablets: the canvas takes the fingers (no scrolling or zoom), a menu button stands in for Esc (which an iPad's keyboard may not have) */
 #c { touch-action: none; }
 #flyMenu { display: none; position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 30; width: 46px; height: 46px; font-size: 24px; line-height: 1; color: var(--ink); background: rgba(0,0,0,0.45); border: 1px solid rgba(243,154,44,0.5); border-radius: 6px; }
-body.touch.playing #flyMenu { display: block; }
+body.pad.playing #flyMenu { display: block; }
+body.pad #objective { margin-right: 52px; }
 /* in flight the survival HUD stands down: only the clock, compass and messages stay */
 body.flying #bars, body.flying #objective, body.flying #prompt, body.flying #lanternbar, body.flying #hotbar, body.flying #keys { display: none !important; }
 /* in flight the hotbar's place is taken by the powers (game/powers.js); the crosshair is where they land */

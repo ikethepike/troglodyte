@@ -42,7 +42,15 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 - **Limits:** the camera never goes into the ground (the highest ground around it, so a steep bank doesn't clip the view) or under water. It stays inside the map and below 450 m over the ground.
 - **While you fly** hunger, cold and the random events wait, and the survival HUD steps aside.
 - **Powers** (`src/game/powers.js`): in flight the hotbar becomes a row of powers, and a mark lies on the ground where you look (1–8 or the wheel picks, a click uses; on a phone, tap a power to use it at the middle of the screen). **Fire** lights the ground under the mark, and the hint says whether it is dry enough to run (right-click puts out what burns near it). **Lightning** strikes the mark. **Weather** steps through clear, fog, overcast, rain, a thunderstorm, a gale and snow (a cold snap), coming in over seconds and holding about fifteen minutes. **Landslide** outlines the waiting hollow under the mark and brings it down. **Flood** sends the creeks and rivers up a step (right-click lets them down); aimed at the company dam, it breaks it. **Time** runs the clock while held, and **Season** turns the year. Each one drives the world's own systems, so a fire lit in a gale runs, and a slide dams the creek it comes down on. `tools/powerstest.mjs` tries each one.
-- **On a touch screen** the game starts on light settings. Walking needs a keyboard, so the title offers flying only.
+- **On a touch screen** the game starts on light settings. Walking needs a keyboard, so a phone's title offers flying only, until a key is pressed or a mouse moved.
+
+### On a tablet with a keyboard and trackpad
+
+An iPad calls a finger its pointer even with a keyboard on it, so the title offers **Start Walking** on any tablet, and the first key or move of the trackpad turns the desktop controls on.
+- **Looking:** if the browser can't capture the pointer, the view follows it as it moves, and goes on turning while it rests near an edge of the screen (faster the nearer). A finger dragged on the screen turns the view too, and doesn't start you flying.
+- **Hands:** a click uses what you hold and a two-finger click is the right button. Two fingers scrolled go through the hotbar; so do 1–6.
+- **Menu:** the ☰ button, for a keyboard with no Esc.
+- `tools/padtest.mjs` tries it, as a tablet whose browser has no pointer lock.
 
 ### The satchel, the bench and the journal
 
@@ -1291,6 +1299,7 @@ Everything is synthesised in WebAudio; there are no samples.
 - `wateroverlap.mjs`: every water surface rasterised as drawn, measuring where two stand within 30 cm of each other above the ground (a folded ribbon, a confluence, a lake), with the worst spots photographed
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
 - `memtest.mjs`: what the page holds, as a phone: at the title, on Fly Through and after flying to three far places (script objects, arrays, buffers on the graphics card). Fails over `LIMIT` MB: a phone's browser kills a page that holds too much and loads it again
+- `padtest.mjs`: a tablet with a keyboard and trackpad and no pointer lock: the title, Start Walking, looking, the edge of the screen, clicks, a finger, and the menu button
 - `flytest.mjs`: free flight as a phone (390×844, touch events): the title, Fly Through, a finger held off-centre (the view must turn toward it), a finger held low to dive at the ground (reports the lowest clearance), and the menu button. Then as a desktop: V, W with Shift, C straight down, Space, and V to land
 - `flowaudit.mjs`: does the water run continuously? Along every stream it checks the drawn water sheet the way the shader draws it: stretches where the ground stands over the water on the centre line, and sections pinched to a point. Shoals, and spots under a bigger stream's or a lake's water, don't count. Reports by stream size with the worst spots, and photographs them from above (`OUT=`)
 - `ecotest.mjs`: the food web, measured with the clock stepped by hand: where deer, turkeys and bears stand against what the map offers (by season, drought and mast year), coyote hunts won and lost on bare ground and in snow, a carcass through ten summer and winter days, a hundred nights slept with meat (no fire, a fire, a bag hung near and far), stones on a rabbit, a coyote and a bear, what the alarm does to a herd, a fire front walked through a herd, and the size of it all in a save. `ONLY=map,hunt,carcass,camp,stone,alarm,fire,save`.

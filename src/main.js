@@ -111,11 +111,17 @@ class Input {
     addEventListener('keydown', (e) => { if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); if (!e.repeat) this.hit.add(e.code); this.down.add(e.code); });
     addEventListener('keyup', (e) => this.down.delete(e.code));
     addEventListener('blur', () => this.down.clear());
-    addEventListener('mousedown', (e) => { this.mouse[e.button] = true; this.mouseHit[e.button] = true; });
+    // (a click on a menu, a button or a power is that thing's, not your hands')
+    addEventListener('mousedown', (e) => { if (e.target.closest?.('button, #panel, #dialog, #mapScreen, #title, .slot')) return; this.mouse[e.button] = true; this.mouseHit[e.button] = true; });
     addEventListener('mouseup', (e) => { this.mouse[e.button] = false; });
     addEventListener('contextmenu', (e) => e.preventDefault());
     this.wheel = 0;
-    addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    // (on a tablet the wheel is most likely two fingers on a trackpad, a stream of small moves: so far to a notch)
+    this.pad = false; let roll = 0;
+    addEventListener('wheel', (e) => {
+      if (!this.pad || e.deltaMode) { this.wheel += Math.sign(e.deltaY); return; }
+      roll += e.deltaY; const n = Math.trunc(roll / 80); roll -= n * 80; this.wheel += n;
+    }, { passive: true });
   }
   key(c) { return this.down.has(c); }
   pressed(c) { return this.hit.has(c); }
@@ -153,6 +159,10 @@ class Game {
     this.scene.add(this.camera);
     let saved = {}; try { saved = JSON.parse(store.get(SET_KEY) || '{}'); } catch (e) { saved = {}; }
     this.isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window && !matchMedia('(pointer: fine)').matches);
+    // (a tablet may have a keyboard and trackpad on it, and the browser doesn't say: it still calls a finger the pointer.
+    // So walking is offered on one, and the first key or move of a mouse settles it, there or on a phone: bindEvents)
+    this.tablet = this.isTouch && Math.min(screen.width, screen.height) >= 700;
+    this.hasKeys = !this.isTouch;
     // (a phone: light settings to start with)
     this.settings = Object.assign({ sens: 1, vol: 0.85, quality: this.isTouch ? 'low' : 'medium', ink: 0.42, color: 0.65, contrast: 0.5, hatch: 0.5, flash: 1, folk: false, glance: true }, saved);
     // what you have learned outlives you: the field notes are kept apart from any one walk
@@ -326,6 +336,27 @@ class Game {
     if (this.hasSave()) document.getElementById('btnContinue').classList.remove('hidden');
   }
 
+  // The pointer loose but walking all the same: on a tablet, where the browser may have no way to capture it (Safari on an
+  // iPad), or anywhere else that has none. The view follows it as it moves, and goes on turning while it rests near an edge.
+  get freeLook() { return !this.locked && this.hasKeys && (this.isTouch || !this.renderer.domElement.requestPointerLock); }
+  // a click is for your hands (or a power): the pointer is captured, or never will be
+  get aimed() { return this.locked || this.freeLook; }
+  edgeLook(dt) {
+    const p = this.ptr; if (!p?.on || !this.freeLook) return;
+    const push = (v, size) => { const w = Math.min(110, size * 0.12), d = v < w ? v - w : v > size - w ? v - size + w : 0; return Math.sign(d) * (d / w) ** 2; };
+    const x = push(p.x, innerWidth), y = push(p.y, innerHeight);
+    if (x || y) this.player.look(x * 900 * dt, y * 450 * dt);
+  }
+  // a keyboard, or a mouse or trackpad, on a touch screen: the walk is on offer after all
+  foundKeys() {
+    if (this.hasKeys) return;
+    this.hasKeys = true;
+    document.body.classList.remove('touch');
+    document.getElementById('btnNew').classList.remove('hidden');
+    const fb = document.getElementById('btnFly'); fb.parentElement.insertBefore(fb, document.getElementById('btnControls'));
+    document.querySelector('.footnote').textContent = 'Headphones recommended. Move the pointer to look; rest it near an edge to keep turning.';
+  }
+
   bindEvents() {
     this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.post.restored(); this.chunks.pool.imp.redraw(); this.structures.restored(); this.debris.restored(); });
     addEventListener('resize', () => { this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.post.resize(); });
@@ -345,8 +376,16 @@ class Game {
     // the view follows the loose pointer, and the first key or click it will accept takes the mouse again.
     const retake = (e) => { if (this.wantLock && e.code !== 'Escape' && this.state === 'playing' && !this.ui.mode && !this.isTouch && performance.now() - (this.triedLock || 0) > 300) this.lock(); };
     addEventListener('keydown', retake); addEventListener('mousedown', retake);
-    document.addEventListener('mousemove', (e) => { if ((this.locked || this.wantLock) && this.state === 'playing' && !this.ui.mode) this.player.look(e.movementX, e.movementY); });
-    document.getElementById('btnNew').onclick = () => { this.audio.init(); this.audio.resume(); this.ui.openIntro(() => this.newGame()); };
+    addEventListener('keydown', (e) => { if (e.target.tagName !== 'INPUT') this.foundKeys(); });
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.foundKeys();
+      const p = this.ptr; this.ptr = { x: e.clientX, y: e.clientY, on: e.target === canvas };
+      if (p && this.freeLook && this.state === 'playing' && !this.ui.mode) this.player.look(e.clientX - p.x, e.clientY - p.y);
+    });
+    document.documentElement.addEventListener('pointerleave', () => { this.ptr = null; });
+    document.addEventListener('mousemove', (e) => { if (!this.freeLook && (this.locked || this.wantLock) && this.state === 'playing' && !this.ui.mode) this.player.look(e.movementX, e.movementY); });
+    document.getElementById('btnNew').onclick = () => { this.foundKeys(); this.audio.init(); this.audio.resume(); this.ui.openIntro(() => this.newGame()); };
     document.getElementById('btnContinue').onclick = () => { this.audio.init(); this.audio.resume(); this.loadGame(); };
     document.getElementById('btnWorld').onclick = () => this.restart(null);
     document.getElementById('btnControls').onclick = () => this.ui.openControls();
@@ -356,24 +395,32 @@ class Game {
     // a floating stick: where the finger first lands is the centre, and how far and which way it has moved
     // from there steers; a second finger held down slows you to a hover to look about
     const stick = document.getElementById('flystick'), knob = stick.firstElementChild;
+    // (walking, with a keyboard: a finger turns the view, as a trackpad would, and never takes you up into the air)
+    let drag = null;
     const tp = (e) => {
       const t = e.touches[0];
+      if (this.hasKeys && !this.fly) {
+        if (t && drag?.id === t.identifier && this.state === 'playing' && !this.ui.mode) this.player.look((t.clientX - drag.x) * 1.5, (t.clientY - drag.y) * 1.5);
+        drag = t ? { id: t.identifier, x: t.clientX, y: t.clientY } : null;
+        this.flyTouch = null; stick.classList.remove('on'); return;
+      }
+      drag = null;
       if (!t) { this.flyTouch = null; stick.classList.remove('on'); return; }
       if (!this.flyTouch || this.flyTouch.id !== t.identifier) { this.flyTouch = { id: t.identifier, ax: t.clientX, ay: t.clientY, x: t.clientX, y: t.clientY }; stick.style.left = t.clientX + 'px'; stick.style.top = t.clientY + 'px'; stick.classList.add('on'); }
       const T = this.flyTouch; T.x = t.clientX; T.y = t.clientY; T.two = e.touches.length > 1;
       const R = 70, dx = T.x - T.ax, dy = T.y - T.ay, l = Math.hypot(dx, dy), k = l > R ? R / l : 1;
       knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
     };
-    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); tp(e); if (this.state === 'playing' && !this.ui.mode && !this.fly) this.setFly(true); }, { passive: false });
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); tp(e); if (this.state === 'playing' && !this.ui.mode && !this.fly && !this.hasKeys) this.setFly(true); }, { passive: false });
     canvas.addEventListener('touchmove', (e) => { e.preventDefault(); tp(e); }, { passive: false });
     canvas.addEventListener('touchend', tp);
     canvas.addEventListener('touchcancel', tp);
     if (this.isTouch) {
-      // (on a phone there's no walking - no keys - so the mountains are for flying through)
-      document.body.classList.add('touch');
-      document.getElementById('btnNew').classList.add('hidden');
+      // (on a phone there's no walking - no keys - so the mountains are for flying through; until a key is pressed)
+      document.body.classList.add('touch', 'pad'); this.input.pad = true;
+      if (!this.tablet) document.getElementById('btnNew').classList.add('hidden');
       const fb = document.getElementById('btnFly'); fb.parentElement.prepend(fb);
-      document.querySelector('#title .footnote, .footnote').textContent = 'On a phone you fly: hold a finger on the screen to fly toward it. To play, use a mouse & keyboard.';
+      document.querySelector('#title .footnote, .footnote').textContent = this.tablet ? 'To walk you need a keyboard, and a trackpad or mouse. With fingers alone, Fly Through: hold one on the screen to fly toward it.' : 'On a phone you fly: hold a finger on the screen to fly toward it. To play, use a mouse & keyboard.';
     }
   }
 
@@ -394,7 +441,7 @@ class Game {
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
-      this.toast(this.isTouch ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–8 pick a power, click to use it where you look. V to walk again.', true);
+      this.toast(!this.hasKeys ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–8 pick a power, click to use it where you look. V to walk again.', true);
     } else if (!on && this.fly) {
       const f = this.fly; this.fly = null; this.godMode = f.god;
       document.body.classList.remove('flying');
@@ -1718,7 +1765,7 @@ class Game {
     const hidden = [], culled = [], mats = new Set();
     this.scene.traverse((o) => { if (o.isMesh && !o.userData.farHid) mats.add(o.material); });
     const skip = (o) => { if (!o.userData.farHid || !mats.has(o.material)) { mats.add(o.material); return false; } return true; };
-    const hands = new Set(); if (this.isTouch) this.camera.traverse((o) => { if (o !== this.camera) hands.add(o); });
+    const hands = new Set(); if (this.isTouch && !this.tablet) this.camera.traverse((o) => { if (o !== this.camera) hands.add(o); });
     this.scene.traverse((o) => { if (hands.has(o)) return; if (!o.visible) { if (skip(o)) return; hidden.push(o); o.visible = true; } if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
     const r = this.renderer;
     // (every mesh on the mask layer for the frame too, so the ink's mask pass links its variants now -
@@ -1773,7 +1820,8 @@ class Game {
 
   updatePlaying(dt) {
     const P = this.player, st = P.stats, inp = this.input, ui = this.ui;
-    document.getElementById('clickToPlay').classList.toggle('hidden', this.locked || !!ui.mode || this.isTouch);
+    document.getElementById('clickToPlay').classList.toggle('hidden', this.aimed || !!ui.mode || this.isTouch);
+    if (!ui.mode) this.edgeLook(dt);
     if (inp.pressed('KeyV') && !ui.mode) this.setFly(!this.fly);
     if (!ui.mode || ui.mode === 'map' || ui.book.page || ui.panelKind === 'pause') {
       const now = ui.mode === 'map' ? 'map' : ui.book.page;
@@ -1794,12 +1842,12 @@ class Game {
     if (inp.pressed('KeyL')) this.toggleLantern();
     if (!this.fly && !map) { // (in flight the number keys, the wheel and the click are the powers': game/powers.js)
       ['torch', 'lantern', 'hatchet', 'glasses', 'hands', 'line'].forEach((id, i) => { if (inp.pressed('Digit' + (i + 1))) this.hotbar.select(id); });
-      if (inp.wheel && this.locked) { if (this.hotbar.raised) this.hotbar.glass.turn(-Math.sign(inp.wheel)); else this.hotbar.cycle(Math.sign(inp.wheel)); }
-      if (inp.mouseHit[2] && this.locked && this.hotbar.raise > 0.9) this.hotbar.glass.sight();
+      if (inp.wheel && this.aimed) { if (this.hotbar.raised) this.hotbar.glass.turn(-Math.sign(inp.wheel)); else this.hotbar.cycle(Math.sign(inp.wheel)); }
+      if (inp.mouseHit[2] && this.aimed && this.hotbar.raise > 0.9) this.hotbar.glass.sight();
       if (inp.pressed('KeyZ')) this.quickEat();
       if (inp.pressed('KeyX')) this.quickDrink();
-      if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.locked) this.hotbar.use(); // (held down, the hatchet goes on chopping)
-      else if (inp.mouse[0] && this.locked && this.hotbar.held === 'hands' && this.firefight.target && !this.inv.has('bucketful')) this.firefight.strike(); // (and you on beating at a fire: only that, or the last flame out would be followed by a stone)
+      if ((inp.mouseHit[0] || inp.mouse[0] && this.hotbar.held === 'hatchet') && this.aimed) this.hotbar.use(); // (held down, the hatchet goes on chopping)
+      else if (inp.mouse[0] && this.aimed && this.hotbar.held === 'hands' && this.firefight.target && !this.inv.has('bucketful')) this.firefight.strike(); // (and you on beating at a fire: only that, or the last flame out would be followed by a stone)
     }
     this.firefight.update(dt); this.hotbar.update(dt); this.tools.update(dt);
 

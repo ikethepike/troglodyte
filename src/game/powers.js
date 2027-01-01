@@ -185,14 +185,14 @@ export class Powers {
     const g = this.game, inp = g.input;
     if (!g.fly) { this.markMesh.visible = false; return; }
     for (let i = 0; i < POWERS.length; i++) if (inp.pressed('Digit' + (i + 1))) this.select(i);
-    if (inp.wheel && g.locked) this.select(this.sel + Math.sign(inp.wheel));
+    if (inp.wheel && g.aimed) this.select(this.sel + Math.sign(inp.wheel));
     const M = this.mark = this.aim();
     // Time runs while it is held: the mouse (pointer captured), or a finger on its slot
-    const holding = this.id === 'time' && ((g.locked && (inp.mouse[0] || inp.mouse[2])) || this.held?.i === this.sel);
+    const holding = this.id === 'time' && ((g.aimed && (inp.mouse[0] || inp.mouse[2])) || this.held?.i === this.sel);
     const fast = inp.mouse[2] || this.held?.alt;
     this.timeRate = holding ? Math.min(fast ? 8 : 3, this.timeRate + dt * (fast ? 6 : 2)) : 0;
     if (this.timeRate > 0) this.runClock(dt * this.timeRate);
-    else if (g.locked && (inp.mouseHit[0] || inp.mouseHit[2])) this.use(inp.mouseHit[2]);
+    else if (g.aimed && (inp.mouseHit[0] || inp.mouseHit[2])) this.use(inp.mouseHit[2]);
     this.show(dt);
   }
 
