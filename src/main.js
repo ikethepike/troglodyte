@@ -1967,7 +1967,7 @@ class Game {
     if (!this.fly) this.updateStats(dt); // (survival waits while you fly)
     this.focusInteract();
     this.checkDiscovery(dt);
-    this.lightningRisk(dt);
+    this.lightningRisk(dt); this.stormWarning();
 
     const u = this.post.uniforms;
     P.hurtT = Math.max(0, P.hurtT - dt * 1.5);
@@ -2008,7 +2008,7 @@ class Game {
     let fireDist = 99;
     for (const f of this.fires) if (f.burn > 0) fireDist = Math.min(fireDist, Math.hypot(f.x - P.pos.x, f.z - P.pos.z));
     return {
-      blizzard: this.env.blizzard, rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
+      blizzard: this.env.blizzard, fury: this.env.weather.fury, rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
       riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       sieve: this.strainers.sound, bore: this.freshet.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
@@ -2131,6 +2131,16 @@ class Game {
         if (s.kind === 'town') this.toast('The flag stop. Wave down the next train from the platform.');
       }
     }
+  }
+
+  // a great storm on its way, and in it: what you would notice, each once (environment.js brew)
+  stormWarning() {
+    const env = this.env, sy = env.syn; if (!sy?.great || this.sleeping || this.inCave || env.nextWeather > 0) return;
+    const cold = this.season === 'winter' || env.valleyTemp < 3, F = env.weather.fury, say = (n, a, b) => { if ((sy.said || 0) >= n) return; sy.said = n; this.toast(cold ? a : b, true); };
+    if (sy.phase === 'prefront' && sy.t > sy.dur * 0.55) say(1, 'The wind has dropped to nothing. The sky is the colour of slate, and every small bird in the woods is feeding as if it were the last day. Something big is coming. Be under a roof, or dug in, when it gets here.', 'Not a leaf is moving, and the air is like a wet cloth. In the west the cloud is standing up black, with its top spread flat. This will be no ordinary storm. Get off the high ground, away from the water and out from under dead timber.');
+    if (sy.phase === 'coldfront' && F > 0.25 * sy.great) say(2, 'It comes through the trees with a noise like a train, and the far side of the clearing is gone.', 'The first gust lays the brush flat. Behind it the whole hillside is roaring.');
+    if (sy.phase === 'coldfront' && F > 0.8 * sy.great) { if ((sy.said || 0) < 3) { this.tell(cold ? 'you were out in the great blizzard.' : 'you were out in the great storm.', 'wind'); this.moment('storm'); } say(3, 'It should not be able to get any worse, and it has. You cannot see your own feet. Get out of this wind.', 'It should not be able to get any worse, and it has. Timber is coming down all along the ridge.'); }
+    if (sy.phase === 'postfront' && (sy.said || 0) >= 2) say(4, 'It blows itself out. What it leaves is white and dead quiet, and the cold that comes in behind it is worse than the snow.', 'It blows itself out, and everything drips. The creeks will be up for a good while yet.');
   }
 
   lightningRisk(dt) {

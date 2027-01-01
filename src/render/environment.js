@@ -381,8 +381,8 @@ export class Environment {
     // near you reads is weather, and setting that sets the range's so that it comes out so here
     const region = this.region = { rain: 0, storm: 0 }, here = this.here = { rain: 1, storm: 1 }, own = (k) => ({ enumerable: true, get: () => region[k] * here[k], set: (v) => { region[k] = here[k] > 0.05 ? v / here[k] : v; } });
     this.rainField = new RainField(HALF); this.moved = { fast: 0, slow: 0, bare: 0 }; this.melting = 0;
-    this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0 }, { rain: own('rain'), storm: own('storm') });
-    this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0 };
+    this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0, fury: 0 }, { rain: own('rain'), storm: own('storm') });
+    this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0, fury: 0 };
     this.kind = 'clear';
     this.nextWeather = 120;
     this.nextStrike = 6;
@@ -450,11 +450,12 @@ export class Environment {
   drynessAt(x, z) { const H = this.game?.runoff?.hydro, d = this.dryness ?? 0.6; return H ? clamp(d - this.rainField.read(H.da, x, z) * 0.18, 0.05, Math.max(d, S_DRY(this))) : d; }
   // how much of a blizzard it is, 0..1: thick snow in a hard wind (and, blind, the air it leaves you to see through: fog density)
   get blizzard() { const W_ = this.weather; return this.precipSnow ? clamp(W_.rain * 1.3, 0, 1) * smoothstep(0.45, 1.05, W_.wind) : 0; }
-  get snowAir() { return this.precipSnow ? this.weather.rain * 0.022 + this.blizzard * (0.012 + 0.045 * clamp(this.gust || 0, 0, 1)) : 0; }
+  // thick snow or rain in the air of a great storm, over and above any other
+  get snowAir() { return this.precipSnow ? this.weather.rain * 0.022 + this.blizzard * (0.012 + 0.045 * clamp(this.gust || 0, 0, 1)) * (1 + this.weather.fury) : 0; }
   get snowing() { return this.weather.rain > 0.05 && this.precipSnow; }
 
   setWeatherTarget(kind) {
-    const T = this.target;
+    const T = this.target; T.fury = 0;
     if (kind === 'clear') Object.assign(T, { rain: 0, wind: 0.15, storm: 0, cloud: 0.15, fog: 0 });
     if (kind === 'fog') Object.assign(T, { rain: 0, wind: 0.05, storm: 0, cloud: 0.6, fog: 1 });
     if (kind === 'overcast') Object.assign(T, { rain: 0, wind: 0.35, storm: 0, cloud: 0.7, fog: 0.05 });
@@ -462,7 +463,19 @@ export class Environment {
     if (kind === 'storm') Object.assign(T, { rain: 1, wind: 1, storm: 1, cloud: 1, fog: 0.2 });
     if (kind === 'blizzard') Object.assign(T, { rain: 1, wind: 1.2, storm: 0, cloud: 1, fog: 0.9 });
     if (kind === 'drystorm') Object.assign(T, { rain: 0.08, wind: 0.9, storm: 1, cloud: 0.85, fog: 0 });
+    // (the great ones, whole: what a front works up to by stages, below)
+    if (kind === 'whiteout') { Object.assign(T, { rain: 1.5, wind: 2, storm: 0, cloud: 1, fog: 0.4, fury: 1 }); kind = 'blizzard'; }
+    if (kind === 'tempest') { Object.assign(T, { rain: 1.5, wind: 2, storm: 1, cloud: 1, fog: 0.15, fury: 1 }); kind = 'storm'; }
     this.kind = kind;
+  }
+
+  // How bad the next front will be, settled while the sky is still fair. Most are the ordinary run of weather; now and then
+  // one is a great storm (great, 0.45..1), and the longer since the last the likelier, so no long walk goes without.
+  brew(sy, r = Math.random) {
+    const quiet = this.quiet = (this.quiet || 0) + 1;
+    sy.great = r() < 0.16 + 0.14 * (quiet - 1) ? 0.45 + 0.55 * r() : 0; sy.said = 0;
+    if (sy.great) this.quiet = 0;
+    return sy;
   }
 
   // The sky a walk begins under: somewhere in the middle of the weather, not at the start of a fair spell. Mostly a front is on
@@ -479,6 +492,7 @@ export class Environment {
       if (rainIn <= pre) this.syn = { phase: 'prefront', t: pre - rainIn, dur: pre, strength: st };
       else { const dur = 1300 + rnd() * 300; this.syn = { phase: 'fair', t: dur - (rainIn - pre), dur, strength: st, pre }; }
     }
+    this.brew(this.syn, rnd); if (this.syn.phase === 'postfront') this.syn.great = 0;
     this.nextWeather = 0; this.synoptic(0);
     const T = this.target; for (const k of ['wind', 'cloud', 'fog']) this.weather[k] = T[k];
     this.region.rain = T.rain; this.region.storm = T.storm; this.windAngle = this.windDir;
@@ -486,12 +500,12 @@ export class Environment {
   // the weather as it stands, kept with the walk: a front on its way is still on its way when you come back to it
   toJSON() {
     const r = (v) => Math.round((v || 0) * 1000) / 1000, o = (q) => { const n = {}; for (const k in q) n[k] = typeof q[k] === 'number' ? r(q[k]) : q[k]; return n; };
-    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog) }, region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
+    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog), fury: r(this.weather.fury) }, quiet: this.quiet || 0, region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
   }
   fromJSON(d) {
     if (!d) return; // (a walk kept before the sky was)
     this.syn = d.syn ? { ...d.syn } : undefined; Object.assign(this.weather, d.w); Object.assign(this.region, d.region); Object.assign(this.target, d.target);
-    this.kind = d.kind; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
+    this.kind = d.kind; this.quiet = d.quiet || 0; this.weather.fury ||= 0; this.target.fury ||= 0; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
   }
 
   // ---- synoptic weather: fronts pass through on a cycle of a day or three. Each phase has
@@ -513,9 +527,12 @@ export class Environment {
       sy.t = 0; sy.dur = DUR[0] + Math.random() * (DUR[1] - DUR[0]);
       if (sy.phase === 'prefront' && sy.pre) { sy.dur = sy.pre; sy.pre = 0; } // (the first of a walk: begin)
       sy.strength = 0.5 + Math.random() * 0.6;
+      if (sy.phase === 'fair') this.brew(sy);
+      if (sy.great && sy.phase !== 'fair') { sy.strength = Math.max(1, sy.strength); if (sy.phase === 'coldfront') sy.dur *= 1 + sy.great * (wintry ? 0.5 : 1.3); }
     }
+    const G_ = sy.great || 0;
     const f = sy.t / sy.dur, st = sy.strength ?? 0.8;
-    const T = this.target;
+    const T = this.target; T.fury = 0;
     let kind = 'clear', front = 0, windDir = this.windDir ?? 0;
     // compass bearings the wind blows FROM; uWind is the direction it blows toward
     const SW = Math.PI * 1.25, NW = Math.PI * 1.75, Wd = Math.PI * 1.5;
@@ -529,23 +546,31 @@ export class Environment {
         sy.humid ??= Math.random();
         T.cloud = 0.12 + conv * 0.55 * sy.humid;
         if (T.cloud > 0.45 && kind === 'clear') kind = 'overcast';
-        if (sy.humid > 0.6) { const ts = smoothstep(0.3, 0.9, conv) * (sy.humid - 0.6) * 2.5; T.storm = ts; T.rain = ts * 0.8; T.wind = 0.15 + ts * 0.7; T.cloud = Math.max(T.cloud, ts); if (ts > 0.3) kind = this.precipSnow ? 'blizzard' : 'storm'; else if (T.rain > 0.12) kind = 'rain'; }
+        if (sy.humid > 0.6) { const ts = smoothstep(0.3, 0.9, conv) * (sy.humid - 0.6) * 2.5; T.storm = ts; T.rain = ts * 0.8; T.wind = 0.15 + ts * 0.7; T.cloud = Math.max(T.cloud, ts); T.fury = ts * smoothstep(0.84, 1, sy.humid) * 0.8; T.wind += T.fury * 0.7; T.rain += T.fury * 0.4; if (ts > 0.3) kind = this.precipSnow ? 'blizzard' : 'storm'; else if (T.rain > 0.12) kind = 'rain'; }
       } else sy.humid = undefined;
     } else if (sy.phase === 'prefront') {
       Object.assign(T, { rain: 0, wind: 0.2 + f * 0.35 * st, storm: 0, cloud: 0.25 + f * 0.6, fog: 0 });
       front = 1 + f * 3; windDir = SW; kind = f > 0.5 ? 'overcast' : 'clear';
+      // (before a great one it goes the wrong way first: warm, and then dead still)
+      if (G_) { front += G_ * 2 * f; T.cloud = Math.min(1, T.cloud + f * 0.3); T.wind *= 1 - 0.85 * smoothstep(0.5, 0.65, f) * (1 - smoothstep(0.92, 1, f)); }
     } else if (sy.phase === 'warmfront') {
       Object.assign(T, { rain: 0.35 + 0.35 * st, wind: 0.4 * st + 0.15, storm: 0, cloud: 0.95, fog: 0.35 });
-      front = this.season === 'winter' ? 0.5 : 3; windDir = SW; kind = 'rain'; // (in winter mostly snow in the valleys too; a real thaw is the fair spell's)
+      front = this.season === 'winter' ? 0.5 : 3; windDir = SW; kind = 'rain'; if (G_) { T.rain += 0.35 * G_ * f; T.wind += 0.35 * G_ * f; T.fury = G_ * 0.3 * f; } // (in winter mostly snow in the valleys too; a real thaw is the fair spell's)
     } else if (sy.phase === 'coldfront') {
       // the squall line: a burst of wind and rain (or snow), thunder in the warm months
       const sq = cold ? smoothstep(0, 0.2, f) * (1 - smoothstep(0.8, 1, f)) : Math.sin(Math.min(1, f * 1.2) * Math.PI);
       Object.assign(T, { rain: 0.5 + sq * 0.5, wind: cold ? 0.55 + sq * 0.75 * Math.max(0.7, st) : 0.5 + sq * 0.7 * st, storm: cold ? 0 : sq * st, cloud: 1, fog: 0.15 });
       front = lerp(this.season === 'winter' ? 0.5 : 3, -6 * st, f); windDir = lerp(SW, NW, smoothstep(0.3, 0.8, f)); kind = cold ? 'blizzard' : sq * st > 0.5 ? 'storm' : 'rain';
+      if (G_) { // it does not come all at once: three steps up, a breath between them, each worse than the last, and then it holds
+        const up = smoothstep(0.02, 0.14, f) * 0.35 + smoothstep(0.24, 0.34, f) * 0.3 + smoothstep(0.44, 0.54, f) * 0.35, lull = 0.3 * (Math.exp(-(((f - 0.21) / 0.03) ** 2)) + Math.exp(-(((f - 0.41) / 0.03) ** 2)));
+        const F = T.fury = G_ * up * (1 - lull) * (1 - smoothstep(0.86, 1, f));
+        T.rain += 0.6 * F; T.wind += 0.85 * F; front -= 7 * F;
+      }
     } else {
       // behind the front: clearing, gusty and cold out of the north-west; snow showers on the ridges
       Object.assign(T, { rain: cold ? Math.max(0, 0.3 - f * 0.5) : 0, wind: 0.7 * st * (1 - f * 0.6) + 0.15, storm: 0, cloud: 0.6 * (1 - f) + 0.1, fog: 0 });
-      front = -6 * st * (1 - f * 0.7); windDir = NW; kind = T.rain > 0.05 ? 'rain' : f < 0.4 ? 'overcast' : 'clear';
+      front = -6 * st * (1 - f * 0.7) - 5 * G_ * (1 - f); T.wind += 0.4 * G_ * (1 - f); windDir = NW; // (and a great one has the real cold behind it)
+      kind = T.rain > 0.05 ? 'rain' : f < 0.4 ? 'overcast' : 'clear';
     }
     if (S.dry > 0.8 && sy.phase === 'coldfront' && st > 0.9 && Math.random() < dt * 0.01) T.rain *= 0.1; // a dry front: wind and lightning, little rain
     this.front += (front - this.front) * Math.min(1, dt * 0.009);
@@ -582,7 +607,7 @@ export class Environment {
     // (a weather called down from the air comes in over seconds, not the minute or so it takes on its own: game/powers.js)
     const k = 1 - Math.exp(-dt * (this.rush > 0 ? 0.4 : 0.05));
     if (this.rush > 0) this.rush -= dt;
-    const RG = this.region; for (const key of ['wind', 'cloud', 'fog']) W_[key] += (T[key] - W_[key]) * k;
+    const RG = this.region; for (const key of ['wind', 'cloud', 'fog', 'fury']) W_[key] += (T[key] - W_[key]) * k;
     for (const key of ['rain', 'storm']) RG[key] += (T[key] - RG[key]) * k;
     // where it falls: a warm afternoon's thunder in cells and nothing between them, a squall line patchily, a front's steady rain alike
     {
@@ -594,10 +619,10 @@ export class Environment {
     const want = (this.windDir ?? this.windAngle) + Math.sin(g.time * 0.03) * 0.25;
     this.windAngle += Math.atan2(Math.sin(want - this.windAngle), Math.cos(want - this.windAngle)) * Math.min(1, dt * 0.02);
     this.gustT = (this.gustT || 0) - dt;
-    if (this.gustT <= 0) { this.gustT = 2 + Math.random() * 6 * (1.2 - W_.wind); this.gustTo = Math.random() * (0.3 + W_.wind * 0.9); }
+    if (this.gustT <= 0) { this.gustT = 2 + Math.random() * 6 * Math.max(0.15, 1.2 - W_.wind); this.gustTo = Math.min(1.4, Math.random() * (0.3 + W_.wind * 0.9) + W_.fury * 0.3); }
     this.gust = (this.gust || 0) + ((this.gustTo || 0) - (this.gust || 0)) * Math.min(1, dt * 1.5);
     this.gustTo *= Math.exp(-dt * 0.6);
-    const ws = 0.15 + W_.wind * 1.9 * (1 + this.gust * 0.8);
+    const ws = 0.15 + Math.min(1.2, W_.wind) * 1.9 * (1 + Math.min(1, this.gust) * 0.8) + Math.max(0, W_.wind - 1.2) * (0.8 + this.gust); // (past a full gale the woods are bent about as far as they go)
     this.windSpeed = ws;
     // a hard gust in the woods: somewhere a limb lets go, or a dead tree goes over
     if (ws > 2.5 && this.gust > 0.6 && !this.underground && Math.random() < dt * 0.03) this.game.audio?.crash?.();
@@ -672,7 +697,7 @@ export class Environment {
 
     if (RG.storm > 0.6) {
       this.nextStrike -= dt;
-      if (this.nextStrike <= 0) { this.nextStrike = 5 + Math.random() * 12; this.strike(player); }
+      if (this.nextStrike <= 0) { this.nextStrike = (5 + Math.random() * 12) / (1 + 2.5 * W_.fury); this.strike(player); }
     }
     if (this.flashSeq.length) {
       this.flashT = (this.flashT || 0) + dt;
@@ -817,7 +842,7 @@ export class Environment {
     const t = this.time, W = this.weather;
     const day = this.dayFactor;
     const dusk = Math.exp(-Math.pow((t - this.sunset) / 0.025, 2)) + Math.exp(-Math.pow((t - this.sunrise) / 0.025, 2));
-    const stormDim = 1 - W.cloud * 0.35 - W.storm * 0.3;
+    const stormDim = 1 - W.cloud * 0.35 - W.storm * 0.3 - W.fury * 0.15;
     const C = this.c;
 
     // sun arc
@@ -897,7 +922,7 @@ export class Environment {
     // shafts of light (post.js): a low sun, not behind cloud, in air with some damp or smoke in it
     if (this.game.post) {
       const P = this.game.post, sunUp = this.dayFactor > 0.5;
-      P.sunDir = L; P.shaft = sunUp ? (1 - smoothstep(0.28, 0.72, L.y)) * (1 - this.weather.cloud * 0.9) * (1 - this.weather.rain) * (0.5 + 0.5 * Math.min(1, (this.syn?.humid ?? 0.3) + this.weather.fog * 3)) * (this.underground ? 0 : 1) : 0;
+      P.sunDir = L; P.shaft = sunUp ? (1 - smoothstep(0.28, 0.72, L.y)) * (1 - this.weather.cloud * 0.9) * Math.max(0, 1 - this.weather.rain) * (0.5 + 0.5 * Math.min(1, (this.syn?.humid ?? 0.3) + this.weather.fog * 3)) * (this.underground ? 0 : 1) : 0;
       P.uniforms.uShaftCol.value.copy(this.sun.color).multiplyScalar(2.2 * this.sun.intensity);
     }
     this.placeLight();
@@ -924,8 +949,10 @@ export class Environment {
     // (the smoke you stand in, by where the wind takes it; and a little for the haze any near fire makes)
     const smoke = this.game.fire ? Math.max(this.game.firefight?.haze || 0, 0.35 * Math.max(0, 1 - this.game.fire.nearest / 260)) : 0;
     if (this.game.post) { // (seen through: some forty metres between the gusts, ten in one; out of it, in a room, hardly at all)
-      const U = this.game.post.uniforms, in_ = this.indoor && !this.airy ? 0.15 : 1, b = bz * in_, g = clamp(this.gust || 0, 0, 1);
-      U.uBlind.value.set(b * (0.02 + 0.06 * g), 0.15 + 0.72 * day + 0.1 * (this.moonLight || 0) * night + 0.25 * clamp(dusk, 0, 1), 0, 0); const o = G.uWindOff.value; U.uBlindP.value.set(o.x % 4096, o.y % 4096);
+      const U = this.game.post.uniforms, in_ = this.indoor && !this.airy ? 0.15 : 1, b = bz * in_, g = clamp(this.gust || 0, 0, 1), fu = W.fury, lit = 0.15 + 0.72 * day + 0.1 * (this.moonLight || 0) * night + 0.25 * clamp(dusk, 0, 1);
+      // (a great one shuts to an arm's length or two in the gusts; and a cloudburst of that order goes by in grey sheets of its own)
+      if (b > 0.01) U.uBlind.value.set(b * (0.02 + 0.06 * g) * (1 + 2.2 * fu), lit * (1 - 0.18 * fu), b * 0.7 * clamp(day * 1.5, 0, 1), 0);
+      else U.uBlind.value.set(fu * Math.min(1, W.rain) * in_ * (0.008 + 0.022 * g), lit * 0.5 + flash * 0.5, 0, 0); const o = G.uWindOff.value; U.uBlindP.value.set(o.x % 4096, o.y % 4096);
     }
     const snowFog = this.snowAir; // (a gust of a blizzard closes in to a few paces, and opens again)
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid

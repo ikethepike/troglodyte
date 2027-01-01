@@ -38,6 +38,8 @@ const SKIES = [
   { id: 'storm', name: 'a thunderstorm' },
   { id: 'gale', name: 'a gale' },
   { id: 'snow', name: 'snow' },
+  { id: 'tempest', name: 'a great storm' },
+  { id: 'whiteout', name: 'a great blizzard' },
 ];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const FIRE_R = 16, QUENCH_R = 40, SLIDE_REACH = 70, RANGE = 1800;
@@ -322,16 +324,17 @@ export class Powers {
     const env = this.game.env, n = SKIES.length;
     this.sky = ((i % n) + n) % n;
     const s = SKIES[this.sky];
-    if (this.snap !== undefined && s.id !== 'snow') { env.front = this.snap; this.snap = undefined; }
+    if (this.snap !== undefined && s.id !== 'snow' && s.id !== 'whiteout') { env.front = this.snap; this.snap = undefined; }
     if (s.id === 'gale') { env.setWeatherTarget('overcast'); Object.assign(env.target, { wind: 1.25, cloud: 0.65, rain: 0.05, fog: 0 }); env.kind = 'overcast'; }
     else if (s.id === 'snow') {
       // a cold snap: the valleys drop well below freezing, so it snows all the way down
       if (this.snap === undefined) this.snap = env.front;
       env.front += -4 - env.valleyTemp;
       env.setWeatherTarget('rain'); Object.assign(env.target, { rain: 0.6, wind: 0.35, cloud: 0.95, fog: 0.35 });
-    } else env.setWeatherTarget(s.id);
+    } else if (s.id === 'whiteout') { if (this.snap === undefined) this.snap = env.front; env.front += -14 - env.valleyTemp; env.setWeatherTarget('whiteout'); }
+    else env.setWeatherTarget(s.id);
     env.nextWeather = 900; env.rush = 8;
-    this.game.toast({ clear: 'The clouds break up and blow away.', fog: 'Fog comes up out of the hollows.', overcast: 'The sky greys over.', rain: 'It comes on to rain.', storm: 'Thunderheads pile up and the light goes green.', gale: 'The wind gets up and roars in the ridges.', snow: 'The cold comes down hard, and it begins to snow.' }[s.id]);
+    this.game.toast({ clear: 'The clouds break up and blow away.', fog: 'Fog comes up out of the hollows.', overcast: 'The sky greys over.', rain: 'It comes on to rain.', storm: 'Thunderheads pile up and the light goes green.', tempest: 'The whole sky comes down at once.', whiteout: 'The far side of the world goes, and then the near side.', gale: 'The wind gets up and roars in the ridges.', snow: 'The cold comes down hard, and it begins to snow.' }[s.id]);
   }
 
   // the creeks and the big river, up or down a step: the flood stage (W.flood) is eased there over some

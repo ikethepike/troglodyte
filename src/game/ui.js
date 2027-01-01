@@ -61,6 +61,7 @@ export class UI {
       const thunder = (env.weather.storm || 0) > 0.3;
       wname = env.precipSnow ? (thunder ? 'thundersnow' : 'blizzard') : (thunder ? 'thunderstorm' : 'heavy rain');
     }
+    if (env.weather.fury > 0.45 && env.weather.rain > 0.3) wname = env.precipSnow ? 'a killing blizzard' : 'a violent storm';
     if ((env.glaze || 0) > 0.15 && env.weather.rain > 0.1) wname = 'freezing rain';
     const tC = Math.round(g.inCave ? 12 : env.tempAt(P.pos.y));
     // which way the wind is from: it carries your scent, your fire, and the weather

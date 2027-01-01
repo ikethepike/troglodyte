@@ -101,7 +101,7 @@ export class Blowdown {
     if (w > 1 && (this.t -= dt) <= 0) {
       this.t = 5;
       const wet = clamp((env.rainAccum || 0) / 3, 0, 1);
-      if (Math.random() < 5 * 0.011 * (w - 1) ** 1.3 * (0.6 + wet * 0.8)) return this.blow(wet);
+      if (Math.random() < 5 * 0.011 * (Math.min(w, 1.9) - 1) ** 1.3 * (0.6 + wet * 0.8)) return this.blow(wet);
     }
     if (!g.sleeping && (this.noteT -= dt) <= 0) {
       this.noteT = 3;

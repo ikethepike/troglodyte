@@ -356,7 +356,12 @@ export class Player {
 
     if (!this.slide) {
       if (g.env.blizzard > 0.2 && !g.env.indoor && !surf.onFloor && moving) { const w = g.env.airWind, l = w?.length() || 1; if (w) speed *= 1 - 0.22 * g.env.blizzard * Math.max(0, -(ahead.x * w.x + ahead.z * w.y) / l) * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.5); } // (leaning into it; not with it behind you, or in thick timber)
-      const tx = ahead.x * speed, tz = ahead.z * speed;
+      let tx = ahead.x * speed, tz = ahead.z * speed;
+      // a great storm's gusts shove you bodily: less in the timber, hardly at all got down low
+      if (g.env.weather.fury > 0.3 && this.onGround && !g.env.indoor && !surf.onFloor && !g.inCave && !this.swimming) {
+        const w = g.env.airWind, l = w?.length() || 1, push = w ? 1.9 * g.env.weather.fury * clamp((g.env.gust || 0) - 0.25, 0, 1) * (this.crouch ? 0.15 : 1) * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.7) : 0;
+        if (push > 0.05) { tx += w.x / l * push; tz += w.y / l * push; }
+      }
       // on ice your feet barely bite: slow to start, slow to stop
       const glazed = (g.env.glaze || 0) > 0.35 && !g.env.indoor;
       const acc = surf.ice || glazed ? 2.2 : this.onGround || this.swimming ? 12 : 2.5;

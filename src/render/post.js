@@ -526,6 +526,7 @@ void main(){
     vec3 rw = normalize(wp - uCamWorld[3].xyz); float dd = sky ? 400.0 : d0;
     float sheet = 0.0;
     { vec2 a1 = vec2(rw.x, rw.z) * 9.0 + uBlindP * 0.35, a2 = vec2(rw.x, rw.z) * 23.0 + uBlindP * 0.9; float y = rw.y * 7.0; sheet = vnt(a1 + vec2(y, y * 0.6)) * 0.62 + vnt(a2 + vec2(y * 2.3, -y)) * 0.38; }
+    { float lw = dot(c, LW), warm = smoothstep(1.9, 2.8, c.r / max(c.b, 0.01)); c = mix(c, vec3(0.93, 0.98, 1.07) * min(1.0, lw * 1.3 + 0.03), uBlind.z * (1.0 - warm)); } // (what light there is comes off the snow: cold, and from below as much as above; not the torch's)
     float wv = 1.0 - exp(-pow(dd * uBlind.x * (0.45 + 1.1 * sheet), 1.5));
     if (sky) wv *= 0.97;
     vec3 wc = vec3(0.80, 0.83, 0.87) * (0.9 + 0.2 * sheet) * uBlind.y;

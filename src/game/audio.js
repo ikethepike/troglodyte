@@ -278,7 +278,7 @@ export class Audio {
     if (!this.ready) return;
     const k = 0.4, now = this.t;
     const indoor = s.indoor ? 0.35 : 1, under = s.underground;
-    const canopy = s.canopy ?? 0.6, wind = s.wind || 0;
+    const canopy = s.canopy ?? 0.6, wind = Math.min(5, s.wind || 0);
     // wind: a slow gusting of its own on top of the weather's (the woods breathe)
     this.gustP = (this.gustP || 0) + dt * rnd(0.15, 0.35);
     const gust = 0.75 + 0.25 * Math.sin(this.gustP) * Math.sin(this.gustP * 0.37 + 1.3);
@@ -288,7 +288,7 @@ export class Audio {
     this.set(this.leafG.gain, wv * canopy * 0.55 * (s.season === 'winter' ? 0.25 : 1), 0.6); // (and roars in a canopy in leaf)
     this.windF.frequency.setTargetAtTime(380 + wind * 420 + Math.sin(now * 0.31) * 120 + gust * 80, now, 0.8);
     const bz = s.blizzard || 0, moan = 0.5 + 0.5 * Math.sin(this.gustP * 1.7) * Math.sin(this.gustP * 0.61 + 2);
-    this.set(this.howlG.gain, bz * (0.1 + 0.28 * moan) * (under ? 0 : s.indoor ? 0.6 : 1), 0.7); this.howlF.frequency.setTargetAtTime(430 + moan * 420 + bz * 120, now, 0.9);
+    this.set(this.howlG.gain, Math.max(bz, s.fury || 0) * (1 + 0.6 * (s.fury || 0)) * (0.1 + 0.28 * moan) * (under ? 0 : s.indoor ? 0.6 : 1), 0.7); this.howlF.frequency.setTargetAtTime(430 + moan * 420 + bz * 120, now, 0.9);
     // rain
     const rain = s.rain || 0;
     this.set(this.rainG.gain, rain * 0.11 * indoor * (under ? 0 : 1), 1);
