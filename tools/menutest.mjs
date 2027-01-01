@@ -8,6 +8,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 320, height: 180 } }); // (small while it boots: on a software renderer that is most of the run)
 const logs = []; page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message + ' ' + (e.stack || '').split('\n')[1])); page.on('console', (m) => { if (m.type() === 'error') logs.push('CONSOLE: ' + m.text().slice(0, 200)); });
 let fails = 0; const ok = (name, cond, note = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${note !== '' ? '   [' + note + ']' : ''}`); };
+await page.addInitScript(() => { navigator.getGamepads = () => []; }); // (not whatever pad is on this machine)
 await page.goto(URL);
 await page.waitForFunction(() => window.game?.state === 'title' && window.game.warmed, null, { timeout: 600000 });
 // (the picture is not what is tested: without the drawing, frames come fast enough to press keys against)
@@ -69,7 +70,9 @@ await page.evaluate(async () => {
   for (let d = 1; d < 9; d++) for (const [t, k] of [['you came on the raw scar of a landslide, and it was a long way round it by any road.', 'slide'], ['you made fire with a bow drill.', 'fire'], ['a rattlesnake buzzed at you from its stone.', 'note']]) g.story.push({ text: t, kind: k, day: d, hr: 7 + d, x: 0, z: 0 });
 });
 // what hangs out of the frame, is wider than its column, or is cut off inside a thing that does not scroll
-const spill = () => page.evaluate(() => {
+// (PAD=1: with a gamepad's names for things in place of the keys)
+const spill = async () => { if (E.PAD) await page.evaluate(async () => { const { inHand } = await import('/src/game/padwords.js'); inHand(false); inHand(true, 'Xbox'); }); return spillAs(); };
+const spillAs = () => page.evaluate(() => {
   const bad = [], map = game.ui.mode === 'map'; if (map) for (const a of document.querySelector('#mapScreen').getAnimations({ subtree: true })) a.finish(); // (unfolded)
   const root = document.querySelector(map ? '#mapScreen .sheet' : '#panelInner'), F = root.getBoundingClientRect();
   if (F.left < 0 || F.top < 0 || F.right > innerWidth + 1 || F.bottom > innerHeight + 1) bad.push('the frame itself');

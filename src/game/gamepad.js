@@ -1,6 +1,7 @@
 // A gamepad (the standard layout), played through the same keys and clicks as the keyboard and mouse: each button stands
 // for one, so whatever reads game.input needs no word of it. The sticks walk and look; menus are gone through with the D-pad.
 import { clamp } from '../util/noise.js';
+import { PAD, inHand } from './padwords.js';
 
 const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, BACK = 8, START = 9, L3 = 10, R3 = 11, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const PLAY = { [A]: 'Space', [B]: 'KeyC', [X]: 'KeyE', [Y]: 'KeyQ', [BACK]: 'Tab', [L3]: 'ShiftLeft', [R3]: 'KeyM', [UP]: 'KeyF', [DOWN]: 'KeyL', [LEFT]: 'KeyZ', [RIGHT]: 'KeyX' };
@@ -9,14 +10,27 @@ const MAP = { [X]: 'KeyH', [LT]: 'Minus', [RT]: 'Equal', [BACK]: 'Tab', [R3]: 'K
 const BOOK = { [A]: 'Enter', [LB]: 'KeyQ', [RB]: 'KeyE', [BACK]: 'Tab', [R3]: 'KeyM' };
 const DEAD = 0.18, LOOK = 1500; // (LOOK: a full throw, in pixels of mouse a second)
 
+const live = (q) => q.buttons.some((b) => b.pressed) || q.axes.some((a) => Math.abs(a) > 0.3);
+const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p?.connected && p.mapping === 'standard') : []);
+
 // a stick past its dead zone, 0 to 1 whichever way it is pushed
 const stick = (p, i) => { const x = p.axes[i] || 0, y = p.axes[i + 1] || 0, l = Math.hypot(x, y); if (l < DEAD) return { x: 0, y: 0, l: 0 }; const m = Math.min(1, (l - DEAD) / (0.95 - DEAD)); return { x: x / l * m, y: y / l * m, l: m }; };
 
 export class Gamepad {
   constructor(game) {
-    this.game = game; this.using = false; this.was = []; this.held = new Map(); this.run = false; this.ctx = null; this.dir = null; this.rep = 0;
+    this.game = game; this.was = []; this.held = new Map(); this.run = false; this.ctx = null; this.dir = null; this.rep = 0;
     // (the keyboard or a click takes over again, and lets the sound start if the browser would not for a pad)
-    for (const k of ['keydown', 'mousedown']) addEventListener(k, () => { this.using = false; game.audio?.resume(); });
+    for (const k of ['keydown', 'mousedown']) addEventListener(k, () => {
+      game.audio?.resume();
+      if (this.using && !pads().some(live)) this.take(false); // (Steam and its like press keys of their own for a pad's buttons: that is still the pad)
+    });
+  }
+  get using() { return PAD.using; }
+  // into your hands, or out of them: what is on screen names its controls afresh (game/padwords.js)
+  take(on, id) {
+    if (!inHand(on, id)) return;
+    const ui = this.game.ui; ui.keysHint();
+    if (on && ui.book.page) ui.book.render(); // (not for the mouse: the page would be drawn again under the click)
   }
 
   release() {
@@ -28,12 +42,11 @@ export class Gamepad {
 
   update(dt) {
     const g = this.game, I = g.input, ui = g.ui;
-    const all = document.hasFocus() && navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p?.connected && p.mapping === 'standard') : [];
-    const live = (q) => q.buttons.some((b) => b.pressed) || q.axes.some((a) => Math.abs(a) > 0.3);
+    const all = document.hasFocus() ? pads() : [];
     const p = all.find(live) || all.find((q) => q.index === this.index) || all[0];
-    if (!p) { if (this.index !== undefined) { this.release(); this.index = undefined; this.was = []; } return; }
+    if (!p) { if (this.index !== undefined) { this.release(); this.index = undefined; this.was = []; this.take(false); } return; }
     this.index = p.index;
-    if (live(p) && !this.using) { this.using = true; g.foundKeys(); }
+    if (live(p)) { if (!this.using) g.foundKeys(); this.take(true, p.id); }
     const now = p.buttons.map((b) => b.pressed || b.value > 0.4), hit = now.map((b, i) => b && !this.was[i]);
     this.was = now;
 
@@ -52,6 +65,7 @@ export class Gamepad {
       if (d) I.hit.add('Arrow' + d);
     }
     if (ctx === 'map' && hit[B]) { g.closeMenus(); return; }
+    if (ctx === 'map' && hit[Y]) { const M = ui.map; if (M.folded) { M.fold(false); g.closeMenus(); } else M.fold(true); return; } // (kept in your hand, or put by)
 
     // the buttons, each as its key
     const keys = { play: PLAY, fly: FLY, map: MAP, book: BOOK }[ctx];

@@ -9,6 +9,7 @@
 // every distance and bearing it gives are by that reckoning.
 import { W, GRID, CELL, HALF, cellIndex } from '../world/worldgen.js';
 import { MapGround } from '../render/mapground.js';
+import { kbd, padSpan, words } from './padwords.js';
 import { SIGNS, PENCIL, INK, signOf, drawSign, signSVG } from './mapsigns.js';
 import { siteName } from './sitenames.js';
 import { dirWord } from './navigation.js';
@@ -33,12 +34,12 @@ export class MapSheet {
     this.pick = null; this.over = null; this.placed = [];
     this.fingers = new Map(); this.scan = 0; this.dirty = true;
     const el = this.el = document.getElementById('mapScreen');
-    el.innerHTML = `<div class="sheet"><header><h2>The Backcountry</h2><p id="mapWhere"></p><button data-map="fold" title="Fold it small and keep it in your hand">Keep in hand <kbd>N</kbd></button><button data-map="shut">Put away <kbd>M</kbd></button></header>
+    el.innerHTML = `<div class="sheet"><header><h2>The Backcountry</h2><p id="mapWhere"></p><button data-map="fold" title="Fold it small and keep it in your hand">Keep in hand ${kbd('N', '{Y}')}</button><button data-map="shut">Put away ${kbd('M', '{B}')}</button></header>
       <div class="field"><canvas id="mapGround"></canvas><canvas id="map"></canvas><div class="dusk"></div>
         <nav class="tools"><button data-map="in" title="Closer (+)">+</button><button data-map="out" title="Further off (−)">−</button><button data-map="here" title="Back to where you reckon you are (H)">${signSVG(['M12 3v4M12 17v4M3 12h4M17 12h4', '#M12 7l4 9.5-4-2.2-4 2.2z'])}</button><button data-map="all" title="The whole sheet (0)">${signSVG(['M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6'])}</button></nav>
         <div id="mapCard" class="hidden"></div></div>
       <aside><div id="mapList" class="scroll"></div></aside>
-      <footer>drag to move · wheel to look closer · click to pencil a mark · right-click to rub one out · walk with WASD, drag the country to look round</footer></div>`;
+      <footer><span class="forkeys">drag to move · wheel to look closer · click to pencil a mark · right-click to rub one out · walk with WASD, drag the country to look round</span>${padSpan('right stick to move · {RT} to look closer, {LT} further off · {X} back to where you are · left stick to walk')}</footer></div>`;
     this.sheet = el.firstElementChild; this.field = el.querySelector('.field'); this.cv = document.getElementById('map'); this.gcv = document.getElementById('mapGround');
     this.card = document.getElementById('mapCard'); this.list = document.getElementById('mapList'); this.dusk = el.querySelector('.dusk');
     this.bind();
@@ -158,10 +159,10 @@ export class MapSheet {
     this.hp = P.stats.health;
     // walking, it comes down into your lap; folded in hand, it drops away while you run or have both hands full
     const typing = document.activeElement?.closest?.('#mapCard'), going = !typing && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((k) => inp.key(k));
-    this.goT = going ? 0.5 : Math.max(0, (this.goT || 0) - dt); const low = this.spread && (this.drag ? this.el.classList.contains('low') : this.goT > 0); // (it does not shift under a finger)
+    this.goT = going ? 0.9 : Math.max(0, (this.goT || 0) - dt); const low = this.spread && (this.drag ? this.el.classList.contains('low') : this.goT > 0); // (it does not shift under a finger)
     if (low !== this.el.classList.contains('low')) { this.el.classList.toggle('low', low); }
     this.dip += ((low ? 1 : 0) - this.dip) * Math.min(1, dt * 7);
-    const away = this.folded && !this.spread && (!!ui.mode || P.dead || g.climbswim?.busy || g.hotbar?.raise > 0.4 || (inp.key('ShiftLeft') && hyp(P.vel.x, P.vel.z) > 3 && !g.fly));
+    const away = this.folded && !this.spread && this.putBy(dt);
     if (away !== this.el.classList.contains('away')) this.el.classList.toggle('away', away);
     if (away) return;
     // keys: closer and further off
@@ -182,6 +183,18 @@ export class MapSheet {
     if (this.dirty && (this.spread || this.paintT <= 0)) { this.paintT = 0.05; this.dirty = false; this.paint(); }
     if (this.spread && (this.wordT = (this.wordT || 0) - dt) <= 0) { this.wordT = 0.5; this.words(); this.fillList(); }
     this.light();
+  }
+  // Folded, whether it is out of the way. What fills your hands or the screen takes it at once; a run or a swim only once
+  // you are at it, and it comes back only when you have been done a while: your speed goes up and down with the ground, the
+  // breath and every bush, and the sheet must not go up and down with it.
+  putBy(dt) {
+    const g = this.game, P = g.player, was = this.by, menu = !!this.ui.mode || P.dead, hands = (g.climbswim?.busy && !P.swimming) || g.hotbar?.raise > 0.4;
+    const run = P.swimming || (g.input.key('ShiftLeft') && hyp(P.vel.x, P.vel.z) > (was ? 2 : 3) && !g.fly);
+    this.runT = run ? (this.runT || 0) + dt : 0;
+    if (menu || hands || this.runT > 0.35) { this.by = true; this.backT = menu && (!was || this.backT <= 0.25) ? 0.25 : 1; }
+    else if (was && run) this.backT = 1;
+    else if (was && (this.backT -= dt) <= 0) this.by = false;
+    return !!this.by;
   }
   // it is lit by whatever lights you: by the day, or by the torch or lantern in your hand
   light() {
@@ -362,7 +375,7 @@ export class MapSheet {
   openCard(what, q) {
     this.pick = { what, q }; const e = this.reckoned(), d = hyp(q.x - e.x, q.z - e.z), lay = this.profile(e, q), on = this.onCourse(q);
     const how = d < 40 ? 'about where you stand' : `${howFar(d)} ${dirWord(q.x - e.x, q.z - e.z)}`, climb = lay.known > 0.6 && d > 40 ? ` · up ${Math.round(lay.up)} m, down ${Math.round(lay.down)} m` : '';
-    const head = what === 'site' ? `<h3 style="color:${INK[SIGNS[signOf(q)][0]]}">${signSVG(SIGNS[signOf(q)][3])}<span>${placeName(q)}</span></h3><p>${SIGNS[signOf(q)][2]}</p>`
+    const head = what === 'site' ? `<h3 style="color:${INK[SIGNS[signOf(q)][0]]}">${signSVG(SIGNS[signOf(q)][3])}<span>${placeName(q)}</span></h3><p>${words(SIGNS[signOf(q)][2])}</p>`
       : `<h3>${signSVG(PENCIL[q.sign || 'x'][1])}<input maxlength="40" aria-label="A note on this mark" placeholder="pencil a note…" value="${esc(q.note || '')}"></h3><div class="signs">${Object.entries(PENCIL).map(([id, [n, S]]) => `<button data-sign="${id}" title="${n}" class="${(q.sign || 'x') === id ? 'on' : ''}">${signSVG(S)}</button>`).join('')}</div>`;
     this.card.innerHTML = `${head}<p class="far">${how}${climb}</p>${d > 40 ? lay.svg : ''}<div class="acts"><button data-map="course">${on ? 'Drop this course' : 'Set a course'}</button>${what === 'mark' ? '<button data-map="rub">Rub out</button>' : ''}<button data-map="card">Close</button></div>`;
     this.card.classList.remove('hidden'); this.dirty = true;

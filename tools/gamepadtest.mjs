@@ -1,11 +1,11 @@
 // A made-up gamepad, from the title to a walk: menus, sticks, buttons, the book, the map and the pause.
-//   SEED=9009 PORT=5199 node tools/gamepadtest.mjs
+//   SEED=9009 PORT=5199 OUT=dir node tools/gamepadtest.mjs
 import { launch } from './_launch.mjs';
 import { ok, failed } from './_page.mjs';
 const E = process.env, browser = await launch(), logs = [], page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
 page.setDefaultTimeout(60000); page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
 await page.addInitScript(() => {
-  window.__pad = { connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  window.__pad = { id: 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)', connected: true, mapping: 'standard', index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
   navigator.getGamepads = () => [window.__pad]; document.hasFocus = () => true;
 });
 await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${E.SEED || 9009}&season=summer`);
@@ -23,14 +23,27 @@ const a = await st(); await axes(0, 0, 1, 0); await frames(15); await axes(0, 0,
 ok('the right stick looks', b.yaw < a.yaw - 0.1, (b.yaw - a.yaw).toFixed(2));
 await axes(0, -1, 0, 0); await page.waitForTimeout(2500); const c = await st(); await axes(0, 0, 0, 0); await frames(20);
 ok('the left stick walks', Math.hypot(c.x - b.x, c.z - b.z) > 0.5, Math.hypot(c.x - b.x, c.z - b.z).toFixed(1) + ' m');
+// what the screen calls things, by the letters on the pad (a Nintendo one: its bottom button is B, its left one Y)
+const shot = async (n) => { if (E.OUT) await page.screenshot({ path: `${E.OUT}/gamepad_${n}.png` }); };
+const asked = (t, k) => page.evaluate(([t, k]) => { game.ui.prompt(t, k); return document.getElementById('prompt').textContent; }, [t, k]);
+ok('a prompt names the button', await asked('Open it', 'E') === 'YOpen it' && await asked('Climb through', 'SPACE') === 'BClimb through', await asked('Open it', 'E'));
+ok('the corner does too', await page.evaluate(() => document.getElementById('keys').innerText.includes('−') && !document.getElementById('keys').innerText.includes('Tab')));
+ok('and the hotbar', await page.evaluate(() => [...document.querySelectorAll('#hotbar .padend')].map((e) => e.offsetWidth && e.textContent).join() === 'L,R'));
+await page.evaluate(() => { game.toast('No clean water. Drink from a creek (E), or boil some.'); }); ok('and what it tells you', await page.evaluate(() => document.getElementById('toasts').textContent.includes('creek (Y)'))); await shot('walk');
+await set(0, 1); await frames(); await page.keyboard.press('KeyP'); await frames(); ok('a key pressed by the pad\'s own software is still the pad', await page.evaluate(() => game.gamepad.using)); await set(0, 0); await frames(20);
+await page.keyboard.press('KeyP'); await frames(); ok('a key brings the keys back', await asked('Open it', 'E') === 'EOpen it' && await page.evaluate(() => document.getElementById('keys').innerText.includes('Tab')));
+await page.evaluate(() => { __pad.id = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)'; }); await tap(16); ok('an Xbox pad has its own letters', await asked('Open it', 'E') === 'XOpen it');
+await page.evaluate(() => { __pad.id = '057e-2009-Pro Controller'; }); await tap(16);
 await tap(7); ok('RT uses what is in hand', await page.evaluate(() => __uses) === 1);
 await tap(5); ok('RB changes it', (await st()).held !== c.held);
 await set(1, 1); await frames(); ok('B crouches', (await st()).crouch); await set(1, 0); await frames();
-await tap(8); ok('Back opens the satchel', (await st()).page === 'satchel');
+await tap(8); ok('Back opens the satchel', (await st()).page === 'satchel'); await shot('satchel');
 await tap(5); ok('RB turns the page', (await st()).page === 'make'); await tap(1); ok('B shuts it', !(await st()).mode);
 await tap(11); const m = await st(); await axes(0, 0, 1, 0); await frames(10); await axes(0, 0, 0, 0); const n = await st();
-ok('the map opens and moves', m.mode === 'map' && n.mx > m.mx); await tap(1); ok('B puts it away', !(await st()).mode);
+ok('the map opens and moves', m.mode === 'map' && n.mx > m.mx); await shot('map'); await tap(1); ok('B puts it away', !(await st()).mode);
 await tap(9); ok('Start pauses', (await st()).kind === 'pause');
+await page.evaluate(() => game.ui.openPause('controls')); await frames(); ok('How to survive is the pad\'s', await page.evaluate(() => { const t = document.querySelector('.controls.forpad'); return t.offsetWidth && !document.querySelector('.controls.forkeys').offsetWidth && t.textContent.includes('ZR') && !/[{}]/.test(t.textContent); })); await shot('controls');
+await page.evaluate(() => game.ui.openPause()); await frames(); await page.evaluate(() => { game.gamepad.mark(null); game.gamepad.root = null; }); await frames();
 await tap(13); await tap(13); await tap(0); ok('settings by pad', await page.evaluate(() => game.ui.page === 'settings'));
 for (let i = 0; i < 3; i++) await tap(13);
 const s0 = await page.evaluate(() => game.settings.sens); await tap(15); ok('a slider moves', await page.evaluate(() => game.settings.sens) > s0);

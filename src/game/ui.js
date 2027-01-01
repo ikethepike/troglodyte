@@ -1,3 +1,4 @@
+import { PAD, PAD_CONTROLS, words, keyName, kbd, padSpan } from './padwords.js';
 import { CONTROLS, INTRO } from './data.js';
 import { Book } from './book.js';
 import { MapSheet } from './map.js';
@@ -69,7 +70,7 @@ export class UI {
     const wword = lv < 0.22 ? 'calm' : (lv > 1.6 ? 'strong wind from the ' : lv < 0.45 ? 'a light air from the ' : 'wind from the ') + WD[Math.round(wa / (Math.PI / 4)) % 8];
     const html = `Day ${env.day} · ${env.season}<small>${env.clock} · ${wname} · ${tC}°C · ${g.inCave ? 'still air' : wword}</small>`;
     if (html !== this.lastClock) { $('clock').innerHTML = html; this.lastClock = html; }
-    const obj = g.objectiveText();
+    const obj = words(g.objectiveText());
     if (obj !== this.lastObj) { $('objective').innerHTML = obj; this.lastObj = obj; }
     for (const t of this.toastList) { t.life -= dt; if (t.life < 1.2 && !t.fading) { t.fading = true; t.el.style.opacity = 0; } if (t.life < 0) t.el.remove(); }
     this.toastList = this.toastList.filter((t) => t.life >= 0);
@@ -93,12 +94,14 @@ export class UI {
   }
 
   prompt(text, key = 'E') {
+    text = words(text); key = keyName(key);
     if (text + key === this.lastPrompt) return;
     this.lastPrompt = text + key;
     $('prompt').innerHTML = text ? `<kbd>${key}</kbd>${text}` : '';
   }
 
   toast(msg, big = false) {
+    msg = words(msg);
     if (this.mode === 'panel' && this.book.page) { this.book.say(msg); return; } // (the book is open over the HUD: it says it itself)
     if (this.toastList.length && this.toastList[this.toastList.length - 1].msg === msg) return;
     const el = document.createElement('div');
@@ -166,7 +169,8 @@ export class UI {
   openInventory() { this.openBook('satchel'); }
   // which keys open what, in the corner of the HUD, and how many notes you have not read
   keysHint() {
-    const n = this.book.fresh.size, html = `<span><kbd>Tab</kbd>satchel</span><span><kbd>B</kbd>make</span><span class="${n ? 'new' : ''}"><kbd>J</kbd>journal${n ? ` (${n} new)` : ''}</span><span><kbd>M</kbd>map</span><span><kbd>N</kbd>map in hand</span>`;
+    const n = this.book.fresh.size, fresh = n ? ` (${n} new)` : '', html = PAD.using ? `<span class="${n ? 'new' : ''}">${kbd('', '{BACK}')}satchel, bench and journal${fresh}</span><span>${kbd('', '{R3}')}map</span>`
+      : `<span><kbd>Tab</kbd>satchel</span><span><kbd>B</kbd>make</span><span class="${n ? 'new' : ''}"><kbd>J</kbd>journal${fresh}</span><span><kbd>M</kbd>map</span><span><kbd>N</kbd>map in hand</span>`;
     if (html !== this.lastKeys) { $('keys').innerHTML = html; this.lastKeys = html; }
   }
 
@@ -215,11 +219,14 @@ export class UI {
         <h4>Play</h4>${range('sens', 'Mouse sensitivity', s.sens, 0.3, 2.5)}${range('vol', 'Volume', s.vol)}${pick('glance', 'Turn to what you learn from', ['on', 'off'], s.glance !== false ? 'on' : 'off')}${pick('folk', 'Other people in the hills', ['off', 'on'], s.folk ? 'on' : 'off')}
         <h4>Picture</h4>${pick('quality', 'Quality', ['low', 'medium', 'high'], s.quality)}${range('ink', 'Ink strength', s.ink)}${range('color', 'Colour', s.color ?? 0.65)}${range('contrast', 'Contrast', s.contrast ?? 0.5)}${range('hatch', 'Hatching', s.hatch ?? 0.5)}${range('flash', 'Lightning flash', s.flash ?? 1)}`
       : page === 'controls' ? `<h3>How to survive</h3>${this.controls()}`
-      : `<h3>Paused</h3><p>Day ${g.env.day}, ${g.env.season}. ${(g.distanceWalked / 1000).toFixed(1)} km walked.</p><div class="aim">${g.objectiveText()}</div><p class="quiet">The walk is kept when you sleep, and at a dawn by your fire. Save and quit, and you pick up here once.</p><p class="quiet">World ${g.seed}</p>`;
+      : `<h3>Paused</h3><p>Day ${g.env.day}, ${g.env.season}. ${(g.distanceWalked / 1000).toFixed(1)} km walked.</p><div class="aim">${words(g.objectiveText())}</div><p class="quiet">The walk is kept when you sleep, and at a dawn by your fire. Save and quit, and you pick up here once.</p><p class="quiet">World ${g.seed}</p>`;
     const tab = (id, name) => `<button class="leaf ${page === id ? 'on' : ''}" data-pause="${id}"><span>${name}</span></button>`;
-    this.show(`<div class="page journal pause"><section class="index scroll"><button class="leaf go" data-act="resume"><span>Resume</span><small>Esc</small></button>${tab('pause', 'The walk')}${tab('settings', 'Settings')}${tab('controls', 'How to survive')}<button class="leaf" data-act="title"><span>Save &amp; quit</span></button></section><section class="leafpage scroll">${body}</section></div>`, 'book short');
+    this.show(`<div class="page journal pause"><section class="index scroll"><button class="leaf go" data-act="resume"><span>Resume</span><small class="forkeys">Esc</small>${padSpan('{B}').replace(/span/g, 'small')}</button>${tab('pause', 'The walk')}${tab('settings', 'Settings')}${tab('controls', 'How to survive')}<button class="leaf" data-act="title"><span>Save &amp; quit</span></button></section><section class="leafpage scroll">${body}</section></div>`, 'book short');
   }
-  controls() { return `<div class="controls">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>`; }
+  controls() {
+    return `<div class="controls forkeys">${CONTROLS.map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>
+      <div class="controls forpad">${PAD_CONTROLS.map(([k, v]) => `${kbd('', k)}${padSpan(v)}`).join('')}</div>`;
+  }
 
   openControls() {
     this.panelKind = 'controls';

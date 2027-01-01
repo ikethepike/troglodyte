@@ -294,3 +294,8 @@ body.mapping #clickToPlay { display: none; }
 @media (max-width: 1080px) { #mapScreen .sheet { grid-template-columns: minmax(0, 1fr); } #mapScreen .field { margin: 0 10px; } #mapScreen aside { display: none; } #mapScreen footer { display: none; } #mapScreen .sheet { padding-bottom: 10px; } }
 @media (max-width: 760px) { #mapScreen .sheet { left: 10px; right: 10px; top: 104px; bottom: 10px; } #mapScreen header { flex-wrap: wrap; } #mapScreen header p { order: 3; flex: 1 1 100%; } #mapScreen h2 { flex: 1; font-size: 20px; } body.mapping #bars { display: none; } body.mapping #toasts { top: auto; bottom: 20px; left: 20px; width: auto; right: 20px; padding: 2px 12px; background: rgba(7,3,2,0.86); border-radius: 4px; } body.mapping #toasts:empty { display: none; } }
 .padsel { outline: 2px solid currentColor !important; outline-offset: 3px; }
+/* each control named for what is in your hands (game/padwords.js) */
+body:not(.gamepad) .forpad, body.gamepad .forkeys { display: none !important; }
+body.gamepad :is(#hotbar, #powers) .slot .key { display: none; }
+.padend { align-self: center; font-family: 'IM Fell English SC', serif; font-size: 15px; color: var(--ink); border: 1px solid #8a3a0c; background: rgba(0,0,0,0.5); border-radius: 3px 5px 4px 4px; padding: 0 6px; }
+.tabs > kbd { align-self: center; }

@@ -8,7 +8,7 @@ const start = async (w, h) => {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage(); page.setDefaultTimeout(60000 * SLOW);
   page.on('pageerror', (e) => logs.push('PAGEERROR: ' + e.message));
-  await page.addInitScript(() => { delete Element.prototype.requestPointerLock; });
+  await page.addInitScript(() => { delete Element.prototype.requestPointerLock; navigator.getGamepads = () => []; /* (not whatever pad is on this machine) */ });
   await page.goto(`http://localhost:${E.PORT || 5199}/?seed=${E.SEED || 9009}&season=summer`);
   await page.waitForFunction(() => window.game && game.state === 'title' && game.warmed && getComputedStyle(document.getElementById('titlemenu')).visibility === 'visible', null, { timeout: 120000 * SLOW });
   const cdp = await ctx.newCDPSession(page);
@@ -26,7 +26,7 @@ const tablet = async () => {
   ok('the trackpad is noticed', await page.evaluate(() => game.hasKeys && !document.body.classList.contains('touch')));
   await page.click('#btnNew'); await page.click('[data-act=intro]');
   await page.waitForFunction(() => game.state === 'playing' && !game.ui.mode); await frames(5);
-  await page.evaluate(() => { window.__uses = 0; const u = game.hotbar.use; game.hotbar.use = function (...a) { window.__uses++; return u.apply(this, a); }; game.glance = null; });
+  await page.evaluate(() => { window.__uses = 0; const u = game.hotbar.use; game.hotbar.use = function (...a) { window.__uses++; return u.apply(this, a); }; game.glance = null; game.settings.glance = false; /* (or the view may turn of itself to something learned) */ });
   await page.mouse.move(500, 380); await frames();
   const a = await st(); await page.mouse.move(600, 380, { steps: 4 }); const b = await st();
   ok('moving the pointer turns the view', b.yaw < a.yaw - 0.1, (b.yaw - a.yaw).toFixed(2));

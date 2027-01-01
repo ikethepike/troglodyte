@@ -13,6 +13,7 @@
 // Nothing here is drawn or decided on its own: each power pushes the world's own systems (wildfire.js,
 // environment.js, slides.js, the flood stage in W.flood), and they do the rest as they would anyway: the
 // fire runs by the fuel, the wind and the slope, the slide dams the creek it comes down on.
+import { words, padEnd } from './padwords.js';
 import * as THREE from 'three';
 import { W, groundAt, riverRaw, waterAt, cellIndex, GRID, CELL, HALF } from '../world/worldgen.js';
 import { slideDist } from '../world/slides.js';
@@ -172,7 +173,7 @@ export class Powers {
     });
     const up = () => { this.held = null; };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
-    bar.prepend(this.hintEl);
+    bar.prepend(this.hintEl, padEnd('{LB}')); bar.append(padEnd('{RB}'));
     document.getElementById('hud').appendChild(bar);
     this.refresh();
   }
@@ -232,6 +233,7 @@ export class Powers {
     const k = 0.75 + Math.sin(this.pulse * 4) * 0.25;
     if (grey) this.markMat.color.setRGB(0.16 * k, 0.15 * k, 0.14 * k); else this.markMat.color.setRGB(0.34 * k, 0.15 * k, 0.03 * k);
     this.ghostMat.color.copy(this.markMat.color);
+    hint = words(hint);
     if (hint !== this.hint) { this.hint = hint; this.hintEl.textContent = hint; }
   }
 

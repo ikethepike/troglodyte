@@ -6,6 +6,7 @@
 import { NOTES, ITEMS, RECIPES } from './data.js';
 import { POCKETS, WEAR, HAND, BENCH, MAKES, WHERE, CHAPTERS } from './bookdata.js';
 import { drawing } from './icons.js';
+import { words, kbd } from './padwords.js';
 import { W } from '../world/worldgen.js';
 import { siteName } from './sitenames.js';
 
@@ -30,7 +31,7 @@ export class Book {
   }
 
   nav(on) {
-    return `<nav class="tabs">${PAGES.map(([id, name, key]) => `<button class="tab ${id === on ? 'on' : ''}" data-page="${id}">${drawing('p_' + id)}<span>${name}</span><kbd>${key}</kbd>${id === 'journal' && this.fresh.size ? `<i class="fresh">${this.fresh.size}</i>` : ''}</button>`).join('')}<button class="tab shut" data-act="close"><span>Close</span><kbd>Esc</kbd></button></nav>`;
+    return `<nav class="tabs">${kbd('', '{LB}')}${PAGES.map(([id, name, key]) => `${id === 'map' ? kbd('', '{RB}') : ''}<button class="tab ${id === on ? 'on' : ''}" data-page="${id}">${drawing('p_' + id)}<span>${name}</span>${kbd(key, id === 'map' ? '{R3}' : '')}${id === 'journal' && this.fresh.size ? `<i class="fresh">${this.fresh.size}</i>` : ''}</button>`).join('')}<button class="tab shut" data-act="close"><span>Close</span>${kbd('Esc', '{B}')}</button></nav>`;
   }
 
   open(page) {
@@ -98,9 +99,9 @@ export class Book {
     if (hold && g.hotbar.held === hold) facts.push('In your hand');
     const uses = RECIPES.filter((r) => r.needs[k]);
     return `<div class="scroll" data-keep="card"><div class="big">${drawing(k)}<b>${g.inv.count(k)}</b></div><h3>${it.name}</h3>
-      ${facts.length ? `<div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>` : ''}<p>${it.desc}</p>
+      ${facts.length ? `<div class="facts">${facts.map((f) => `<span>${f}</span>`).join('')}</div>` : ''}<p>${words(it.desc)}</p>
       ${uses.length ? `<h4>Goes into</h4><div class="links">${uses.map((r) => `<button class="link ${g.canCraft(r) ? 'ready' : ''}" data-goto="${r.id}">${r.name}</button>`).join('')}</div>` : ''}</div>
-      ${act ? `<div class="do"><button class="act" data-do="${act[0]}">${act[1]}<kbd>Enter</kbd></button></div>` : ''}`;
+      ${act ? `<div class="do"><button class="act" data-do="${act[0]}">${act[1]}${kbd('Enter', '{A}')}</button></div>` : ''}`;
   }
   doItem() {
     const g = this.game, k = this.item, act = k && g.inv.has(k) && this.action(k);
@@ -136,7 +137,7 @@ export class Book {
     const g = this.game, m = MAKES[r.id], ok = g.canCraft(r);
     const needs = Object.entries(r.needs).map(([k, n]) => {
       const h = g.inv.count(k), short = h < n, how = short && MAKER[k] && MAKER[k] !== r.id ? MAKER[k] : null, kept = r.keep?.includes(k);
-      return `<${how ? `button data-goto="${how}"` : 'div'} class="need ${short ? 'short' : ''}">${drawing(k)}<span>${ITEMS[k].name}${kept ? ' <em>kept</em>' : ''}${short ? `<small>${how ? 'You can make this. ' : ''}${WHERE[k] || (how ? '' : ITEMS[k].desc)}</small>` : ''}</span><b>${h}/${n}</b></${how ? 'button' : 'div'}>`;
+      return `<${how ? `button data-goto="${how}"` : 'div'} class="need ${short ? 'short' : ''}">${drawing(k)}<span>${ITEMS[k].name}${kept ? ' <em>kept</em>' : ''}${short ? `<small>${how ? 'You can make this. ' : ''}${words(WHERE[k] || (how ? '' : ITEMS[k].desc))}</small>` : ''}</span><b>${h}/${n}</b></${how ? 'button' : 'div'}>`;
     }).join('');
     const conds = [];
     if (r.fire) conds.push([g.nearFire(4), 'Beside a burning fire']);
@@ -145,10 +146,10 @@ export class Book {
     if (m.light || m.dry) { const wet = g.work.wet || 0; if (wet > 0.3 && !(m.light && g.inv.has('fatwood'))) conds.push([false, m.dry ? 'Your sticks are wet: they will not make a coal' : 'Your sticks are wet: it may not take']); }
     if (m.hours) conds.push([true, `Takes about ${m.hours} hours`]);
     const times = ok ? Math.min(...Object.entries(r.needs).filter(([k]) => !r.keep?.includes(k)).map(([k, n]) => Math.floor(g.inv.count(k) / n))) : 0;
-    return `<div class="scroll" data-keep="card"><div class="big">${this.recIcon(r.id)}${m.out && m.out[1] > 1 ? `<b>${m.out[1]}</b>` : ''}</div><h3>${r.name}</h3><p>${r.desc}</p>
+    return `<div class="scroll" data-keep="card"><div class="big">${this.recIcon(r.id)}${m.out && m.out[1] > 1 ? `<b>${m.out[1]}</b>` : ''}</div><h3>${r.name}</h3><p>${words(r.desc)}</p>
       <div class="facts"><span>${m.out ? `Makes ${m.out[1] > 1 ? m.out[1] + ' × ' : ''}${ITEMS[m.out[0]].name}${g.inv.has(m.out[0]) ? ` (you have ${g.inv.count(m.out[0])})` : ''}` : m.gives}</span></div>
       <h4>Takes</h4><div class="needs">${needs}</div>${conds.length ? `<ul class="conds">${conds.map(([y, t]) => `<li class="${y ? 'yes' : 'no'}">${t}</li>`).join('')}</ul>` : ''}</div>
-      <div class="do"><button class="act" data-do="make" ${ok ? '' : 'disabled'}>${ok ? 'Make it' : 'Not yet'}${ok ? '<kbd>Enter</kbd>' : ''}</button>${Number.isFinite(times) && times > 1 ? `<small>enough for ${times}</small>` : ''}</div>`;
+      <div class="do"><button class="act" data-do="make" ${ok ? '' : 'disabled'}>${ok ? 'Make it' : 'Not yet'}${ok ? kbd('Enter', '{A}') : ''}</button>${Number.isFinite(times) && times > 1 ? `<small>enough for ${times}</small>` : ''}</div>`;
   }
   doMake() {
     const g = this.game, id = this.recipe;
@@ -190,7 +191,7 @@ export class Book {
   chapter([, name, ns]) {
     const g = this.game, ids = Object.keys(ns), got = ids.filter((n) => g.notes.has(n)), left = ids.length - got.length;
     got.sort((a, b) => this.fresh.has(b) - this.fresh.has(a));
-    const html = `<h3>${name}</h3>${got.map((n) => `<article class="${this.fresh.has(n) ? 'new' : ''}"><h5>${ns[n]}${this.fresh.has(n) ? ' <i class="fresh">new</i>' : ''}</h5><p>${NOTES[n]}</p></article>`).join('')}${left ? `<p class="quiet">${got.length ? `${left} more still to learn.` : 'Nothing yet. The country writes these for you as you meet them.'}</p>` : ''}`;
+    const html = `<h3>${name}</h3>${got.map((n) => `<article class="${this.fresh.has(n) ? 'new' : ''}"><h5>${ns[n]}${this.fresh.has(n) ? ' <i class="fresh">new</i>' : ''}</h5><p>${words(NOTES[n])}</p></article>`).join('')}${left ? `<p class="quiet">${got.length ? `${left} more still to learn.` : 'Nothing yet. The country writes these for you as you meet them.'}</p>` : ''}`;
     this.read = got; // (read now; no longer new when you turn away)
     return html;
   }

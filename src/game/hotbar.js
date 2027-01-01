@@ -9,6 +9,7 @@
 //   line     – LMB casts, strikes and, held, brings a fish in (game/angling.js)
 //   hands    – nothing: quiet and free. LMB throws a carried stone (game/forage.js), or, empty, takes hold
 //              of what is in front of you. At a fire it beats or stamps it out, or throws the bucket (game/firefight.js)
+import { padEnd } from './padwords.js';
 import * as THREE from 'three';
 import { slim, weld } from '../util/packed.js';
 import { prep, merge, M } from '../world/geometries.js';
@@ -167,6 +168,7 @@ export class Hotbar {
       bar.appendChild(d);
       return d;
     });
+    bar.prepend(padEnd('{LB}')); bar.append(padEnd('{RB}'));
     document.getElementById('hud').appendChild(bar);
     this.refresh();
   }

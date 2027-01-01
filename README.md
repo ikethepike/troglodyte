@@ -42,12 +42,14 @@ Any pad the browser knows as standard (Xbox, PlayStation and the like); press a 
 | --- | --- | --- |
 | Left stick / click | walk / run | walk |
 | Right stick / click | look / open the map | move the map / shut it |
-| A / B | jump / crouch | – / shut it |
-| X / Y | interact / look out | back to yourself / – |
+| A / B (by place: Nintendo's B / A, and its Y / X below) | jump / crouch | – / shut it |
+| X / Y | interact / look out | back to yourself / keep it folded in hand, or put it by |
 | RT / LT | use / sight through the glasses | closer / further |
 | LB / RB | what's in your hand | |
 | D-pad up, down, left, right | torch, lantern, eat, drink | |
 | Back / Start | satchel / pause | satchel / shut it |
+
+With a pad in hand, what the game says on screen names its buttons: prompts, messages, the hotbar, the book, the map and How to Survive, by the letters on an Xbox, PlayStation or Nintendo pad (`src/game/padwords.js`; `tools/padwordstest.mjs` looks for lines that still name a key). A key or a click puts the keys back.
 
 In menus the D-pad or left stick picks, A does it, B goes back, and the right stick scrolls; in the book LB and RB turn the page. Flying, A and B rise and sink, LB and RB pick a power, RT uses it, and Y lands.
 
@@ -1316,6 +1318,8 @@ Everything is synthesised in WebAudio; there are no samples.
 - `wateroverlap.mjs`: every water surface rasterised as drawn, measuring where two stand within 30 cm of each other above the ground (a folded ribbon, a confluence, a lake), with the worst spots photographed
 - `tunnelview.mjs`: photographs each railroad tunnel portal from its approach cutting, from inside the bore and from the hill above, and reports the least rock over the rails
 - `memtest.mjs`: what the page holds, as a phone: at the title, on Fly Through and after flying to three far places (script objects, arrays, buffers on the graphics card). Fails over `LIMIT` MB: a phone's browser kills a page that holds too much and loads it again
+- `maphandtest.mjs`: the folded map stays put in your hand: how often it is put by and comes back over half a minute's run, and with your speed, the run key or the water flickering
+- `gamepadtest.mjs`: a made-up gamepad from the title to a walk, and what the screen calls its buttons; `padwordstest.mjs`: lines that still name a key (no browser)
 - `padtest.mjs`: a tablet with a keyboard and trackpad and no pointer lock: the title, Start Walking, looking, the edge of the screen, clicks, a finger, and the menu button
 - `flytest.mjs`: free flight as a phone (390×844, touch events): the title, Fly Through, a finger held off-centre (the view must turn toward it), a finger held low to dive at the ground (reports the lowest clearance), and the menu button. Then as a desktop: V, W with Shift, C straight down, Space, and V to land
 - `flowaudit.mjs`: does the water run continuously? Along every stream it checks the drawn water sheet the way the shader draws it: stretches where the ground stands over the water on the centre line, and sections pinched to a point. Shoals, and spots under a bigger stream's or a lake's water, don't count. Reports by stream size with the worst spots, and photographs them from above (`OUT=`)

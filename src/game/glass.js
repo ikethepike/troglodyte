@@ -11,6 +11,7 @@
 //   sight   – right-click reads the scale against what is in the middle: about how far and which way, and pencils it on
 //             the map. It is laid off from where you THINK you are (main.js reck), so it is out by as much as you are
 //   beast   – an animal held in the middle is named, with what it is about
+import { words } from './padwords.js';
 import * as THREE from 'three';
 import { W, CELL, HALF, cellIndex, height } from '../world/worldgen.js';
 import { clamp, lerp } from '../util/noise.js';
@@ -90,7 +91,7 @@ export class Glass {
       const b = this.beastInView();
       this.beastT = b && b.A === this.beast ? this.beastT + 0.2 : 0; this.beast = b?.A || null;
       this.name(b && this.beastT >= 0.4 ? `${b.name}${b.doing ? ', ' + b.doing : ''} · ${far(b.d)}` : '');
-      const how = this.blown > 0 ? 'getting your breath' : this.held > 0 ? 'holding your breath' : this.raises <= 3 ? 'wheel: power · right-click: mark · Shift: steady' : '';
+      const how = this.blown > 0 ? 'getting your breath' : this.held > 0 ? 'holding your breath' : this.raises <= 3 ? words('wheel: power · right-click: mark · Shift: steady') : '';
       const line = `${POWERS[this.i]} power${this.cells * CELL * CELL >= 5000 ? ` · ${(this.cells * CELL * CELL / 1e6).toFixed(2)} km² new on your map` : ''}${how ? ' · ' + how : ''}`; if (this.lineEl.textContent !== line) this.lineEl.textContent = line;
     }
   }

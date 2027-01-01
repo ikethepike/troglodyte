@@ -128,7 +128,7 @@ export const CONTROLS = [
   ['1–6 · WHEEL', 'torch · lantern · hatchet · field glasses · bare hands · pole & line (if you have cordage)'], ['LEFT CLICK', 'use it: swing the torch, or put it to something to light it; chop (hold to go on); raise the glasses (then the wheel changes their power, right-click sights a thing onto your map, Shift steadies them); cast a line, strike when the cork goes under, then hold to bring the fish in and let go when it runs'],
   ['F', 'snuff / light torch'], ['L', 'light / put out lantern'], ['TAB', 'satchel: what you carry and wear'], ['B', 'make & mend'], ['J', 'journal: the almanac, the walk, field notes'], ['M', 'map: the country goes on while you read it. Drag and wheel to look closer, click to pencil a mark, walk with it in your lap'], ['N', 'keep the map folded in your hand as you go (− and + look closer)'],
   ['Z / X', 'eat / drink'], ['ESC', 'pause, and again to resume'], ['F4', 'debug inspector'],
-  ['GAMEPAD', 'sticks walk and look (click the left to run) · A jump · B crouch · X interact · Y look out · RT use · LT sight through the glasses · LB / RB what is in your hand · D-pad torch, lantern, eat, drink · Back satchel (LB / RB turn the page) · right stick click, map (LT / RT look closer) · Start pause'],
+  ['GAMEPAD', 'press any button on it, and this page shows what each one does'],
 ];
 
 export const INTRO = (season, days) => `You come to beside a dead fire, somewhere deep in the mountains. ${season[0].toUpperCase() + season.slice(1)}, and the air already tells you what the night will be.
