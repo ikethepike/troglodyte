@@ -198,7 +198,7 @@ export class Player {
     const moving = fx !== 0 || fz !== 0;
     // crouch (C): lower, slower, and much quieter — how you get close to anything wild
     const gap = this.gapHere(fx, fz), V = this.vault;
-    const low = !!V || gap?.duck || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
+    const low = !!V || gap?.duck || g.snowground.inHole(this.pos.x, this.pos.z) || g.inUnder && g.inUnder.ceil - this.pos.y < 1.85; // (no room to stand up in: you go on bent double)
     this.crouch = (input.key('KeyC') || !!g.riding || low) && !this.swimming && !g.climbswim.climb && !g.climbswim.ladder; // (in the boat you sit) // (not Ctrl: Ctrl+W would close the tab)
     const sprint = input.key('ShiftLeft') && !g.ui.map.spread && moving && st.stamina > 2 && !this.swimming && fz < 0.2 && !this.crouch && !(g.hotbar?.raise > 0.5); // (glasses up, Shift is your breath: glass.js)
     let speed = 3.6;
@@ -355,6 +355,7 @@ export class Player {
     if (this.buried > 0) { this.buried -= dt; speed = 0; if (this.buried <= 0) g.toast('You drag yourself up out of the dirt.'); }
 
     if (!this.slide) {
+      if (g.env.blizzard > 0.2 && !g.env.indoor && !surf.onFloor && moving) { const w = g.env.airWind, l = w?.length() || 1; if (w) speed *= 1 - 0.22 * g.env.blizzard * Math.max(0, -(ahead.x * w.x + ahead.z * w.y) / l) * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.5); } // (leaning into it; not with it behind you, or in thick timber)
       const tx = ahead.x * speed, tz = ahead.z * speed;
       // on ice your feet barely bite: slow to start, slow to stop
       const glazed = (g.env.glaze || 0) > 0.35 && !g.env.indoor;
@@ -564,6 +565,9 @@ export class Player {
     // on your back going down the hill, or getting up out of the dirt, your eye is low
     this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : V || this.vault ? Math.min(0.8, (V || this.vault).room) : this.crouch ? Math.min(1.05, gap?.duck || 9) : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
+    // on the snow you go in to the shins and stand so much the higher
+    { const up = this.onGround && !this.swimming && !g.inCave && !g.env.indoor ? g.snowground.top(this.pos.x, this.pos.z) * 0.55 : 0; this.snowUp = lerp(this.snowUp || 0, up, Math.min(1, dt * 5)); }
+
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }
     if (this.lanternLit) { st.oil = Math.max(0, st.oil - dt * 0.05); if (st.oil <= 0) { this.useLantern = false; g.toast('The lantern runs dry.'); } }
@@ -579,7 +583,7 @@ export class Player {
     const bobY = Math.sin(this.bob * 2) * 0.045 * clamp(hs / 4, 0, 1.3);
     const bobX = this.swimming ? 0 : Math.cos(this.bob) * 0.03 * clamp(hs / 4, 0, 1.3);
     let shake = g.shake || 0;
-    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? g.climbswim.lift : 0) + (this.liftY || 0) + (this.stepY || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
+    cam.position.set(this.pos.x + bobX + (this.swayX || 0) * (g.look ? 1 : 0), this.pos.y + (this.eyeH ?? this.height) + bobY + (this.swimming ? g.climbswim.lift : 0) + (this.liftY || 0) + (this.stepY || 0) + (this.snowUp || 0), this.pos.z + (this.swayZ || 0) * (g.look ? 1 : 0));
     if (g.inUnder && !g.look) cam.position.y = Math.min(cam.position.y, Math.max(this.pos.y + 0.3, g.inUnder.ceil - 0.24)); // (never up into the rock)
     if (shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
     const drunk = g.drunk || 0;

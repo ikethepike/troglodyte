@@ -96,7 +96,8 @@ vec3 sceneColor(vec2 uv, out float mist, out float smA, out float zr, out vec3 w
   // into the cloud while the valleys stay clear (the Smokies' own smoke)
   if (uCloud > 0.001) {
     float a0 = smoothstep(uCloudBase - 18.0, uCloudBase + 18.0, cp.y), a1 = smoothstep(uCloudBase - 18.0, uCloudBase + 18.0, wp.y);
-    float inC = 1.0 - exp(-dist * (a0 + a1) * 0.5 * uCloud * 0.018);
+    float cd = dist; if (zr > 0.99999) { a1 = smoothstep(0.02, 0.5, rd.y); cd = min(dist, 320.0); } // (the sky is at no distance: thickening overhead, not from a line across it)
+    float inC = 1.0 - exp(-cd * (a0 + a1) * 0.5 * uCloud * 0.018);
     col = mix(col, uMistCol * 1.15 + 0.04, clamp(inC, 0.0, 0.97));
     mist = max(mist, inC);
   }
@@ -212,7 +213,7 @@ uniform float uScale, uDpr, uTime, uBoil;
 uniform vec2 uCamOff;
 uniform float uFlash, uDread, uDamage, uFade, uExposure, uCold, uWet, uLantern, uBoilAmp;
 uniform float uInk, uColorMix;
-uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat;
+uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat; uniform vec4 uBlind; uniform vec2 uBlindP;
 uniform float uZoom; // (how many times nearer the field glasses bring things: the pen draws by how far off a thing looks)
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
 uniform vec3 uWB;
@@ -519,6 +520,18 @@ void main(){
     c = mix(c, fc3, smoothstep(0.03, 0.2, fire));
   }
 
+  // A blizzard (environment.js): the air itself goes white, and takes the far woods, then the near ones, then the tree in front
+  // of you, in sheets that go by on the wind. Over the ink, for there is no line to draw round what you cannot see
+  if (uBlind.x > 0.0005) {
+    vec3 rw = normalize(wp - uCamWorld[3].xyz); float dd = sky ? 400.0 : d0;
+    float sheet = 0.0;
+    { vec2 a1 = vec2(rw.x, rw.z) * 9.0 + uBlindP * 0.35, a2 = vec2(rw.x, rw.z) * 23.0 + uBlindP * 0.9; float y = rw.y * 7.0; sheet = vnt(a1 + vec2(y, y * 0.6)) * 0.62 + vnt(a2 + vec2(y * 2.3, -y)) * 0.38; }
+    float wv = 1.0 - exp(-pow(dd * uBlind.x * (0.45 + 1.1 * sheet), 1.5));
+    if (sky) wv *= 0.97;
+    vec3 wc = vec3(0.80, 0.83, 0.87) * (0.9 + 0.2 * sheet) * uBlind.y;
+    c = mix(c, wc, clamp(wv, 0.0, 0.985));
+  }
+
   // scratchboard specks in the void, and paper grain
   float speck = step(0.9965, h21(floor(fc * 0.5) + bt * 3.1)) * (1.0 - smoothstep(0.0, 0.2, t));
   c += vec3(0.22, 0.06, 0.01) * speck;
@@ -589,6 +602,7 @@ export class InkPost {
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
       // scenes than that land lower), contrast (0..0.5), hatch amount
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
+      uBlind: { value: new THREE.Vector4() }, uBlindP: { value: new THREE.Vector2() },
       uFogD: { value: 0 }, uZoom: { value: 1 }, uShaft: { value: new THREE.Vector4() }, uShaftCol: { value: new THREE.Color() }, uMoonK: { value: 0 }, uSat: { value: 1.9 }, uWB: { value: new THREE.Vector3(1, 1, 1) },
       tSmoke: { value: null },
       tNoise: { value: this.noiseRT.texture },

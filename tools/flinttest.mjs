@@ -42,9 +42,9 @@ ok(R.hatchDry < R.steelDry && R.hatchDry > 0.45, `on a hatchet's back, dry: ${(R
 ok(R.steelRain < R.steelDry * 0.6, `on a fire steel in a hard rain: ${(R.steelRain * 100).toFixed(0)}%`);
 ok(R.none === 0, 'with nothing to light it, no fire');
 ok(R.charcloth === 3 && R.tincanKept === 1, 'cloth and the can at a fire: three char cloth, the can kept');
-ok(R.drillDry > 0.6, `bow drill, dry wood: ${(R.drillDry * 100).toFixed(0)}%`);
+ok(R.drillDry === 1, `bow drill, dry wood: ${(R.drillDry * 100).toFixed(0)}%`);
 ok(R.drillWet < 0.05, `bow drill, wet wood: ${(R.drillWet * 100).toFixed(0)}%`);
-ok(R.drillCost >= 15 && R.drillKeepsWood === 6, `a failed drill costs ${R.drillCost} energy and keeps the wood`);
+ok(R.drillCost === 0 && R.drillKeepsWood === 6, `wood too wet for it is refused: ${R.drillCost} energy spent, the wood kept`);
 ok(R.torch, `the torch lit from a spark (${R.torchTries} tries)`);
 ok(R.stones > 0, `${R.chert} of ${R.stones} loose stones within 400 m are chert (${R.lime} on limestone)`);
 ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));

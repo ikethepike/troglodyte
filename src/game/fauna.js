@@ -252,7 +252,7 @@ export class Fauna {
       D.pos.y = g.footY(D.pos.x, D.pos.z);
       D.yaw = mode === 'travel' ? goalA : Math.random() * 6.28; D.state = mode; D.t = 0; D.m.visible = true; D.speed = 0;
       D.leader = k === 0 ? null : slots[k - 1]; D.heading = goalA; D.decide = 0; D.from = null; D.watch = null; D.up = false;
-      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.footY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
+      if (k === 0 && g.tracks && g.printable(D.pos.x, D.pos.z, D.pos.y)) { g.tracks.trail(1, D.pos.x, D.pos.z, mode === 'travel' ? goalA : D.yaw, 30 + Math.random() * 25, g.bareY.bind(g), 0.05 + Math.random() * 0.3); if (g.env.snowAt(D.pos.x, D.pos.z) > 0.25) g.later?.(20, () => g.learn?.('tracks')); }
       k++;
     }
     this.herd = G; G.live = true; this.herdN = 0; g.moment?.("deer");

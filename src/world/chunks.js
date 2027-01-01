@@ -225,6 +225,7 @@ export class ChunkManager {
     g.setAttribute('aTrail', new THREE.BufferAttribute(d.terr.trl, 1));
     g.setAttribute('aWay', new THREE.BufferAttribute(d.terr.way, 4, true));
     g.setAttribute('aGeo', new THREE.BufferAttribute(d.terr.geo, 4));
+    g.setAttribute('aSnow', new THREE.BufferAttribute(d.terr.snw, 1, true));
     if (d.terr.hole) {
       const N = SEG + 1, idx = [];
       for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
@@ -341,7 +342,7 @@ export class ChunkManager {
       if (arr[o + 15] === 0) continue; // hidden (picked)
       const r = hash2i(c.cx * 977 + i, c.cz * 131 + type.length, 5);
       arr[o + 3] = pop ? now + r * 0.9 + 0.05 : now - 10;
-      arr[o + 7] = r;
+      arr[o + 7] = PICKUP_TYPES[type] ? r * 0.999 + Math.round(this.game.snowground.mask(arr[o + 12], arr[o + 14]) * 15) : r; // (what you would gather lies on the snow: how much can stand there, packed with it: materials.js LIFT)
       arr[o + 11] = mode;
     }
   }

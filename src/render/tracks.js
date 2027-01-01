@@ -1,19 +1,20 @@
 // Tracks in snow and mud: boot prints behind you, the split hearts of deer, a bear's broad pads,
 // turkey crosses. Fresh snow fills them in; they melt out with the snow.
 import * as THREE from 'three';
-import { G } from './materials.js';
+import { G, SNOW_RISE } from './materials.js';
 
 const N = 1400;
 const VS = /* glsl */`
-attribute vec4 aT; // kind, birth (snowfall counter), seed, mirror
-uniform float uCover, uSnow;
+attribute vec4 aT; // kind, birth (snowfall counter), how much snow can stand there, mirror
+uniform float uCover;
+${SNOW_RISE}
 varying vec2 vUv; varying float vA; varying float vKind; varying vec3 vW;
 void main(){
   vUv = uv; vKind = aT.x;
   if (aT.w < 0.0) vUv.x = 1.0 - vUv.x;
   float fill = clamp((uCover - aT.y) * 1.6, 0.0, 1.0);
   vA = (1.0 - fill) * (aT.x < 0.0 ? 0.0 : 1.0);
-  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz;
+  vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); w.y += snowRise(instanceMatrix[3].xz) * aT.z; vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FS = /* glsl */`
@@ -53,7 +54,7 @@ export class Tracks {
     const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); g.rotateY(Math.PI);
     this.attr = new THREE.InstancedBufferAttribute(new Float32Array(N * 4).fill(-1), 4);
     g.setAttribute('aT', this.attr);
-    this.u = { uCover: { value: 0 }, uSnow: G.uSnow, uAmb: G.uAmb, uTorchP: G.uTorchP };
+    this.u = { uCover: { value: 0 }, uSnow: G.uSnow, tSnow: G.tSnow, uMelt: G.uMelt, uAmb: G.uAmb, uTorchP: G.uTorchP };
     const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.mesh = new THREE.InstancedMesh(g, mat, N);
     this.mesh.frustumCulled = false;
@@ -69,7 +70,7 @@ export class Tracks {
     const [w, l] = SIZE[kind], j = (Math.random() - 0.5) * 0.15;
     this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + j);
     this.mesh.setMatrixAt(i, this.m.compose(this.p.set(x, y + 0.025, z), this.q, this.s.set(w, 1, l)));
-    this.attr.setXYZW(i, kind, this.cover, Math.random(), side);
+    this.attr.setXYZW(i, kind, this.cover, this.holds?.(x, z) ?? 0, side);
     this.dirty = true;
   }
   // a line of prints from (x,z) back along a heading, as if something walked here a while ago

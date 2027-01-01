@@ -118,7 +118,7 @@ export class Hunters {
     const g = this.game, d = hyp(H.x, H.z, P.x, P.z), now = g.time; if (g.sleeping || d > 130 || d < 22 || now < H.lay || g.inCave) return;
     const y = g.footY(H.x, H.z); if (!g.printable(H.x, H.z, y)) return;
     H.lay = now + 70; const yaw = Math.atan2(H.tx - H.x, H.tz - H.z);
-    g.tracks.trail(K[H.k].print, H.x, H.z, yaw, 26 + Math.random() * 14, g.footY.bind(g), 0.1);
+    g.tracks.trail(K[H.k].print, H.x, H.z, yaw, 26 + Math.random() * 14, g.bareY.bind(g), 0.1);
     this.prints.push({ k: H.k, x: H.x - Math.sin(yaw) * 14, z: H.z - Math.cos(yaw) * 14, yaw }); if (this.prints.length > 12) this.prints.shift();
   }
 

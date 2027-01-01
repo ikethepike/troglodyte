@@ -79,7 +79,7 @@ export const TELL = {
   slide: 'you came on the raw scar of a landslide.', blowdown: 'you came on a whole stand of timber laid flat by a storm.', slidesign: 'cracks across a soaked hollow told you it was about to go.', flint: 'you learned to strike a spark from chert.',
   heron: 'a heron went up off the shallows.', troutrun: 'the trout were running, red over the gravel.', bearfish: 'you watched a bear fishing in the creek.', geese: 'geese went over down the valley.', footing: 'the wet leaves took your feet out from under you.', current: 'the current took your feet.', numb: 'your fingers went stiff with the cold.',
   bobcat: 'you saw a bobcat, for about a second.', cache: 'you found a deer raked over with leaves, somebody else\'s dinner.',
-  ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.', hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
+  ice: 'the ice gave way under you.', bowdrill: 'you made a coal with a bow drill.',  hearth: 'you found a cabin with its chimney still standing.', snakebite: 'a snake bit you.',
 };
 
 export const RECIPES = [
@@ -106,9 +106,11 @@ export const RECIPES = [
   { id: 'vest', name: 'Hide Vest', needs: { hide: 1, stone: 1, cordage: 1 }, keep: ['stone'], desc: 'Scraped with a stone and laced up the side.' },
   { id: 'campfire', name: 'Build a Campfire', needs: { sticks: 4, stone: 3, tinder: 1 }, desc: 'Lit with a match, a lit torch, or chert struck on steel into char cloth. Burns about two hours; feed it sticks.' },
   { id: 'charcloth', name: 'Char Cloth', needs: { cloth: 1, tincan: 1 }, keep: ['tincan'], desc: 'At a fire: a rag baked black in the closed can. Three pieces, each one a try at striking a light.', fire: true },
-  { id: 'bowdrill', name: 'Fire by Bow Drill', needs: { sticks: 6, stone: 3, tinder: 1, cordage: 1 }, keep: ['cordage'], desc: 'No match: a bow, a spindle and a hearth board, and a long hard spell on your knees. Only dry wood makes a coal.' },
+  { id: 'bowdrill', name: 'Fire by Bow Drill', needs: { sticks: 6, stone: 3, tinder: 1, cordage: 1 }, keep: ['cordage'], desc: 'No match: a bow, a spindle and a hearth board, and a hard spell on your knees, two or three if you are cold or tired. It warms you to do it. It wants dry wood, and something overhead if it is wet out.' },
   { id: 'pitch', name: 'Pitch the Torch', needs: { resin: 1, sticks: 1 }, desc: 'Refuel your torch.' },
   { id: 'torchwrap', name: 'Rag Torch', needs: { cloth: 1, sticks: 1 }, desc: 'A rag soaked in whatever will burn. Refuels the torch a little.' },
+  { id: 'snowhole', name: 'Dig a Snow Hole', needs: {}, desc: 'Where the snow is over your knees: scooped out and heaped up, with a way in. No wind, no snow, and never much colder than freezing. Sleep here. It wants no tools, only your hands.' },
+  { id: 'stuff', name: 'Stuff Your Clothes with Leaves', needs: {}, desc: 'Dry leaves off the floor of the woods, packed in against your skin. As good as a coat until they get wet or work out.' },
   { id: 'leanto', name: 'Lean-to Shelter', needs: { sticks: 8, boughs: 6, cordage: 1 }, desc: 'Keeps off rain, snow and wind. Sleep here. Best with a fire in front.' },
   { id: 'snare', name: 'Rabbit Snare', needs: { sticks: 2, cordage: 1 }, desc: 'Set it in brush and check back in a few hours.' },
   { id: 'cordage', name: 'Twist Cordage', needs: { tinder: 3 }, desc: 'Inner bark twisted into line.' },
@@ -252,7 +254,8 @@ export const NOTES = {
   chert: 'Chert weathers out of the limestone, and every creek out of limestone country rolls it down: the dark glassy stone among the rest. Struck on steel it throws a spark.',
   charcloth: 'A rag baked in a closed can at the fire comes out black: char cloth. It is what catches a spark and holds it.',
   flint: 'Chert, steel and char cloth light a fire that no rain soaks the matches of. A fire steel throws a better spark than the back of a hatchet, and the damp still makes it hard.',
-  bowdrill: 'A bow drill will make fire out of nothing but cord and dry wood, and a great deal of your strength. Wet wood, or a spindle off the ground, only polishes the board.',
+  bowdrill: 'A bow drill will make fire out of nothing but cord and dry wood. If the first spell gives only smoke, stay at it: the notch is cut, and the board is warm.',
+  snowhole: 'Deep snow is shelter. Dug into, it stops the wind dead, and however cold the night is outside, in there it stays about freezing.',
   fell: 'A tree falls to the side you notch first. Open that side a quarter of the way in, then go round and cut it from behind. Cut it from one side only and it comes down on you. Green wood off it smokes and sulks for days; a dead one burns the same night. Keep out from under, and mind what stands where it will land.',
   climb: 'The big white pines, hemlocks and red spruce carry a ladder of limbs to the top. Stand at the trunk and look out (Q): from up there you see over the woods, and what you look at goes on your map. Through the glasses, held steady, it goes on far out.',
   grab: 'A tree is the best brake there is on a hillside. Going down, reach out (hold E) and get an arm round one; and run a slick slope from trunk to trunk, with a hand to each.',

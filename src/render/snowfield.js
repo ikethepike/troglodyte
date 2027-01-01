@@ -71,7 +71,7 @@ export class SnowField {
       const t = T[clamp(Math.round((this.y[k] - W.lo) / span * B), 0, B)], snows = wet > 0.03 && t < 0.8 && !(glaze && t > -3.5);
       if (snows) { share++; d[k] = Math.min(TOP, d[k] + wet * dt / 160 * (1 - this.ever[k] * 0.35)); }
       if (d[k] > 0) {
-        const m = (Math.max(0, t - 0.5) * (0.6 + (this.sun[k] - 0.5) * 0.8) + sky * this.sun[k] * (1 - this.can[k] * (0.35 + 0.5 * this.ever[k] / (this.can[k] + 0.01))) * Math.max(0, t + 3) * 0.45 + (snows ? 0 : wet * Math.max(0, t) * 0.6)) * dt / 1400;
+        const m = (Math.max(0, t - 0.5) * (0.6 + (this.sun[k] - 0.5) * 0.8) + sky * this.sun[k] * (1 - this.can[k] * (0.35 + 0.5 * this.ever[k] / (this.can[k] + 0.01))) * Math.max(0, t + 3) * 0.45 + (snows ? 0 : wet * Math.max(0, t) * 0.6)) * dt / 2100;
         const g = Math.min(d[k], m); d[k] -= g; gone += g;
       }
     }

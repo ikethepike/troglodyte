@@ -90,6 +90,7 @@ export class Audio {
     // ---- wind: a low roar, a moving whoosh, and the leaves (where there are leaves)
     this.windLow = gain(); loop(this.brown, flt('lowpass', 320, 0.5), this.windLow).connect(this.amb);
     this.windF = flt('bandpass', 500, 0.6); this.windG = gain(); loop(this.pink, this.windF, this.windG).connect(this.amb);
+    this.howlF = flt('bandpass', 620, 9); this.howlG = gain(); loop(this.pink, this.howlF, this.howlG).connect(this.amb); // (a blizzard's own voice: it moans, and climbs in the gusts)
     this.leafG = gain(); loop(this.pink, flt('highpass', 1800, 0.5), flt('lowpass', 6500, 0.5), this.leafG).connect(this.amb);
     // ---- rain: a soft wash (pink, rolled off well below the hiss), a low drumming in a downpour, and
     // drops (grains: update)
@@ -286,6 +287,8 @@ export class Audio {
     this.set(this.windG.gain, wv * (0.35 + (1 - canopy) * 0.5), 0.8); // (it whistles across the open)
     this.set(this.leafG.gain, wv * canopy * 0.55 * (s.season === 'winter' ? 0.25 : 1), 0.6); // (and roars in a canopy in leaf)
     this.windF.frequency.setTargetAtTime(380 + wind * 420 + Math.sin(now * 0.31) * 120 + gust * 80, now, 0.8);
+    const bz = s.blizzard || 0, moan = 0.5 + 0.5 * Math.sin(this.gustP * 1.7) * Math.sin(this.gustP * 0.61 + 2);
+    this.set(this.howlG.gain, bz * (0.1 + 0.28 * moan) * (under ? 0 : s.indoor ? 0.6 : 1), 0.7); this.howlF.frequency.setTargetAtTime(430 + moan * 420 + bz * 120, now, 0.9);
     // rain
     const rain = s.rain || 0;
     this.set(this.rainG.gain, rain * 0.11 * indoor * (under ? 0 : 1), 1);

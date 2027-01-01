@@ -115,7 +115,7 @@ const made = await page.evaluate(async () => {
   const { MAKES } = await import('/src/game/bookdata.js'), g = game, bad = [];
   g.nearFire = () => true; g.forage.atRunningWater = () => true; g.fadeTo = (f) => f();
   for (const r of __DATA.RECIPES) {
-    if (['campfire', 'bowdrill', 'leanto', 'rack', 'woodpile'].includes(r.id)) continue; // (these want ground to stand on: worktest, hearthtest)
+    if (['campfire', 'bowdrill', 'leanto', 'rack', 'woodpile', 'snowhole', 'stuff'].includes(r.id)) continue; // (these want ground to stand on: worktest, hearthtest)
     for (const [k, n] of Object.entries(r.needs)) if (g.inv.count(k) < n + 2) g.inv.add(k, 5);
     g.openBook('make'); const b = g.ui.book; b.recipe = r.id; b.render();
     const before = new Map(g.inv.m); document.querySelector('.act').click();

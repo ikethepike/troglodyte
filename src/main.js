@@ -21,6 +21,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { SnowGround } from './game/snowground.js';
 import { Gamepad } from './game/gamepad.js';
 import { ClimbSwim } from './game/climbswim.js';
 import { Navigator, dirWord, CLIMB_NAME } from './game/navigation.js';
@@ -188,6 +189,7 @@ class Game {
     this.audio = new Audio();
     this.post = new InkPost(this.renderer);
     this.env = new Environment(this);
+    this.snowground = new SnowGround(this);
     this.chunks = new ChunkManager(this);
     this.post.before = (camera) => { this.chunks.sync(camera); this.structures.sync(); }; // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
@@ -227,7 +229,7 @@ class Game {
     this.firefight = new Firefight(this); // the smoke you breathe, and putting fires out (game/firefight.js)
     this.hotbar = new Hotbar(this);
     this.powers = new Powers(this); // (what you can do to the country while you fly: game/powers.js)
-    this.tracks = new Tracks(this.scene);
+    this.tracks = new Tracks(this.scene); this.tracks.holds = (x, z) => this.snowground.mask(x, z);
     this.forage = new Forage(this); // gathering, thrown stones, racks and traps (game/forage.js)
     this.work = new Work(this);     // the year's work: bee trees, sugaring, snares by sign, wet and dry wood (game/work.js)
     this.boat = new Boat(this);     // a johnboat on the big river (game/boat.js)
@@ -578,7 +580,8 @@ class Game {
     const lv = w.level + (w.w && !w.lake ? sheetLift(w.w) : 0); return lv > groundAt(x, z) ? lv : null;
   }
   // what an animal's foot comes down on: the ground, or the ice over it
-  footY(x, z) { return this.iceTop(x, z) ?? groundAt(x, z); }
+  footY(x, z) { return this.iceTop(x, z) ?? groundAt(x, z) + this.snowground.top(x, z) * 0.7; } // (what walks on the snow sinks some way in)
+  bareY(x, z) { return this.iceTop(x, z) ?? groundAt(x, z); }
   // inside a cave passage (and at its height), the floor is the cave floor, not the hill above
   caveAt(x, z, y = 1e9) {
     for (const U of this.unders) { const q = U.query(x, z, y); if (q) return q; }
@@ -658,7 +661,8 @@ class Game {
   smokeAt(pos) { this.smokes.push(new Smoke(this, pos, 1.4)); }
   later(t, fn) { this.tasks.push({ t, fn }); }
   distToExtraction() { const t = this.extraction || site('town'); return t ? Math.hypot(t.x - this.player.pos.x, t.z - this.player.pos.z) : 0; }
-  insulation() { let s = 4; for (const k of this.worn) s += ITEMS[k].insul || 0; return s; }
+  exert(w) { const P = this.player, st = P.stats; st.warmth = Math.min(Math.max(st.warmth, 62), st.warmth + w); P.numb = Math.max(0, (P.numb || 0) - w * 0.02); } // (hard work warms you, so far)
+  insulation() { let s = 4 + 3 * (this.player.stuffed || 0); for (const k of this.worn) s += ITEMS[k].insul || 0; return s; }
   nearFire(d) { const P = this.player.pos; return this.fires.some((f) => f.burn > 0 && Math.hypot(f.x - P.x, f.z - P.z) < d && Math.abs(f.y - P.y) < Math.max(4, d)); } // (not one at the foot of the tower you are up)
   // Where a thing goes that you set down in front of you, up to d metres off and r across: { x, y, z, floor }. On a floor
   // (a fire tower's cab, a porch, a room, a deck) it stays on that floor, in the room you are in and on your side of its
@@ -790,7 +794,7 @@ class Game {
   // rain, fog or haze beyond what the air lets through (beacons.js draws the same smoke and the same lamp)
   townShows(d) {
     const env = this.env, W_ = env.weather, hr = env.time * 24;
-    const fd = 0.0004 + W_.rain * 0.006 + W_.storm * 0.004 + W_.fog * 0.02 + (env.precipSnow ? W_.rain * 0.022 : 0);
+    const fd = 0.0004 + W_.rain * 0.006 + W_.storm * 0.004 + W_.fog * 0.02 + env.snowAir;
     const air = 2.6 / fd, day = env.dayFactor;
     const cooking = (hr > 5.5 && hr < 9.5) || (hr > 16.5 && hr < 20) ? 1 : 0.55;
     const smoke = day * cooking * (1 - Math.min(0.6, Math.max(0, W_.wind - 0.5)));
@@ -928,7 +932,8 @@ class Game {
     let best = null, bs = -1e9;
     this.interactables.query(P.pos.x, P.pos.z, 4.5, (o) => {
       if ((o.kind === 'resin' || o.kind === 'bark' || o.kind === 'deadwood') && this.harvested.has(o.id)) return;
-      const s = aim(this, o, eye, f, o.kind === 'loot' && this.looted.has(o.id)); // (game/aim.js: a thing with a size is looked at, not a point in it)
+      const up = o.kind === 'pickup' ? this.snowground.top(o.x, o.z) : 0; // (it lies on the snow)
+      const s = aim(this, o, up ? (this._eyeS ||= new THREE.Vector3()).set(eye.x, eye.y - up, eye.z) : eye, f, o.kind === 'loot' && this.looted.has(o.id)); // (game/aim.js: a thing with a size is looked at, not a point in it)
       if (s > bs && this.labelFor(o) !== '') { bs = s; best = o; } // (a thing with nothing to offer just now doesn't stand in the way of what has)
     });
     if (!best) best = this.eco.hangSpot() || this.work.tapSpot();   // (a tree to hang the bear bag from, if you carry one)
@@ -1155,9 +1160,12 @@ class Game {
     if (!r || !this.canCraft(r)) return;
     const P = this.player, st = P.stats;
     if (this.climbswim.ladder) { this.toast('Both hands are on the ladder.'); return; }
+    if (id === 'snowhole') { const no = this.snowground.why() || (st.energy < 6 ? 'You have not the strength left to dig.' : null); if (no) { this.toast(no); return; } }
+    if (id === 'stuff' && (this.env.snowDepth(P.pos.x, P.pos.z) > 0.5 || this.canopyAt(P.pos.x, P.pos.z) < 0.2 || this.surfaceInfo(P.pos.x, P.pos.z, P.pos.y).onFloor)) { this.toast(this.env.snowDepth(P.pos.x, P.pos.z) > 0.5 ? 'The leaves are under too much snow. It is deep enough to think of digging in, though.' : 'It wants leaves: the floor of the woods, under the trees.'); return; }
+    if (id === 'stuff' && P.stuffed > 0.8) { this.toast('You are stuffed like a tick already.'); return; }
     if (id === 'leanto' && this.surfaceInfo(P.pos.x, P.pos.z, P.pos.y).onFloor) { this.toast('A lean-to wants open ground: poles to set, and leaves to bank against it. Not on a floor.'); return; }
     // (a knot, in fingers that can't feel the cord; at a fire they come round as you work)
-    if (r.needs.cordage && id !== 'campfire' && id !== 'bowdrill' && !this.nearFire(4) && Math.random() < fumble(P.numb) * 1.4) { this.env.time += 5 / 1440; this.toast('Your fingers can\'t feel the cord, and the knot slips. Five minutes gone, and nothing tied.'); return; }
+    if (r.needs.cordage && id !== 'campfire' && id !== 'bowdrill' && !this.nearFire(4) && fumble(P.numb) > 0) { this.env.time += Math.round(5 + fumble(P.numb) * 35) / 1440; this.toast('Your fingers can\'t feel the cord. You tie it with your teeth as much as your hands, and it takes an age.'); } // (slow, not luck)
     if (id === 'campfire' || id === 'bowdrill') {
       // a step ahead of you; on a floor, on that floor, inside the room (or the tower's cab) you stand in, never through its wall
       const room = this.inside(this.indoors, P.pos.x, P.pos.z, P.pos.y);
@@ -1184,6 +1192,8 @@ class Game {
       this.audio.ignite();
     }
     if (id === 'charcloth') { this.inv.add('charcloth', 3); this.toast('Out of the can, black and brittle: three pieces of char cloth. A spark will catch on it.'); this.learn('charcloth'); }
+    if (id === 'snowhole') { this.snowground.dig(P.pos.x - Math.sin(P.yaw) * 2, P.pos.z - Math.cos(P.yaw) * 2, P.yaw); this.env.time += 25 / 1440; st.energy = Math.max(0, st.energy - 8); this.exert(8); this.tell('you dug yourself a hole in the snow to lie up in.', 'shelter'); this.learn('snowhole'); }
+    if (id === 'stuff') { P.stuffed = 1; this.env.time += 10 / 1440; this.exert(3); this.toast('Dry leaves, down your sleeves and up your back, all you can hold. You crackle, and you itch, and the wind stops at them.'); }
     if (id === 'leanto') this.buildLeanTo(P.pos.x - Math.sin(P.yaw) * 2, P.pos.z - Math.cos(P.yaw) * 2, P.yaw);
     for (const [k, n] of Object.entries(r.needs)) if (!(r.keep || []).includes(k)) this.inv.remove(k, n);
     this.audio.craft();
@@ -1331,6 +1341,26 @@ class Game {
     else if (was < DEAD && n >= DEAD) this.toast('You can\'t feel your hands.');
     else if (was >= CLUMSY && n < CLUMSY) this.toast('The feeling comes back into your fingers, and it hurts.');
   }
+  // Getting cold, and nothing being done about it: what you have, and what could be made of it. Once as it begins to tell on
+  // you, and again when it is serious; there is always something, and this says what.
+  coldCounsel(dt, dw) {
+    const P = this.player, st = P.stats, inv = this.inv; this.counselT = Math.max(0, (this.counselT || 0) - dt);
+    if (st.warmth > 55) this.counselled = 0;
+    const stage = st.warmth < 22 ? 2 : st.warmth < 42 ? 1 : 0;
+    if (!stage || dw >= 0 || stage <= (this.counselled || 0) || this.counselT > 0 || this.nearFire(8) || P.swimming) return;
+    this.counselled = stage; this.counselT = 45;
+    this.toast((stage === 2 ? 'You are freezing. ' : 'The cold is getting into you. ') + this.counsel(), stage === 2);
+  }
+  counsel() {
+    const P = this.player, inv = this.inv, E = this.env, n = (k) => inv.count(k), ring = n('stone') >= 3 && n('tinder') >= 1;
+    if (this.ignition() && ring && n('sticks') >= 4) return 'You have all you need for a fire (B).';
+    if (!this.snowground.why()) return 'The snow lies deep enough here to dig into, and there is no wind inside it (B).';
+    if (!this.ignition() && ring && n('sticks') >= 6 && n('cordage')) return 'No match, but you have wood and cord: a bow drill, with something over your head (B).';
+    if ((P.stuffed || 0) < 0.3 && E.snowDepth(P.pos.x, P.pos.z) < 0.5 && this.canopyAt(P.pos.x, P.pos.z) > 0.3) return 'Dry leaves stuffed down your clothes would hold some of it in (B).';
+    const want = [], lack = (k, m, w) => { if (n(k) < m) want.push(w); }, match = this.ignition();
+    lack('sticks', match ? 4 : 6, `${match ? 4 : 6} sticks`); lack('stone', 3, 'three stones'); lack('tinder', 1, 'birch bark'); if (!match) lack('cordage', 1, 'cord, twisted out of bark');
+    return `${match ? 'A fire' : 'With no match, a bow drill'} still wants ${want.join(', ') || 'a dry place to kneel'}. Keep moving, and get out of the wind.`;
+  }
   // a match, in fingers that may not hold it. True if it was dropped
   dropMatch() {
     if (Math.random() >= fumble(this.player.numb)) return false;
@@ -1360,13 +1390,23 @@ class Game {
   bowDrill() {
     const P = this.player, st = P.stats;
     const shelter = this.shelterAt(P.pos.x, P.pos.z) || this.env.indoor;
-    const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.6 : 1);
-    const wood = this.work.wet || 0, cold = this.env.tempAt(P.pos.y) < 0 ? 0.1 : 0;
-    if (st.energy < 18) { this.toast('You have not the strength left for it.'); return false; }
-    const p = Math.max(0, 0.8 - wood * 1.6 - wetness * 1.2 - cold - (st.energy < 35 ? 0.2 : 0) - fumble(P.numb) * 0.6);
-    st.energy -= 15; st.stamina = 0; this.env.time += 10 / 1440;
-    if (this.inv.has('cordage') && Math.random() < 0.15) { this.inv.remove('cordage'); this.later(1.5, () => this.toast('The cord frays through on the last strokes.')); }
-    if (Math.random() >= p) { this.toast(wood > 0.25 ? 'Ten minutes sawing and the wet spindle only polishes the board. Dry wood, or nothing.' : 'Smoke, and black dust, but the dust will not hold a coal. Your arms are shaking.'); return false; }
+    const wetness = shelter ? 0 : this.env.weather.rain * (this.env.precipSnow ? 0.5 : 1) * (1 - this.canopyAt(P.pos.x, P.pos.z) * 0.6);
+    const wood = (this.work.wet || 0) * (this.inv.has('hatchet') ? 0.5 : 1), // (split, it is drier inside)
+      cold = this.env.tempAt(P.pos.y) < 0 ? 0.1 : 0;
+    // (what can never work is said before it costs you anything)
+    if (st.energy < 6) { this.toast('You have not the strength left for it. Eat something, or rest out of the wind.'); return false; }
+    if (wood > 0.45) { this.toast(this.inv.has('hatchet') ? 'This wood is soaked to the heart; no splitting will help it. Dead limbs still on the tree are dry.' : 'The wood is too wet to make a coal. Dead limbs still on the tree are dry.'); return false; }
+    if (wetness > 0.3) { this.toast(`It would be wet before it was warm. Get something over you first: a roof, thick hemlocks, a lean-to${this.snowground.why() ? '' : ', a hole in the snow'}.`); return false; }
+    // No luck in it: each spell brings the board so much nearer a coal, and the next goes on from there, if you stay at it.
+    // Dry wood in a sound pair of hands does it in one; cold, damp and tired, two or three.
+    const H = this.hearthBoard && Math.hypot(this.hearthBoard.x - P.pos.x, this.hearthBoard.z - P.pos.z) < 8 && this.absTime() - this.hearthBoard.t < 0.08 ? this.hearthBoard : (this.hearthBoard = { at: 0 });
+    H.x = P.pos.x; H.z = P.pos.z; H.t = this.absTime();
+    H.at += Math.max(0.34, 1 - wood * 0.9 - wetness * 0.9 - cold - (st.energy < 30 ? 0.12 : 0) - fumble(P.numb) * 0.8);
+    st.energy = Math.max(0, st.energy - 9); st.stamina = 0; this.env.time += 10 / 1440; this.exert(10); // (and sawing at it is warm work)
+    if (H.at < 0.7) { this.toast(H.at < 0.5 ? 'Ten minutes sawing. The board is black and the notch is cut, and the dust is warm. At it again.' : 'Brown dust, then black, and a thread of smoke. So nearly: once more will do it.'); return false; }
+    this.hearthBoard = null;
+    if (this.inv.has('cordage') && Math.random() < 0.15) { this.inv.remove('cordage'); // (when it has done its work, never before)
+      this.later(1.5, () => this.toast('The cord frays through on the last strokes.')); }
     this.toast('The dust smokes on its own. A coal. You tip it into the tinder and breathe on it until it flames.'); this.learn('bowdrill');
     return true;
   }
@@ -1617,7 +1657,7 @@ class Game {
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.burntHow = burnt.map((k) => this.fire.sev[k < 0 ? -k - 1 : k]); // (and how hard)
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
-    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
+    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.snowholes = this.snowground.toJSON(); d.stuffed = P.stuffed || 0; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
@@ -1670,6 +1710,7 @@ class Game {
     this.work.fromJSON(d.work);
     this.poles.fromJSON(d.poles); this.poles.powerFrom(d.power);
     for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
+    this.snowground.fromJSON(d.snowholes); P.stuffed = d.stuffed || 0;
     for (const o of d.snares || []) this.setSnare(o);
     this.burns.fromJSON(d.alight);
     this.birds.fromJSON(d.birds);
@@ -1886,7 +1927,7 @@ class Game {
     if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([Math.round(P.pos.x), Math.round(P.pos.z), (this.env.dayFactor < 0.2 ? 1 : 0) + (this.env.weather.rain > 0.3 ? 2 : 0)]); if (this.trail.length > 2000) this.trail.shift(); } // (x, z, and 1 dark, 2 rain)
     this.reckon(dt);
     this.watchCrossing(dt);
-    this.chunks.update(P.pos.x, P.pos.z);
+    this.chunks.update(P.pos.x, P.pos.z); this.snowground.update(dt);
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
     this.eco.update(dt);
@@ -1967,7 +2008,7 @@ class Game {
     let fireDist = 99;
     for (const f of this.fires) if (f.burn > 0) fireDist = Math.min(fireDist, Math.hypot(f.x - P.pos.x, f.z - P.pos.z));
     return {
-      rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
+      blizzard: this.env.blizzard, rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
       riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       sieve: this.strainers.sound, bore: this.freshet.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
@@ -1980,7 +2021,7 @@ class Game {
   updateStats(dt) {
     const P = this.player, st = P.stats, env = this.env;
     const sleeping = this.sleeping;
-    const T = this.inCave ? 12 : env.tempAt(P.pos.y); // deep in the rock it is the same all year
+    const T = Math.max(this.inCave ? 12 : env.tempAt(P.pos.y), this.snowground.inHole(P.pos.x, P.pos.z) ? -1 : -99); // deep in the rock it is the same all year; and under a yard of snow never much below freezing
     const room = this.inside(this.indoors, P.pos.x, P.pos.z, P.pos.y);
     const shut = room && room.doors && room.doors.length && room.doors.every((d) => !d.open);
     const shelter = Math.max(this.shelterAt(P.pos.x, P.pos.z), env.indoor ? (shut ? 3 : 2) : 0);
@@ -2015,8 +2056,12 @@ class Game {
     const feels = T - wind * 3 * exposure - P.wet * 6 - (P.swimming ? 12 : 0);
     const comfort = feels + insul * 2.0 + fireHeat * (shelter ? 34 : 26) + (shelter >= 3 ? 12 : shelter >= 2 ? 7 : shelter ? 4 : 0) + (this.shineChill > 0 ? -3 : 0) + sun * 5 - (env.dayFactor > 0.5 && !shelter ? (1 - sun) * 1.2 : 0);
     let dw = (comfort - 15) * 0.012;
-    if (!sleeping && P.vel.lengthSq() > 30) dw += 0.06;
+    if (!sleeping && P.vel.lengthSq() > 30) dw += st.energy > 12 ? 0.1 : 0.05;
+    // (past a certain cold the body shuts its doors, and shivers: the last of the warmth goes a good deal slower than the first)
+    if (dw < 0 && st.warmth < 38) dw *= 0.5;
     dw = clamp(dw, -0.7, 1.6);
+    if (P.stuffed > 0) P.stuffed = Math.max(0, P.stuffed - dt * (0.0006 + P.wet * 0.006)); // (they work out, and wet they are worth nothing)
+    if (!sleeping) this.coldCounsel(dt, dw);
     st.warmth = clamp(st.warmth + dw * dt, 0, 100);
     this.shineChill = Math.max(0, (this.shineChill || 0) - dt);
     // your hands go long before you do (game/numb.js)
@@ -2050,7 +2095,7 @@ class Game {
     const drain = (v, c) => { hp -= v; if (v > worst) { worst = v; cause = c; } }; // (what kills you is what was taking the most)
     if (st.hunger <= 0) drain(0.25, 'hunger');
     if (st.thirst <= 0) drain(0.45, 'thirst');
-    if (st.warmth < 15) drain(0.5 * (15 - st.warmth) / 15, 'cold');
+    if (st.warmth < 15) drain(0.35 * (15 - st.warmth) / 15, 'cold');
     if (P.bleeding > 0) { drain(P.bleeding * 0.5, 'bleeding'); P.bleeding = Math.max(0, P.bleeding - dt * 0.004); }
     if (st.hunger > 35 && st.thirst > 35 && st.warmth > 40 && !P.bleeding) hp += sleeping ? 0.35 : 0.12;
     st.health = clamp(st.health + hp * dt, 0, 100);

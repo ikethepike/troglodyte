@@ -134,7 +134,7 @@ export class Beacons {
     const l = 0.08 + day * 0.8 * (1 - W.cloud * 0.35) + (env.moonLight || 0) * 0.1;
     this.sU.uLit.value.setRGB(l, l * 0.98, l * 0.95);
     // (the air's own thickness: the scene's fog also stands for the dark, which a light is not dimmed by)
-    const fd = 0.0004 + W.rain * 0.006 + W.storm * 0.004 + W.fog * 0.02 + (env.precipSnow ? W.rain * 0.022 : 0);
+    const fd = 0.0004 + W.rain * 0.006 + W.storm * 0.004 + W.fog * 0.02 + env.snowAir;
     this.sU.uFogD.value = fd; this.lU.uFogD.value = fd;
     // a still, clear, cold dawn: the smoke meets the inversion's lid and lies along it
     const hr = env.time * 24;

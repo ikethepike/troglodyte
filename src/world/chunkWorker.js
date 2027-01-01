@@ -93,6 +93,20 @@ function terrainColor(x, z, nx, ny, nz, inf, out) {
   out[0] = r; out[1] = g; out[2] = b;
 }
 
+// how much of a fall of snow can stand on the ground here, 0..1 (game/snowground.js): none in the water or under a roof, nor
+// at a cave's mouth; packed down where there is traffic; and it slides off what is steep
+function snowHolds(x, z, f, ny, trail) {
+  let k = smoothstep(0.4, 3.2, f.riverD) * smoothstep(0.55, 0.82, ny);
+  if (k <= 0) return 0;
+  k *= (1 - 0.3 * clamp(f.road || 0, 0, 1)) * (0.5 + 0.5 * smoothstep(0.4, 2.2, trail)) * (0.1 + 0.9 * smoothstep(1.6, 4.5, f.railD ?? 99));
+  if (inFootprint(x, z)) return 0;
+  for (let a = 0; a < 8; a++) {
+    const c = Math.cos(a * 0.7854), s = Math.sin(a * 0.7854);
+    if (inFootprint(x + c * 1.7, z + s * 1.7) || inFootprint(x + c * 2.5, z + s * 2.5) || caveHole(x + c * 2.4, z + s * 2.4)) return 0; // (the corner past the wall too, or the slope of it would come in through the boards)
+  }
+  return k;
+}
+
 function buildTerrain(cx, cz) {
   const N = SEG + 1;
   const step = CHUNK / SEG;
@@ -105,7 +119,7 @@ function buildTerrain(cx, cz) {
     sample(x0 + (i - 1) * step, z0 + (j - 1) * step, o);
     hs[j * Mx + i] = o.h; infos[j * Mx + i] = o;
   }
-  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N), way = new Int8Array(N * N * 4), geo = new Float32Array(N * N * 4);
+  const pos = new Float32Array(N * N * 3), nrm = new Float32Array(N * N * 3), col = new Float32Array(N * N * 3), trl = new Float32Array(N * N), way = new Int8Array(N * N * 4), geo = new Float32Array(N * N * 4), snw = new Uint8Array(N * N);
   const c3 = [0, 0, 0];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const k = (j + 1) * Mx + (i + 1), o = (j * N + i) * 3;
@@ -117,6 +131,7 @@ function buildTerrain(cx, cz) {
     terrainColor(x, z, nx, ny, nz, infos[k], c3);
     col[o] = c3[0]; col[o + 1] = c3[1]; col[o + 2] = c3[2];
     const td = trailSide(x, z), wo = (j * N + i) * 4;
+    snw[j * N + i] = Math.round(snowHolds(x, z, infos[k], ny, Math.abs(td)) * 255);
     trl[j * N + i] = Math.max(infos[k].road || 0, 1 - smoothstep(0.3, 1.3, Math.abs(td)));
     // (for the tread and the wet: how far off the trail and on which side, 4 m full scale; the trees overhead)
     way[wo] = clamp(td / 4, -1, 1) * 127; way[wo + 1] = Math.min(1, Math.abs(td) / 4) * 127; way[wo + 2] = clamp(forestDensity(x, z), 0, 1) * 127;
@@ -130,7 +145,7 @@ function buildTerrain(cx, cz) {
   for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
     if (caveHole(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step)) { (hole ||= new Uint8Array(SEG * SEG))[j * SEG + i] = 1; }
   }
-  return { pos, nrm, col, hole, trl, way, geo };
+  return { pos, nrm, col, hole, trl, way, geo, snw };
 }
 
 class Bucket {
@@ -975,7 +990,7 @@ function layChunk(cx, cz) {
   for (const t in SETTLE) { const Bk = B[t]; if (!Bk) continue; for (let n = 0, N = Bk.m.length / 16; n < N; n++) settle(Bk, t, n, Gd); }
 
   const inst = {};
-  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer, terr.way.buffer, terr.geo.buffer];
+  const transfer = [terr.pos.buffer, terr.nrm.buffer, terr.col.buffer, terr.trl.buffer, terr.way.buffer, terr.geo.buffer, terr.snw.buffer];
   // ---- the tops of rocks, stumps and fallen trunks, as they now lie: ground to stand on (rocktops.js)
   const caps = [];
   if (GEO) for (const t of TOPPED) {

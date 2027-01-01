@@ -39,6 +39,8 @@ export const G = {
   uSnow: { value: 0 },        // the deepest snow cover anywhere, 0..1 (0: none to draw)
   tSnow: { value: null },     // where it lies, over the whole range (snowfield.js)
   uSnowOut: { value: new THREE.Vector2() }, // and beyond the range's edge: (mean cover, the middle height)
+  uMelt: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, // where it is melted or trodden out (x, z, how far, how much: game/snowground.js)
+  uPlaster: { value: new THREE.Vector3() }, // blown onto what faces the wind (the way it comes from, xz; how much)
   uCrust: { value: 0 },       // snow frozen hard enough to skid on
   uWet: { value: 0 },         // surfaces darkened by rain
   uLeafTint: { value: new THREE.Vector3(1, 1, 1) }, // seasonal colour of foliage
@@ -131,9 +133,21 @@ export const SNOW_GLSL = /* glsl */`
 uniform sampler2D tSnow;
 float snowLies(vec3 p) { return uSnow > 0.0 ? min(1.0, texture2D(tSnow, p.xz * 0.000244140625 + 0.5).r * 1.6) : 0.0; }
 `;
+// how high it stands over the ground, m (game/snowground.js top, the same sum)
+export const SNOW_RISE = /* glsl */`
+uniform float uSnow; uniform sampler2D tSnow; uniform vec4 uMelt[12];
+float snowRise(vec2 p) {
+  if (uSnow <= 0.0) return 0.0;
+  float d = texture2D(tSnow, p * 0.000244140625 + 0.5).r * 1.6; if (d <= 0.0) return 0.0;
+  d *= 0.34 * (0.84 + 0.16 * sin(p.x * 0.41 + 1.7 * sin(p.y * 0.23)) * sin(p.y * 0.37 + 1.3 * sin(p.x * 0.19)));
+  for (int i = 0; i < 12; i++) if (uMelt[i].w > 0.0) d *= 1.0 - uMelt[i].w * (1.0 - smoothstep(uMelt[i].z, uMelt[i].z + 1.8, distance(p, uMelt[i].xy)));
+  return d;
+}
+`;
+const snowRiseU = (sh) => { sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uMelt = G.uMelt; };
 // snow settles on up-facing surfaces where it lies (snowfield.js); rain darkens everything
 const SNOW_PARS = /* glsl */`
-uniform float uSnow; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp;
+uniform float uSnow; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp; uniform vec3 uPlaster;
 varying vec3 vWPos;
 ${SNOW_GLSL}`;
 // (each part only when it is there at all: a summer's day doesn't pay for the snow's noise on every leaf;
@@ -151,9 +165,11 @@ const SNOW_FRAG = /* glsl */`
     // (and by the sun each place really gets in a day, behind its ridges: thin snow is gone first from the
     // open sunny ground and lies on in the hollows the winter sun never reaches)
     s *= 1.0 - clamp((vSun.z - 0.42) * (1.05 - lie) * 1.2, 0.0, 0.9);
+    // (a blizzard plasters whatever faces it: one side of every trunk and wall, in ragged patches)
+    if (uPlaster.z > 0.0) s = max(s, uPlaster.z * SKYK * min(1.0, lie * 2.0) * smoothstep(0.35, 0.8, dot(wn.xz, uPlaster.xy) + (vn(vec2(vWPos.x + vWPos.z, vWPos.y) * 2.3) - 0.5) * 0.9));
     s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
     diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.92, 1.04) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
   } else diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
   // hoarfrost: feathery white on everything facing the open sky, gone once the sun gets on it
   // (it goes first where the morning sun reaches, and lies on in the ridge's shadow and the north coves)
@@ -167,7 +183,7 @@ const SNOW_FRAG = /* glsl */`
 `;
 function addSnowFrag(sh, trail = false, cover = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
-  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike; sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp;
+  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike; sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp; sh.uniforms.uPlaster = G.uPlaster;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
@@ -178,7 +194,11 @@ float h21v(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); ret
 float vnv(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h21v(i),h21v(i+vec2(1,0)),f.x), mix(h21v(i+vec2(0,1)),h21v(i+vec2(1,1)),f.x), f.y); }
 `;
-const HEAD = HEAD_NOISE + /* glsl */`
+const HEAD = HEAD_NOISE + `
+#ifdef LIFT
+${SNOW_RISE}
+#endif
+` + /* glsl */`
 uniform vec2 uWindOff;
 uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
 uniform vec3 uEye; // (the eye, not whichever camera is drawing: the shadow pass draws from the sun)
@@ -214,6 +234,9 @@ vBand = vec2(0.0, 1.0);
 #ifdef USE_INSTANCING
   float iSpawn = instanceMatrix[0][3];
   float iRand = instanceMatrix[1][3];
+  #ifdef LIFT
+    float snowM = floor(iRand) / 15.0; iRand = fract(iRand);
+  #endif
   float iMode = instanceMatrix[2][3];
   vec3 iPos = instanceMatrix[3].xyz;
   vBurn = max(0.0, instanceMatrix[3][3] - 1.0); // (what fire has done to it, over the 1 that says it stands: game/firetouch.js)
@@ -318,6 +341,9 @@ vec4 mvPosition = vec4(transformed, 1.0);
   #endif
   if (uHideR > 0.0 && length(iPos.xz - uEye.xz) < uHideR) mvPosition.xyz = vec3(1e5); // (film: out of the way)
   mvPosition.xz += windOff;
+  #ifdef LIFT
+    mvPosition.y += snowRise(iPos.xz) * snowM; // (on the snow, not under it)
+  #endif
   mvPosition.y -= dot(windOff, windOff) * 0.5 / max(1.0, max(PY, 0.0) * length(iM[1].xyz));
   if (uPushK > 0.0) {
     // soft plants part around your legs instead of swallowing the camera
@@ -414,6 +440,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
       sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uBareK = { value: BAREK[key] ?? 0.7 };
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLeafTint;\nuniform float uAutumn, uBare, uBareK;\nvarying float vBurn, vCharH;').replace('#include <color_fragment>', '#include <color_fragment>\n' + LEAF_FRAG + CHAR_FRAG);
     }
+    snowRiseU(sh);
     sh.uniforms.uTime = G.uTime;
     sh.uniforms.uWind = G.uWind;
     sh.uniforms.uWindOff = G.uWindOff;
@@ -452,7 +479,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uEye = G.uEye;
     sunPatch(sh, { leaf });
   };
-  mat.customProgramCacheKey = () => 'inst9' + sway + key + push;
+  mat.customProgramCacheKey = () => 'inst10' + sway + key + push;
   return mat;
 }
 
@@ -516,7 +543,7 @@ export function patchSnow(mat, key) {
     addSnowFrag(sh, false, cover);
     sunPatch(sh);
   };
-  mat.customProgramCacheKey = () => 'snow3' + key;
+  mat.customProgramCacheKey = () => 'snow4' + key;
   return mat;
 }
 
@@ -524,9 +551,10 @@ export function makeTerrainMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail;\nattribute vec4 aWay, aGeo;\nvarying vec4 vWay, vGeo;\nvarying float vTrail;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWN;\nattribute float aTrail, aSnow;\nattribute vec4 aWay, aGeo;\nvarying vec4 vWay, vGeo;\nvarying float vTrail;\n' + SNOW_RISE)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += snowRise(position.xz) * aSnow;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);\nvTrail = aTrail; vWay = aWay; vGeo = aGeo;');
-    addSnowFrag(sh, true);
+    snowRiseU(sh); addSnowFrag(sh, true);
     sh.uniforms.uAutumn = G.uAutumn; sh.uniforms.uBare = G.uBare; sh.uniforms.uTime = G.uTime; sh.uniforms.uSkyCol = G.uSkyCol; sh.uniforms.uCrust = G.uCrust;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWN;\nuniform float uAutumn, uBare, uTime; uniform vec3 uSkyCol; uniform float uCrust; varying vec4 vWay, vGeo; float hPuddle, hSlick, hTread, dE;' + SLICK_GLSL)
@@ -609,7 +637,7 @@ export function makeTerrainMaterial() {
           normal = normalize(normal - (viewMatrix * vec4(bg, 0.0)).xyz * 0.9 * bk); } }`);
     sunPatch(sh, { ground: true });
   };
-  m.customProgramCacheKey = () => 'terrain14';
+  m.customProgramCacheKey = () => 'terrain15';
   return m;
 }
 
@@ -977,6 +1005,7 @@ function maskMat(sway, map) {
   m.onBeforeCompile = (sh) => {
     for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
     for (const k in MASK_U) sh.uniforms[k] = MASK_U[k];
+    snowRiseU(sh);
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n#define SWAYS\nvarying float vDist;\n' + HEAD)
@@ -1003,6 +1032,7 @@ export function initMaterials(leafAtlas) {
   MATS.static = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'static');
   MATS.pickup = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000, map: leafAtlas, alphaTest: 0.5, side: THREE.DoubleSide }), 0.02, GLINT, 'pickup');
   MATS.pickup.userData.mask = maskMat(0.02, leafAtlas);
+  for (const m of [MATS.pickup, MATS.pickup.userData.mask]) m.defines = { ...m.defines, LIFT: '' };
   MATS.fauna = patchInstanced(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0, null, 'fauna', false);
   MATS.terrain = makeTerrainMaterial();
   MATS.bedrock = makeBedrock();
