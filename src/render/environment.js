@@ -383,6 +383,7 @@ export class Environment {
     this.rainField = new RainField(HALF); this.moved = { fast: 0, slow: 0, bare: 0 }; this.melting = 0;
     this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0, fury: 0 }, { rain: own('rain'), storm: own('storm') });
     this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0, fury: 0 };
+    this.drift = { x: 0, z: 1, amt: 0 }; // what the wind has banked in the lee of things, m, and the way it was blowing (game/snowdrifts.js)
     this.kind = 'clear';
     this.nextWeather = 120;
     this.nextStrike = 6;
@@ -500,12 +501,12 @@ export class Environment {
   // the weather as it stands, kept with the walk: a front on its way is still on its way when you come back to it
   toJSON() {
     const r = (v) => Math.round((v || 0) * 1000) / 1000, o = (q) => { const n = {}; for (const k in q) n[k] = typeof q[k] === 'number' ? r(q[k]) : q[k]; return n; };
-    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog), fury: r(this.weather.fury) }, quiet: this.quiet || 0, region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
+    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog), fury: r(this.weather.fury) }, quiet: this.quiet || 0, drift: o(this.drift), region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
   }
   fromJSON(d) {
     if (!d) return; // (a walk kept before the sky was)
     this.syn = d.syn ? { ...d.syn } : undefined; Object.assign(this.weather, d.w); Object.assign(this.region, d.region); Object.assign(this.target, d.target);
-    this.kind = d.kind; this.quiet = d.quiet || 0; this.weather.fury ||= 0; this.target.fury ||= 0; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
+    this.kind = d.kind; this.quiet = d.quiet || 0; this.drift = d.drift ? { ...d.drift } : { x: 0, z: 1, amt: 0 }; this.weather.fury ||= 0; this.target.fury ||= 0; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
   }
 
   // ---- synoptic weather: fronts pass through on a cycle of a day or three. Each phase has
@@ -651,6 +652,10 @@ export class Environment {
     { // what it blows sticks to what faces it, and lets go in the days after, sooner in a thaw
       const Z = G.uPlaster.value, b = this.blizzard, w = this.airWind, l = w ? w.length() : 0;
       if (b > 0.15 && l > 0.1) { const q = Math.min(1, dt * 0.02); Z.x += (-w.x / l - Z.x) * (Z.z < 0.02 ? 1 : q); Z.y += (-w.y / l - Z.y) * (Z.z < 0.02 ? 1 : q); }
+      // (and it banks: knee deep in a common blizzard, over the door in a great one; it settles, and goes in a thaw)
+      const R = this.drift, gain = b > 0.15 ? b * (0.0013 + 0.0052 * W_.fury) * dt : 0; if (gain && l > 0.1) { const q = R.amt < 0.05 ? 1 : Math.min(1, gain / (R.amt + gain) * 1.5), nx = R.x + (w.x / l - R.x) * q, nz = R.z + (w.y / l - R.z) * q, m = Math.hypot(nx, nz) || 1; R.x = nx / m; R.z = nz / m; }
+      R.fell = (R.fell || 0) + b * dt;
+      R.amt = clamp(R.amt + gain - (0.00002 + Math.max(0, tv - 0.5) * 0.00022) * dt, 0, 2.1);
       Z.z = clamp(Z.z + (b * 0.011 - (tp > 0.5 ? 0.004 : 0.0006)) * dt, 0, 1);
     }
     // ice: grows with freezing degree-time, melts with warmth and rain (cm on still water)

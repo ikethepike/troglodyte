@@ -351,6 +351,7 @@ export class Player {
     // deep snow in the open drags at every step; under the trees it lies thinner
     const snow = g.env.snowDepth(this.pos.x, this.pos.z); // (1 = 40 cm: a drift in a north cove is worse than that)
     if (snow > 0.3 && !surf.onFloor) speed *= 1 - (snow - 0.3) * 0.45 * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.6);
+    const deep = g.env.indoor || this.swimming ? 0 : g.drifts.at(this.pos.x, this.pos.z); if (deep > 0.5) speed *= Math.max(0.3, 1 - (deep - 0.5) * 0.7); // (over a drift, on all fours as often as not)
     if (this.getupT > 0) { this.getupT -= dt; speed *= 0.1; } // (down, and getting up)
     if (this.buried > 0) { this.buried -= dt; speed = 0; if (this.buried <= 0) g.toast('You drag yourself up out of the dirt.'); }
 
@@ -571,7 +572,7 @@ export class Player {
     this.eyeH = lerp(this.eyeH ?? this.height, this.swimming ? clamp(water.level + 0.3 - this.pos.y, 0.7, this.height) : this.slide ? 0.7 : this.buried > 0 ? 0.55 : this.getupT > 0 ? 1.0 : V || this.vault ? Math.min(0.8, (V || this.vault).room) : this.crouch ? Math.min(1.05, gap?.duck || 9) : this.height, Math.min(1, dt * (this.slide ? 14 : 10)));
 
     // on the snow you go in to the shins and stand so much the higher
-    { const up = this.onGround && !this.swimming && !g.inCave && !g.env.indoor ? g.snowground.top(this.pos.x, this.pos.z) * 0.55 : 0; this.snowUp = lerp(this.snowUp || 0, up, Math.min(1, dt * 5)); }
+    { const on = this.onGround && !this.swimming && !g.inCave && !g.env.indoor ? g.snowground.top(this.pos.x, this.pos.z) : 0, up = on < 0.5 ? on * 0.55 : on - 0.225; this.snowUp = lerp(this.snowUp || 0, up, Math.min(1, dt * 5)); }
 
     // torch
     if (this.swimming && this.torchLit) { this.torchLit = false; g.toast(within ? 'The water closes over the torch. Black.' : 'Your torch hisses out in the river.'); g.audio?.hiss(); }

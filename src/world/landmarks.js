@@ -260,7 +260,7 @@ export class Build {
     // a few battens so it reads as a plank door
     const parts = [prep(g, col, null, 0.12)];
     for (const by of [0.35, h - 0.35]) { const bg = new THREE.BoxGeometry(w * 0.9, 0.12, 0.05); bg.translate(w / 2, by, 0.06); parts.push(prep(bg, col.map((v) => v * 0.8), null, 0.1)); }
-    const mesh = new THREE.Mesh(merge(parts), MATS.build);
+    const mesh = new THREE.Mesh(merge(parts), MATS.build); { const G = mesh.geometry; G.setAttribute('aCover', new THREE.BufferAttribute(new Float32Array(G.attributes.position.count).fill(1), 1)); } // (set back in its frame: no snow sticks to it, least of all on the inside)
     mesh.position.set(hx, this.y + ly, hz);
     const D = { mesh, yaw: this.yaw + rot, open: open ?? this.rnd() < 0.55, angle: 0, w, swing };
     D.angle = D.open ? D.swing * (0.6 + this.rnd() * 0.4) : 0;

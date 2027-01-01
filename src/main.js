@@ -21,6 +21,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { SnowDrifts } from './game/snowdrifts.js';
 import { SnowGround } from './game/snowground.js';
 import { Gamepad } from './game/gamepad.js';
 import { ClimbSwim } from './game/climbswim.js';
@@ -189,7 +190,7 @@ class Game {
     this.audio = new Audio();
     this.post = new InkPost(this.renderer);
     this.env = new Environment(this);
-    this.snowground = new SnowGround(this);
+    this.snowground = new SnowGround(this); this.drifts = new SnowDrifts(this);
     this.chunks = new ChunkManager(this);
     this.post.before = (camera) => { this.chunks.sync(camera); this.structures.sync(); }; // (what grows, gone through for this frame's view)
     this.nav = new Navigator(this);
@@ -932,7 +933,7 @@ class Game {
     let best = null, bs = -1e9;
     this.interactables.query(P.pos.x, P.pos.z, 4.5, (o) => {
       if ((o.kind === 'resin' || o.kind === 'bark' || o.kind === 'deadwood') && this.harvested.has(o.id)) return;
-      const up = o.kind === 'pickup' ? this.snowground.top(o.x, o.z) : 0; // (it lies on the snow)
+      const up = o.kind === 'pickup' ? this.snowground.lying(o.x, o.z) : o.kind === 'door' ? P.snowUp || 0 : 0; // (it lies on the snow; and a door is no harder to find for standing on a drift before it)
       const s = aim(this, o, up ? (this._eyeS ||= new THREE.Vector3()).set(eye.x, eye.y - up, eye.z) : eye, f, o.kind === 'loot' && this.looted.has(o.id)); // (game/aim.js: a thing with a size is looked at, not a point in it)
       if (s > bs && this.labelFor(o) !== '') { bs = s; best = o; } // (a thing with nothing to offer just now doesn't stand in the way of what has)
     });
@@ -967,7 +968,7 @@ class Game {
       case 'bark': return 'Peel birch bark (tinder)';
       case 'deadwood': return 'Break off dry wood';
       case 'loot': return this.looted.has(o.id) ? '(searched)' : o.label;
-      case 'door': return o.door.open ? 'Close the door' : 'Open the door';
+      case 'door': return o.door.buried ? (this.env.indoor ? 'Dig your way out' : 'Dig the door out of the snow') : o.door.open ? 'Close the door' : 'Open the door';
       case 'fire': return o.fire.burn > 0 && o.fire.inside && !o.fire.hearth ? (o.fire.inside.R.f.floorY != null ? 'Kick the fire apart (it is on bare boards)' : 'Kick the fire apart (it is smoking up the house)') : o.fire.burn > 0 ? 'Feed the fire (2 sticks)' : 'Rekindle (2 sticks, tinder, a light)';
       case 'hearth': return o.fire && o.fire.burn > 0 ? '' : this.inv.count('sticks') >= 3 ? 'Lay a fire on the hearth' : o.pried ? 'The hearth (you need sticks)' : 'Pry loose boards for the hearth';
       case 'snare': return o.snare.caught ? 'Take the rabbit from the snare' : 'Check the snare';
@@ -1009,7 +1010,7 @@ class Game {
       case 'climb': this.climbswim.startLadder(o.ladder, o.up); break; // (game/climbswim.js)
       case 'survey': this.lookOut(o.label && o.label.includes('ladder') ? true : P.pos.y > height(P.pos.x, P.pos.z) + 5); break;
       case 'door': {
-        const D = o.door;
+        const D = o.door; if (D.buried) { this.drifts.dig(D); break; }
         D.open = !D.open;
         if (D.open) this.colliders.remove(D.collider); else this.colliders.insert(D.collider);
         this.audio.creak?.();
@@ -1657,7 +1658,7 @@ class Game {
     d.fires = this.fires.filter((f) => !f.folk && f !== this.titleFire).map((f) => [Math.round(f.x * 10) / 10, Math.round(f.z * 10) / 10, Math.round(f.burn), +(f.smoky || 0).toFixed(2), Math.round(f.y * 100) / 100]); // (your own: a ring of stones stays where you made it; at its height, a floor's)
     d.burntHow = burnt.map((k) => this.fire.sev[k < 0 ? -k - 1 : k]); // (and how hard)
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
-    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.snowholes = this.snowground.toJSON(); d.stuffed = P.stuffed || 0; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
+    d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.snowholes = this.snowground.toJSON(); d.digs = this.drifts.toJSON(); d.stuffed = P.stuffed || 0; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
@@ -1710,7 +1711,7 @@ class Game {
     this.work.fromJSON(d.work);
     this.poles.fromJSON(d.poles); this.poles.powerFrom(d.power);
     for (const [x, z, yaw] of d.leantos || []) this.buildLeanTo(x, z, yaw, true);
-    this.snowground.fromJSON(d.snowholes); P.stuffed = d.stuffed || 0;
+    this.snowground.fromJSON(d.snowholes); this.drifts.fromJSON(d.digs); P.stuffed = d.stuffed || 0;
     for (const o of d.snares || []) this.setSnare(o);
     this.burns.fromJSON(d.alight);
     this.birds.fromJSON(d.birds);
@@ -1927,7 +1928,7 @@ class Game {
     if (!lt || Math.hypot(lt[0] - P.pos.x, lt[1] - P.pos.z) > 15) { this.trail.push([Math.round(P.pos.x), Math.round(P.pos.z), (this.env.dayFactor < 0.2 ? 1 : 0) + (this.env.weather.rain > 0.3 ? 2 : 0)]); if (this.trail.length > 2000) this.trail.shift(); } // (x, z, and 1 dark, 2 rain)
     this.reckon(dt);
     this.watchCrossing(dt);
-    this.chunks.update(P.pos.x, P.pos.z); this.snowground.update(dt);
+    this.chunks.update(P.pos.x, P.pos.z); this.snowground.update(dt); this.drifts.update(dt);
     if (this.debugCam) { const d = this.debugCam; this.camera.position.set(d.x, d.y, d.z); this.camera.rotation.set(d.pitch, d.yaw, 0, 'YXZ'); this.player.vm.visible = false; this.player.flame.visible = false; }
     G.uPlayer.value.copy(P.pos);
     this.eco.update(dt);

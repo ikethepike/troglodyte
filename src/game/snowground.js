@@ -8,7 +8,7 @@ import { CHUNK, SEG, groundAt } from '../world/worldgen.js';
 import { clamp, smoothstep } from '../util/noise.js';
 
 export const RISE = 0.34, MELTS = 12; // (m it stands for a depth of 1, settled; how many hollows are kept)
-const STEP = CHUNK / SEG, LOOSE = new Set(['pickup', 'bark', 'deadwood', 'resin', 'beetree', 'boat', 'folk', 'cablecar']);
+const STEP = CHUNK / SEG, LOOSE = new Set(['pickup', 'bark', 'deadwood', 'resin', 'beetree', 'boat', 'folk', 'cablecar', 'door']);
 export const wave = (x, z) => 0.84 + 0.16 * Math.sin(x * 0.41 + 1.7 * Math.sin(z * 0.23)) * Math.sin(z * 0.37 + 1.3 * Math.sin(x * 0.19));
 
 export class SnowGround {
@@ -19,9 +19,15 @@ export class SnowGround {
     const u = clamp((x - cx * CHUNK) / STEP, 0, SEG - 1e-4), v = clamp((z - cz * CHUNK) / STEP, 0, SEG - 1e-4), i = u | 0, j = v | 0, a = u - i, b = v - j, N = SEG + 1, k = j * N + i;
     return ((m[k] * (1 - a) + m[k + 1] * a) * (1 - b) + (m[k + N] * (1 - a) + m[k + N + 1] * a) * b) / 255;
   }
+  // a number the ground is drawn by at a place, off its corners: 'trl' (how trodden), or its colour
+  ground(x, z, out) {
+    const C = this.game.chunks, cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), T = C.chunks.get(C.key(cx, cz))?.data?.terr; if (!T?.trl || !T.col) return null;
+    const k = Math.round(clamp((z - cz * CHUNK) / STEP, 0, SEG)) * (SEG + 1) + Math.round(clamp((x - cx * CHUNK) / STEP, 0, SEG)); out[0] = T.col[k * 3]; out[1] = T.col[k * 3 + 1]; out[2] = T.col[k * 3 + 2]; out[3] = T.trl[k]; return out;
+  }
   melted(x, z) { let k = 1; for (const q of G.uMelt.value) if (q.w > 0) k *= 1 - q.w * (1 - smoothstep(q.z, q.z + 1.8, Math.hypot(x - q.x, z - q.y))); return k; }
-  // m above the bare ground
-  top(x, z) {
+  // m above the bare ground (or the boards of a porch): the ground's own snow, and what has banked against a building (snowdrifts.js)
+  top(x, z) { const d = this.game.drifts?.at(x, z) ?? -1, t = this.lying(x, z); return d > t ? d : t; }
+  lying(x, z) {
     if (!(G.uSnow.value > 0)) return 0;
     const d = this.game.env.snowDepth(x, z); if (d <= 0) return 0;
     return Math.min(d, 1.6) * RISE * wave(x, z) * this.mask(x, z) * this.melted(x, z);
@@ -30,7 +36,7 @@ export class SnowGround {
     if ((this.t -= dt) > 0) return; this.t = 0.4;
     const g = this.game, P = g.player.pos, L = [];
     if (G.uSnow.value > 0) {
-      g.interactables.query(P.x, P.z, 46, (o) => { if (!LOOSE.has(o.kind)) L.push([Math.hypot(o.x - P.x, o.z - P.z), o.x, o.z, o.kind === 'fire' ? 2.6 : 2.1]); });
+      g.interactables.query(P.x, P.z, 46, (o) => { if (!LOOSE.has(o.kind) && !g.inside(g.indoors, o.x, o.z, o.y)) L.push([Math.hypot(o.x - P.x, o.z - P.z), o.x, o.z, o.kind === 'fire' ? 2.6 : 2.1]); });
       L.sort((a, b) => a[0] - b[0]);
     }
     const M = G.uMelt.value;

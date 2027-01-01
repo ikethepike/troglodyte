@@ -167,7 +167,8 @@ const SNOW_FRAG = /* glsl */`
     s *= 1.0 - clamp((vSun.z - 0.42) * (1.05 - lie) * 1.2, 0.0, 0.9);
     // (a blizzard plasters whatever faces it: one side of every trunk and wall, in ragged patches)
     if (uPlaster.z > 0.0) s = max(s, uPlaster.z * SKYK * min(1.0, lie * 2.0) * smoothstep(0.35, 0.8, dot(wn.xz, uPlaster.xy) + (vn(vec2(vWPos.x + vWPos.z, vWPos.y) * 2.3) - 0.5) * 0.9));
-    s *= 1.0 - TRAILK * 0.6; // trodden into packed, darker tracks where trails and roads run
+    if (TRAILK > 0.0) s *= 1.0 - TRAILK * 0.6 * (1.0 - 0.8 * smoothstep(0.45, 1.1, texture2D(tSnow, vWPos.xz * 0.000244140625 + 0.5).r * 1.6)); // (till a real fall covers them)
+    //  trodden into packed, darker tracks where trails and roads run
     diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.92, 1.04) * (0.9 + nz * 0.15), clamp(s * 1.25, 0.0, 1.0));
   } else diffuseColor.rgb *= 1.0 - uWet * 0.28 * smoothstep(0.0, 0.6, wn.y) * SKYK;
@@ -537,10 +538,11 @@ export function patchSnow(mat, key) {
   // a mesh without it is out in the weather)
   const cover = key === 'build' || key === 'buildDS';
   mat.onBeforeCompile = (sh) => {
+    const trail = key === 'drift'; // (where it runs out over a road or a trail it is trodden like it)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;' + (cover ? '\nattribute float aCover;\nvarying float vCover;' : ''))
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (cover ? '\nvCover = aCover;' : ''));
-    addSnowFrag(sh, false, cover);
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;' + (trail ? '\nattribute float aTrail;\nvarying float vTrail;' : '') + (cover ? '\nattribute float aCover;\nvarying float vCover;' : ''))
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (trail ? '\nvTrail = aTrail;' : '') + (cover ? '\nvCover = aCover;' : ''));
+    addSnowFrag(sh, trail, cover);
     sunPatch(sh);
   };
   mat.customProgramCacheKey = () => 'snow4' + key;
@@ -1039,6 +1041,7 @@ export function initMaterials(leafAtlas) {
   MATS.under = makeUnderMaterial();
   MATS.water = makeWaterMaterial();
   MATS.build = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'build');
+  MATS.drift = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'drift'); // (snow against a building, and on it: game/snowdrifts.js)
   MATS.buildDS = patchSnow(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'buildDS');
   DEPTH.tree = depthMat(0.00095, leafAtlas, 1); DEPTH.bush = depthMat(0.04, leafAtlas, 0.3); DEPTH.young = depthMat(0.04, leafAtlas, 0.3); DEPTH.tall = depthMat(0.12, leafAtlas, 0.75); DEPTH.static = depthMat(0); DEPTH.bedrock = depthMat(0);
   // (what has limbs to bend, and how quick they are against a great tree's)

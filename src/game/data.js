@@ -255,6 +255,7 @@ export const NOTES = {
   charcloth: 'A rag baked in a closed can at the fire comes out black: char cloth. It is what catches a spark and holds it.',
   flint: 'Chert, steel and char cloth light a fire that no rain soaks the matches of. A fire steel throws a better spark than the back of a hatchet, and the damp still makes it hard.',
   bowdrill: 'A bow drill will make fire out of nothing but cord and dry wood. If the first spell gives only smoke, stay at it: the notch is cut, and the board is warm.',
+  drifts: 'Wind lays the snow in the lee. The door on the sheltered side of a house is the one that gets buried; the side the storm came at is blown half bare.',
   snowhole: 'Deep snow is shelter. Dug into, it stops the wind dead, and however cold the night is outside, in there it stays about freezing.',
   fell: 'A tree falls to the side you notch first. Open that side a quarter of the way in, then go round and cut it from behind. Cut it from one side only and it comes down on you. Green wood off it smokes and sulks for days; a dead one burns the same night. Keep out from under, and mind what stands where it will land.',
   climb: 'The big white pines, hemlocks and red spruce carry a ladder of limbs to the top. Stand at the trunk and look out (Q): from up there you see over the woods, and what you look at goes on your map. Through the glasses, held steady, it goes on far out.',
