@@ -34,6 +34,23 @@ Play it at **https://ikethepike.github.io/troglodyte/**. Every push to `main` re
 | F3 / F4 | performance overlay / debug inspector |
 | V | fly: free flight to look around the world (survival waits); V again to land |
 
+### Gamepad
+
+Any pad the browser knows as standard (Xbox, PlayStation and the like); press a button and it is on (`src/game/gamepad.js`). A key or a click hands back to the keyboard and mouse. Browsers don't count a pad's button as leave to play sound, so if it is silent, press a key or click once.
+
+| Pad | Walking | Map |
+| --- | --- | --- |
+| Left stick / click | walk / run | walk |
+| Right stick / click | look / open the map | move the map / shut it |
+| A / B | jump / crouch | – / shut it |
+| X / Y | interact / look out | back to yourself / – |
+| RT / LT | use / sight through the glasses | closer / further |
+| LB / RB | what's in your hand | |
+| D-pad up, down, left, right | torch, lantern, eat, drink | |
+| Back / Start | satchel / pause | satchel / shut it |
+
+In menus the D-pad or left stick picks, A does it, B goes back, and the right stick scrolls; in the book LB and RB turn the page. Flying, A and B rise and sink, LB and RB pick a power, RT uses it, and Y lands.
+
 ### Flying through (and on a phone)
 
 **Fly Through** on the title screen, or V in the game, lets a camera loose in the world.

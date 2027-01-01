@@ -191,6 +191,7 @@ export class Player {
     if (input.key('KeyS') || input.key('ArrowDown')) fz += 1;
     if (input.key('KeyA') || input.key('ArrowLeft')) fx -= 1;
     if (input.key('KeyD') || input.key('ArrowRight')) fx += 1;
+    const pad = input.stick; if (pad) { fx = pad.x; fz = pad.y; }
     if (g.riding || g.look || g.climbswim.ladder) fx = fz = 0; // (in the boat your feet are still: the keys work the pole, game/boat.js; up a tree, you hold on)
     const len = Math.hypot(fx, fz) || 1;
     fx /= len; fz /= len;
@@ -203,6 +204,7 @@ export class Player {
     let speed = 3.6;
     if (sprint) speed = 6.6;
     if (this.crouch) speed = 1.7;
+    if (pad && !sprint) speed *= Math.max(0.3, pad.l); // (a stick half over is half a walk)
     if (st.health < 30) speed *= 0.85;
     if (st.warmth <= 0) speed *= 0.8;
     if (this.sprain > 0) speed *= 0.6;

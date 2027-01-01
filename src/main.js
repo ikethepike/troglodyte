@@ -21,6 +21,7 @@ import { FarLand } from './render/farland.js';
 import { Beacons } from './render/beacons.js';
 import { makeCampfire, updateFire, Smoke } from './render/fx.js';
 import { buildFlora, makeLeafAtlas } from './world/flora.js';
+import { Gamepad } from './game/gamepad.js';
 import { ClimbSwim } from './game/climbswim.js';
 import { Navigator, dirWord, CLIMB_NAME } from './game/navigation.js';
 import { Nature } from './render/nature.js';
@@ -107,6 +108,7 @@ class Inventory {
 
 class Input {
   constructor() {
+    this.padDown = new Set(); this.stick = null; // (a gamepad's: game/gamepad.js)
     this.down = new Set(); this.hit = new Set(); this.mouse = [false, false, false]; this.mouseHit = [false, false, false];
     addEventListener('keydown', (e) => { if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); if (!e.repeat) this.hit.add(e.code); this.down.add(e.code); });
     addEventListener('keyup', (e) => this.down.delete(e.code));
@@ -123,7 +125,7 @@ class Input {
       roll += e.deltaY; const n = Math.trunc(roll / 80); roll -= n * 80; this.wheel += n;
     }, { passive: true });
   }
-  key(c) { return this.down.has(c); }
+  key(c) { return this.down.has(c) || this.padDown.has(c); }
   pressed(c) { return this.hit.has(c); }
   endFrame() { this.hit.clear(); this.mouseHit = [false, false, false]; this.wheel = 0; }
 }
@@ -238,7 +240,7 @@ class Game {
     this.birds = new Birds(this);   // birds and small life as signs (game/birds.js)
     this.audit = () => { const r = this.debug.audit(); console.table(r); return r; };
     this.sim = (days, step) => this.debug.sim(days, step);
-    this.input = new Input();
+    this.input = new Input(); this.gamepad = new Gamepad(this);
     this.lightPool = [];
     // a fixed pool (light count changes would recompile every shader); every light costs every pixel
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffaa55, 0, 20, 1.3); l.layers.enable(MASK_LAYER); this.scene.add(l); this.lightPool.push(l); } // (post.js: every light on the mask layer too)
@@ -340,7 +342,7 @@ class Game {
   // iPad), or anywhere else that has none. The view follows it as it moves, and goes on turning while it rests near an edge.
   get freeLook() { return !this.locked && this.hasKeys && (this.isTouch || !this.renderer.domElement.requestPointerLock); }
   // a click is for your hands (or a power): the pointer is captured, or never will be
-  get aimed() { return this.locked || this.freeLook; }
+  get aimed() { return this.locked || this.freeLook || this.gamepad.using; }
   edgeLook(dt) {
     const p = this.ptr; if (!p?.on || !this.freeLook) return;
     const push = (v, size) => { const w = Math.min(110, size * 0.12), d = v < w ? v - w : v > size - w ? v - size + w : 0; return Math.sign(d) * (d / w) ** 2; };
@@ -1706,6 +1708,7 @@ class Game {
     this.tasks = this.tasks.filter((t) => t.t > 0);
     due.forEach((t) => t.fn());
 
+    this.gamepad.update(dt);
     if (this.state === 'title') this.updateTitle(dt);
     else if (this.state === 'playing') this.updatePlaying(dt);
     else if (this.state === 'dead') { this.post.uniforms.uDamage.value = 1; this.camera.position.y -= dt * 0.3; this.camera.rotation.z += dt * 0.15; }
