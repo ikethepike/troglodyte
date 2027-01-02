@@ -83,7 +83,8 @@ export class Aftermath {
 
   // ------------------------------------------------------------------ storms
   // (pick: a given tree { c, t, i, x, z, y }; dir: [fx, fz] to fall toward — tools/film.mjs)
-  blowDown(pick = null, dir = null) {
+  // (hits: near enough to come down on you, and if you are under it, it does)
+  blowDown(pick = null, dir = null, hits = false) {
     const g = this.game, P = g.player.pos, cam = g.camera, wv = g.windVec, wl = Math.hypot(wv.x, wv.z) || 1;
     const fwd = new THREE.Vector3(); cam.getWorldDirection(fwd);
     let best = pick, bs = pick ? 1 : -1;
@@ -110,7 +111,7 @@ export class Aftermath {
     const ev = { cx: best.c.cx, cz: best.c.cz, t: best.t, i: best.i, x: best.x, z: best.z, y: best.y, fx, fz, th: this.restAngle(best, fx, fz), day: g.env.day + g.env.time };
     this.fallen.push(ev);
     const L = this.place(best.c, ev, 0.04);
-    if (L) this.anim.push({ L, ev, t: 0, th: 0.04 });
+    if (L) this.anim.push({ L, ev, t: 0, th: 0.04, hits });
     g.audio?.creak?.();
   }
   // felled: cut through, going over toward (fx, fz); r is how thick it is there, hew the cuts: [height off its foot, the way
@@ -155,7 +156,7 @@ export class Aftermath {
         const T = 2.4 + (ev.th - 1.5) * 0.6;
         if (A.t < T) A.th = 0.04 + (ev.th - 0.04) * (A.t / T) ** 2.2; else { A.rest = true; A.k = 0; }
       }
-      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut) this.under(A); this.game.poles?.tree(ev.x, ev.z, ev.fx, ev.fz, this.height(A)); }
+      if (A.rest) { this.game.audio?.thud?.(); if (ev.cut || A.hits) this.under(A); this.game.poles?.tree(ev.x, ev.z, ev.fx, ev.fz, this.height(A)); }
     } else {
       // a small rebound where it lands, then still
       A.k += dt; A.th = ev.th - Math.exp(-A.k * 6) * Math.sin(A.k * 14) * (A.stopped ? 0.015 : 0.05);
@@ -167,7 +168,8 @@ export class Aftermath {
   under(A) {
     const g = this.game, P = g.player, ev = A.ev, a = (P.pos.x - ev.x) * ev.fx + (P.pos.z - ev.z) * ev.fz, b = Math.abs((P.pos.x - ev.x) * ev.fz - (P.pos.z - ev.z) * ev.fx), H = this.height(A), sc = Math.hypot(A.L.orig[0], A.L.orig[2]);
     if (a < 0.5 || a > H || A.th < 1 || g.inUnder || g.inCave || Math.abs(P.pos.y - groundAt(P.pos.x, P.pos.z)) > 3) return;
-    if (a < H * 0.8 && b < ev.cut + 0.45) { P.hurt(40 + 50 * Math.min(1, ev.cut), 'felled'); g.toast('The trunk comes down on you.'); } else if (a > H * 0.4 && b < 2 * sc) { P.hurt(12, 'felled'); g.toast('The crown comes down round you, limbs and all.'); }
+    const r = ev.cut || 0.35, why = ev.cut ? 'felled' : 'tree'; if (g.env.indoor || g.fly) return;
+    if (a < H * 0.8 && b < r + 0.45) { P.hurt(40 + 50 * Math.min(1, r), why); g.toast('The trunk comes down on you.'); } else if (a > H * 0.4 && b < 2 * sc) { P.hurt(12, why); g.toast('The crown comes down round you, limbs and all.'); }
   }
   // how tall the tree is: its model's height by its instance's scale
   height(A) {

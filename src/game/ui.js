@@ -62,7 +62,8 @@ export class UI {
       wname = env.precipSnow ? (thunder ? 'thundersnow' : 'blizzard') : (thunder ? 'thunderstorm' : 'heavy rain');
     }
     if (env.weather.fury > 0.45 && env.weather.rain > 0.3) wname = env.precipSnow ? 'a killing blizzard' : 'a violent storm';
-    if ((env.glaze || 0) > 0.15 && env.weather.rain > 0.1) wname = 'freezing rain';
+    if ((env.glaze || 0) > 0.15 && env.weather.rain > 0.1) wname = env.load > 0.45 ? 'an ice storm' : 'freezing rain';
+    if (env.hailing > 0.15) wname = 'hail'; if (g.twister.on && g.twister.seen > 0.4) wname = 'a tornado';
     const tC = Math.round(g.inCave ? 12 : env.tempAt(P.pos.y));
     // which way the wind is from: it carries your scent, your fire, and the weather
     const WD = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -259,7 +260,7 @@ export class UI {
       cold: 'The cold got into you, and you lay down to rest, and that was all.', hunger: 'You ran out of everything a body runs on.',
       thirst: 'Water all around these mountains, and you could not get enough of it.', fall: 'The mountain threw you down.', plunge: 'You fell too far, and the water was no softer than the ground.',
       lightning: 'Lightning found you on the ridge.', coyote: 'The pack came in out of the dark, and you had nothing left to keep them off.', slide: 'The hillside let go under you and took you down with it.', drown: 'The water took you downstream.', drift: 'The flood was full of timber, and a log of it found you.', blackdamp: 'The air in the old workings had nothing in it. You sat down to get your breath.', rapids: 'The river beat you against its rocks.', strainer: 'The river went through the fallen tree, and you did not.', bear: 'You surprised a bear.', snake: 'A snake, and then you ran on it.',
-      fire: 'The fire came up the slope faster than you could run.', smoke: 'The smoke had you before the fire could. You lay down in it to get your breath.', bleeding: 'You bled out on the trail.', tree: 'A dead tree came down in the wind.', felled: 'The tree you cut came down where you stood.', power: 'The wire was live.', train: 'You had come all that way to find the railroad, and it found you.',
+      fire: 'The fire came up the slope faster than you could run.', smoke: 'The smoke had you before the fire could. You lay down in it to get your breath.', bleeding: 'You bled out on the trail.', tree: g.env.load > 0.5 ? 'A tree came down under the ice, and you were where it fell.' : 'A tree came down in the wind.', limb: 'You heard it crack. The limb and the ice on it came down together.', hail: 'There was nothing over your head, and the sky was full of stones.', twister: 'The cloud came down to the ground, and you were in its way.', felled: 'The tree you cut came down where you stood.', power: 'The wire was live.', train: 'You had come all that way to find the railroad, and it found you.',
     }[cause] || 'The mountains kept you.';
     const told = g.telling?.() || [];
     this.show(`<h3>You did not make it out.</h3><div class="sub" style="font-size:22px">${why}</div>

@@ -21,7 +21,7 @@ export const G = {
   uImpBare: { value: 0 },      // winter: the far trees' pictures are the bare ones
   uBare: { value: 0 },         // leaf-off: the far woods as grey twigs
   uAutumn: { value: 0 },       // fall colour: species palette across the canopy
-  uGlaze: { value: 0 },
+  uGlaze: { value: 0 }, uLoad: { value: 0 }, uHail: { value: 0 }, // (the weight of the ice; hail lying on the ground)
   uFrost: { value: 0 },
   uDrought: { value: 0 },      // baseflow failing: small creeks drop in a dry spell        // hoarfrost after a clear, cold night        // freezing-rain glaze on everything out of doors          // ice on still water, 0..1 (≈ thickness / 10 cm) // wind integrated over time (drift of particles)
   uPopDist: { value: 40 },
@@ -58,6 +58,7 @@ export const G = {
   uEye: { value: new THREE.Vector3() },
   uShadowK: { value: new THREE.Vector3(60, 0, 1) },
 };
+G.uBow = G.uLoad; // (limbs bow by the weight on them)
 
 const NOISE_GLSL = /* glsl */`
 float h21(vec2 p){ p = fract(mod(p, 289.0)*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
@@ -147,7 +148,7 @@ float snowRise(vec2 p) {
 const snowRiseU = (sh) => { sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uMelt = G.uMelt; };
 // snow settles on up-facing surfaces where it lies (snowfield.js); rain darkens everything
 const SNOW_PARS = /* glsl */`
-uniform float uSnow; uniform float uWet; uniform float uGlaze; uniform float uFrost; uniform float uSunUp; uniform vec3 uPlaster;
+uniform float uSnow; uniform float uWet; uniform float uGlaze; uniform float uLoad; uniform float uHail; uniform float uFrost; uniform float uSunUp; uniform vec3 uPlaster;
 varying vec3 vWPos;
 ${SNOW_GLSL}`;
 // (each part only when it is there at all: a summer's day doesn't pay for the snow's noise on every leaf;
@@ -180,11 +181,28 @@ const SNOW_FRAG = /* glsl */`
   }
   // freezing rain: a clear glassy rind on every twig and stone, catching the light
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.32, 0.36, 0.38), uGlaze * 0.7 * SKYK);
+  // (and with an inch of it on, the whole wood is glass: paler, and where the sun gets at it, points of white fire that go as you move)
+  if (uLoad > 0.05) {
+    float lk = min(1.0, uLoad) * SKYK, dC = distance(vWPos, cameraPosition);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.70, 0.76), lk * 0.3);
+    float gs = 64.0 * exp2(-floor(log2(max(dC, 2.0) * 0.5))); vec3 gp = vWPos * gs, gv = floor(gp), ev = normalize(cameraPosition - vWPos); float gl = h21(gv.xy + gv.z * 7.3), ga = fract(gl * 17.0 + dot(ev, vec3(5.0, 3.0, 7.0)));
+    diffuseColor.rgb += vec3(2.2, 2.3, 2.5) * lk * (1.0 - 0.95 * smoothstep(0.6, 0.9, wn.y)) * step(0.93, gl) * smoothstep(0.86, 1.0, ga) * (1.0 - smoothstep(0.3, 0.6, length(gp - gv - 0.5))) * (0.12 + vSun.x * uSunUp) * (1.0 - smoothstep(25.0, 70.0, dC));
+  }
+  // hail lying: stones, one by one near by, a grey white further off; only on what lies level
+  if (uHail > 0.01) {
+    float dC = distance(vWPos, cameraPosition), up = smoothstep(0.72, 0.92, wn.y) * SKYK, far = smoothstep(4.0, 13.0, dC), patchy = 0.55 + 0.45 * vn(vWPos.xz * 0.5);
+    float st = 0.0; // (three scatterings, each turned and of its own size, or they lie in rows)
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i), an = 0.4 + fi * 1.1; vec2 hq = mat2(cos(an), sin(an), -sin(an), cos(an)) * vWPos.xz * (15.0 + fi * 6.0) + fi * 7.7, hc = floor(hq), hf = fract(hq) - 0.5; float hr = h21(hc + fi * 31.0), hz = 0.17 + 0.14 * h21(hc + 5.3);
+      st = max(st, step(hr, uHail * patchy * 0.85) * (1.0 - smoothstep(hz, hz + 0.1, length(hf - (vec2(h21(hc + 3.1), h21(hc + 9.7)) - 0.5) * 0.5))));
+    }
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.96), up * mix(st, uHail * patchy * 0.42, far));
+  }
 }
 `;
 function addSnowFrag(sh, trail = false, cover = false) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + (trail ? 'varying float vTrail;\n#define TRAILK vTrail' : '#define TRAILK 0.0') + (cover ? '\nvarying float vCover;\n#define SKYK (1.0 - vCover)' : '\n#define SKYK 1.0'));
-  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike; sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp; sh.uniforms.uPlaster = G.uPlaster;
+  sh.uniforms.tNoise = G.tNoise; sh.uniforms.uStrike = G.uStrike; sh.uniforms.uSnow = G.uSnow; sh.uniforms.tSnow = G.tSnow; sh.uniforms.uWet = G.uWet; sh.uniforms.uGlaze = G.uGlaze; sh.uniforms.uLoad = G.uLoad; sh.uniforms.uHail = G.uHail; sh.uniforms.uFrost = G.uFrost; sh.uniforms.uSunUp = G.uSunUp; sh.uniforms.uPlaster = G.uPlaster;
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\n' + SNOW_PARS + NOISE_GLSL)
     .replace('#include <lights_lambert_fragment>', SNOW_FRAG + '\n#include <lights_lambert_fragment>');
@@ -201,7 +219,7 @@ ${SNOW_RISE}
 #endif
 ` + /* glsl */`
 uniform vec2 uWindOff;
-uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR;
+uniform float uTime; uniform vec2 uWind; uniform float uSwayK; uniform float uPopDist; uniform vec3 uPlayer; uniform float uPushK; uniform vec2 uBloom; uniform float uHideR; uniform float uBow;
 uniform vec3 uEye; // (the eye, not whichever camera is drawing: the shadow pass draws from the sun)
 uniform vec4 uLod;
 varying float vBurn, vCharH; varying float vIRand; varying float vBloom; varying vec2 vBand; // (which of the stipple's dots it is drawn through: from, to)
@@ -306,10 +324,11 @@ vBand = vec2(0.0, 1.0);
     float wl = length(wm), t = uTime * FLEX, lively = 0.25 + 0.4 * gust, p1 = aSwing.x * 6.2831 + iRand * 40.0;
     vec3 F1 = wm * (0.3 + gust * 0.8 + lively * (sin(t * 1.9 + p1) * 0.65 + sin(t * 2.9 + p1 * 1.7) * 0.35));
     F1.y += wl * lively * (sin(t * 1.6 + p1 * 1.3) * 0.65 + sin(t * 2.5 + p1 * 2.1) * 0.35);
+    F1.y -= uBow * 0.55; // (bowed down under the weight of the ice: game/icestorm.js)
     vec3 q = position;
     if (aLimb2.w > 1e-4 && give2 > 0.0) {
       float p2 = aSwing.y * 6.2831 + iRand * 23.0;
-      vec3 F2 = wm * (0.25 + gust * 0.7 + lively * sin(t * 3.7 + p2)); F2.y += wl * lively * sin(t * 4.6 + p2 * 1.7);
+      vec3 F2 = wm * (0.25 + gust * 0.7 + lively * sin(t * 3.7 + p2)); F2.y += wl * lively * sin(t * 4.6 + p2 * 1.7) - uBow * 0.9;
       q = hinge(q, aLimb2, F2 * give2);
     }
     transformed += (hinge(q, aLimb1, F1 * give1) - position) * grow;
@@ -446,7 +465,7 @@ export function patchInstanced(mat, sway = 0, extraFrag = null, key = '', snow =
     sh.uniforms.uWind = G.uWind;
     sh.uniforms.uWindOff = G.uWindOff;
     sh.uniforms.uPopDist = G.uPopDist; sh.uniforms.uLod = G.uLod;
-    sh.uniforms.uHideR = G.uHideR;
+    sh.uniforms.uHideR = G.uHideR; sh.uniforms.uBow = G.uBow;
     sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.x >= vBand.y)\n' + (sway ? '#define SWAYS\n' : '') + HEAD)
@@ -985,7 +1004,7 @@ export const GLINT = /* glsl */`
 function depthMat(sway, map = null, bare = 0) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: map ? 0.5 : 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
+    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye', 'uBow']) sh.uniforms[k] = G[k];
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\n#define POP_GONE (vBand.y < 0.5)\n' + (sway ? '#define SWAYS\n' : '') + HEAD)
@@ -1005,7 +1024,7 @@ function maskMat(sway, map) {
   const m = new THREE.MeshBasicMaterial({ vertexColors: true, map, alphaTest: 0.5, side: THREE.DoubleSide, fog: false, toneMapped: false });
   m.allowOverride = false;
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye']) sh.uniforms[k] = G[k];
+    for (const k of ['uPlayer', 'uBloom', 'uTime', 'uWind', 'uWindOff', 'uPopDist', 'uLod', 'uHideR', 'uEye', 'uBow']) sh.uniforms[k] = G[k];
     for (const k in MASK_U) sh.uniforms[k] = MASK_U[k];
     snowRiseU(sh);
     sh.uniforms.uPushK = { value: 0 }; sh.uniforms.uSwayK = { value: sway };

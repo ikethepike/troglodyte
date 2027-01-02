@@ -212,7 +212,7 @@ uniform vec2 uRes;
 uniform float uScale, uDpr, uTime, uBoil;
 uniform vec2 uCamOff;
 uniform float uFlash, uDread, uDamage, uFade, uExposure, uCold, uWet, uLantern, uBoilAmp;
-uniform float uInk, uColorMix;
+uniform float uInk, uColorMix, uIce;
 uniform float uContrast, uHatch, uKey, uLref, uFogD, uSat; uniform vec4 uBlind; uniform vec2 uBlindP;
 uniform float uZoom; // (how many times nearer the field glasses bring things: the pen draws by how far off a thing looks)
 uniform float uMoonK; uniform vec4 uShaft; uniform vec3 uShaftCol; // the sun's place on the screen (xy), how strongly its shafts show (z), the picture's shape (w)
@@ -500,6 +500,13 @@ void main(){
   vec3 edgeDark = vec3(0.30, 0.09, 0.05) * max(fadeFar, mEdge);
   vec3 edgeLit = vec3(0.04, 0.012, 0.012);
   vec3 ec = mix(edgeDark, edgeLit, smoothstep(0.06, 0.22, t));
+  // woods cased in ice (game/icestorm.js): what stands up against the light is drawn in white, not in ink, and the sun
+  // strikes sparks along it, here and there, others as you move
+  if (uIce > 0.01) {
+    float near = min(min(dE0, dl), min(min(dr, du), dd)), th = smoothstep(0.25, 1.0, dEdge) * smoothstep(2.0, 6.0, near) * (1.0 - smoothstep(200.0, 500.0, near)) * (1.0 - max(mk, mEdge)) * (1.0 - step(0.1, wa));
+    float sp = smoothstep(0.80, 0.92, vnt(fc * 0.31 + uCamOff * 3.0));
+    ec = mix(ec, vec3(0.84, 0.90, 0.96) * (0.62 + 0.38 * t) + sp * vec3(0.55, 0.5, 0.4) * uIce, th * min(1.0, uIce * 1.1) * 0.85);
+  }
   c = mix(c, ec, edge * 0.85);
   c = mix(c, vec3(1.0, 0.86, 0.56), contour * 0.75); // (the contours over all of it: penned on last)
   // by night the print's warm block is the fire's and the lamp's alone: what the moon and the stars
@@ -599,7 +606,7 @@ export class InkPost {
       uBoilAmp: { value: 1.0 },
       uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uPV: { value: new THREE.Matrix4() }, uReflT: { value: 0 },
       uMist: { value: 0 }, uMistY: { value: 0 }, uCloud: { value: 0 }, uCloudBase: { value: 9999 }, uMistCol: { value: new THREE.Color(0.5, 0.45, 0.4) },
-      uInk: { value: 0.62 }, uColorMix: { value: 0.24 },
+      uIce: { value: 0 }, uInk: { value: 0.62 }, uColorMix: { value: 0.24 },
       // tone: where the adapted scene's average lands, the average of a clear day in the woods (darker
       // scenes than that land lower), contrast (0..0.5), hatch amount
       uKey: { value: 0.47 }, uLref: { value: 0.17 }, uContrast: { value: 0.25 }, uHatch: { value: 1 },
@@ -726,6 +733,7 @@ export class InkPost {
     this.stats = { calls: r.info.render.calls, tris: r.info.render.triangles };
     if (T && this.timeSmoke && !this.query && this.smoke.active) { this.query = gl.createQuery(); gl.beginQuery(T.TIME_ELAPSED_EXT, this.query); began = true; }
     this.smoke.eye = camera; this.smoke.setPlumes(U.uCamWorld.value.elements, G.uWind.value, this.plumeLight || { amb: 0.5, sun: 0.5, dir: UP });
+    this.smoke.setFunnel(this.twister?.on, this.plumeLight || { amb: 0.5, sun: 0.5, dir: UP }, scene.fog.color, scene.fog.density * 0.35);
     this.smoke.render(r, this.cam, U.uTime.value);
     if (began && this.timeSmoke) { gl.endQuery(T.TIME_ELAPSED_EXT); began = false; }
     U.tSmoke.value = this.smoke.texture;

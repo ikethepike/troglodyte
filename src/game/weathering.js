@@ -46,7 +46,8 @@ export class Weathering {
       });
     });
   }
-  snowLoad(snow) {
+  // (or under ice, which is heavier: game/icestorm.js)
+  snowLoad(snow, what = 'snow') {
     const g = this.game;
     this.near(200, (S) => {
       if (!S.age) return;
@@ -57,7 +58,7 @@ export class Weathering {
       if (Math.random() > (snow - 0.5) * weak * weak * 0.25) return;
       // one side of it (the weaker half) gives
       const side = Math.random() < 0.5 ? -1 : 1, go = raf.filter((m) => Math.sign(m.obb.c.z) === side || Math.random() < 0.2);
-      this.warn(S, 2 + Math.random() * 2, () => { for (const m of go) { m.cond = 0; S.fall(m, 'snow'); } S.settle('snow'); g.audio?.crash?.(); g.moment?.('collapse'); g.tell?.('a roof came in under the snow.', 'snow'); }, 'The old roof groans under the weight of the snow.');
+      this.warn(S, 2 + Math.random() * 2, () => { for (const m of go) { m.cond = 0; S.fall(m, what); } S.settle(what); g.audio?.crash?.(); g.moment?.('collapse'); g.tell?.(`a roof came in under the ${what}.`, 'snow'); }, `The old roof groans under the weight of the ${what}.`);
     });
   }
   porch() {

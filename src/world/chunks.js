@@ -257,6 +257,7 @@ export class ChunkManager {
     this.game.limbCuts?.applyChunk(c); // (limbs lopped off standing trees: limbcut.js)
     this.game.aftermath?.applyChunk(c); // (trees blown down, a flood's drift: aftermath.js)
     this.game.blowdown?.applyChunk(c); // (the stands a storm laid over: blowdown.js)
+    this.game.icestorm?.applyChunk(c); // (limbs the ice brought down: game/icestorm.js)
     this.game.beavers?.applyChunk(c); // (the trees the beavers have had: beavers.js)
     if (!again) this.game.slides?.onChunk?.(c); // (a slide going now: the ground as far as it has got)
   }

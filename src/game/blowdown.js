@@ -18,6 +18,7 @@ import { unstand } from '../world/aftermath.js';
 const hashf = (a, b, c = 0) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
 const SEASON = 6;            // days
 const MAX = 40;              // patches kept (the oldest rot away first)
+const TRACK = 120;           // and stretches of tornado track, some three of them end to end
 const LYING = 26;            // whole trees drawn lying in a chunk, at most (the rest are snapped stems and logs)
 
 export class Blowdown {
@@ -91,8 +92,13 @@ export class Blowdown {
     if (!best) return null;
     const a = 38 + rnd() * 42, P = { x: Math.round(best.x), z: Math.round(best.z), fx: +wx.toFixed(3), fz: +wz.toFixed(3), a: Math.round(a), b: Math.round(a * (0.4 + rnd() * 0.25)), day: +day.toFixed(3), s: +(rnd() * 100).toFixed(2) };
     this.patches.push(P); this.lay(P, true);
-    if (this.patches.length > MAX) { this.patches.shift(); this.rebuild(); }
+    if (this.patches.length > MAX) { const i = this.patches.findIndex((q) => !q.t); if (i >= 0 && this.patches.length - this.patches.filter((q) => q.t).length > MAX) { this.patches.splice(i, 1); this.rebuild(); } }
     return P;
+  }
+  // a stretch of a tornado's track, as it goes (game/twister.js)
+  track(P) {
+    this.patches.push(P); this.lay(P, true); const n = this.patches.filter((q) => q.t).length; if (n > TRACK) { this.patches.splice(this.patches.findIndex((q) => q.t), 1); this.rebuild(); }
+    const g = this.game, R = P.a * 1.3 + CHUNK; for (const c of g.chunks.chunks.values()) if (c.state === 'ready' && Math.abs((c.cx + 0.5) * CHUNK - P.x) < R && Math.abs((c.cz + 0.5) * CHUNK - P.z) < R) this.applyChunk(c, true);
   }
 
   // (returns a reason to wake, asleep, if one goes near enough)
@@ -106,11 +112,11 @@ export class Blowdown {
     if (!g.sleeping && (this.noteT -= dt) <= 0) {
       this.noteT = 3;
       const P = g.player.pos;
-      for (const Q of this.patches) if (Math.hypot(Q.x - P.x, Q.z - P.z) < Q.a + 15 && this.at(Q, P.x, P.z) + this.at(Q, P.x + (Q.x - P.x) * 0.3, P.z + (Q.z - P.z) * 0.3) > 0.2) { g.learn?.('blowdown', { x: Q.x, y: groundAt(Q.x, Q.z) + 1, z: Q.z }); break; }
+      for (const Q of this.patches) if (Math.hypot(Q.x - P.x, Q.z - P.z) < Q.a + 15 && this.at(Q, P.x, P.z) + this.at(Q, P.x + (Q.x - P.x) * 0.3, P.z + (Q.z - P.z) * 0.3) > 0.2) { g.learn?.(Q.t ? 'twister' : 'blowdown', { x: Q.x, y: groundAt(Q.x, Q.z) + 1, z: Q.z }); break; }
     }
     return null;
   }
-  blow(wet = 1) {
+  blow(wet = 1, how = 'wind') {
     const g = this.game, a = g.env.airWind, wv = a ? { x: a.x, z: a.y } : g.windVec || { x: 1, z: 0 };
     const P = this.strike(this.now, Math.atan2(wv.x, wv.z) + (Math.random() - 0.5) * 0.4, wet, 170);
     if (!P) return null;
@@ -120,7 +126,7 @@ export class Blowdown {
       g.audio?.crash?.();
       if (g.sleeping) return d < 260 ? 'You wake to a long tearing crash upwind: a whole stand of timber going over.' : null;
       g.later?.(0.7, () => g.audio?.crash?.()); g.later?.(1.5, () => g.audio?.thud?.());
-      g.toast?.('Off through the storm a long tearing crash, and another on top of it: a whole stand of timber going over.');
+      g.toast?.(how === 'ice' ? 'Away in the woods a long tearing crash, and glass coming down after it: a whole stand going over under the ice.' : 'Off through the storm a long tearing crash, and another on top of it: a whole stand of timber going over.');
     }
     return null;
   }
@@ -143,10 +149,12 @@ export class Blowdown {
           const sc = Math.hypot(it.m[o], it.m[o + 2]), kind = hashf(z, x, 5), small = t === 'dogwood' || sc < 0.55;
           unstand(g, c, it, o, x, z);
           if (small) continue;
-          const yaw = Math.atan2(-P.fz, P.fx) + (hashf(x, z, 7) - 0.5) * 0.7, k = this.game.fire.state[cellIndex(x, z)] >= 2 ? 0.22 : 1;
+          // (behind a tornado they lie thrown in toward the middle of its track from both sides, and on along it: game/twister.js)
+          let fx = P.fx, fz = P.fz; if (P.t) { const v = clamp(((x - P.x) * -P.fz + (z - P.z) * P.fx) / P.b, -1, 1), q = -v * 1.5; fx = P.fx * 0.8 - P.fz * q; fz = P.fz * 0.8 + P.fx * q; const l = Math.hypot(fx, fz); fx /= l; fz /= l; }
+          const yaw = Math.atan2(-fz, fx) + (hashf(x, z, 7) - 0.5) * (P.t ? 1.1 : 0.7), k = this.game.fire.state[cellIndex(x, z)] >= 2 ? 0.22 : 1;
           const s = clamp(sc, 0.7, 1.25);
-          if (kind < 0.55 && add.windthrow.length < LYING) add.windthrow.push([x, z, yaw, s, k]);
-          else { add.stump.push([x, z, yaw, s * 0.9, k]); add.log.push([x + P.fx * 3.2 * s, z + P.fz * 3.2 * s, yaw, s * 1.15, k]); }
+          if (kind < (P.t ? 0.3 : 0.55) && add.windthrow.length < LYING) add.windthrow.push([x, z, yaw, s, k]);
+          else { add.stump.push([x, z, yaw, s * 0.9, k]); add.log.push([x + fx * 3.2 * s, z + fz * 3.2 * s, yaw, s * 1.15, k]); }
         }
       }
     }

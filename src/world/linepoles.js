@@ -223,7 +223,7 @@ export class LinePoles {
   // broken off by the wind or by a tree, not cut
   // burnt through at the foot (game/firetouch.js): it goes over, wires and all
   burnt(p, fx, fz) { if (p.down) return; p.n = p.n || 1; p.dx = fx; p.dz = fz; p.cy = 0.3; this.fell(p, fx, fz); this.game.audio?.crash?.(); }
-  snap(p, fx, fz) { if (p.down) return; p.n = p.n || 1; p.dx = fx; p.dz = fz; p.cy ??= 0.7; this.fell(p, fx, fz); this.game.audio?.crash?.(); if (Math.hypot(p.x - this.game.player.pos.x, p.z - this.game.player.pos.z) < 250) this.game.toast?.('Off along the power line a pole goes over.'); }
+  snap(p, fx, fz, how = 'wind') { if (p.down) return; p.n = p.n || 1; p.dx = fx; p.dz = fz; p.cy ??= 0.7; this.fell(p, fx, fz); this.game.audio?.crash?.(); if (Math.hypot(p.x - this.game.player.pos.x, p.z - this.game.player.pos.z) < 250) this.game.toast?.(how === 'ice' ? 'Off along the line a pole goes over, dragged down by the ice on its wires.' : p.hv ? 'Off along the power line a pole goes over.' : 'Off along the line a pole goes over.'); }
   // a tree has come down from (x, z) toward (fx, fz), H long: over the power line, it takes the wires and the nearer pole with it
   tree(x, z, fx, fz, H) {
     for (const s of this.spans) {

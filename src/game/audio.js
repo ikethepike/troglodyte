@@ -96,6 +96,11 @@ export class Audio {
     // drops (grains: update)
     this.rainG = gain(); loop(this.pink, flt('highpass', 350, 0.5), flt('lowpass', 4200, 0.6), flt('lowpass', 6000, 0.5), this.rainG).connect(this.amb);
     this.rainLow = gain(); loop(this.brown, flt('lowpass', 220, 0.6), this.rainLow).connect(this.amb);
+    // ---- hail: stones by the hundred on the ground, or on the roof over you; and the tornado: a roar with a beat in it, that you feel
+    this.hailG = gain(); loop(this.noise, flt('highpass', 1500, 0.4), flt('lowpass', 7000, 0.5), this.hailG).connect(this.amb);
+    this.tinG = gain(); loop(this.noise, flt('bandpass', 900, 1.2), this.tinG).connect(this.amb);
+    this.twG = gain(); loop(this.brown, flt('lowpass', 210, 0.9), this.twG).connect(this.amb);
+    this.twMid = gain(); loop(this.pink, flt('bandpass', 420, 0.7), this.twMid).connect(this.amb);
     // ---- running water: the body, the wash, and the babble (bubbles: update)
     this.riverG = gain(); loop(this.brown, flt('lowpass', 520, 0.6), this.riverG).connect(this.amb);
     this.riverMid = gain(); loop(this.pink, flt('bandpass', 1100, 0.6), flt('lowpass', 3500, 0.5), this.riverMid).connect(this.amb);
@@ -303,6 +308,15 @@ export class Audio {
         else this.burst(rnd(0.012, 0.03), rnd(2000, 6500), rnd(2, 5), rnd(0.02, 0.06) * (0.6 + rain * 0.6), 'bandpass', o, null, rnd(0, 0.05), 0.001);
       }
     }
+    // hail, each stone heard; and the tornado, its beat quicker the nearer it is
+    const hl = under ? 0 : s.hail || 0, rf = s.hailRoof || 0;
+    this.set(this.hailG.gain, hl * (rf ? 0.05 : 0.14), 0.5); this.set(this.tinG.gain, hl * rf * rf * 0.34, 0.5);
+    if (hl > 0.03) {
+      this.stoneT = (this.stoneT || 0) - dt * hl * 55;
+      while (this.stoneT < 0) { this.stoneT += rnd(0.3, 1.7); const o = this.out(1, rnd(-0.9, 0.9), 0.08); if (rf > 0.8) { this.burst(0.05, rnd(700, 1700), 7, rnd(0.08, 0.2), 'bandpass', o, null, rnd(0, 0.05), 0.0005); } else this.burst(rnd(0.008, 0.02), rnd(900, 3200), rnd(1.5, 4), rnd(0.06, 0.18), 'bandpass', o, null, rnd(0, 0.05), 0.0005); }
+    }
+    const tw = (s.twister || 0) * (under ? 0.25 : s.indoor ? 0.8 : 1), beat = 0.78 + 0.22 * Math.sin(now * (7 + 9 * tw)) * Math.sin(now * 2.3);
+    this.set(this.twG.gain, tw * 1.5 * beat, 0.12); this.set(this.twMid.gain, tw * tw * 0.55 * beat, 0.12);
     // running water
     const flood = s.flood || 0, near = Math.max(0, 1 - s.riverDist / 40), bore = under ? 0 : s.bore || 0, far = under ? 0 : Math.max(0, 1 - s.riverDist / (40 + flood * 110)); // (a river in flood is heard over the next rise; bore: a crest coming down on you)
     this.set(this.riverG.gain, near * near * 0.08 + far * far * flood * 0.13 + bore * bore * 0.5, k);
@@ -744,6 +758,16 @@ export class Audio {
     this.burst(1.2, 2500, 0.5, 0.25, 'bandpass', o, this.pink, 0.5, 0.3);
     this.burst(1.0, 140, 0.7, 0.9, 'lowpass', o, this.brown, 1.2, 0.008);
   }
+  // ice: a limb letting go under it, a shot and its echo; what was on it coming down after, like a tray of glasses; and a tick or two of it in the wind
+  iceCrack(amt = 1, dist = 0) {
+    if (!this.ready) return; const near = amt * Math.max(0.12, 1 - dist / 420), o = this.out(0.8 * near, rnd(-0.7, 0.7), 0.7, dist), at = Math.min(1.3, dist / 343);
+    this.burst(0.05, 2600, 0.7, 0.9, 'highpass', o, null, at, 0.0005); this.burst(0.16, 620, 1, 0.8, 'bandpass', o, null, at, 0.001); for (let i = 0; i < 4; i++) this.burst(0.03, rnd(1200, 3200), 2, 0.3, 'bandpass', o, null, at + 0.06 + i * rnd(0.04, 0.12), 0.0008);
+  }
+  iceFall(amt = 1) {
+    if (!this.ready) return; const o = this.out(0.5 * amt, rnd(-0.5, 0.5), 0.5); this.burst(0.5, 160, 0.8, 0.8, 'lowpass', o, this.brown, 0, 0.005); this.burst(0.9, 5200, 0.6, 0.3, 'highpass', o, this.pink, 0, 0.01);
+    for (let i = 0; i < 16; i++) { const f = rnd(2600, 7200); this.tone(f, f * 0.97, rnd(0.06, 0.2), 'sine', rnd(0.03, 0.09), o, 0.001, rnd(0, 1.1)); }
+  }
+  iceTick(amt = 1) { if (!this.ready) return; const o = this.out(0.35 * amt, rnd(-0.9, 0.9), 0.5); for (let i = 0, n = 2 + Math.floor(rnd(0, 4)); i < n; i++) { const f = rnd(3200, 7600); this.tone(f, f * 0.98, rnd(0.05, 0.14), 'sine', rnd(0.03, 0.09), o, 0.001, i * rnd(0.03, 0.14)); } }
   cough() { if (!this.ready) return; [0, 0.28].forEach((d) => this.voice({ f0: 180, f1: 140, dur: 0.18, formants: [[700, 2, 1], [1500, 3, 0.5]], gain: 0.15, at: d, jitter: 0.1, breath: 2, attack: 0.005 })); }
   shiver() { if (!this.ready) return; for (let i = 0; i < 10; i++) this.burst(0.03, rnd(2500, 3500), 2, 0.04, 'bandpass', null, this.pink, i * 0.05, 0.004); }
   fireRoar(level) { if (!this.ready || !this.fireG2) return; this.set(this.fireG2.gain, level * 0.45, 0.5); this.set(this.fireG2b.gain, level * 0.15, 0.5); }

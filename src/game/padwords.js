@@ -17,7 +17,7 @@ export const keyName = (k) => (PAD.using && KEY[k] ? fill(KEY[k]) : k);
 
 // the phrases, longest first
 const SAY = [
-  [/WASD go where you look, Space and C rise and sink, Shift goes faster\. 1–8 pick a power, click to use it where you look\. V to walk/, 'The left stick goes where you look (click it to go faster), {A} and {B} rise and sink. {LB} and {RB} pick a power, {RT} uses it where you look. {Y} to walk'],
+  [/WASD go where you look, Space and C rise and sink, Shift goes faster\. 1–9 pick a power, click to use it where you look\. V to walk/, 'The left stick goes where you look (click it to go faster), {A} and {B} rise and sink. {LB} and {RB} pick a power, {RT} uses it where you look. {Y} to walk'],
   [/W poles, S backs her, A and D turn/, 'the left stick poles, backs her and turns'],
   [/hold W or Space/, 'push on with the left stick or hold {A}'],
   [/\(W(, S)?\)/g, '(left stick)'],

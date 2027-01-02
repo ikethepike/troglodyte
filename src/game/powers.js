@@ -8,7 +8,7 @@
 //   6 Time       – hold to run the clock (right button: run it faster)
 //   7 Season     – click: the next season; right-click: the one before
 //   8 Reveal     – click: the whole country goes on your map, every place on it named
-// 1–8 or the wheel picks, a click uses. On a touch screen a tap on a power uses it at the middle of the
+// 1–9 or the wheel picks, a click uses. On a touch screen a tap on a power uses it at the middle of the
 // screen (held, for Time).
 // Nothing here is drawn or decided on its own: each power pushes the world's own systems (wildfire.js,
 // environment.js, slides.js, the flood stage in W.flood), and they do the rest as they would anyway: the
@@ -28,6 +28,7 @@ export const POWERS = [
   { id: 'time', name: 'Time' },
   { id: 'season', name: 'Season' },
   { id: 'reveal', name: 'Reveal' },
+  { id: 'twister', name: 'Tornado' },
 ];
 // the weathers, in the order a click steps through them
 const SKIES = [
@@ -40,6 +41,8 @@ const SKIES = [
   { id: 'snow', name: 'snow' },
   { id: 'tempest', name: 'a great storm' },
   { id: 'whiteout', name: 'a great blizzard' },
+  { id: 'hail', name: 'a hailstorm' },
+  { id: 'icestorm', name: 'an ice storm' },
 ];
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const FIRE_R = 16, QUENCH_R = 40, SLIDE_REACH = 70, RANGE = 1800;
@@ -58,6 +61,8 @@ function icon(id) {
   } else if (id === 'weather') {
     x.beginPath(); x.moveTo(14, 36); x.bezierCurveTo(6, 36, 6, 24, 15, 23); x.bezierCurveTo(16, 12, 30, 9, 35, 18); x.bezierCurveTo(42, 12, 54, 18, 51, 27); x.bezierCurveTo(60, 28, 58, 38, 50, 36); x.closePath(); x.stroke();
     x.lineWidth = 2.4; for (const [a, b] of [[18, 44], [30, 44], [42, 44], [24, 52], [36, 52]]) path([[a, b], [a - 3, b + 6]]);
+  } else if (id === 'twister') {
+    for (const [y, a, o] of [[10, 24, 0], [20, 18, 2], [30, 12, 4], [40, 8, 2], [49, 4.5, -2]]) { x.beginPath(); x.ellipse(32 + o, y, a, 4, 0, 0, 7); x.stroke(); } x.lineWidth = 2.4; path([[16, 59], [24, 56], [34, 59], [46, 56]]);
   } else if (id === 'slide') {
     path([[4, 14], [22, 20], [40, 40], [60, 52]]); x.lineWidth = 2.2; path([[4, 60], [60, 60]]);
     for (const [a, b, r] of [[30, 40, 4], [40, 50, 5], [50, 56, 3], [22, 30, 3]]) { x.beginPath(); x.arc(a, b, r, 0, 7); x.stroke(); }
@@ -217,6 +222,8 @@ export class Powers {
       if (T) { this.hollow(T.S, w); vis = true; hint = T.why || 'Click: this hollow lets go, down the line drawn.'; grey = !!T.why; }
       else if (M) { this.ring(M.x, M.z, Math.max(6, M.d * 0.01), w); vis = true; grey = true; hint = 'No hollow here deep enough in soil to go. Look for the steep heads of the creeks.'; }
       else hint = 'Look at a steep hollow.';
+    } else if (id === 'twister') {
+      if (g.twister.on) hint = 'It is down. Right-click: send it back up.'; else if (M) { this.ring(M.x, M.z, Math.max(45, M.d * 0.012), w); vis = true; hint = 'Click: the cloud comes down here, and goes north-east.'; } else hint = 'Look at the ground where it should come down.';
     } else if (id === 'weather') {
       const cur = SKIES[this.sky] ? SKIES[this.sky].name : 'the weather as it comes';
       hint = `Now ${cur}. Click: ${SKIES[(this.sky + 1) % SKIES.length].name}.`;
@@ -287,6 +294,7 @@ export class Powers {
       const T = M && this.hollowAt(M.x, M.z);
       if (T && !T.why) g.slides.go(T.k);
     } else if (id === 'weather') this.setSky(this.sky + (alt ? -1 : 1));
+    else if (id === 'twister') { if (alt) g.twister.lift(); else if (M && !g.twister.on) { if (!g.twister.at(M.x, M.z)) g.toast('Too near the edge of the country.'); else if (g.env.weather.storm < 0.5) { this.setSky(SKIES.findIndex((s) => s.id === 'storm')); } } }
     else if (id === 'flood') { const R = W.reservoir, D = g.jams.dam; if (!alt && M && D && !D.gone && Math.hypot(M.x - R.x, M.z - R.z) < 45) D.fail(); else this.flood(alt ? -1 : 1); }
     else if (id === 'season') this.turnSeason(alt ? -1 : 1);
     else if (id === 'reveal') this.revealAll();
@@ -324,7 +332,7 @@ export class Powers {
     const env = this.game.env, n = SKIES.length;
     this.sky = ((i % n) + n) % n;
     const s = SKIES[this.sky];
-    if (this.snap !== undefined && s.id !== 'snow' && s.id !== 'whiteout') { env.front = this.snap; this.snap = undefined; }
+    if (this.snap !== undefined && s.id !== 'snow' && s.id !== 'whiteout' && s.id !== 'icestorm') { env.front = this.snap; this.snap = undefined; }
     if (s.id === 'gale') { env.setWeatherTarget('overcast'); Object.assign(env.target, { wind: 1.25, cloud: 0.65, rain: 0.05, fog: 0 }); env.kind = 'overcast'; }
     else if (s.id === 'snow') {
       // a cold snap: the valleys drop well below freezing, so it snows all the way down
@@ -332,9 +340,10 @@ export class Powers {
       env.front += -4 - env.valleyTemp;
       env.setWeatherTarget('rain'); Object.assign(env.target, { rain: 0.6, wind: 0.35, cloud: 0.95, fog: 0.35 });
     } else if (s.id === 'whiteout') { if (this.snap === undefined) this.snap = env.front; env.front += -14 - env.valleyTemp; env.setWeatherTarget('whiteout'); }
+    else if (s.id === 'icestorm') { if (this.snap === undefined) this.snap = env.front; env.front += -1.5 - env.valleyTemp; env.setWeatherTarget('icestorm'); }
     else env.setWeatherTarget(s.id);
     env.nextWeather = 900; env.rush = 8;
-    this.game.toast({ clear: 'The clouds break up and blow away.', fog: 'Fog comes up out of the hollows.', overcast: 'The sky greys over.', rain: 'It comes on to rain.', storm: 'Thunderheads pile up and the light goes green.', tempest: 'The whole sky comes down at once.', whiteout: 'The far side of the world goes, and then the near side.', gale: 'The wind gets up and roars in the ridges.', snow: 'The cold comes down hard, and it begins to snow.' }[s.id]);
+    this.game.toast({ clear: 'The clouds break up and blow away.', fog: 'Fog comes up out of the hollows.', overcast: 'The sky greys over.', rain: 'It comes on to rain.', storm: 'Thunderheads pile up and the light goes green.', tempest: 'The whole sky comes down at once.', whiteout: 'The far side of the world goes, and then the near side.', hail: 'The light goes green, and the sky starts throwing stones.', icestorm: 'It comes on to rain, and the rain freezes where it lands.', gale: 'The wind gets up and roars in the ridges.', snow: 'The cold comes down hard, and it begins to snow.' }[s.id]);
   }
 
   // the creeks and the big river, up or down a step: the flood stage (W.flood) is eased there over some

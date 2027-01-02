@@ -110,6 +110,51 @@ void main(){
   }
   gl_FragColor = vec4(C, 1.0 - T);
 }`;
+// A tornado (game/twister.js): a column that turns, from the ground to the cloud, narrow at its foot and wide where it hangs from;
+// a skirt of dust and earth thrown up round the foot; and the lowered cloud over it, turning with it. Each marched in turns of its own.
+const FUNNEL_F = /* glsl */`
+precision highp float;
+uniform sampler2D tDepth; uniform mat4 uInvProj, uCamWorld; uniform vec3 uBoxMin, uBoxMax, uAt, uAmb, uSunK, uSunDir, uHaze; uniform vec4 uF; // R, height, how far down it has come, how thick the air
+uniform vec2 uLean; uniform float uTime, uSteps; varying vec4 vP;
+float h31(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h31(i), h31(i+vec3(1,0,0)), f.x), mix(h31(i+vec3(0,1,0)), h31(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(h31(i+vec3(0,0,1)), h31(i+vec3(1,0,1)), f.x), mix(h31(i+vec3(0,1,1)), h31(i+vec3(1,1,1)), f.x), f.y), f.z); }
+vec2 turn(vec2 p, float a){ float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+void main(){
+  vec2 uv = vP.xy / vP.w * 0.5 + 0.5; float z = texture2D(tDepth, uv).x;
+  vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); vp /= vp.w;
+  vec3 ro = uCamWorld[3].xyz, rv = (uCamWorld * vec4(vp.xyz, 1.0)).xyz - ro; float sceneD = z >= 0.99999 ? 1e5 : length(rv); vec3 rd = normalize(rv);
+  vec3 inv = 1.0 / rd, t0 = (uBoxMin - ro) * inv, t1 = (uBoxMax - ro) * inv, tn = min(t0, t1), tf = max(t0, t1);
+  float ta = max(max(tn.x, tn.y), max(tn.z, 0.0)), tb = min(min(min(tf.x, tf.y), tf.z), sceneD); if (tb <= ta) discard;
+  float n = uSteps, dt = (tb - ta) / n, t = ta + dt * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uTime) * 43758.5453), T = 1.0; vec3 C = vec3(0.0);
+  float R = uF.x, H = uF.y;
+  for (int i = 0; i < 64; i++) {
+    if (float(i) >= n || T < 0.03) break;
+    vec3 p = ro + rd * t - uAt; t += dt; float h = p.y / H; if (h < -0.06 || h > 1.0) continue; h = max(h, 0.0);
+    float down = smoothstep(1.0 - uF.z * 1.08, 1.0 - uF.z * 1.08 + 0.12, h); // (how far down out of the cloud it has reached)
+    vec2 d = p.xz - uLean * h * h - vec2(sin(h * 5.0 + uTime * 0.5), cos(h * 4.0 + uTime * 0.37)) * R * 0.3 * h * (1.0 - h); float l = length(d);
+    float rr = R * (0.34 + 0.5 * h + 2.1 * pow(h, 5.0)), rho = 0.0, earth = 0.0, nn = 0.5;
+    if (l < rr * 1.5) { // the column: streaks wound up it
+      vec3 q = vec3(turn(d, uTime * 2.3 + h * 7.0) / rr * 1.5, p.y * 0.035 - uTime * 1.1); nn = vn3(q) * 0.62 + vn3(q * 2.7 + 4.0) * 0.38;
+      rho = (1.0 - smoothstep(0.62, 1.05, l / rr + (0.5 - nn) * 0.55)) * 0.16 * down;
+    }
+    float sk = R * (1.0 + 1.3 * smoothstep(0.0, 0.16, h)); // the skirt
+    if (h < 0.26 && l < sk * 1.5 && uF.z > 0.8) {
+      vec3 q = vec3(turn(d, uTime * 1.5) * 0.045, p.y * 0.05 - uTime * 0.9); float m = vn3(q) * 0.6 + vn3(q * 2.4 + 9.0) * 0.4;
+      float s = (1.0 - smoothstep(0.45, 1.1, l / sk + (0.5 - m) * 1.1)) * (1.0 - smoothstep(0.03, 0.24, h + (0.5 - m) * 0.12)) * 0.07 * smoothstep(0.8, 1.0, uF.z); earth = s / (rho + s + 1e-4); nn = mix(nn, m, earth); rho += s;
+    }
+    if (h > 0.74) { // the cloud it hangs from
+      vec3 q = vec3(turn(d, uTime * 0.16) * 0.02, p.y * 0.022); float m = vn3(q) * 0.6 + vn3(q * 2.3 + 2.0) * 0.4, s = (1.0 - smoothstep(0.35, 1.0, l / 215.0 + (0.5 - m) * 0.6)) * smoothstep(0.74, 0.92, h + (m - 0.5) * 0.16) * 0.05 * smoothstep(0.0, 0.35, uF.z); nn = mix(nn, m, s / (rho + s + 1e-4)); rho += s;
+    }
+    if (rho < 0.001) continue;
+    float a = 1.0 - exp(-rho * dt); vec3 nrm = normalize(vec3(d.x, -0.3 * rr, d.y) + 1e-4); float lit = 0.5 + 0.5 * dot(nrm, uSunDir), fold = smoothstep(0.3, 0.72, nn);
+    vec3 alb = mix(mix(vec3(0.50, 0.53, 0.52), vec3(0.36, 0.40, 0.38), h), vec3(0.62, 0.46, 0.32), earth);
+    vec3 L = alb * (uAmb * (0.3 + 0.9 * fold) * (1.25 - 0.45 * h) + uSunK * lit * fold * 0.6); L = mix(L, uHaze, 1.0 - exp(-t * uF.w));
+    C += T * a * L; T *= 1.0 - a;
+  }
+  gl_FragColor = vec4(C, 1.0 - T);
+}`;
 const PLUMES = 10, REACH = 320, MS = 5.5; // (how many at once, how far off (m), and the wind in m/s to one of the shader's units)
 
 export class VolSmoke {
@@ -142,10 +187,15 @@ export class VolSmoke {
       const m = new THREE.Mesh(box, new THREE.ShaderMaterial({ vertexShader: PLUME_V, fragmentShader: PLUME_F, uniforms: u, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
       m.frustumCulled = false; m.visible = false; this.scene2.add(m); this.pool.push(m);
     }
+    { // (one tornado at a time)
+      const u = { tDepth: this.u.tDepth, uInvProj: this.u.uInvProj, uCamWorld: this.u.uCamWorld, uTime: this.u.uTime, uAmb: { value: new THREE.Vector3() }, uSunK: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() }, uSteps: { value: 44 }, uBoxMin: { value: new THREE.Vector3() }, uBoxMax: { value: new THREE.Vector3(1, 1, 1) }, uAt: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Vector3() }, uF: { value: new THREE.Vector4(30, 300, 0, 0) }, uLean: { value: new THREE.Vector2() } };
+      const m = this.funnel = new THREE.Mesh(box); m.material = new THREE.ShaderMaterial({ vertexShader: PLUME_V, fragmentShader: FUNNEL_F, uniforms: u, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, blending: this.pool[0].material.blending, blendEquation: this.pool[0].material.blendEquation, blendSrc: this.pool[0].material.blendSrc, blendDst: this.pool[0].material.blendDst, blendSrcAlpha: this.pool[0].material.blendSrcAlpha, blendDstAlpha: this.pool[0].material.blendDstAlpha });
+      m.frustumCulled = false; m.visible = false; m.renderOrder = -1; this.scene2.add(m);
+    }
     this.empty = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.empty.needsUpdate = true;
   }
   resize(w, h) { this.rt.setSize(Math.max(1, Math.floor(w * this.res)), Math.max(1, Math.floor(h * this.res))); }
-  get texture() { return this.active || this.any ? this.rt.texture : this.empty; }
+  get texture() { return this.active || this.drawn ? this.rt.texture : this.empty; }
 
   // the burning cells (wildfire.js draw()): {x, z, y, f, flame}. Rebuilds the box and the source texture.
   setFire(cells, wind, light) {
@@ -204,12 +254,21 @@ export class VolSmoke {
     });
   }
 
+  // the tornado, if there is one (game/twister.js): { x, y, z, hx, hz, R, k }; light as setPlumes has it, haze: the air's colour and how thick it is
+  setFunnel(T, light, haze, thick) {
+    const m = this.funnel; m.visible = !!T && T.k > 0.01 && this.enabled; if (!m.visible) return; const u = m.material.uniforms, H = 290, w = 225;
+    u.uBoxMin.value.set(T.x - w, T.y - 14, T.z - w); u.uBoxMax.value.set(T.x + w, T.y + H, T.z + w); m.position.set(T.x, T.y + (H - 14) / 2, T.z); m.scale.set(2 * w, H + 14, 2 * w);
+    u.uAt.value.set(T.x, T.y, T.z); u.uF.value.set(T.R * (0.35 + 0.65 * T.k), H, T.k, thick); u.uLean.value.set(-T.hx * 70, -T.hz * 70);
+    u.uAmb.value.set(0.185, 0.21, 0.2).multiplyScalar(light.amb); u.uSunK.value.set(0.33, 0.33, 0.32).multiplyScalar(light.sun); u.uSunDir.value.copy(light.dir); u.uHaze.value.set(haze.r, haze.g, haze.b); u.uSteps.value = Math.round(this.plumeSteps * 1.7);
+  }
+  get drawn() { return this.any || this.funnel.visible; }
+
   render(r, cam, time) {
     this.u.uTime.value = time; this.u.uSteps.value = this.steps;
-    if (!this.active && !this.any) return;
+    if (!this.active && !this.drawn) return;
     r.setRenderTarget(this.rt);
     if (this.active) r.render(this.scene, cam); else { r.getClearColor(_c); const a = r.getClearAlpha(); r.setClearColor(0, 0); r.clear(true, false, false); r.setClearColor(_c, a); }
-    if (this.any) { const auto = r.autoClear; r.autoClear = false; r.render(this.scene2, this.eye); r.autoClear = auto; }
+    if (this.drawn) { const auto = r.autoClear; r.autoClear = false; r.render(this.scene2, this.eye); r.autoClear = auto; }
   }
 }
 const _c = new THREE.Color();

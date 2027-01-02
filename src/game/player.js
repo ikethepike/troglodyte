@@ -363,6 +363,7 @@ export class Player {
         const w = g.env.airWind, l = w?.length() || 1, push = w ? 1.9 * g.env.weather.fury * clamp((g.env.gust || 0) - 0.25, 0, 1) * (this.crouch ? 0.15 : 1) * (1 - (g.canopyAt?.(this.pos.x, this.pos.z) ?? 0.5) * 0.7) : 0;
         if (push > 0.05) { tx += w.x / l * push; tz += w.y / l * push; }
       }
+      if (g.twister?.push.x || g.twister?.push.z) { tx += g.twister.push.x; tz += g.twister.push.z; } // (the wind of a tornado: game/twister.js)
       // on ice your feet barely bite: slow to start, slow to stop
       const glazed = (g.env.glaze || 0) > 0.35 && !g.env.indoor;
       const acc = surf.ice || glazed ? 2.2 : this.onGround || this.swimming ? 12 : 2.5;
@@ -839,7 +840,7 @@ export class Player {
     if (cause) this.lastCause = cause;
     if (this.dead || this.game.godMode) return;
     if (amount > 3) this.game.moment?.('hurt');
-    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ plunge: this.wentOver ? 'you went over a waterfall with the creek.' : 'you fell a long way into deep water.', fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: 'a dead tree came down on you in the wind.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.', drift: 'a drift log ran you down in the flood.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
+    if (amount >= 10 && amount < this.stats.health && this.game.tell) this.game.tell({ plunge: this.wentOver ? 'you went over a waterfall with the creek.' : 'you fell a long way into deep water.', fall: 'you went down hard on the steep ground.', bear: 'a bear came for you.', slide: 'the hillside let go under you and carried you down.', lightning: 'lightning struck the ridge beside you.', tree: this.game.env.load > 0.5 ? 'a tree came down on you under the ice.' : 'a tree came down on you in the wind.', limb: 'a limb came down on you out of the ice.', hail: 'the hail beat you to your knees.', twister: 'the tornado had hold of you, and let you go.', felled: 'the tree you were cutting came down on you.', snake: 'a snake struck.', rapids: 'the river beat you on its rocks.', fire: 'the fire caught you.', power: 'a live wire had you, and let you go.', drift: 'a drift log ran you down in the flood.' }[cause] || 'you were hurt.', cause === 'slide' ? 'slide' : cause === 'bear' ? 'bear' : 'hurt');
     this.stats.health -= amount;
     this.hurtT = 1;
     this.game.shake = Math.max(this.game.shake || 0, Math.min(0.35, amount * 0.012));

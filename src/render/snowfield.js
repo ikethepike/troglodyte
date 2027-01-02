@@ -68,7 +68,7 @@ export class SnowField {
     let gone = 0, share = 0;
     for (let k = 0; k < n; k++) {
       const wet = !any ? 0 : RF ? fall * RF.read(RF.m, -HALF + (k % N + 0.5) * CELL, -HALF + (((k / N) | 0) + 0.5) * CELL) : fall; // (as much as falls there)
-      const t = T[clamp(Math.round((this.y[k] - W.lo) / span * B), 0, B)], snows = wet > 0.03 && t < 0.8 && !(glaze && t > -3.5);
+      const t = T[clamp(Math.round((this.y[k] - W.lo) / span * B), 0, B)], snows = wet > 0.03 && t < 0.8 && !(glaze && t > -3.5) && !E.icing;
       if (snows) { share++; d[k] = Math.min(TOP, d[k] + wet * dt / 160 * (1 - this.ever[k] * 0.35)); }
       if (d[k] > 0) {
         const m = (Math.max(0, t - 0.5) * (0.6 + (this.sun[k] - 0.5) * 0.8) + sky * this.sun[k] * (1 - this.can[k] * (0.35 + 0.5 * this.ever[k] / (this.can[k] + 0.01))) * Math.max(0, t + 3) * 0.45 + (snows ? 0 : wet * Math.max(0, t) * 0.6)) * dt / 2100;

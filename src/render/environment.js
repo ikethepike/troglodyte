@@ -179,6 +179,9 @@ void main(){
   gl_FragColor = vec4(vC, a * vA);
 }
 `;
+// hail: the rain's own box, but stones, white, thick and falling faster than any rain (game/hail.js has those that land by you)
+const HAIL_V = RAIN_V.replace('13.0 + big * 9.0', '18.0 + big * 9.0').replace('(0.03 + aSeed.x * 0.014)', '(0.011 + aSeed.x * 0.005)').replace('(0.0035 + big * 0.0035)', '(0.009 + big * 0.014)').replace('clamp(px, 0.9, 2.2)', 'clamp(px, 1.1, 5.0)')
+  .replace('vC = uAir * 1.4 + 0.02 + vec3(0.6, 0.5, 0.36) * glint;', 'vC = uAir * 1.9 + 0.05 + vec3(0.6, 0.58, 0.55) * glint;');
 const SPLASHES = 260;
 // (blended over the picture but not into its alpha, which marks what is water: post.js)
 const RAIN_BLEND = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
@@ -302,6 +305,8 @@ export class Environment {
     this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: RAIN_V, fragmentShader: RAIN_F, uniforms: this.rainU, ...RAIN_BLEND }));
     this.rain.frustumCulled = false;
     scene.add(this.rain);
+    this.hailU = { ...this.rainU, uRain: { value: 0 } };
+    this.hailM = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: HAIL_V, fragmentShader: RAIN_F, uniforms: this.hailU, ...RAIN_BLEND })); this.hailM.frustumCulled = false; scene.add(this.hailM);
     {
       const g = new THREE.BufferGeometry(), at = (name, k) => { const a = new THREE.BufferAttribute(new Float32Array(SPLASHES * 4 * k), k); g.setAttribute(name, a); return a; };
       at('position', 3); const co = at('aCorner', 2), id = []; this.spSpot = at('aSpot', 4); this.spWater = at('aWater', 1); this.spSpot.array.fill(-99);
@@ -381,8 +386,11 @@ export class Environment {
     // near you reads is weather, and setting that sets the range's so that it comes out so here
     const region = this.region = { rain: 0, storm: 0 }, here = this.here = { rain: 1, storm: 1 }, own = (k) => ({ enumerable: true, get: () => region[k] * here[k], set: (v) => { region[k] = here[k] > 0.05 ? v / here[k] : v; } });
     this.rainField = new RainField(HALF); this.moved = { fast: 0, slow: 0, bare: 0 }; this.melting = 0;
-    this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0, fury: 0 }, { rain: own('rain'), storm: own('storm') });
-    this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0, fury: 0 };
+    this.weather = Object.defineProperties({ wind: 0.2, cloud: 0.3, fog: 0, fury: 0, hail: 0 }, { rain: own('rain'), storm: own('storm') });
+    this.target = { rain: 0, wind: 0.2, storm: 0, cloud: 0.3, fog: 0, fury: 0, hail: 0 };
+    this.load = 0;     // the weight of ice on every limb and wire, 1 = about an inch of it all round (game/icestorm.js)
+    this.hailLie = 0;  // how much of the ground hail has whitened
+    this.green = 0;    // the light under a storm with hail or worse in it
     this.drift = { x: 0, z: 1, amt: 0 }; // what the wind has banked in the lee of things, m, and the way it was blowing (game/snowdrifts.js)
     this.kind = 'clear';
     this.nextWeather = 120;
@@ -455,8 +463,15 @@ export class Environment {
   get snowAir() { return this.precipSnow ? this.weather.rain * 0.022 + this.blizzard * (0.012 + 0.045 * clamp(this.gust || 0, 0, 1)) * (1 + this.weather.fury) : 0; }
   get snowing() { return this.weather.rain > 0.05 && this.precipSnow; }
 
+  // an ice storm: hours of rain that freezes where it lands. The warm front's, held just under freezing at the ground; or called down
+  get icing() { return this.nextWeather > 0 ? !!this.iceHeld : !!this.syn?.icy && this.syn.phase === 'warmfront'; }
+  // how hard it is hailing where you are, 0..1
+  get hailing() { return this.precipSnow || this.weather.hail < 0.02 ? 0 : this.weather.hail * clamp((this.here.rain - 0.15) * 1.6, 0, 1); }
+
   setWeatherTarget(kind) {
-    const T = this.target; T.fury = 0;
+    const T = this.target; T.fury = T.hail = 0; this.iceHeld = kind === 'icestorm';
+    if (kind === 'icestorm') { Object.assign(T, { rain: 1, wind: 0.14, storm: 0, cloud: 1, fog: 0.25 }); kind = 'rain'; }
+    if (kind === 'hail') { Object.assign(T, { rain: 0.6, wind: 0.75, storm: 1, cloud: 1, fog: 0.1, hail: 1 }); kind = 'storm'; }
     if (kind === 'clear') Object.assign(T, { rain: 0, wind: 0.15, storm: 0, cloud: 0.15, fog: 0 });
     if (kind === 'fog') Object.assign(T, { rain: 0, wind: 0.05, storm: 0, cloud: 0.6, fog: 1 });
     if (kind === 'overcast') Object.assign(T, { rain: 0, wind: 0.35, storm: 0, cloud: 0.7, fog: 0.05 });
@@ -475,7 +490,9 @@ export class Environment {
   brew(sy, r = Math.random) {
     const quiet = this.quiet = (this.quiet || 0) + 1;
     sy.great = r() < 0.16 + 0.14 * (quiet - 1) ? 0.45 + 0.55 * r() : 0; sy.said = 0;
-    if (sy.great) this.quiet = 0;
+    // (and what else a great one has in it: in the cold, ice instead of snow; in the warm, hail, and now and then the worst thing there is)
+    sy.ice = sy.hail = sy.twist = 0;
+    if (sy.great) { this.quiet = 0; sy.ice = r() < 0.4 ? 1 : 0; sy.hail = r() < 0.7 ? 0.4 + 0.6 * r() : 0; sy.twist = sy.great > 0.55 && r() < 0.35 ? 1 : 0; }
     return sy;
   }
 
@@ -501,12 +518,12 @@ export class Environment {
   // the weather as it stands, kept with the walk: a front on its way is still on its way when you come back to it
   toJSON() {
     const r = (v) => Math.round((v || 0) * 1000) / 1000, o = (q) => { const n = {}; for (const k in q) n[k] = typeof q[k] === 'number' ? r(q[k]) : q[k]; return n; };
-    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog), fury: r(this.weather.fury) }, quiet: this.quiet || 0, drift: o(this.drift), region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
+    return { syn: this.syn ? o(this.syn) : null, w: { wind: r(this.weather.wind), cloud: r(this.weather.cloud), fog: r(this.weather.fog), fury: r(this.weather.fury), hail: r(this.weather.hail) }, load: r(this.load), hailLie: r(this.hailLie), iceHeld: this.iceHeld ? 1 : 0, quiet: this.quiet || 0, drift: o(this.drift), region: o(this.region), target: o(this.target), kind: this.kind, front: r(this.front), hold: r(this.nextWeather), angle: r(this.windAngle), dir: r(this.windDir ?? this.windAngle), glaze: r(this.glaze), frost: r(this.frost) };
   }
   fromJSON(d) {
     if (!d) return; // (a walk kept before the sky was)
     this.syn = d.syn ? { ...d.syn } : undefined; Object.assign(this.weather, d.w); Object.assign(this.region, d.region); Object.assign(this.target, d.target);
-    this.kind = d.kind; this.quiet = d.quiet || 0; this.drift = d.drift ? { ...d.drift } : { x: 0, z: 1, amt: 0 }; this.weather.fury ||= 0; this.target.fury ||= 0; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
+    this.kind = d.kind; this.quiet = d.quiet || 0; this.drift = d.drift ? { ...d.drift } : { x: 0, z: 1, amt: 0 }; this.weather.fury ||= 0; this.target.fury ||= 0; this.weather.hail ||= 0; this.target.hail ||= 0; this.load = d.load || 0; this.hailLie = d.hailLie || 0; this.iceHeld = !!d.iceHeld; this.front = d.front; this.nextWeather = d.hold; this.windAngle = d.angle; this.windDir = d.dir; this.glaze = d.glaze; this.frost = d.frost;
   }
 
   // ---- synoptic weather: fronts pass through on a cycle of a day or three. Each phase has
@@ -521,19 +538,22 @@ export class Environment {
       const NEXT = { fair: 'prefront', prefront: 'warmfront', warmfront: 'coldfront', coldfront: 'postfront', postfront: 'fair' };
       sy.phase = NEXT[sy.phase];
       // some systems are weak and skip the steady rain; dry seasons get more fair weather
-      if (sy.phase === 'warmfront' && Math.random() < 0.35 * S.dry) sy.phase = 'coldfront';
+      const wintry = this.season === 'winter' || this.valleyTemp < 2;
+      if (sy.phase === 'warmfront') sy.icy = sy.great && sy.ice && wintry ? 1 : 0; // (an ice storm is the warm front's: what follows it is not snow but a clear, still cold)
+      if (sy.phase === 'warmfront' && !sy.icy && Math.random() < 0.35 * S.dry) sy.phase = 'coldfront';
+      if (sy.phase === 'coldfront' && sy.icy) sy.phase = 'postfront'; else if (sy.phase === 'fair') sy.icy = 0;
       const DUR = { fair: [700, 1500 + S.dry * 900], prefront: [300, 500], warmfront: [300, 700], coldfront: [120, 240], postfront: [400, 800] }[sy.phase];
       // (winter's systems come closer together, and its cold fronts are the long ones: hours of snow on the wind, not a squall)
-      const wintry = this.season === 'winter' || this.valleyTemp < 2; if (wintry && sy.phase === 'fair') { DUR[0] = 350; DUR[1] = 900; } else if (wintry && sy.phase === 'coldfront') { DUR[0] = 300; DUR[1] = 560; }
+      if (wintry && sy.phase === 'fair') { DUR[0] = 350; DUR[1] = 900; } else if (wintry && sy.phase === 'coldfront') { DUR[0] = 300; DUR[1] = 560; }
       sy.t = 0; sy.dur = DUR[0] + Math.random() * (DUR[1] - DUR[0]);
       if (sy.phase === 'prefront' && sy.pre) { sy.dur = sy.pre; sy.pre = 0; } // (the first of a walk: begin)
       sy.strength = 0.5 + Math.random() * 0.6;
       if (sy.phase === 'fair') this.brew(sy);
-      if (sy.great && sy.phase !== 'fair') { sy.strength = Math.max(1, sy.strength); if (sy.phase === 'coldfront') sy.dur *= 1 + sy.great * (wintry ? 0.5 : 1.3); }
+      if (sy.great && sy.phase !== 'fair') { sy.strength = Math.max(1, sy.strength); if (sy.phase === 'coldfront') sy.dur *= 1 + sy.great * (wintry ? 0.5 : 1.3); if (sy.icy && sy.phase === 'warmfront') sy.dur = 650 + 550 * sy.great; }
     }
     const G_ = sy.great || 0;
     const f = sy.t / sy.dur, st = sy.strength ?? 0.8;
-    const T = this.target; T.fury = 0;
+    const T = this.target; T.fury = T.hail = 0;
     let kind = 'clear', front = 0, windDir = this.windDir ?? 0;
     // compass bearings the wind blows FROM; uWind is the direction it blows toward
     const SW = Math.PI * 1.25, NW = Math.PI * 1.75, Wd = Math.PI * 1.5;
@@ -547,7 +567,7 @@ export class Environment {
         sy.humid ??= Math.random();
         T.cloud = 0.12 + conv * 0.55 * sy.humid;
         if (T.cloud > 0.45 && kind === 'clear') kind = 'overcast';
-        if (sy.humid > 0.6) { const ts = smoothstep(0.3, 0.9, conv) * (sy.humid - 0.6) * 2.5; T.storm = ts; T.rain = ts * 0.8; T.wind = 0.15 + ts * 0.7; T.cloud = Math.max(T.cloud, ts); T.fury = ts * smoothstep(0.84, 1, sy.humid) * 0.8; T.wind += T.fury * 0.7; T.rain += T.fury * 0.4; if (ts > 0.3) kind = this.precipSnow ? 'blizzard' : 'storm'; else if (T.rain > 0.12) kind = 'rain'; }
+        if (sy.humid > 0.6) { const ts = smoothstep(0.3, 0.9, conv) * (sy.humid - 0.6) * 2.5; T.storm = ts; T.rain = ts * 0.8; T.wind = 0.15 + ts * 0.7; T.cloud = Math.max(T.cloud, ts); T.fury = ts * smoothstep(0.84, 1, sy.humid) * 0.8; T.wind += T.fury * 0.7; T.rain += T.fury * 0.4; T.hail = ts * smoothstep(0.88, 1, sy.humid) * 0.8; if (ts > 0.3) kind = this.precipSnow ? 'blizzard' : 'storm'; else if (T.rain > 0.12) kind = 'rain'; }
       } else sy.humid = undefined;
     } else if (sy.phase === 'prefront') {
       Object.assign(T, { rain: 0, wind: 0.2 + f * 0.35 * st, storm: 0, cloud: 0.25 + f * 0.6, fog: 0 });
@@ -557,6 +577,7 @@ export class Environment {
     } else if (sy.phase === 'warmfront') {
       Object.assign(T, { rain: 0.35 + 0.35 * st, wind: 0.4 * st + 0.15, storm: 0, cloud: 0.95, fog: 0.35 });
       front = this.season === 'winter' ? 0.5 : 3; windDir = SW; kind = 'rain'; if (G_) { T.rain += 0.35 * G_ * f; T.wind += 0.35 * G_ * f; T.fury = G_ * 0.3 * f; } // (in winter mostly snow in the valleys too; a real thaw is the fair spell's)
+      if (sy.icy) { Object.assign(T, { rain: (0.55 + 0.5 * G_) * smoothstep(0, 0.12, f), wind: 0.12, fog: 0.25, fury: 0 }); front = this.front - 1.5 - this.valleyTemp; }
     } else if (sy.phase === 'coldfront') {
       // the squall line: a burst of wind and rain (or snow), thunder in the warm months
       const sq = cold ? smoothstep(0, 0.2, f) * (1 - smoothstep(0.8, 1, f)) : Math.sin(Math.min(1, f * 1.2) * Math.PI);
@@ -566,15 +587,20 @@ export class Environment {
         const up = smoothstep(0.02, 0.14, f) * 0.35 + smoothstep(0.24, 0.34, f) * 0.3 + smoothstep(0.44, 0.54, f) * 0.35, lull = 0.3 * (Math.exp(-(((f - 0.21) / 0.03) ** 2)) + Math.exp(-(((f - 0.41) / 0.03) ** 2)));
         const F = T.fury = G_ * up * (1 - lull) * (1 - smoothstep(0.86, 1, f));
         T.rain += 0.6 * F; T.wind += 0.85 * F; front -= 7 * F;
+        // (hail in two falls of it, between the worst of the rain; and when it has worked up to all it has, what may come down out of it: game/twister.js)
+        if (!cold) { const bump = (a, b) => smoothstep(a, a + 0.02, f) * (1 - smoothstep(b - 0.03, b, f)); T.hail = (sy.hail || 0) * Math.min(1, bump(0.25, 0.38) * 0.7 + bump(0.57, 0.74)); if (T.hail > 0.1) T.rain *= 0.7;
+          if (sy.twist === 1 && f > 0.52 && this.season !== 'winter') { sy.twist = 2; this.game.twister?.come(); } }
       }
     } else {
       // behind the front: clearing, gusty and cold out of the north-west; snow showers on the ridges
       Object.assign(T, { rain: cold ? Math.max(0, 0.3 - f * 0.5) : 0, wind: 0.7 * st * (1 - f * 0.6) + 0.15, storm: 0, cloud: 0.6 * (1 - f) + 0.1, fog: 0 });
       front = -6 * st * (1 - f * 0.7) - 5 * G_ * (1 - f); T.wind += 0.4 * G_ * (1 - f); windDir = NW; // (and a great one has the real cold behind it)
       kind = T.rain > 0.05 ? 'rain' : f < 0.4 ? 'overcast' : 'clear';
+      if (sy.icy) { Object.assign(T, { rain: 0, wind: 0.1, cloud: 0.05 + 0.6 * (1 - smoothstep(0, 0.15, f)) }); front = this.front - 5 - this.valleyTemp; kind = f < 0.1 ? 'overcast' : 'clear'; } // (behind the ice: not a breath, and the sun on all of it)
     }
+    if (this.game.twister?.on) { T.hail = 0; T.rain = Math.min(T.rain, 0.35); } // (under the back of the storm, where it comes down, there is hardly any rain)
     if (S.dry > 0.8 && sy.phase === 'coldfront' && st > 0.9 && Math.random() < dt * 0.01) T.rain *= 0.1; // a dry front: wind and lightning, little rain
-    this.front += (front - this.front) * Math.min(1, dt * 0.009);
+    this.front += (front - this.front) * Math.min(1, dt * (sy.icy ? 0.15 : 0.009));
     this.windDir = windDir;
     this.kind = kind;
   }
@@ -603,13 +629,17 @@ export class Environment {
     if (prev < this.sunset && this.time >= this.sunset) g.onDusk?.();
     // an event holds the weather for a while; otherwise the fronts roll through
     if (this.nextWeather > 0) this.nextWeather -= dt;
-    else this.synoptic(dt);
+    else { this.synoptic(dt); this.iceHeld = false; }
+    if (this.iceHeld) this.front += (-1.5 - this.valleyTemp) * Math.min(1, dt * 0.2);
     const W_ = this.weather, T = this.target;
     // (a weather called down from the air comes in over seconds, not the minute or so it takes on its own: game/powers.js)
     const k = 1 - Math.exp(-dt * (this.rush > 0 ? 0.4 : 0.05));
     if (this.rush > 0) this.rush -= dt;
     const RG = this.region; for (const key of ['wind', 'cloud', 'fog', 'fury']) W_[key] += (T[key] - W_[key]) * k;
     for (const key of ['rain', 'storm']) RG[key] += (T[key] - RG[key]) * k;
+    W_.hail += ((T.hail || 0) - W_.hail) * (1 - Math.exp(-dt * 0.25)); if (W_.hail < 0.002) W_.hail = 0; // (it starts all at once, and stops so)
+    { const h = this.hailing, tw = this.game.twister; this.hailLie = clamp(this.hailLie + (h * 0.011 - (0.0009 + Math.max(0, this.tempAt(player.pos.y)) * 0.00012 + (h > 0.05 ? 0 : W_.rain * 0.002))) * dt, 0, 1); G.uHail.value = this.hailLie;
+      const gr = tw?.on ? 1 : Math.max(W_.hail * 0.8, this.syn?.twist === 1 && this.syn.phase === 'coldfront' && !(this.nextWeather > 0) && W_.fury > 0.3 ? 0.8 : 0); this.green += (gr - this.green) * Math.min(1, dt * 0.15); }
     // where it falls: a warm afternoon's thunder in cells and nothing between them, a squall line patchily, a front's steady rain alike
     {
       const patchy = this.patchy ?? (T.storm > 0.1 && this.season !== 'winter' ? (this.syn?.phase === 'coldfront' && !(this.nextWeather > 0) ? 0.45 : this.nextWeather > 0 ? 0.5 : 0.92) : 0);
@@ -645,7 +675,7 @@ export class Environment {
     const tp = this.tempAt(player.pos.y);
     // snow when it's cold enough all the way down; freezing rain when a warm layer aloft melts it
     // and the ground is still below freezing (warm-front overrunning in winter)
-    this.precipSnow = tp < 0.8 && !(this.syn?.phase === 'warmfront' && tp > -3.5 && this.season === 'winter' && (this.syn.strength ?? 0) > 0.75);
+    this.precipSnow = tp < 0.8 && !this.icing && !(this.syn?.phase === 'warmfront' && tp > -3.5 && this.season === 'winter' && (this.syn.strength ?? 0) > 0.75);
     const snowing = this.precipSnow && W_.rain > 0.05;
     const tv = this.valleyTemp;
     this.snow.update(dt); // (each place its own: snowfield.js)
@@ -670,17 +700,18 @@ export class Environment {
     const freezing = all > 0.15 && tv < 0.3 && tv > -4 && !snowing ? all : 0;
     this.glaze = clamp((this.glaze || 0) + (freezing * 0.004 - (tv > 1 ? 0.002 * tv : 0) - this.dayFactor * 0.0003) * dt, 0, 1);
     G.uGlaze.value = this.glaze;
+    // (and the weight of it: an ordinary freezing rain never lays on enough to matter; hours of it do. Called down, it comes on faster)
+    this.load = clamp(this.load + (freezing * (this.iceHeld ? 0.0042 : this.icing ? 0.0013 : 0.0006) - (tv > 0.5 ? 0.0025 * (tv - 0.3) : 0) - this.dayFactor * (1 - W_.cloud) * 0.0001) * dt, 0, Math.min(1.4, this.glaze * 2)); G.uLoad.value = this.load;
     G.uCrust.value = this.snowCover > 0.3 && (this.valleyTemp ?? 5) < -3 ? 1 : 0;
     // hoarfrost forms on clear, calm, below-freezing nights; the morning sun burns it off
     const frosty = tv < 0.5 && W_.cloud < 0.45 && W_.wind < 0.4 && this.dayFactor < 0.3 && all < 0.05;
     this.frost = clamp((this.frost || 0) + (frosty ? 0.0012 : 0) * dt - (this.dayFactor * 0.0011 + Math.max(0, tv - 1) * 0.001 + all * 0.01) * dt, 0, 1);
     G.uFrost.value = this.frost;
-    if (freezing && this.glaze > 0.25 && Math.random() < dt * 0.04 * this.glaze) this.game.audio?.crash?.(); // limbs letting go in the woods
 
     // water: rain soaks in, then the rivers come up; snowmelt adds to it
     // (what falls as snow stays where it is till it melts; a warm rain on a deep pack is the worst flood of the year)
     // (the range as a whole here; what each stream makes of it, and of where the rain fell, is game/hydrology.js)
-    const melt = this.melting = Math.min(0.7, this.snow.melt * 110), rained = RG.rain * this.rainField.mean() * (1 - this.snow.share * 0.9);
+    const melt = this.melting = Math.min(0.7, this.snow.melt * 110), rained = RG.rain * this.rainField.mean() * (1 - this.snow.share * 0.9) * (this.icing ? 0.25 : 1); // (what freezes where it lands runs nowhere)
     this.rainAccum = this.rainAccum * Math.exp(-dt / 700) + (rained + melt) * dt / 60;
     // runoff: soil saturates as rain accumulates; excess drains through a fast (headwater, ~2 min)
     // and a slow (mainstem, ~20 min) reservoir — small creeks flash, big rivers swell late and stay up
@@ -899,13 +930,14 @@ export class Environment {
       this.game.scene.fog.color.setRGB(0, 0, 0);
       this.game.scene.fog.density = 0.07;
       this.sky.visible = false; if (this.game.post) this.game.post.uniforms.uBlind.value.x = 0;
-      this.rain.visible = this.splash.visible = this.snowPts.visible = this.blown.visible = false;
+      this.rain.visible = this.splash.visible = this.snowPts.visible = this.blown.visible = this.hailM.visible = false;
       G.uShadowK.value.y = 0; G.uEye.value.copy(this.game.camera.position);
       return;
     }
     this.sky.visible = true;
     this.rain.visible = this.splash.visible = W.rain > 0.02 && !this.precipSnow && !this.underground;
     this.snowPts.visible = W.rain > 0.02 && this.precipSnow && !this.underground;
+    this.hailU.uRain.value = this.indoor && !this.airy ? 0 : this.hailing * 0.6; this.hailM.visible = this.hailU.uRain.value > 0.01;
     const bz = this.blizzard; this.snowU.uBlow.value = this.indoor && !this.airy ? 0 : bz * (0.55 + 0.45 * clamp((this.gust || 0) * 1.6, 0, 1)); this.blown.visible = this.snowPts.visible && this.snowU.uBlow.value > 0.03;
 
     const dayCol = new THREE.Color(1.0, 0.86, 0.66), duskCol = new THREE.Color(1.0, 0.45, 0.16), moonCol = new THREE.Color(0.78, 0.72, 0.62);
@@ -926,7 +958,7 @@ export class Environment {
     G.uSunDirW.value.copy(L); G.uSunUp.value = this.dayFactor;
     // shafts of light (post.js): a low sun, not behind cloud, in air with some damp or smoke in it
     if (this.game.post) {
-      const P = this.game.post, sunUp = this.dayFactor > 0.5;
+      const P = this.game.post, sunUp = this.dayFactor > 0.5; P.uniforms.uIce.value = smoothstep(0.15, 0.9, this.load) * (0.12 + 0.88 * this.dayFactor * (1 - 0.7 * this.weather.cloud)) * (this.underground ? 0 : 1);
       P.sunDir = L; P.shaft = sunUp ? (1 - smoothstep(0.28, 0.72, L.y)) * (1 - this.weather.cloud * 0.9) * Math.max(0, 1 - this.weather.rain) * (0.5 + 0.5 * Math.min(1, (this.syn?.humid ?? 0.3) + this.weather.fog * 3)) * (this.underground ? 0 : 1) : 0;
       P.uniforms.uShaftCol.value.copy(this.sun.color).multiplyScalar(2.2 * this.sun.intensity);
     }
@@ -957,7 +989,7 @@ export class Environment {
       const U = this.game.post.uniforms, in_ = this.indoor && !this.airy ? 0.15 : 1, b = bz * in_, g = clamp(this.gust || 0, 0, 1), fu = W.fury, lit = 0.15 + 0.72 * day + 0.1 * (this.moonLight || 0) * night + 0.25 * clamp(dusk, 0, 1);
       // (a great one shuts to an arm's length or two in the gusts; and a cloudburst of that order goes by in grey sheets of its own)
       if (b > 0.01) U.uBlind.value.set(b * (0.02 + 0.06 * g) * (1 + 2.2 * fu), lit * (1 - 0.18 * fu), b * 0.7 * clamp(day * 1.5, 0, 1), 0);
-      else U.uBlind.value.set(fu * Math.min(1, W.rain) * in_ * (0.008 + 0.022 * g), lit * 0.5 + flash * 0.5, 0, 0); const o = G.uWindOff.value; U.uBlindP.value.set(o.x % 4096, o.y % 4096);
+      else U.uBlind.value.set(fu * Math.min(1, W.rain) * in_ * (0.008 + 0.022 * g) * (1 - 0.93 * (this.game.twister?.seen || 0)), lit * 0.5 + flash * 0.5, 0, 0); const o = G.uWindOff.value; U.uBlindP.value.set(o.x % 4096, o.y % 4096);
     }
     const snowFog = this.snowAir; // (a gust of a blizzard closes in to a few paces, and opens again)
     // (a clear day's air: the next ridge sharp, the one behind it blue, the third a paler blue; a humid
@@ -966,6 +998,7 @@ export class Environment {
     // (the dark closes in over the hour after sunset, not at it: the ridges stand black against the afterglow)
     const twi = smoothstep(this.sunrise - 0.075, this.sunrise - 0.005, this.time) * (1 - smoothstep(this.sunset + 0.005, this.sunset + 0.075, this.time));
     this.game.scene.fog.density = lerp(0.03 - (this.moonLight || 0) * 0.022, haze, twi) + W.rain * 0.006 + W.storm * 0.004 + dusk * 0.0005 + W.fog * 0.02 + snowFog + smoke * 0.02 + smoke * smoke * 0.03;
+    this.game.scene.fog.density *= 1 - 0.6 * (this.game.twister?.seen || 0); // (the clear air under the back of the storm, where it comes down: you see it, if you look)
     if (this.game.filmHaze !== undefined) this.game.scene.fog.density *= this.game.filmHaze; // (tools/film.mjs: aerials see further)
     C.fog.lerp(new THREE.Color(0.55, 0.53, 0.5).multiplyScalar(0.25 + day * 0.75), clamp(snowFog * 30 + W.fog * 0.4, 0, 0.8));
     // rain is a veil of lit water hanging in the air: in a downpour the distance greys and pales,
@@ -975,12 +1008,17 @@ export class Environment {
     this.game.scene.fog.color.copy(C.fog);
     C.top.setRGB(lerp(0.33, 0.21, clearSky), lerp(0.26, 0.37, clearSky), lerp(0.19, 0.72, clearSky)).multiplyScalar(day * stormDim); // (a clear sky is blue)
     C.top.r += dusk * 0.18; C.top.g += dusk * 0.05;
+    if (this.green > 0.01) { // (a storm with ice in it, or worse, lets the light through the colour of a bruise)
+      const q = this.green * (0.35 + 0.65 * day) * 0.85, l = (C.fog.r + C.fog.g + C.fog.b) / 3, m = (C.top.r + C.top.g + C.top.b) / 3;
+      C.fog.lerp((this._gr ||= new THREE.Color()).setRGB(l * 0.74, l * 1.1, l * 0.62), q); C.top.lerp(this._gr.setRGB(m * 0.72, m * 1.22, m * 0.78), q); this.game.scene.fog.color.copy(C.fog);
+    }
     C.hor.copy(C.fog);
     // the clouds: lit by the sun on the side toward it (white by day, fire at dusk, pale under a moon), their
     // own shade the grey of the air; a storm's are slate
     const cl = this.skyU.uCloudLit.value, cd = this.skyU.uCloudDark.value;
     cd.copy(C.hor).multiplyScalar(0.5).lerp(C.top, 0.35).multiplyScalar(1 - W.storm * 0.45 - W.cloud * 0.15);
     cl.copy(sunCol).multiplyScalar((0.62 * day + clamp(dusk, 0, 1) * 0.5) * (1 - W.storm * 0.5)).add(cd).addScalar(0.05 * this.moonLight * night + flash * 0.4);
+    if (this.green > 0.01) { const q = this.green * 0.8; for (const c of [cl, cd]) { const l = (c.r + c.g + c.b) / 3; c.lerp(this._gr.setRGB(l * 0.74, l * 1.14, l * 0.64), q); } }
     this.skyU.uTop.value.copy(C.top).addScalar(flash * 0.5);
     this.skyU.uHor.value.copy(C.hor);
     G.uSkyCol.value.copy(C.hor).lerp(C.top, 0.65).addScalar(flash * 0.3); // (what still water reflects)

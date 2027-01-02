@@ -76,6 +76,9 @@ import { Debug } from './game/debug.js';
 import { Hotbar } from './game/hotbar.js';
 import { Tools } from './game/tools.js';
 import { Firefight } from './game/firefight.js';
+import { IceStorm } from './game/icestorm.js';
+import { Hail } from './game/hail.js';
+import { Twister } from './game/twister.js';
 import { Powers } from './game/powers.js';
 import * as WG from './world/worldgen.js';
 import { sheetLift } from './world/waterlay.js';
@@ -222,6 +225,7 @@ class Game {
     this.jams = new Jams(this); // drift at the bridges, beds shifted, the company's dam (game/jams.js)
     this.runoff = new Runoff(this); // what the bare ground upstream does to each creek (game/runoff.js)
     this.blowdown = new Blowdown(this); // whole stands laid over in a storm, and what they burn like after (game/blowdown.js)
+    this.icestorm = new IceStorm(this); this.hail = new Hail(this); this.twister = new Twister(this); this.post.twister = this.twister; // the worst of the weather (game/icestorm.js, hail.js, twister.js)
     this.far = new FarLand(this);
     this.beacons = new Beacons(this);
     this.ui = new UI(this);
@@ -446,7 +450,7 @@ class Game {
       this.fly = { p: new THREE.Vector3(P.pos.x, P.pos.y + (P.height || 1.7) + 2, P.pos.z), v: new THREE.Vector3(), hold: 0, god: this.godMode };
       this.godMode = true;
       document.body.classList.add('flying');
-      this.toast(!this.hasKeys ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–8 pick a power, click to use it where you look. V to walk again.', true);
+      this.toast(!this.hasKeys ? 'Put a finger down and hold it to fly. Slide it to steer, the further the harder. A second finger slows you to a hover. Tap a power to use it where the middle of the screen looks.' : 'Flying. WASD go where you look, Space and C rise and sink, Shift goes faster. 1–9 pick a power, click to use it where you look. V to walk again.', true);
     } else if (!on && this.fly) {
       const f = this.fly; this.fly = null; this.godMode = f.god;
       document.body.classList.remove('flying');
@@ -1481,7 +1485,7 @@ class Game {
         if ((woke = this.houseFire.sleepTick(dt))) break; // (the boards under a fire, a room filling with smoke)
         if ((woke = this.eco.sleepTick(dt))) break;   // (what comes to your food while you sleep)
         if ((woke = this.slides.update(dt))) break;    // (the hill coming down near you)
-        if ((woke = this.blowdown.update(dt))) break;
+        if ((woke = this.blowdown.update(dt) || this.icestorm.sleepTick() || this.twister.update(dt))) break;
         if ((woke = this.beavers.update(dt) || this.jams.update(dt))) break;
         if ((woke = this.freshet.sleepTick())) break; // (the river, come up to where you lie)
         this.hunters.update(dt);
@@ -1660,6 +1664,7 @@ class Game {
     d.wild = this.fire.toJSON(); d.housefire = this.houseFire.toJSON(); d.fight = this.firefight.toJSON(); // (what is alight as you lie down is alight when you wake)
     d.work = this.work.toJSON(); d.leantos = this.leantos || []; d.snowholes = this.snowground.toJSON(); d.digs = this.drifts.toJSON(); d.stuffed = P.stuffed || 0; d.poles = this.poles.toJSON(); d.alight = this.burns.toJSON(); d.power = this.poles.powerJSON();
     d.snares = this.snares.map((s) => { const o = { ...s }; delete o.mesh; return o; });
+    d.ice = this.icestorm.toJSON(); d.twister = this.twister.toJSON();
     d.birds = this.birds.toJSON();
     d.snakes = this.snakes.toJSON();
     d.folk = this.folk.toJSON();
@@ -1704,7 +1709,7 @@ class Game {
     if (d.held) this.hotbar.select(d.held, true);
     for (const n of d.notes || []) this.notes.add(n); // (an older save's notes join the ones you carry)
     store.set(NOTES_KEY, JSON.stringify([...this.notes]));
-    this.limbCuts.fromJSON(d.lopped); this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
+    this.limbCuts.fromJSON(d.lopped); this.aftermath.fromJSON(d.after); this.blowdown.fromJSON(d.blow); this.icestorm.fromJSON(d.ice); this.twister.fromJSON(d.twister); this.fire.fromJSON(d.wild); this.houseFire.fromJSON(d.housefire); this.firefight.fromJSON(d.fight); this.creek.fromJSON(d.creek); this.runoff.fromJSON(d.hydro); this.loose.fromJSON(d.scour); this.jams.fromJSON(d.jams); this.beavers.fromJSON(d.beavers);
     this.forage.fromJSON(d.hands);
     this.eco.fromJSON(d.eco); this.hunters.fromJSON(d.hunters); this.train.fromJSON(d.train);
     for (const [x, z, burn, smoky, fy0] of d.fires || []) { let H = null; this.interactables.query(x, z, 2, (o) => { if (o.kind === 'hearth' && Math.hypot(o.x - x, o.z - z) < 1.5) H = o; }); const f = makeCampfire(this, x, H ? H.pos.y : fy0 ?? height(x, z), z); f.burn = burn; f.smoky = smoky; if (H) { f.hearth = true; H.fire = f; } this.fires.push(f); if (!H && this.surfaceInfo(x, z, f.y + 0.1).onFloor) this.perchFire(f); } // (a hearth's fire is the hearth's again)
@@ -1824,7 +1829,7 @@ class Game {
     if (r.shadowMap.enabled) r.shadowMap.needsUpdate = true;
     try {
       r.compile(this.scene, this.camera); r.render(this.scene, this.camera); this.post.render(this.scene, this.camera);
-      const sm = this.post.smoke; if (sm) { const was = sm.active, any = sm.any, vis = sm.pool.map((m) => m.visible); sm.eye = this.camera; sm.active = true; sm.any = 1; sm.pool.forEach((m) => { m.visible = true; }); sm.render(r, this.post.cam, 0); sm.active = was; sm.any = any; sm.pool.forEach((m, i) => { m.visible = vis[i]; }); }
+      const sm = this.post.smoke; if (sm) { const was = sm.active, any = sm.any, fn = sm.funnel.visible; sm.funnel.visible = true; const vis = sm.pool.map((m) => m.visible); sm.eye = this.camera; sm.active = true; sm.any = 1; sm.pool.forEach((m) => { m.visible = true; }); sm.render(r, this.post.cam, 0); sm.active = was; sm.any = any; sm.funnel.visible = fn; sm.pool.forEach((m, i) => { m.visible = vis[i]; }); }
     } catch (e) { console.warn('warm-up', e); }
     r.setRenderTarget(null);
     for (const o of unmarked) o.layers.disable(MASK_LAYER);
@@ -1919,6 +1924,7 @@ class Game {
     if (this.falls) updateWaterfalls(this.falls, dt, this.camera.position, this.env.ice || 0);
     this.wakes?.update(dt);
     const px = P.pos.x, pz = P.pos.z;
+    this.twister.update(dt); // (before you move: it may have hold of you)
     if (this.fly) this.updateFly(dt); else { this.boat.update(dt, inp); this.cable.update(dt, inp); P.update(dt, inp); this.boat.late(); this.cable.late(); this.hotbar.angle.late(); this.footfall.update(dt); }
     this.climbswim.update(dt);
     this.powers.update(dt); this.powers.tickFlood(dt);
@@ -1936,7 +1942,7 @@ class Game {
     this.snakes.update(dt);
     this.fauna.update(dt); this.hunters.update(dt); this.train.update(dt);
     this.limbCuts.update(dt); this.aftermath.update(dt); this.poles?.update(dt);
-    this.blowdown.update(dt); this.beavers.update(dt); this.jams.update(dt); this.strainers.update(dt);
+    this.blowdown.update(dt); this.icestorm.update(dt); this.hail.update(dt); this.beavers.update(dt); this.jams.update(dt); this.strainers.update(dt);
     this.structures.update(dt); this.overgrowth.update(); this.updatePerched(dt);
     this.collapse.update(dt);
     this.floodWreck.update(dt);
@@ -2009,7 +2015,7 @@ class Game {
     let fireDist = 99;
     for (const f of this.fires) if (f.burn > 0) fireDist = Math.min(fireDist, Math.hypot(f.x - P.pos.x, f.z - P.pos.z));
     return {
-      blizzard: this.env.blizzard, fury: this.env.weather.fury, rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
+      blizzard: this.env.blizzard, hail: this.env.hailing, hailRoof: this.env.hailing > 0.03 ? this.hail.roof() : 0, twister: this.twister.level, fury: this.env.weather.fury, rain: this.env.precipSnow ? 0 : this.env.weather.rain, wind: this.env.weather.wind * (1 + (this.env.gust || 0) * 0.7) * (this.terrainWind || 1), indoor: this.env.indoor,
       // a waterfall is heard a long way off
       riverDist: this.inUnder && this.inUnder.u > 5 ? (this.inUnder.cave.stream ? 3 : 99) : Math.max(0, Math.min(this.nearRiver(P.pos.x, P.pos.z), ...(this.falls?.list || []).filter((f) => !f.dry).map((f) => Math.hypot(f.x - P.pos.x, f.z - P.pos.z) * 30 / (30 + f.drop * 6)))), flood: this.runoff.at(...(({ ri, i }) => [ri, i])(WG.riverRaw(P.pos.x, P.pos.z))).fast * 0.5 + W.flood.slow,
       sieve: this.strainers.sound, bore: this.freshet.sound, fireDist, night: this.env.isNight, dread: P.stats.warmth < 25 ? 60 : 0, health: P.stats.health, torch: P.torchLit,
@@ -2138,6 +2144,14 @@ class Game {
   stormWarning() {
     const env = this.env, sy = env.syn; if (!sy?.great || this.sleeping || this.inCave || env.nextWeather > 0) return;
     const cold = this.season === 'winter' || env.valleyTemp < 3, F = env.weather.fury, say = (n, a, b) => { if ((sy.said || 0) >= n) return; sy.said = n; this.toast(cold ? a : b, true); };
+    if (sy.ice && cold && (sy.icy || sy.phase === 'prefront')) { // (ice instead of snow: game/icestorm.js)
+      const L = env.load, tell = (n, m) => say(n, m, m);
+      if (sy.phase === 'prefront' && sy.t > sy.dur * 0.55) tell(1, 'It has gone mild overhead and stayed bitter at the ground. There is a ring round the sky, and not a breath of wind. When rain comes down through that it will freeze where it lands. Get wood in, and get out from under the big limbs.');
+      if (sy.phase === 'warmfront' && L > 0.2) tell(2, 'The rain is freezing as it lands. Every twig has a skin of glass on it, and the small ones are starting to bow.');
+      if (sy.phase === 'warmfront' && L > 0.7) { if ((sy.said || 0) < 3) { this.tell('you were in the woods when the ice brought them down.', 'wind'); this.moment('storm'); } tell(3, 'The whole wood is breaking up, near and far, like rifle fire. Keep out from under everything.'); }
+      if (sy.phase === 'postfront' && (sy.said || 0) >= 2 && sy.t > 60) tell(4, 'It stops. The cloud goes off and the cold comes down, dead still, and every tree left standing is made of glass.');
+      return;
+    }
     if (sy.phase === 'prefront' && sy.t > sy.dur * 0.55) say(1, 'The wind has dropped to nothing. The sky is the colour of slate, and every small bird in the woods is feeding as if it were the last day. Something big is coming. Be under a roof, or dug in, when it gets here.', 'Not a leaf is moving, and the air is like a wet cloth. In the west the cloud is standing up black, with its top spread flat. This will be no ordinary storm. Get off the high ground, away from the water and out from under dead timber.');
     if (sy.phase === 'coldfront' && F > 0.25 * sy.great) say(2, 'It comes through the trees with a noise like a train, and the far side of the clearing is gone.', 'The first gust lays the brush flat. Behind it the whole hillside is roaring.');
     if (sy.phase === 'coldfront' && F > 0.8 * sy.great) { if ((sy.said || 0) < 3) { this.tell(cold ? 'you were out in the great blizzard.' : 'you were out in the great storm.', 'wind'); this.moment('storm'); } say(3, 'It should not be able to get any worse, and it has. You cannot see your own feet. Get out of this wind.', 'It should not be able to get any worse, and it has. Timber is coming down all along the ridge.'); }
